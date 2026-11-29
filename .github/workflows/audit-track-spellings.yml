@@ -65,6 +65,34 @@ jobs:
               return "".join(c for c in unicodedata.normalize("NFD", (s or "").lower())
                              if unicodedata.category(c) != "Mn")
 
+          # Mirrors DIFFERENT_RECORDING / variantText / isDifferentRecording in
+          # api/cron-scrobbles.js (and the identical copies in
+          # api/ingest-scrobble.js, api/statsfm.js and index.html). A FIFTH copy
+          # of the marker list, which is not ideal — but this is a read-only
+          # audit, and the alternative is an audit that recommends what the cron
+          # refuses. Keep it in step; test_track_spellings.mjs §7 pins the rule
+          # on the counting side.
+          DIFFERENT_RECORDING = re.compile(
+              r"\b(remix(es|ed)?|live|ver|version|instrumental|acoustic|karaoke|"
+              r"a\s*cappella|demo|reprise|sped\s*up|slowed|music\s*video|"
+              r"performance\s*video|dance\s*practice|mv)\b", re.I)
+          SPOTIFY_MERGED_VARIANTS = set()   # nothing merged, measured 2026-11-29
+          def variant_text(s):
+              s = s or ""
+              brackets = " ".join(a or b for a, b in
+                                  re.findall(r"\(([^)]*)\)|\[([^\]]*)\]", s))
+              # A spaced dash only, so 'DDU-DU DDU-DU' is not split on its own
+              # hyphens. U+2010/2013/2014 included because Last.fm titles carry
+              # all of them.
+              parts = re.split(r"\s+[-‐–—]\s+", s)
+              dash = " ".join(parts[1:]) if len(parts) > 1 else ""
+              return (brackets + " " + dash).strip()
+          def is_different_recording(name):
+              v = variant_text(name)
+              if not v or not DIFFERENT_RECORDING.search(v):
+                  return False
+              return (name or "").strip().lower() not in SPOTIFY_MERGED_VARIANTS
+
           def api(**p):
               p.update(api_key=LFM_KEY, format="json")
               time.sleep(0.3)          # the key is shared with the live site
@@ -78,6 +106,30 @@ jobs:
                       if i == 2: return {"__error": str(e)}
                       time.sleep(0.8 * (2 ** i))
               return {}
+
+          # ── A '\uXXXX' IN THE SOURCE IS SIX CHARACTERS, NOT ONE ────────────
+          #
+          # The `also:` entries deliberately spell look-alike characters as
+          # escapes — `'DDU‐DU DDU‐DU'`, `'Rosé'`,
+          # `'리사(Lisa)'` — because a literal U+2010 is
+          # indistinguishable from an ordinary hyphen in an editor and would be
+          # unreviewable. Node decodes them at runtime; THIS parser was reading
+          # the raw source text, so every escaped alternate looked absent and
+          # the audit re-reported plays it was already counting. On
+          # 2026-11-29 that was 23,950 plays on ddududu, all 3,233 on
+          # newtrick and 549 on sawadika — reported as missing while
+          # production counted them, which is the worst kind of wrong for a
+          # check whose whole job is to tell fixed from broken.
+          #
+          # Same trap as the mutation that "passed" because its \u001f anchor
+          # never matched the file: Python turns the escape into one character
+          # while the file holds six. Decode on the way in.
+          # Substituting just the escapes, rather than running the whole string
+          # through 'unicode_escape': the same literal may hold REAL non-ASCII
+          # too ('ROSÉ' is literal in the primary entry, escaped in its `also`),
+          # and unicode_escape mangles that via latin-1.
+          def unesc(s):
+              return re.sub(r"\\u([0-9a-fA-F]{4})", lambda m: chr(int(m.group(1), 16)), s)
 
           # ── Read TRACKS out of the real module ─────────────────────────────
           # Parsed from source rather than restated here, so the audit cannot
@@ -94,8 +146,9 @@ jobs:
               seg = block[m.start():]
               nxt = seg.find("{ id:", 5)
               seg = seg[:nxt] if nxt > 0 else seg
-              also = [(a, t) for a, t in re.findall(r"\{\s*artist:\s*'([^']*)'\s*,\s*track:\s*'([^']*)'\s*\}", seg)]
-              entries.append({"id": tid, "artist": artist, "track": title, "also": also})
+              also = [(unesc(a), unesc(t))
+                      for a, t in re.findall(r"\{\s*artist:\s*'([^']*)'\s*,\s*track:\s*'([^']*)'\s*\}", seg)]
+              entries.append({"id": tid, "artist": artist, "track": unesc(title), "also": also})
           if ONLY:
               entries = [e for e in entries if e["id"] == ONLY]
           print(f"parsed {len(entries)} tracked song(s) from api/cron-scrobbles.js")
@@ -139,15 +192,37 @@ jobs:
                       continue
                   counted.add(ident)
                   if p >= MINP:
-                      missed.append({"artist": ar, "track": nm, "plays": p, "listeners": l})
+                      missed.append({"artist": ar, "track": nm, "plays": p,
+                                     "listeners": l, "variant": is_different_recording(nm)})
+
+              # ── A DIFFERENT RECORDING IS NOT A MISSED PLAY ──────────────────
+              #
+              # Standing rule since 2026-11-29: remixes and live versions do not
+              # count unless Spotify has merged them. This audit predates it and
+              # was still printing them INSIDE the ready-to-paste `also:` block
+              # — 439,712 plays of DDU-DU DDU-DU (Remix)/(Live)/(JP Ver.) and
+              # SaWaDiKa's two video entries, offered as "plays the all-time
+              # figure cannot see". CLAUDE.md warns that the test "fails if a
+              # future paste folds a remix in"; the audit was generating exactly
+              # that paste. A tool whose output has to be hand-filtered against
+              # a rule it does not know is a trap, not a check.
+              #
+              # They are still PRINTED, because knowing the remix has 326k plays
+              # is useful and because a Spotify merge would make it countable —
+              # just listed separately and left out of the paste block and out
+              # of the missed total.
+              variants = [m for m in missed if m["variant"]]
+              missed    = [m for m in missed if not m["variant"]]
 
               total_missed = sum(m["plays"] for m in missed)
               share = (100.0 * total_missed / (base_p + total_missed)) if (base_p + total_missed) else 0.0
               findings.append({**e, "base_plays": base_p, "missed": missed,
+                               "variants": variants,
                                "total_missed": total_missed, "share": share})
               flag = "  <-- SPLIT" if missed else ""
+              vnote = f"  [{len(variants)} different recording(s) not counted, by rule]" if variants else ""
               print(f"  {e['id']:<13} counted {base_p:>9,}  missed {total_missed:>9,} "
-                    f"({share:4.1f}%) in {len(missed)} other track(s){flag}")
+                    f"({share:4.1f}%) in {len(missed)} other track(s){flag}{vnote}")
 
           print("\n" + "=" * 72)
           split = [f for f in findings if f["missed"]]
@@ -171,6 +246,27 @@ jobs:
                         .replace("'", "'"))
               print("  ]")
               print(f"  cost: +{len(f['missed'])} request(s) per account on a FULL read only")
+
+          # Printed outside the paste block on purpose: worth seeing, never
+          # worth adding. A Spotify merge is the one thing that would change
+          # that, and check-spotify-merges.yml is what asks.
+          withvar = [f for f in findings if f.get("variants")]
+          if withvar:
+              print("\n" + "=" * 72)
+              print("DIFFERENT RECORDINGS — DELIBERATELY NOT COUNTED (do NOT paste these)")
+              print("=" * 72)
+              print("  Standing rule: remixes and live versions do not count unless")
+              print("  Spotify has merged them. Listed so the figures are visible; they")
+              print("  are excluded from the totals above and from every `also:` block.")
+              print("  If Spotify ever merges one, every id in its group returns the")
+              print("  identical play_count — run check-spotify-merges.yml, and only then")
+              print("  add the Last.fm title to SPOTIFY_MERGED_VARIANTS.")
+              for f in sorted(withvar, key=lambda x: -sum(m["plays"] for m in x["variants"])):
+                  tot = sum(m["plays"] for m in f["variants"])
+                  print(f"\n{f['id']}  ({f['artist']} — {f['track']})   {tot:,} plays not counted")
+                  for m in f["variants"]:
+                      print(f"      {m['plays']:>9,} plays, {m['listeners']:>7,} listeners"
+                            f"   {m['artist']!r} / {m['track']!r}")
 
           print("\n  Each `also` line costs one Last.fm request per account per full")
           print("  read. Runs are already budget-bound (~113 of 212 rows per run), so")
