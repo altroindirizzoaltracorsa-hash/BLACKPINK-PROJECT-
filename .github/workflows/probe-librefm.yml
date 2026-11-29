@@ -108,3 +108,79 @@ jobs:
           echo "     right."
           echo "  Everything succeeds -> the 403s were transient; re-run the"
           echo "     scrobble cron and they should come back."
+
+      # ── WHY IT WORKED BEFORE AND DOES NOT NOW ───────────────────────────
+      #
+      # The step above concluded "Cloudflare refuses this machine" from a run
+      # where EVERY request carried `User-Agent: blinks-united-probe`. That is
+      # one variable, held constant, across every call — so it cannot
+      # distinguish the two explanations that matter here:
+      #
+      #   IP:  Cloudflare refuses datacenter ranges. Vercel is one, so the
+      #        cron can never read Libre.fm, and nothing in our code fixes it.
+      #   UA:  Cloudflare's bot protection refuses the USER-AGENT. Then the
+      #        same IP succeeds with a browser string, this is OUR request's
+      #        fault rather than our address's, and it is a one-line fix in
+      #        librefmFetch.
+      #
+      # The second is the likelier cause of "it worked before": Cloudflare's
+      # bot rules are a dial a site owner turns up, and turning it up breaks
+      # exactly the callers that send an unusual UA while leaving browsers
+      # alone. librefmFetch sends whatever Node's fetch sends, which is
+      # `node` — about as identifiable as a non-browser gets.
+      #
+      # Same IP, same URL, same second: only the UA changes. If the browser
+      # string gets through, the previous verdict was overstated.
+      - name: Is it the IP or the User-Agent?
+        run: |
+          set -uo pipefail
+          URL='https://libre.fm/2.0/?method=user.getInfo&user=souralis&format=json'
+          try() {
+            local label="$1"; shift
+            local out code body
+            # "$@" carries the -H/-A flags for this attempt, or nothing.
+            out=$(curl -sS -m 25 -w '\n__CODE__%{http_code}' "$@" "$URL" 2>&1) || true
+            code="${out##*__CODE__}"
+            body="${out%$'\n'__CODE__*}"
+            printf '  %-34s HTTP %-5s %s\n' "$label" "${code:-<none>}" \
+                   "$(printf '%s' "$body" | head -c 160 | tr -d '\n')"
+          }
+
+          echo "### Same IP, same URL — only the User-Agent differs"
+          try "blinks-united-probe (as before)" -H 'User-Agent: blinks-united-probe'
+          try "curl default"
+          try "node (what our fetch sends)"     -H 'User-Agent: node'
+          try "Chrome on macOS"                 -A 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+          try "Firefox on Linux"                -A 'Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0'
+          echo
+          echo "### A browser sends more than a UA. If the UA alone is not"
+          echo "### enough, these say whether the rest of the handshake is"
+          echo "### what is being judged."
+          try "Chrome UA + Accept + Lang" \
+              -A 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36' \
+              -H 'Accept: application/json,text/plain,*/*' \
+              -H 'Accept-Language: en-GB,en;q=0.9'
+          echo
+          echo "### Is the API served anywhere Cloudflare is not in front of?"
+          for h in alpha.libre.fm libre.fm turtle.libre.fm; do
+            out=$(curl -sS -m 25 -w '\n__CODE__%{http_code}' \
+                  -A 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36' \
+                  "https://$h/2.0/?method=user.getInfo&user=souralis&format=json" 2>&1) || true
+            printf '  %-20s HTTP %-5s %s\n' "$h" "${out##*__CODE__}" \
+                   "$(printf '%s' "${out%$'\n'__CODE__*}" | head -c 140 | tr -d '\n')"
+          done
+          echo
+          echo "### Headers for the browser-UA attempt. A Cloudflare challenge"
+          echo "### names itself (cf-mitigated, cf-ray) and a managed block"
+          echo "### looks different from a plain firewall rule."
+          curl -sS -m 25 -D - -o /dev/null \
+               -A 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36' \
+               "$URL" 2>&1 | head -25 || true
+          echo
+          echo "─────────────────────────────────────────────────────────────"
+          echo "HOW TO READ IT"
+          echo "  A browser UA succeeds -> it is the UA, not the IP. Send one"
+          echo "     from librefmFetch and the cron can read Libre.fm again."
+          echo "  Every UA 403s -> it is the address (or the TLS fingerprint,"
+          echo "     which curl cannot fake), and no header change helps. The"
+          echo "     fan's own browser stays the only way their plays arrive."
