@@ -1,0 +1,30 @@
+name: Has Spotify merged any remix or live version? (read-only)
+# The scrobbler excludes remixes and live versions "unless they are merged by
+# spotify itself" (2026-11-29). This reads that decision — one dispatch, one
+# verdict — instead of anyone reasoning about it.
+#
+# A merge shows as several track ids returning the IDENTICAL play_count, the
+# same signal collapse_merged() uses for the catalog total. Distinct counts mean
+# distinct recordings, which means they do not count.
+#
+# RUN IT, DO NOT INHERIT AN OLD ANSWER. Spotify merges and re-splits, and the
+# Power Trip comment went wrong exactly because a probe taken hours after a
+# release was treated as permanent. If the verdict changes, add the Last.fm
+# spelling to SPOTIFY_MERGED_VARIANTS in api/cron-scrobbles.js AND
+# _SPOTIFY_MERGED_VARIANTS in index.html — both, or the two matchers disagree
+# and a fan's number depends on which wrote last.
+#
+# Read-only: fetches play counts, writes nothing.
+on:
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install --quiet spotifyscraper
+      - run: python .github/scripts/check_spotify_merges.py

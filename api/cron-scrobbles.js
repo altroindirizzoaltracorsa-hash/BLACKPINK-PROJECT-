@@ -699,11 +699,20 @@ function variantText(s) {
 // distinct. So nothing is being let through today, and that is a measurement
 // rather than a default.
 //
-// This is NOT discovered by hand: fetch_artist_streams.py logs a merge on the
-// run it appears, and probe-track-playcount.yml confirms it by showing the
-// identical counts. Add the Last.fm title (lowercased) here when that happens.
-// Spotify both merges and re-splits, so a title here is as removable as it is
-// addable.
+// HOW TO RE-READ IT: run `check-spotify-merges.yml` — one dispatch, one
+// verdict. It groups every tracked Spotify variant of a campaign song and
+// reports any that share a play_count. Verified 2026-11-29 across all 20
+// campaign songs: only DDU-DU DDU-DU has tracked variants at all (nine), and
+// none is merged. Spotify both merges and re-splits, so a title here is as
+// removable as it is addable, and the verdict is DATED — re-run it rather than
+// inherit this note, which is the mistake the Power Trip comment made.
+//
+// KNOWN BLIND SPOT, stated rather than implied away: the exclusion keys on
+// marker WORDS, so a live recording titled '- ARENA TOUR OSAKA' or
+// '- TOKYO DOME' carries no marker and would be counted if a fan scrobbled it
+// in brackets. No such spelling exists on Last.fm today (audit-track-spellings
+// .yml found none), so there is no current undercount or overcount — but
+// marker matching is not airtight by construction.
 const SPOTIFY_MERGED_VARIANTS = new Set([]);
 
 function isDifferentRecording(name) {
