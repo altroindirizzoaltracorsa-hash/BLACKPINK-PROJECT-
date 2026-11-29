@@ -102,10 +102,25 @@ def main():
     ids = [sid for g in todo.values() for _, sid in g]
     ids = list(dict.fromkeys(ids))
     print(f"fetching {len(ids)} play counts…\n")
-    counts = {}
+    # get_tracks returns BatchItem wrappers, NOT tracks: the id comes from
+    # zipping with the input and the track is item.result behind item.ok.
+    # Reaching for t.play_count directly raises AttributeError — which the
+    # offline dry-run could not catch, because it stubbed the client out. That
+    # is the limit of a stubbed rehearsal: it proves the parsing, never the API.
+    counts, failed = {}, []
     with SpotifyClient() as client:
-        for t in client.get_tracks(ids):
-            counts[t.id] = t.play_count
+        for tid, item in zip(ids, client.get_tracks(ids)):
+            if not getattr(item, "ok", False):
+                failed.append((tid, getattr(item, "error", "unknown")))
+                continue
+            counts[tid] = item.result.play_count
+    if failed:
+        # Named, not swallowed: a variant we could not read is not a variant we
+        # know is unmerged, and a missing count must not read as "distinct".
+        print("COULD NOT READ, so merge state is UNKNOWN for these:")
+        for tid, err in failed:
+            print(f"  {tid}  {err}")
+        print()
 
     any_merged = False
     for cid, group in todo.items():
