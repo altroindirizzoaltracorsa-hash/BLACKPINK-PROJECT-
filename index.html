@@ -14310,12 +14310,49 @@ function _lbMemberKey(artist) {
   return hits.size === 1 ? [...hits][0] : null;
 }
 
-// Title key for campaign matching: drop (feat…)/[remix] parentheticals, then all
+// Title key for campaign matching: drop (feat…) parentheticals, then all
 // spacing + punctuation, so a stylized or re-spaced scrobble still matches —
-// "SaWaDiKa" / "Sa Wa Di Ka" / "SaWaDiKa (Thai Ver.)" all → "sawadika". Full-title
-// match (not prefix), so "GO" never catches "Good". Mirrors the server matchers.
+// "SaWaDiKa" / "Sa Wa Di Ka" / "SaWaDiKa (Official Audio)" all → "sawadika".
+// Full-title match (not prefix), so "GO" never catches "Good". Mirrors the
+// server matchers.
+//
+// NOTE: this comment used to offer "SaWaDiKa (Thai Ver.)" as an example of
+// something that matches. It no longer does — see _isDifferentRecording below.
+// A Thai version is a different recording, and as of 2026-11-29 those count
+// only when Spotify has merged them into the original.
 function _trackKey(s) {
   return String(s || '').toLowerCase().replace(/\(.*?\)|\[.*?\]/g, '').replace(/[^a-z0-9]/g, '');
+}
+// ── A REMIX OR A LIVE CUT IS A DIFFERENT RECORDING, NOT A SPELLING ──────────
+// MIRRORS api/cron-scrobbles.js EXACTLY. The two must agree: the badges page
+// counts a fan's listens client-side while the cron counts them server-side,
+// and when those matchers disagree a fan's number depends on which wrote last.
+// test_artist_credit_parity.mjs drives both over the same input for that
+// reason; keep these three definitions byte-identical with the server's.
+//
+// trackKey() deliberately still strips brackets, because a RELEASE SUFFIX is
+// the same recording under a longer name ('Power Trip (from GTAVI: The
+// Album)'). So the bracket content is examined instead of discarded, and only
+// different-recording markers disqualify it. Applied to the SCROBBLED title
+// only, never to our own TRACKS title.
+const _DIFFERENT_RECORDING = /\b(?:remix(?:es|ed)?|live|ver|version|instrumental|acoustic|karaoke|a\s*cappella|demo|reprise|sped\s*up|slowed|music\s*video|performance\s*video|dance\s*practice|mv)\b/i;
+// Spotify's merges override the exclusion: when it folds a version into the
+// original every id returns the identical play_count, so it is one product.
+// Empty because nothing is merged — measured across all nine tracked DDU-DU
+// DDU-DU variants on 2026-11-29, every count distinct.
+const _SPOTIFY_MERGED_VARIANTS = new Set([]);
+function _isDifferentRecording(s) {
+  const v = (String(s || '').match(/\(([^)]*)\)|\[([^\]]*)\]/g) || []).join(' ');
+  if (!v || !_DIFFERENT_RECORDING.test(v)) return false;
+  return !_SPOTIFY_MERGED_VARIANTS.has(String(s || '').trim().toLowerCase());
+}
+// The key for a SCROBBLED title. Returns a value that can never equal a
+// campaign key when the scrobble is of a different recording, so every lookup
+// and comparison below excludes it without each site needing its own guard —
+// there are eight of them and a missed one would be a silent disagreement
+// with the server.
+function _scrobbleKey(s) {
+  return _isDifferentRecording(s) ? '\u0000different-recording' : _trackKey(s);
 }
 // Accent-insensitive artist compare: ROSÉ scrobbles as "Rosé" OR "Rose" depending
 // on the scrobbler, so a plain includes('rosé') misses every non-accented play.
@@ -14335,7 +14372,7 @@ async function fetchLbTrackCounts(username) {
     ]);
     if (recStats !== null && artStats !== null) {
       for (const rec of recStats?.payload?.recordings || []) {
-        const k = _trackKey(rec.track_name);
+        const k = _scrobbleKey(rec.track_name);
         if (_lbIsBp(rec.artist_name)) {
           if (k === 'jump')            counts.jump     += rec.listen_count || 0;
           else if (k === 'shutdown')   counts.shutdown += rec.listen_count || 0;
@@ -14395,26 +14432,26 @@ async function fetchLbTrackCounts(username) {
         if (mk) {
           delta.memberPlays[mk]++;
           if (mk === 'jennie') {
-            const k = _trackKey(l.track_metadata?.track_name);
+            const k = _scrobbleKey(l.track_metadata?.track_name);
             if (k === 'lessthanalover') delta.ltal++;
             else if (k === 'fallenangel') delta.fallenangel++;
             else if (k === 'heaven')      delta.heaven++;
           } else if (mk === 'lisa') {
-            const k = _trackKey(l.track_metadata?.track_name);
+            const k = _scrobbleKey(l.track_metadata?.track_name);
             if (k === 'sawadika') delta.sawadika++;
             else if (PRESS_PLAY_KEYS.includes(k)) delta[k]++;
           } else if (mk === 'jisoo') {
-            const k = _trackKey(l.track_metadata?.track_name);
+            const k = _scrobbleKey(l.track_metadata?.track_name);
             if (k === 'click') delta.click++;
           } else if (mk === 'rose') {
-            const k = _trackKey(l.track_metadata?.track_name);
+            const k = _scrobbleKey(l.track_metadata?.track_name);
             if (k === 'newtrick') delta.newtrick++;
           }
           continue;
         }
         if (!_lbIsBp(artistName)) continue;
         delta.artistPlays++;
-        const k = _trackKey(l.track_metadata?.track_name);
+        const k = _scrobbleKey(l.track_metadata?.track_name);
         if (k === 'jump')            delta.jump++;
         else if (k === 'shutdown')   delta.shutdown++;
         else if (k === 'ddududdudu') delta.ddududu++;
@@ -14459,7 +14496,7 @@ async function fetchLbRecentListens(username, from, to) {
 function countLbByTrack(listens) {
   const counts = zeroTrackCounts();
   for (const l of listens) {
-    const k      = _trackKey(l.track_metadata?.track_name);
+    const k      = _scrobbleKey(l.track_metadata?.track_name);
     const artist = (l.track_metadata?.artist_name  || '').toLowerCase();
     if (artist.includes('blackpink')) {
       if (k === 'jump')            counts.jump++;
@@ -14641,7 +14678,7 @@ function countByTrack(scrobbles) {
     const name = (s.name || '').toLowerCase();
     const artist = (s.artist?.['#text'] || s.artist || '').toLowerCase();
     for (const t of TRACKS) {
-      if (_trackKey(name) === _trackKey(t.track) && _artistIncludes(artist, t.artist)) { counts[t.id]++; break; }
+      if (_scrobbleKey(name) === _trackKey(t.track) && _artistIncludes(artist, t.artist)) { counts[t.id]++; break; }
     }
   }
   return counts;

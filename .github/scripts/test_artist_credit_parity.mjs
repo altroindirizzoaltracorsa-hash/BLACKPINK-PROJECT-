@@ -149,6 +149,55 @@ for (const [credit, want] of CREDITS) {
         `client [${clientLanded}] vs server [${serverLanded}]`);
 }
 
+// ── 4. TITLE PARITY: A DIFFERENT RECORDING IS EXCLUDED ON BOTH SIDES ────────
+// Added 2026-11-29 with the rule "don't count the remixes or live versions
+// unless they are merged by spotify itself". The exclusion had to go into BOTH
+// matchers — the cron counts server-side, the badges page counts client-side,
+// and when they disagree a fan's number depends on which wrote last. That is
+// the same failure this file was created for, so it is checked the same way:
+// drive both over identical titles and require identical answers.
+//
+// The release-suffix cases are here for the opposite reason — trackKey() must
+// GO ON stripping brackets so a longer release name still matches. A fix that
+// excluded those would silently undo the Power Trip and Sun Showers work.
+const TITLES = [
+  // [title, artist, should it count?, why]
+  ['DDU-DU DDU-DU',                        'BLACKPINK', true,  'the plain title'],
+  ['DDU-DU DDU-DU (Remix)',                'BLACKPINK', false, 'a remix is a different recording'],
+  ['DDU-DU DDU-DU (Live)',                 'BLACKPINK', false, 'so is a live cut'],
+  ['DDU-DU DDU-DU (Remix Version) [Live]', 'BLACKPINK', false, 'marker in either bracket'],
+  ['DDU-DU DDU-DU (JP Ver.)',              'BLACKPINK', false, '"Ver." is a different recording'],
+  ['DDU-DU DDU-DU (뚜두뚜두)',                'BLACKPINK', true,  'the Korean title is the same recording'],
+  ['SaWaDiKa (Official Music Video)',      'LISA',      false, 'a video scrobble'],
+  ['SaWaDiKa (Dance Performance Video)',   'LISA',      false, 'and a performance video'],
+  ['SaWaDiKa',                             'LISA',      true,  'the plain title'],
+  // THESE MUST KEEP COUNTING — same recording, longer release name.
+  ['Power Trip (from GTAVI: The Album)',   'Jennie',    true,  'a release suffix, not a version'],
+  ['Leave With Me (Featured in Always Lalisa)', 'LISA', true,  'likewise'],
+  ['new trick',                            'ROSÉ',      true,  'no bracket at all'],
+];
+
+console.log('--- a different recording is excluded by BOTH matchers, identically');
+const clientTitles = await page.evaluate(({ titles }) => {
+  const out = {};
+  for (const [title, artist] of titles) {
+    const counts = countLbByTrack([{ track_metadata: { track_name: title, artist_name: artist } }]);
+    out[title] = Object.entries(counts).filter(([, n]) => n > 0).map(([id]) => id);
+  }
+  return out;
+}, { titles: TITLES.map(([t, a]) => [t, a]) });
+
+for (const [title, artist, shouldCount, why] of TITLES) {
+  const serverCounts = mod.countByTrack([{ name: title, artist: { '#text': artist } }]);
+  const serverLanded = Object.entries(serverCounts).filter(([, n]) => n > 0).map(([id]) => id);
+  const clientLanded = clientTitles[title] || [];
+  check(JSON.stringify(serverLanded) === JSON.stringify(clientLanded),
+        `${JSON.stringify(title)}: client and server agree`,
+        `client [${clientLanded}] vs server [${serverLanded}]`);
+  check((serverLanded.length > 0) === shouldCount,
+        `${JSON.stringify(title)} ${shouldCount ? 'counts' : 'is excluded'}`, why);
+}
+
 await browser.close();
 server.close();
 console.log('');

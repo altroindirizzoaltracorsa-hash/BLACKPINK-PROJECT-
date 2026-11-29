@@ -655,8 +655,67 @@ function trackKey(s) {
 // plain includes('rosé') drops every non-accented play (new trick is ROSÉ's only
 // track, so it was the only one affected). Strip diacritics on both sides.
 const deAccent = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+// ── A REMIX OR A LIVE CUT IS A DIFFERENT RECORDING, NOT A SPELLING ──────────
+//
+// Decided 2026-11-29: do not count remixes or live versions "unless they are
+// merged by spotify itself". Spotify decides, not us — which is a better rule
+// than any taste call, because it is checkable.
+//
+// WHY THIS IS A SEPARATE TEST AND NOT A CHANGE TO trackKey(): trackKey strips
+// (...) and [...] so that a RELEASE SUFFIX still matches, and that part must
+// not break — 'Power Trip (from GTAVI: The Album)', 'Sun Showers (From "The
+// Angry Birds Movie 3")' and 'Leave With Me (Featured in Always Lalisa)' are
+// the same recording under a longer name. The same strip also silently folded
+// in 'DDU-DU DDU-DU (Remix)' and '(Live)'. So the bracket content is now
+// EXAMINED rather than discarded, and only markers that denote a different
+// recording disqualify a match.
+//
+// MEASURED, not assumed: a Spotify-style ' - Remix' suffix never matched in
+// the first place, because trackKey keeps the suffix's letters
+// ('ddududduduremix' != 'ddududdudu'). Only the parenthetical forms were ever
+// counted, which is why brackets are the only thing this inspects.
+//
+// It is applied ONLY to the scrobbled title, never to our own `t.track`. A
+// tracked song whose official title one day contains "Version" would other-
+// wise stop matching itself — a trap worth avoiding even though no current
+// title does.
+const DIFFERENT_RECORDING = /\b(?:remix(?:es|ed)?|live|ver|version|instrumental|acoustic|karaoke|a\s*cappella|demo|reprise|sped\s*up|slowed|music\s*video|performance\s*video|dance\s*practice|mv)\b/i;
+
+// Exactly the text trackKey() throws away. A ' - suffix' is already fatal to
+// the match (above), so brackets are the whole story.
+function variantText(s) {
+  return (String(s || '').match(/\(([^)]*)\)|\[([^\]]*)\]/g) || []).join(' ');
+}
+
+// SPOTIFY'S MERGES OVERRIDE THE EXCLUSION. When Spotify folds a version into
+// the original, every id in the group returns the IDENTICAL play_count — that
+// is what collapse_merged() in fetch_artist_streams.py detects, and what
+// `merged_with` records on the group side. Spotify is then calling them one
+// product, so a scrobble of that version counts.
+//
+// EMPTY BECAUSE NOTHING IS MERGED, measured 2026-11-29 across all NINE tracked
+// DDU-DU DDU-DU variants: 903,916,577 / 96,008,604 / 82,306,248 / 43,300,854 /
+// 14,269,431 / 11,076,652 / 8,708,746 / 5,689,630 / 4,103,382 — every one
+// distinct. So nothing is being let through today, and that is a measurement
+// rather than a default.
+//
+// This is NOT discovered by hand: fetch_artist_streams.py logs a merge on the
+// run it appears, and probe-track-playcount.yml confirms it by showing the
+// identical counts. Add the Last.fm title (lowercased) here when that happens.
+// Spotify both merges and re-splits, so a title here is as removable as it is
+// addable.
+const SPOTIFY_MERGED_VARIANTS = new Set([]);
+
+function isDifferentRecording(name) {
+  const v = variantText(name);
+  if (!v || !DIFFERENT_RECORDING.test(v)) return false;
+  return !SPOTIFY_MERGED_VARIANTS.has(String(name || '').trim().toLowerCase());
+}
+
 function trackMatches(name, artist, t) {
-  return trackKey(name) === trackKey(t.track) && deAccent(artist).includes(deAccent(t.artist));
+  return !isDifferentRecording(name)
+      && trackKey(name) === trackKey(t.track)
+      && deAccent(artist).includes(deAccent(t.artist));
 }
 
 function countByTrack(scrobbles) {
