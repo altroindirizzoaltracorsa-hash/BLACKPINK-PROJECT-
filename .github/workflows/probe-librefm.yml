@@ -1,0 +1,110 @@
+name: Is Libre.fm refusing everyone? (read-only)
+# BOTH Libre.fm handles on the board answer HTTP 403 — `librefm/souralis` on
+# blackpinkshazam's row and `librefm/ttwieo` on yana's. Two for two is more
+# consistent with the service refusing us than with both accounts having been
+# deleted, and the difference matters: if Libre.fm is refusing wholesale then
+# those are real accounts whose plays we are silently dropping, and the right
+# response is to stop treating the 403 as anything about the account.
+#
+# It was never tested, because a 403 on one account is indistinguishable from a
+# 403 on all of them unless you ask about an account that CANNOT exist.
+#
+# WHAT EACH REQUEST IS FOR — the point is to separate three explanations:
+#
+#   1. the two accounts are gone            -> they 403/404, a nonsense user
+#                                              gets "user not found", and a
+#                                              user-less call succeeds
+#   2. the API refuses this machine         -> EVERYTHING 403s, including a
+#                                              user-less call, and probably the
+#                                              homepage too
+#   3. the API wants something we don't send -> user-less call 403s with a
+#      (a key, a header)                       message saying so
+#
+# A nonsense username is the control: a service that has the user list would
+# answer "no such user", not "forbidden".
+#
+# CAVEAT STATED UP FRONT: this runs on a GitHub datacenter IP. If Libre.fm
+# blocks datacenter ranges, a 403 here does NOT prove it refuses ordinary
+# listeners. It still settles the question that matters for us, because
+# /api/cron-scrobbles runs on Vercel — also a datacenter — so our pipeline sees
+# whatever this run sees.
+#
+# READ-ONLY: GETs to a public API, no key, no secret, nothing written.
+on:
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ask Libre.fm
+        run: |
+          set -uo pipefail
+          probe() {
+            local label="$1"; shift
+            local url="$1"; shift
+            echo "─────────────────────────────────────────────────────────────"
+            echo "$label"
+            echo "  $url"
+            # -s so a non-2xx is not an error; print status, then the first
+            # 300 bytes of the body, which is where an API puts its reason.
+            local out code body
+            out=$(curl -sS -m 25 -w '\n__CODE__%{http_code}' \
+                       -H 'User-Agent: blinks-united-probe' "$url" 2>&1) || true
+            code="${out##*__CODE__}"
+            body="${out%$'\n'__CODE__*}"
+            echo "  HTTP ${code:-<none>}"
+            if [ -n "$body" ]; then
+              echo "  body: $(printf '%s' "$body" | head -c 300 | tr '\n' ' ')"
+            else
+              echo "  body: (empty)"
+            fi
+          }
+
+          API=https://libre.fm/2.0/
+
+          echo "### The two handles that actually fail on the board"
+          probe "souralis  (on blackpinkshazam's row)" \
+                "$API?method=user.getInfo&user=souralis&format=json"
+          probe "ttwieo    (on yana's row)" \
+                "$API?method=user.getInfo&user=ttwieo&format=json"
+
+          echo
+          echo "### THE CONTROL: a username that cannot exist."
+          echo "### 404 / 'no such user' here  -> the service knows its users,"
+          echo "###                               so a 403 above is about the account."
+          echo "### 403 here                   -> it is refusing regardless of user."
+          probe "zzz-no-such-user-99887766" \
+                "$API?method=user.getInfo&user=zzz-no-such-user-99887766&format=json"
+
+          echo
+          echo "### A call with NO user at all. If this 403s, nothing about any"
+          echo "### account is being communicated."
+          probe "track.getInfo (no user)" \
+                "$API?method=track.getInfo&artist=BLACKPINK&track=JUMP&format=json"
+          probe "no method at all" "$API?format=json"
+
+          echo
+          echo "### Is the site up for anything?"
+          probe "homepage" "https://libre.fm/"
+
+          echo
+          echo "### Response headers for the failing call — a WAF/proxy 403 looks"
+          echo "### different from an application one."
+          curl -sS -m 25 -D - -o /dev/null \
+               -H 'User-Agent: blinks-united-probe' \
+               "$API?method=user.getInfo&user=souralis&format=json" 2>&1 \
+            | head -20 || true
+
+          echo
+          echo "─────────────────────────────────────────────────────────────"
+          echo "HOW TO READ IT"
+          echo "  Every call 403 (control included)  -> Libre.fm refuses this"
+          echo "     machine. The two accounts are NOT evidenced as gone, their"
+          echo "     plays are being dropped, and api/cron-scrobbles.js sees the"
+          echo "     same thing from Vercel."
+          echo "  Control says no-such-user, the two 403  -> the refusal really is"
+          echo "     per-account (private or removed), and current behaviour is"
+          echo "     right."
+          echo "  Everything succeeds -> the 403s were transient; re-run the"
+          echo "     scrobble cron and they should come back."
