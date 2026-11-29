@@ -107,7 +107,12 @@ jobs:
                   if d.get("stretch"): flags.append("20k stretch")
                   if d.get("derived"): flags.append("derived, not captured live")
                   t = d.get("total")
-                  print(f"  {k}  {('%,d' % t) if isinstance(t, int) else t}"
+                  # f-string, not %-formatting: "%,d" is not a valid format
+                  # spec and raised "unsupported format character ','", which
+                  # killed the whole block before printing a single day — the
+                  # one thing it was added to show.
+                  shown = f"{t:,}" if isinstance(t, (int, float)) else str(t)
+                  print(f"  {k}  {shown}"
                         f"{'  (' + ', '.join(flags) + ')' if flags else ''}")
               if not days:
                   print("  none on record")
