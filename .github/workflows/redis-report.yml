@@ -20,6 +20,10 @@ on:
         description: 'Set to 1 to also gzip the single largest value and report the ratio'
         required: false
         default: ''
+      account:
+        description: 'Instead of the table: when the cron last read these scrobbler handles, comma-separated (e.g. souralis,ttwieo)'
+        required: false
+        default: ''
 
 jobs:
   report:
@@ -30,13 +34,22 @@ jobs:
         env:
           ADMIN_KEY: ${{ secrets.ADMIN_KEY }}
           GZIP: ${{ github.event.inputs.gzip }}
+          ACCOUNT: ${{ github.event.inputs.account }}
         run: |
           set -u
           if [ -z "$ADMIN_KEY" ]; then echo "::error::ADMIN_KEY is not set"; exit 1; fi
           URL="https://www.blinksunited.com/api/redis-report"
-          [ "$GZIP" = "1" ] && URL="$URL?gzip=1"
+          # --get --data-urlencode rather than pasting the value into the URL:
+          # `account` is free text from the dispatch form and a handle can hold
+          # anything somebody typed into a signup field (this board has pasted
+          # profile URLs and email addresses in exactly that slot). The admin
+          # secret stays in the header, never the query, so it cannot land in
+          # this log or in Vercel's request records.
+          args=(--get)
+          [ "$GZIP" = "1" ] && args+=(--data-urlencode 'gzip=1')
+          [ -n "$ACCOUNT" ] && args+=(--data-urlencode "account=$ACCOUNT")
           code=$(curl -sS --max-time 120 -o /tmp/report.txt -w '%{http_code}' \
-                   -H "x-admin-secret: $ADMIN_KEY" "$URL")
+                   "${args[@]}" -H "x-admin-secret: $ADMIN_KEY" "$URL")
           echo "HTTP $code"
           echo
           cat /tmp/report.txt
