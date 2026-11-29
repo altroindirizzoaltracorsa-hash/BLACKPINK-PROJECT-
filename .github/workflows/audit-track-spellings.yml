@@ -1,0 +1,179 @@
+name: Audit every tracked song for split Last.fm spellings (read-only)
+# Power Trip was 46% short because Last.fm held it as FOUR tracks — two Spotify
+# credits x two titles — while the all-time figure asked for one spelling. That
+# is a per-song accident of how a release was credited, so it is very unlikely
+# to be the only one: Sun Showers, ADDICTED and the PRESS PLAY tracks all
+# shipped with suffixed Spotify titles too.
+#
+# This finds the rest WITHOUT GUESSING SPELLINGS. Guessing is what produced the
+# wrong comment on Power Trip ("the suffixed forms do not exist on Last.fm at
+# all") — it was true the day it was probed and false a week later. So instead
+# of asking "does spelling X exist", this asks Last.fm what tracks it HAS whose
+# title normalises to ours under a matching artist, using the same matcher the
+# day/week path uses:
+#
+#     trackKey(name) === trackKey(our title)   AND
+#     deAccent(artist) includes deAccent(our artist)
+#
+# Anything that matches but is NOT the (artist, title) we query is a pool the
+# all-time figure cannot see. The output is the `also:` list to paste, with the
+# plays each line would recover and the request each line would cost.
+#
+# READ-ONLY: public Last.fm API only, no account, no secret, no writes. One
+# track.search per song plus one track.getInfo per candidate found.
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: 'Optional: audit a single track id (e.g. powertrip). Blank = all.'
+        required: false
+        default: ''
+      min_plays:
+        description: 'Ignore candidate pools smaller than this many plays (default 500)'
+        required: false
+        default: '500'
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Audit
+        env:
+          ONLY: ${{ github.event.inputs.only }}
+          MIN_PLAYS: ${{ github.event.inputs.min_plays }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, re, time, urllib.parse, urllib.request
+
+          LFM_KEY = "666b8ef2f3cc360fbc20df275fba2981"
+          LBASE   = "https://ws.audioscrobbler.com/2.0/"
+          ONLY    = (os.environ.get("ONLY") or "").strip()
+          MINP    = int(os.environ.get("MIN_PLAYS") or 500)
+
+          # ── The matcher, mirrored from api/cron-scrobbles.js ────────────────
+          # Kept identical on purpose: a candidate the day/week path would count
+          # is exactly a candidate the all-time path OUGHT to count, so the two
+          # must agree about what "the same song" means.
+          def track_key(s):
+              s = (s or "").lower()
+              s = re.sub(r"\(.*?\)|\[.*?\]", "", s)
+              return re.sub(r"[^a-z0-9]", "", s)
+          def de_accent(s):
+              import unicodedata
+              return "".join(c for c in unicodedata.normalize("NFD", (s or "").lower())
+                             if unicodedata.category(c) != "Mn")
+
+          def api(**p):
+              p.update(api_key=LFM_KEY, format="json")
+              time.sleep(0.3)          # the key is shared with the live site
+              url = LBASE + "?" + urllib.parse.urlencode(p)
+              req = urllib.request.Request(url, headers={"User-Agent": "blinks-united-audit"})
+              for i in range(3):
+                  try:
+                      with urllib.request.urlopen(req, timeout=25) as r:
+                          return json.loads(r.read().decode())
+                  except Exception as e:
+                      if i == 2: return {"__error": str(e)}
+                      time.sleep(0.8 * (2 ** i))
+              return {}
+
+          # ── Read TRACKS out of the real module ─────────────────────────────
+          # Parsed from source rather than restated here, so the audit cannot
+          # drift from what the cron actually counts.
+          src = open("api/cron-scrobbles.js", encoding="utf-8").read()
+          start = src.index("const TRACKS")
+          end   = src.index("\n];", start)
+          block = src[start:end]
+          entries = []
+          for m in re.finditer(r"\{\s*id:\s*'([^']+)'\s*,\s*artist:\s*'([^']*)'\s*,\s*track:\s*'([^']*)'", block):
+              tid, artist, title = m.group(1), m.group(2), m.group(3)
+              # the already-declared alternates for this id, so they are not
+              # re-reported as new findings
+              seg = block[m.start():]
+              nxt = seg.find("{ id:", 5)
+              seg = seg[:nxt] if nxt > 0 else seg
+              also = [(a, t) for a, t in re.findall(r"\{\s*artist:\s*'([^']*)'\s*,\s*track:\s*'([^']*)'\s*\}", seg)]
+              entries.append({"id": tid, "artist": artist, "track": title, "also": also})
+          if ONLY:
+              entries = [e for e in entries if e["id"] == ONLY]
+          print(f"parsed {len(entries)} tracked song(s) from api/cron-scrobbles.js")
+          if not entries:
+              print("::error::no TRACKS entries parsed — the literal's shape changed; fix this audit")
+              raise SystemExit(1)
+
+          def plays_of(artist, title):
+              d = api(method="track.getInfo", artist=artist, track=title)
+              t = (d or {}).get("track") or {}
+              return (int(t.get("playcount") or 0), int(t.get("listeners") or 0),
+                      str(t.get("name") or title), str((t.get("artist") or {}).get("name") or artist),
+                      str(t.get("mbid") or ""))
+
+          findings = []
+          for e in entries:
+              want_k = track_key(e["track"])
+              want_a = de_accent(e["artist"])
+              # what WE currently count, by resolved identity
+              base_p, base_l, base_n, base_ar, base_mb = plays_of(e["artist"], e["track"])
+              counted = {base_mb or f"{base_ar.lower()}\u001f{base_n.lower()}"}
+              for (aa, tt) in e["also"]:
+                  _, _, n2, a2, mb2 = plays_of(aa, tt)
+                  counted.add(mb2 or f"{a2.lower()}\u001f{n2.lower()}")
+
+              res = api(method="track.search", track=e["track"], limit=50)
+              hits = (((res or {}).get("results") or {}).get("trackmatches") or {}).get("track") or []
+              if isinstance(hits, dict): hits = [hits]
+
+              missed = []
+              seen_q = set()
+              for h in hits:
+                  nm, ar = str(h.get("name") or ""), str(h.get("artist") or "")
+                  if track_key(nm) != want_k: continue
+                  if want_a not in de_accent(ar): continue
+                  if (ar.lower(), nm.lower()) in seen_q: continue
+                  seen_q.add((ar.lower(), nm.lower()))
+                  p, l, rn, ra, rmb = plays_of(ar, nm)
+                  ident = rmb or f"{ra.lower()}\u001f{rn.lower()}"
+                  if ident in counted:      # same track, reached by another name
+                      continue
+                  counted.add(ident)
+                  if p >= MINP:
+                      missed.append({"artist": ar, "track": nm, "plays": p, "listeners": l})
+
+              total_missed = sum(m["plays"] for m in missed)
+              share = (100.0 * total_missed / (base_p + total_missed)) if (base_p + total_missed) else 0.0
+              findings.append({**e, "base_plays": base_p, "missed": missed,
+                               "total_missed": total_missed, "share": share})
+              flag = "  <-- SPLIT" if missed else ""
+              print(f"  {e['id']:<13} counted {base_p:>9,}  missed {total_missed:>9,} "
+                    f"({share:4.1f}%) in {len(missed)} other track(s){flag}")
+
+          print("\n" + "=" * 72)
+          split = [f for f in findings if f["missed"]]
+          print(f"SONGS WITH PLAYS THE ALL-TIME FIGURE CANNOT SEE: {len(split)} of {len(findings)}")
+          print("=" * 72)
+          if not split:
+              print("  none above the threshold. Note this is a MEASUREMENT WITH A DATE:")
+              print("  a spelling nobody has scrobbled yet does not exist yet, which is")
+              print("  exactly how the Power Trip comment came to be wrong. Re-run after")
+              print("  each release rather than trusting this result later.")
+          for f in sorted(split, key=lambda x: -x["total_missed"]):
+              print(f"\n{f['id']}  ({f['artist']} — {f['track']})")
+              print(f"  counted now : {f['base_plays']:,}")
+              print(f"  not counted : {f['total_missed']:,}  ({f['share']:.1f}% of the real total)")
+              for m in f["missed"]:
+                  print(f"      {m['plays']:>9,} plays, {m['listeners']:>7,} listeners"
+                        f"   {m['artist']!r} / {m['track']!r}")
+              print("  also: [")
+              for m in f["missed"]:
+                  print(f"    {{ artist: {m['artist']!r}, track: {m['track']!r} }},"
+                        .replace("'", "'"))
+              print("  ]")
+              print(f"  cost: +{len(f['missed'])} request(s) per account on a FULL read only")
+
+          print("\n  Each `also` line costs one Last.fm request per account per full")
+          print("  read. Runs are already budget-bound (~113 of 212 rows per run), so")
+          print("  adding many lines trims coverage per run — weigh plays recovered")
+          print("  against that, smallest pools first to drop.")
+          PY
