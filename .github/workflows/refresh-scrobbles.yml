@@ -135,7 +135,17 @@ jobs:
           # service (a librefm/ handle is not Last.fm), and a 403 is a refusal
           # rather than an absence. Each line already says type/handle, so it
           # identifies the account precisely without guessing why.
-          jq -r '.deadAccounts[]? | "  ACCOUNT NOT READ (404/403; its owner was still counted from their other accounts): \(.)"' response.json || true
+          # LIBRE.FM IS A DIFFERENT STORY AND MUST NOT SHARE A LABEL.
+          # Measured 2026-11-29 with probe-librefm.yml: libre.fm sits behind
+          # Cloudflare and 403s this kind of machine for EVERYTHING — a nonsense
+          # username, a call with no user, a call with no method, and the
+          # homepage itself. So a librefm 403 says nothing whatever about the
+          # account; it is the service refusing a datacenter IP, and Vercel is
+          # one too. Printing it next to genuinely missing Last.fm handles was
+          # the same mistake as "Last.fm has no such account": a label asserting
+          # a cause nobody checked.
+          jq -r '.deadAccounts[]? | select(contains("librefm/")) | "  LIBRE.FM UNREACHABLE (Cloudflare blocks our IP — says NOTHING about this account): \(.)"' response.json || true
+          jq -r '.deadAccounts[]? | select(contains("librefm/") | not) | "  ACCOUNT NOT READ (404/403; its owner was still counted from their other accounts): \(.)"' response.json || true
           deadn=$(jq -r '.deadAccounts // [] | length' response.json)
           if [ "$deadn" -gt 0 ]; then
             echo "::notice title=Linked accounts that could not be read::$deadn linked account(s) answered 404 or 403 and contributed nothing this run. Their owners WERE refreshed from their remaining accounts — this is a per-account notice, not a failed fan. A 403 means refused (private profile, or the service declining), not that the account is gone. See the ACCOUNT NOT READ lines above."
