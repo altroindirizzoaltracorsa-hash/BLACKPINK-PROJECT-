@@ -90,12 +90,38 @@ function supabase() {
 const TRACKS = [
   { id: 'jump',     artist: 'BLACKPINK', track: 'JUMP' },
   { id: 'shutdown', artist: 'BLACKPINK', track: 'Shut Down' },
-  { id: 'ddududu',  artist: 'BLACKPINK', track: 'DDU-DU DDU-DU' },
+  // Same song, five more spellings Last.fm files separately — 83,302 plays,
+  // measured by audit-track-spellings.yml on 2026-11-29. The typographic
+  // variant is written as an ESCAPE on purpose: 'DDU\u2010DU' and 'DDU-DU'
+  // look identical in an editor, so a literal here would be unreviewable and
+  // a silent mix-up would add a variant that matches nothing, forever.
+  //
+  // DELIBERATELY NOT COUNTED — different recordings, not spellings of this
+  // one: '(Remix)' (326,726 plays), '(Live)' (73,801), '(Remix Version)
+  // [Live]' (20,354), '(remix)' (1,073), '(JP Ver.)' (16,973) and
+  // 'DDU-DU-DDU-DU (Live)' (785). That is a campaign-rules call, not a
+  // technical one. NOTE THE ASYMMETRY IT LEAVES: trackKey() strips
+  // parentheticals, so the day and week counts DO include those remixes and
+  // live versions. All-time and daily therefore disagree by design here —
+  // narrowing the day/week matcher would lower fans' visible daily numbers,
+  // which nobody asked for.
+  { id: 'ddududu',  artist: 'BLACKPINK', track: 'DDU-DU DDU-DU', also: [
+    { artist: 'BLACKPINK', track: 'DDU\u2010DU DDU\u2010DU' },
+    { artist: 'BLACKPINK', track: 'DDU-DU-DDU-DU' },
+    { artist: 'BLACKPINK', track: '\ub69c\ub450\ub69c\ub450 DDU-DU DDU-DU' },
+    { artist: 'BLACKPINK', track: 'DDU DU DDU DU' },
+    { artist: 'BLACKPINK', track: 'DDU-DU DDU-DU (\ub69c\ub450\ub69c\ub450)' },
+  ] },
   { id: 'ltal',     artist: 'Jennie',    track: 'Less Than a Lover' },
   { id: 'go',       artist: 'BLACKPINK', track: 'GO' },
   // LISA solo single (2026). Matched by name+artist like the others; counts toward
   // the campaign *_all sums + community goal and drives its own SAWADIKA board.
-  { id: 'sawadika', artist: 'LISA',      track: 'SaWaDiKa' },
+  // The Korean artist name is a spelling of LISA; 549 plays. The video
+  // scrobbles — '(Official Music Video)' 1,487 and '(Dance Performance Video)'
+  // 574 — are deliberately NOT counted as plays of the song.
+  { id: 'sawadika', artist: 'LISA',      track: 'SaWaDiKa', also: [
+    { artist: '\ub9ac\uc0ac(Lisa)', track: 'SaWaDiKa' },
+  ] },
   // JISOO solo single (2026). Matched by name+artist like the others; counts toward
   // the campaign *_all sums + community goal and drives its own CLICK board.
   { id: 'click',    artist: 'JISOO',     track: 'CLICK' },
@@ -108,7 +134,14 @@ const TRACKS = [
   // ROSÉ solo single (2026-09-17). Matched by name+artist like the others; counts
   // toward the campaign *_all sums + community goal and drives its own NEW TRICK
   // board. No plays exist until release, so it contributes 0 until then.
-  { id: 'newtrick',    artist: 'ROSÉ',   track: 'new trick' },
+  // 3,233 plays under two other artist spellings of the same song. The second
+  // is a malformed artist string some scrobbler emits — the play is real and
+  // it is this song, so it counts; the dedup makes it harmless if Last.fm ever
+  // folds it into the main artist.
+  { id: 'newtrick',    artist: 'ROSÉ',   track: 'new trick', also: [
+    { artist: 'Ros\u00e9', track: 'new trick' },
+    { artist: 'ROS\u00c9 \u2022 Recommended for you', track: 'new trick' },
+  ] },
   // PRESS PLAY EP (LISA, 2026-10-23) — grouped under the "Press Play EP"
   // leaderboard tab. SaWaDiKa is track 1 of this EP and is NOT repeated here: it
   // shipped as a single in September, so it keeps the id, the history and the
@@ -157,7 +190,11 @@ const TRACKS = [
   // needs no account, because it asks about the track and not about a person.
   // Must stay byte-identical to index.html's TRACKS entry —
   // test_track_titles_match.mjs fails if the two copies drift.
-  { id: 'lwm',        artist: 'LISA',   track: 'Leave With Me' },
+  // Same recording, released again with a suffix — 3,183 plays, 1,100
+  // listeners, i.e. 3.4% of this song's real total.
+  { id: 'lwm',        artist: 'LISA',   track: 'Leave With Me', also: [
+    { artist: 'Lisa', track: 'Leave With Me (Featured in Always Lalisa)' },
+  ] },
   // JENNIE on "Grand Theft Auto VI: The Album" (2026-11-20, midnight local).
   // THE BARE TITLE, and that is a MEASUREMENT like the two entries above it.
   //

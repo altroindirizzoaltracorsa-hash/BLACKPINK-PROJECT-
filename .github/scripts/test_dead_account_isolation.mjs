@@ -134,15 +134,30 @@ console.log('--- a fan with one working and one dead account still counts');
     check(res.scores.overall_jump === perTrackPlays,
           'the WORKING account\'s plays are counted',
           `overall_jump=${res.scores.overall_jump}, expected ${perTrackPlays}`);
-    // ONE REQUEST PER SPELLING, so the expected total counts VARIANTS, not
-    // songs: Power Trip is filed under four Last.fm tracks and TRACKS carries
-    // them as `also`. Derived from TRACKS — hardcoding `perTrackPlays * NT` is
-    // what made this assertion fail the moment the Power Trip undercount was
-    // fixed, and hardcoding the new number would rot on the next release.
-    const VARIANTS = TRACKS.reduce((n, t) => n + 1 + ((t.also || []).length), 0);
-    check(res.scores.overall_all === perTrackPlays * VARIANTS,
+    // ONE CONTRIBUTION PER *DISTINCT* SPELLING, which is not the same as one
+    // per spelling — and the difference is the dedup doing its job.
+    //
+    // This mock answers every track.getInfo with the same body and no resolved
+    // name/artist/mbid, so fetchTrackInfo falls back to the strings it asked
+    // with. 'ROSÉ' and 'Rosé' (both real entries, new trick is filed under
+    // both on Last.fm) then lowercase to the SAME key and collapse to one
+    // contribution. That is correct here and correct in production for any
+    // pair Last.fm resolves to one track; live, it returns distinct artists so
+    // both count.
+    //
+    // So the expectation dedups the same way rather than counting raw
+    // variants: a naive `perTrackPlays * variants` reads 224 against an actual
+    // 217 and looks like a 7-play bug in the sum when it is the protection
+    // against double counting working.
+    const keys = new Set();
+    for (const t of TRACKS) {
+      for (const v of [{ artist: t.artist, track: t.track }, ...(t.also || [])]) {
+        keys.add(`${v.artist.toLowerCase()}\u001f${v.track.toLowerCase()}`);
+      }
+    }
+    check(res.scores.overall_all === perTrackPlays * keys.size,
           'and the campaign total is the full sum, not zero',
-          `${res.scores.overall_all} over ${VARIANTS} spellings of ${NT} songs`);
+          `${res.scores.overall_all} over ${keys.size} distinct spellings of ${NT} songs`);
   }
   check(mod.deadAccounts.some(s => s.includes('souralis')),
         'the dead account is REPORTED, not silently dropped',

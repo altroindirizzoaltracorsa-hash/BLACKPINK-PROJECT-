@@ -191,6 +191,46 @@ console.log('--- the shipped TRACKS entry counts the measured Power Trip spellin
   check(all.length >= 4, 'all four measured variants are listed', `${all.length}`);
 }
 
+// ── 7. REMIXES, LIVE CUTS AND VIDEO SCROBBLES STAY OUT ──────────────────────
+// A campaign-rules decision, taken deliberately on 2026-11-29 and pinned here
+// because the audit prints a ready-to-paste `also:` list that INCLUDES them —
+// so the easy mistake is a future paste quietly folding 326,726 remix plays
+// into DDU-DU DDU-DU's total. These are different recordings, not spellings.
+//
+// The asymmetry this leaves is known and intended: trackKey() strips
+// parentheticals, so the day/week counts DO include the remixes. Narrowing
+// that matcher would lower fans' visible daily numbers, which nobody asked
+// for. If that is ever revisited, this test is the place it was decided.
+console.log('--- different recordings are not counted as spellings of the song');
+{
+  const BANNED = [/\bremix\b/i, /\blive\b/i, /\bjp ver\b/i,
+                  /music video/i, /performance video/i, /\bsped up\b/i,
+                  /\binstrumental\b/i, /\bacoustic\b/i];
+  let leaked = 0;
+  for (const t of mod.TRACKS) {
+    for (const a of (t.also || [])) {
+      const hit = BANNED.find(re => re.test(a.track));
+      if (hit) { leaked++; bad(`${t.id} counts a different recording`,
+                               `${JSON.stringify(a.track)} matched ${hit}`); }
+    }
+  }
+  check(leaked === 0, 'no `also` entry is a remix, live cut or video scrobble',
+        `${mod.TRACKS.reduce((n, t) => n + (t.also || []).length, 0)} alternate spellings checked`);
+
+  // And the look-alike hyphen really is the other character. 'DDU‐DU' and
+  // 'DDU-DU' are indistinguishable on screen, so a variant typed with the
+  // ordinary hyphen would duplicate the primary and match nothing new — the
+  // dedup would silently drop it and the recovered plays would never arrive.
+  const dd = mod.TRACKS.find(t => t.id === 'ddududu');
+  if (dd) {
+    const typo = (dd.also || []).find(a => a.track.includes('‐'));
+    check(!!typo, 'the U+2010 hyphen variant is present and uses the real codepoint',
+          typo ? JSON.stringify(typo.track) : 'MISSING — likely typed with an ordinary hyphen');
+    check(!!typo && typo.track !== dd.track,
+          'and it differs from the primary spelling');
+  }
+}
+
 console.log('');
 if (fails) { console.log(`${fails} FAILED`); process.exit(1); }
 console.log('All correct.');
