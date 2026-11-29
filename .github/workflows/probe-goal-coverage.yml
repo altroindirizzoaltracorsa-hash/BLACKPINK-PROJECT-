@@ -44,6 +44,20 @@ jobs:
           curl -sS -L --location-trusted -o board.json \
                -w "leaderboard: HTTP %{http_code}  %{size_download} bytes\n" \
                "${BASE}/api/leaderboard"
+          # WHEN WAS THE GOAL LAST ACTUALLY REACHED — the question that started
+          # all of this ("how is it possible that the last time we reached the
+          # goal was on oct 30?"). Read-only GET; the write path here is
+          # action=backfill-goal-history, a POST needing admin, not used.
+          #
+          # This endpoint SELF-HEALS: it merges explicitly-recorded days with
+          # days derived from user_daily_counts, which is max-merged per
+          # (user, day) and never lowered. So a day that crossed while the cron
+          # was behind can still appear here even though the live bar never
+          # showed it — which makes it a better record of what fans did than
+          # the bar was.
+          curl -sS -L --location-trusted -o goals.json \
+               -w "goal-history: HTTP %{http_code}  %{size_download} bytes\n" \
+               "${BASE}/api/leaderboard?action=goal-history"
           python3 - <<'PY'
           import json, os, re, time, urllib.parse, urllib.request
           from datetime import datetime, timezone
@@ -77,6 +91,30 @@ jobs:
           today_label = f"{now.day:02d}/{now.month:02d}"
           note(f"UTC day started {datetime.fromtimestamp(day_from, timezone.utc):%Y-%m-%d %H:%M} · "
                f"today_label={today_label} · now {now:%H:%M}Z")
+
+          # ── WHEN THE GOAL WAS LAST REACHED ────────────────────────────────
+          # Printed FIRST because it is the headline: everything below explains
+          # a shortfall, and this says whether there still is one.
+          try:
+              gh = json.load(open("goals.json"))
+              days = gh.get("days") or {}
+              print(f"\n── GOAL REACHED ON ({len(days)} day(s) on record) ──")
+              if gh.get("streak") is not None:
+                  print(f"  streak: {gh.get('streak')}")
+              for k in sorted(days.keys(), reverse=True)[:14]:
+                  d = days[k] or {}
+                  flags = []
+                  if d.get("stretch"): flags.append("20k stretch")
+                  if d.get("derived"): flags.append("derived, not captured live")
+                  t = d.get("total")
+                  print(f"  {k}  {('%,d' % t) if isinstance(t, int) else t}"
+                        f"{'  (' + ', '.join(flags) + ')' if flags else ''}")
+              if not days:
+                  print("  none on record")
+              print("  NOTE: a day appears here only if it CROSSED 15,000 — near")
+              print("  misses are not stored, so absence is not a measurement.")
+          except Exception as e:
+              print(f"::warning::could not read goal history: {e}")
 
           board = json.load(open("board.json"))
           users = board.get("users") or {}
