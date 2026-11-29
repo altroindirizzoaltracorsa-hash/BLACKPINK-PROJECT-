@@ -1,0 +1,431 @@
+{
+  "generatedAt": "2026-11-29T06:26:27.971Z",
+  "date": "2026-11-29",
+  "regions": {
+    "us": {
+      "region": "United States",
+      "cc": "us",
+      "totalEntries": 199,
+      "hits": []
+    },
+    "jp": {
+      "region": "Japan",
+      "cc": "jp",
+      "totalEntries": 199,
+      "hits": []
+    },
+    "au": {
+      "region": "Australia",
+      "cc": "au",
+      "totalEntries": 199,
+      "hits": [
+        {
+          "position": 112,
+          "name": "Dracula (with JENNIE)",
+          "artists": "Tame Impala",
+          "member": "JENNIE"
+        },
+        {
+          "position": 161,
+          "name": "APT.",
+          "artists": "ROSÉ & Bruno Mars",
+          "member": "ROSÉ"
+        }
+      ]
+    },
+    "ca": {
+      "region": "Canada",
+      "cc": "ca",
+      "totalEntries": 199,
+      "hits": []
+    },
+    "de": {
+      "region": "Germany",
+      "cc": "de",
+      "totalEntries": 199,
+      "hits": []
+    },
+    "fr": {
+      "region": "France",
+      "cc": "fr",
+      "totalEntries": 199,
+      "hits": [
+        {
+          "position": 73,
+          "name": "Dracula (with JENNIE)",
+          "artists": "Tame Impala",
+          "member": "JENNIE"
+        }
+      ]
+    },
+    "it": {
+      "region": "Italy",
+      "cc": "it",
+      "totalEntries": 199,
+      "hits": []
+    },
+    "es": {
+      "region": "Spain",
+      "cc": "es",
+      "totalEntries": 199,
+      "hits": []
+    },
+    "br": {
+      "region": "Brazil",
+      "cc": "br",
+      "totalEntries": 199,
+      "hits": []
+    },
+    "mx": {
+      "region": "Mexico",
+      "cc": "mx",
+      "totalEntries": 199,
+      "hits": [
+        {
+          "position": 155,
+          "name": "ADDICTED",
+          "artists": "JISOO",
+          "member": "JISOO"
+        }
+      ]
+    },
+    "tw": {
+      "region": "Taiwan",
+      "cc": "tw",
+      "totalEntries": 99,
+      "hits": [
+        {
+          "position": 76,
+          "name": "ADDICTED",
+          "artists": "JISOO",
+          "member": "JISOO"
+        }
+      ]
+    },
+    "hk": {
+      "region": "Hong Kong",
+      "cc": "hk",
+      "totalEntries": 199,
+      "hits": [
+        {
+          "position": 44,
+          "name": "Power Trip",
+          "artists": "JENNIE",
+          "member": "JENNIE"
+        },
+        {
+          "position": 84,
+          "name": "new trick",
+          "artists": "ROSÉ",
+          "member": "ROSÉ"
+        },
+        {
+          "position": 125,
+          "name": "number one girl",
+          "artists": "ROSÉ",
+          "member": "ROSÉ"
+        }
+      ]
+    },
+    "sg": {
+      "region": "Singapore",
+      "cc": "sg",
+      "totalEntries": 99,
+      "hits": [
+        {
+          "position": 16,
+          "name": "APT.",
+          "artists": "ROSÉ & Bruno Mars",
+          "member": "ROSÉ"
+        }
+      ]
+    },
+    "ph": {
+      "region": "Philippines",
+      "cc": "ph",
+      "totalEntries": 199,
+      "hits": [
+        {
+          "position": 149,
+          "name": "LALISA",
+          "artists": "LISA",
+          "member": "LISA"
+        },
+        {
+          "position": 151,
+          "name": "Ice Cream (with Selena Gomez)",
+          "artists": "BLACKPINK & Selena Gomez",
+          "member": "BLACKPINK"
+        },
+        {
+          "position": 200,
+          "name": "number one girl",
+          "artists": "ROSÉ",
+          "member": "ROSÉ"
+        }
+      ]
+    },
+    "th": {
+      "region": "Thailand",
+      "cc": "th",
+      "totalEntries": 199,
+      "hits": [
+        {
+          "position": 11,
+          "name": "Dream",
+          "artists": "LISA",
+          "member": "LISA"
+        },
+        {
+          "position": 16,
+          "name": "Tarantino",
+          "artists": "LISA",
+          "member": "LISA"
+        },
+        {
+          "position": 23,
+          "name": "SaWaDiKa",
+          "artists": "LISA",
+          "member": "LISA"
+        },
+        {
+          "position": 29,
+          "name": "FALLEN ANGEL",
+          "artists": "JENNIE",
+          "member": "JENNIE"
+        },
+        {
+          "position": 77,
+          "name": "Mantra",
+          "artists": "JENNIE",
+          "member": "JENNIE"
+        },
+        {
+          "position": 83,
+          "name": "You & Me",
+          "artists": "JENNIE",
+          "member": "JENNIE"
+        },
+        {
+          "position": 94,
+          "name": "Sweat",
+          "artists": "LISA",
+          "member": "LISA"
+        },
+        {
+          "position": 101,
+          "name": "Moonlit Floor",
+          "artists": "LISA",
+          "member": "LISA"
+        },
+        {
+          "position": 104,
+          "name": "Less than a Lover",
+          "artists": "JENNIE",
+          "member": "JENNIE"
+        },
+        {
+          "position": 115,
+          "name": "Dracula (with JENNIE)",
+          "artists": "Tame Impala",
+          "member": "JENNIE"
+        },
+        {
+          "position": 128,
+          "name": "Sun Showers (From \"The Angry Birds Movie 3”)",
+          "artists": "JISOO",
+          "member": "JISOO"
+        },
+        {
+          "position": 141,
+          "name": "Cut U Off",
+          "artists": "LISA",
+          "member": "LISA"
+        },
+        {
+          "position": 162,
+          "name": "Seoul City",
+          "artists": "JENNIE",
+          "member": "JENNIE"
+        }
+      ]
+    },
+    "id": {
+      "region": "Indonesia",
+      "cc": "id",
+      "totalEntries": 199,
+      "hits": [
+        {
+          "position": 63,
+          "name": "Power Trip",
+          "artists": "JENNIE",
+          "member": "JENNIE"
+        }
+      ]
+    },
+    "my": {
+      "region": "Malaysia",
+      "cc": "my",
+      "totalEntries": 199,
+      "hits": [
+        {
+          "position": 195,
+          "name": "APT.",
+          "artists": "ROSÉ & Bruno Mars",
+          "member": "ROSÉ"
+        }
+      ]
+    },
+    "vn": {
+      "region": "Vietnam",
+      "cc": "vn",
+      "totalEntries": 199,
+      "hits": [
+        {
+          "position": 93,
+          "name": "Power Trip",
+          "artists": "JENNIE",
+          "member": "JENNIE"
+        }
+      ]
+    },
+    "in": {
+      "region": "India",
+      "cc": "in",
+      "totalEntries": 199,
+      "hits": []
+    },
+    "nz": {
+      "region": "New Zealand",
+      "cc": "nz",
+      "totalEntries": 199,
+      "hits": []
+    },
+    "nl": {
+      "region": "Netherlands",
+      "cc": "nl",
+      "totalEntries": 199,
+      "hits": []
+    },
+    "se": {
+      "region": "Sweden",
+      "cc": "se",
+      "totalEntries": 199,
+      "hits": []
+    },
+    "no": {
+      "region": "Norway",
+      "cc": "no",
+      "totalEntries": 199,
+      "hits": []
+    },
+    "pl": {
+      "region": "Poland",
+      "cc": "pl",
+      "totalEntries": 199,
+      "hits": []
+    },
+    "tr": {
+      "region": "Turkey",
+      "cc": "tr",
+      "totalEntries": 199,
+      "hits": [
+        {
+          "position": 42,
+          "name": "Dracula (with JENNIE)",
+          "artists": "Tame Impala",
+          "member": "JENNIE"
+        }
+      ]
+    },
+    "ar": {
+      "region": "Argentina",
+      "cc": "ar",
+      "totalEntries": 199,
+      "hits": []
+    },
+    "cl": {
+      "region": "Chile",
+      "cc": "cl",
+      "totalEntries": 199,
+      "hits": []
+    },
+    "co": {
+      "region": "Colombia",
+      "cc": "co",
+      "totalEntries": 199,
+      "hits": []
+    },
+    "pe": {
+      "region": "Peru",
+      "cc": "pe",
+      "totalEntries": 199,
+      "hits": []
+    },
+    "sa": {
+      "region": "Saudi Arabia",
+      "cc": "sa",
+      "totalEntries": 99,
+      "hits": []
+    },
+    "za": {
+      "region": "South Africa",
+      "cc": "za",
+      "totalEntries": 199,
+      "hits": []
+    },
+    "be": {
+      "region": "Belgium",
+      "cc": "be",
+      "totalEntries": 199,
+      "hits": []
+    },
+    "at": {
+      "region": "Austria",
+      "cc": "at",
+      "totalEntries": 199,
+      "hits": []
+    },
+    "ch": {
+      "region": "Switzerland",
+      "cc": "ch",
+      "totalEntries": 199,
+      "hits": []
+    },
+    "pt": {
+      "region": "Portugal",
+      "cc": "pt",
+      "totalEntries": 99,
+      "hits": []
+    },
+    "fi": {
+      "region": "Finland",
+      "cc": "fi",
+      "totalEntries": 199,
+      "hits": []
+    },
+    "dk": {
+      "region": "Denmark",
+      "cc": "dk",
+      "totalEntries": 199,
+      "hits": []
+    },
+    "ie": {
+      "region": "Ireland",
+      "cc": "ie",
+      "totalEntries": 199,
+      "hits": [
+        {
+          "position": 151,
+          "name": "APT.",
+          "artists": "ROSÉ & Bruno Mars",
+          "member": "ROSÉ"
+        }
+      ]
+    }
+  },
+  "summary": {
+    "totalHits": 30,
+    "regionsChecked": 38
+  }
+}
