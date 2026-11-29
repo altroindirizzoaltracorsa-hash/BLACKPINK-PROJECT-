@@ -184,3 +184,44 @@ jobs:
           echo "  Every UA 403s -> it is the address (or the TLS fingerprint,"
           echo "     which curl cannot fake), and no header change helps. The"
           echo "     fan's own browser stays the only way their plays arrive."
+
+      # ── WHICH REFUSAL IS IT? THE NUMBER DECIDES WHETHER IT LIFTS ────────
+      #
+      # "Cloudflare 403" is not one thing, and the steps above stop at the
+      # first 160 bytes of the body — which is boilerplate, identical for
+      # every one of them. The code is further down the page, and it is the
+      # difference between a block that clears itself and one that never will:
+      #
+      #   1015  RATE LIMITED. Self-inflicted and temporary. The hourly cron
+      #         asking for the same two accounts every run could do it, and
+      #         it would explain "it worked before": we grew into the limit.
+      #         Fix is ours — ask less often.
+      #   1020  Access denied by a FIREWALL RULE the site owner wrote. Their
+      #         decision, on their side, and nothing we send changes it.
+      #   1006/1007/1008  The address or its whole ASN is BANNED. Same, but
+      #         aimed at where we are rather than what we asked.
+      #   1010  Refused on the client's TLS/browser fingerprint — which is
+      #         why a browser User-Agent above changed nothing.
+      #
+      # Printed as the number plus the page's own wording, because guessing
+      # which of these it is from the status code alone is exactly the kind
+      # of inference this file exists to stop.
+      - name: Which Cloudflare refusal is it?
+        run: |
+          set -uo pipefail
+          curl -sS -m 25 -o block.html \
+               -A 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36' \
+               'https://libre.fm/2.0/?method=user.getInfo&user=souralis&format=json' || true
+          echo "page size: $(wc -c < block.html) bytes"
+          echo
+          echo "### The error number"
+          grep -oE 'Error [0-9]{4}|cf-error-(code|details)|:errorcode[^,]*|[0-9]{4} ray id' block.html \
+            | sort -u || echo "  (no 'Error NNNN' marker found)"
+          echo
+          echo "### What the page says, tags stripped"
+          sed -e 's/<[^>]*>/ /g' -e 's/&[a-z]*;/ /g' block.html \
+            | tr -s ' \n' ' \n' | grep -vE '^\s*$' | head -40 || true
+          echo
+          echo "### Anything naming the cause"
+          grep -oiE '(rate.?limit[a-z ]*|banned|blocked|firewall|security (policy|service)|owner of this website)[^<]{0,80}' \
+               block.html | sort -u | head -15 || true
