@@ -134,9 +134,15 @@ console.log('--- a fan with one working and one dead account still counts');
     check(res.scores.overall_jump === perTrackPlays,
           'the WORKING account\'s plays are counted',
           `overall_jump=${res.scores.overall_jump}, expected ${perTrackPlays}`);
-    check(res.scores.overall_all === perTrackPlays * NT,
+    // ONE REQUEST PER SPELLING, so the expected total counts VARIANTS, not
+    // songs: Power Trip is filed under four Last.fm tracks and TRACKS carries
+    // them as `also`. Derived from TRACKS — hardcoding `perTrackPlays * NT` is
+    // what made this assertion fail the moment the Power Trip undercount was
+    // fixed, and hardcoding the new number would rot on the next release.
+    const VARIANTS = TRACKS.reduce((n, t) => n + 1 + ((t.also || []).length), 0);
+    check(res.scores.overall_all === perTrackPlays * VARIANTS,
           'and the campaign total is the full sum, not zero',
-          `${res.scores.overall_all} over ${NT} tracks`);
+          `${res.scores.overall_all} over ${VARIANTS} spellings of ${NT} songs`);
   }
   check(mod.deadAccounts.some(s => s.includes('souralis')),
         'the dead account is REPORTED, not silently dropped',

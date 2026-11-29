@@ -177,7 +177,33 @@ const TRACKS = [
   // Probed at 3 listeners / 3 plays, hours into the release. Worth re-probing
   // if the all-time figure ever looks low against the daily one: that is the
   // shape of Last.fm having split the spellings into two tracks.
-  { id: 'powertrip',  artist: 'Jennie', track: 'Power Trip' },
+  // RE-PROBED 2026-11-29 because fans reported their Power Trip counts low,
+  // which is the exact trigger the note above named. The suffixed form it
+  // claimed "does not exist on Last.fm at all" now holds 11,913 listeners
+  // across two credits — it did not exist when probed hours after release,
+  // and the claim was never re-checked. Measured, all four distinct tracks:
+  //
+  //   Jennie                      / Power Trip                         114,938  <- this line
+  //   Jennie                      / Power Trip (from GTAVI: The Album)  83,925  <- also[0]
+  //   JENNIE, Grand Theft Auto VI / Power Trip (from GTAVI: The Album)   11,811  <- also[1]
+  //   JENNIE, Grand Theft Auto VI / Power Trip                               1  <- also[2]
+  //
+  // TWO SPOTIFY RELEASES ARE WHY: 1cyE4XiRueT0ANCp3CuJOK is credited "JENNIE,
+  // Grand Theft Auto VI" and 66owIEhGwAjAi2yPmwa2dU just "JENNIE", so what a
+  // fan scrobbles depends on which one they played. On the SPOTIFY side those
+  // two ids report the IDENTICAL play_count (5,333,737) — a merged count, so
+  // /streams must keep counting one of them and summing would double count.
+  // The split is a Last.fm-side problem only.
+  //
+  // The 1-play variant is kept deliberately: it costs one request per account
+  // on a full read and currently represents one person, but it is a real
+  // distinct track and the instruction was to count them all. Drop it first if
+  // the call budget ever needs the room.
+  { id: 'powertrip',  artist: 'Jennie', track: 'Power Trip', also: [
+    { artist: 'Jennie',                      track: 'Power Trip (from GTAVI: The Album)' },
+    { artist: 'JENNIE, Grand Theft Auto VI', track: 'Power Trip (from GTAVI: The Album)' },
+    { artist: 'JENNIE, Grand Theft Auto VI', track: 'Power Trip' },
+  ] },
   // JISOO for THE ANGRY BIRDS MOVIE 3 (2026-11-20, 2PM KST). The bare title,
   // confirmed by probe-lastfm-title after release rather than guessed — the
   // suffixed spellings Spotify uses do not exist as separate Last.fm tracks.
@@ -316,7 +342,12 @@ const normHandle = (u) => String(u || '').trim().replace(/^@+/, '');
 //
 // Per track it answers "WHICH titles changed?", and the answer to the Sun
 // Showers correction is one. Re-reading one figure costs one call.
-const trackSig = (t) => `${t.artist}\u001f${t.track}`;
+const trackSig = (t) => `${t.artist}\u001f${t.track}`
+  // `also` IS PART OF THE SIGNATURE. Without it, adding a spelling leaves
+  // every cached entry valid and idle fans keep being served the old, low
+  // all-time figure indefinitely — the same way the Sun Showers title
+  // correction failed to reach anyone who had stopped scrobbling.
+  + (t.also || []).map(a => `\u001e${a.artist}\u001f${a.track}`).join('');
 const TRACKS_SIG = Object.fromEntries(TRACKS.map(t => [t.id, trackSig(t)]));
 
 const LASTFM_RETRYABLE_ERRORS = new Set([8, 11, 16]);
@@ -477,6 +508,65 @@ async function fetchTrackPlays(username, artist, track, fetchFn = lfmFetch) {
     throw e;
   }
   return parseInt(d?.track?.userplaycount || '0', 10);
+}
+
+// ── ONE SONG, SEVERAL LAST.FM TRACKS ────────────────────────────────────────
+//
+// Last.fm files a song under (artist, title) and will happily hold the same
+// song several times when a release carries more than one credit or title.
+// Power Trip, probed 2026-11-29 after fans reported their counts looking low:
+//
+//   Jennie                      / Power Trip                          114,938
+//   Jennie                      / Power Trip (from GTAVI: The Album)   83,925
+//   JENNIE, Grand Theft Auto VI / Power Trip (from GTAVI: The Album)    11,811
+//   JENNIE, Grand Theft Auto VI / Power Trip                                1
+//
+// Asking for the bare title alone saw 114,938 of 210,675 plays — a 46%
+// undercount, ~12,000 listeners invisible. The day/week path never had this
+// problem: trackKey() strips the parenthetical and the artist compare is
+// `includes`, so every variant matches. Only the all-time figure, which comes
+// from Last.fm's EXACT (artist, title) lookup, was short.
+//
+// THE DEDUP IS NOT OPTIONAL, because Last.fm autocorrects. 'pOwEr tRiP'
+// resolves to name='Power Trip' artist='Jennie' with the SAME mbid as the bare
+// title, so querying both spellings would add one track's plays twice and
+// invent plays nobody made. So this sums by Last.fm's RESOLVED identity
+// (mbid when present, else resolved artist+name) and skips a variant that
+// collapses onto one already counted. That makes a redundant variant harmless
+// rather than harmful, which is what lets `also` be edited without re-probing
+// every spelling by hand.
+async function fetchTrackInfo(username, artist, track, fetchFn = lfmFetch) {
+  let d;
+  try {
+    d = await fetchFn({ method: 'track.getInfo', artist, track, username });
+  } catch (e) {
+    const code = e?.lfmError;
+    if (code === LASTFM_TRACK_NOT_FOUND || /error 6\b/.test(String(e?.message || ''))) {
+      lfmMissingTracks.add(`${artist} — ${track}`);
+      return null;
+    }
+    throw e;
+  }
+  const plays = parseInt(d?.track?.userplaycount || '0', 10);
+  const name  = String(d?.track?.name || track);
+  const art   = String(d?.track?.artist?.name || d?.track?.artist || artist);
+  const mbid  = String(d?.track?.mbid || '');
+  return { plays, key: mbid || `${art.toLowerCase()}\u001f${name.toLowerCase()}` };
+}
+
+// Sum one song across every Last.fm track it is filed under. A track with no
+// `also` costs exactly one request, as before — 19 of the 20 are unchanged.
+async function fetchTrackPlaysAll(username, t, fetchFn = lfmFetch) {
+  const variants = [{ artist: t.artist, track: t.track }, ...(t.also || [])];
+  const seen = new Set();
+  let total = 0;
+  for (const v of variants) {
+    const r = await fetchTrackInfo(username, v.artist, v.track, fetchFn);
+    if (!r || seen.has(r.key)) continue;
+    seen.add(r.key);
+    total += r.plays;
+  }
+  return total;
 }
 
 async function fetchArtistPlays(username, artist, fetchFn = lfmFetch) {
@@ -956,7 +1046,7 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
             ? fetchArtistPlays(u, 'BLACKPINK', fetchFn)
             : Promise.resolve(cached.ap),
           touched.length
-            ? Promise.all(touched.map(t => fetchTrackPlays(u, t.artist, t.track, fetchFn)))
+            ? Promise.all(touched.map(t => fetchTrackPlaysAll(u, t, fetchFn)))
             : Promise.resolve([]),
         ]);
         ap = apV;
@@ -992,7 +1082,7 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
             // Promise.all this replaces had to be edited in lockstep with
             // TRACKS on every release — six parallel lists for one fact, which
             // is the kind of pair that drifts silently.
-            Promise.all(TRACKS.map(t => fetchTrackPlays(u, t.artist, t.track, fetchFn))),
+            Promise.all(TRACKS.map(t => fetchTrackPlaysAll(u, t, fetchFn))),
           ]);
           ap = apV;
           allTime = Object.fromEntries(TRACKS.map((t, i) => [t.id, perTrack[i]]));

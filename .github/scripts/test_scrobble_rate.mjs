@@ -145,6 +145,14 @@ function recentTracksBody(q) {
 const reset = () => { calls = []; };
 const of = m => calls.filter(c => c.method === m).length;
 
+// A FULL READ COSTS ONE REQUEST PER SPELLING, NOT PER SONG. Power Trip is
+// filed under four Last.fm tracks (two Spotify credits x two titles), so
+// TRACKS carries `also` spellings and a full read asks for each. Derived here
+// rather than hardcoded: a hardcoded 20 is what made this assertion fail the
+// moment the 46% Power Trip undercount was fixed, and a hardcoded 23 would
+// rot again on the next release.
+const VARIANTS = mod.TRACKS.reduce((n, t) => n + 1 + ((t.also || []).length), 0);
+
 const entry = u => ({ username: u, displayName: u, linkedAccounts: [{ type: 'lastfm', username: u }], scores: {} });
 
 // ── 1. The pace holds under a Promise.all fan-out ────────────────────────────
@@ -174,8 +182,9 @@ console.log('--- an account that has not scrobbled costs one request');
   const cache = {};
   await mod.refreshUser(entry('alice'), null, null, null, cache);
   const first = calls.length;
-  check(of('track.getInfo') === mod.TRACKS.length,
-        `a first read fetches every tracked title`, `${of('track.getInfo')} of ${mod.TRACKS.length}`);
+  check(of('track.getInfo') === VARIANTS,
+        `a first read fetches every tracked title, including alternate spellings`,
+        `${of('track.getInfo')} of ${VARIANTS} (${mod.TRACKS.length} songs)`);
   check(!!cache.alice && Number.isFinite(cache.alice.pc), 'and it caches the playcount it gated on',
         `pc=${cache.alice?.pc}`);
 
@@ -311,8 +320,8 @@ console.log('--- a day-old set of all-time totals is re-read in full');
   playcount += 1;
   reset();
   await mod.refreshUser(entry('gail'), null, null, null, cache);
-  check(of('track.getInfo') === mod.TRACKS.length,
-        'every title is re-read once the stamp ages out', `${of('track.getInfo')}`);
+  check(of('track.getInfo') === VARIANTS,
+        'every title is re-read once the stamp ages out', `${of('track.getInfo')} of ${VARIANTS}`);
   check(Date.now() - cache.gail.tFull < 60000, 'and the stamp is renewed',
         `age ${Math.round((Date.now() - cache.gail.tFull) / 1000)}s`);
 }
@@ -329,8 +338,8 @@ console.log('--- a track the cache predates forces a re-read');
   delete cache.cleo.t[newest];          // what a pre-release cache entry looks like
   reset();
   const out = await mod.refreshUser(entry('cleo'), null, null, null, cache);
-  check(of('track.getInfo') === mod.TRACKS.length,
-        'a cache entry missing a tracked title is refetched, not trusted', `${of('track.getInfo')}`);
+  check(of('track.getInfo') === VARIANTS,
+        'a cache entry missing a tracked title is refetched, not trusted', `${of('track.getInfo')} of ${VARIANTS}`);
   check(out.scores[`overall_${newest}`] === 7,
         `and ${newest} reports its real total, not 0`, `${out.scores[`overall_${newest}`]}`);
 }
@@ -685,7 +694,7 @@ console.log('--- a cache written under a different spelling is not reused');
     delete legacy.dave.sig;                       // written before signatures
     reset();
     await mod.refreshUser(entry('dave'), null, null, null, legacy);
-    check(of('track.getInfo') === mod.TRACKS.length,
+    check(of('track.getInfo') === VARIANTS,
           'a signature-less entry re-reads everything, once',
           `${of('track.getInfo')} of ${mod.TRACKS.length}`);
     check(Number.isFinite(legacy.dave.tFull),

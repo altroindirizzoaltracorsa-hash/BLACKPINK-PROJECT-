@@ -490,6 +490,27 @@ jobs:
         if: always()
         run: node .github/scripts/test_dead_account_isolation.mjs
 
+      # Last.fm files a song under (artist, title) and holds it several times
+      # when a release ships with more than one credit. Power Trip, reported
+      # 2026-11-29 as fans' counts reading low and then measured: four distinct
+      # Last.fm tracks across two Spotify credits, and asking for the bare title
+      # alone saw 114,938 of 210,675 plays — 46% missing, ~12,000 listeners.
+      #
+      # The risk is the FIX, not the bug: Last.fm autocorrects, so 'pOwEr tRiP'
+      # comes back as 'Power Trip' with the same mbid. Adding up every spelling
+      # naively counts one track twice and invents plays, which is worse than
+      # the undercount because it flatters. So the sum dedups on Last.fm's
+      # RESOLVED identity, and that is what this pins.
+      #
+      # Mutation-tested five ways, all caught: no dedup (double counts), dedup
+      # keyed on the request instead of the answer (double counts), `also`
+      # dropped from the cache signature (idle fans served the old low figure
+      # forever), a missing spelling throwing instead of contributing 0, and the
+      # measured variants removed from TRACKS.
+      - name: One song filed under several Last.fm titles is summed, once each
+        if: always()
+        run: node .github/scripts/test_track_spellings.mjs
+
       # A scrobble's artist is not always just the member. One fan's Power
       # Trip plays carried BOTH 'Jennie' and 'JENNIE, Grand Theft Auto VI',
       # 20 each. Three of the four counting paths compare with `includes` and
