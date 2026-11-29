@@ -84,7 +84,63 @@ function keyName(s) {
 // track, so it was the only one this dropped — such plays fell through to the
 // generic solo_rose bucket). Strip diacritics on both sides.
 const deAccent = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '');
+
+// ── REMIXES AND LIVE VERSIONS DO NOT COUNT ──────────────────────────────────
+//
+// Instruction, 2026-11-29: "from now on, don't count the remixes or live
+// versions unless they are merged by spotify itself".
+//
+// THIS PATH WAS MISSED WHEN THAT LANDED, and the miss was invisible because
+// each path is only ever read on its own. The note in CLAUDE.md said the rule
+// "had to go into BOTH matchers" — the cron and the badges page — and there
+// were never two. A play reaches the board down FIVE paths carrying FOUR
+// title matchers, which test_scrobbler_track_lists.mjs has listed all along:
+// this file is one of them, and api/statsfm.js is another. So a fan on the
+// browser extension kept counting DDU-DU DDU-DU (Remix) toward the campaign
+// track while a Last.fm fan did not — the same number meaning two different
+// things depending on how the fan listens, which is the exact failure
+// test_artist_credit_parity.mjs exists to prevent.
+//
+// keyName() must keep stripping brackets: 'Power Trip (from GTAVI: The
+// Album)' and 'Sun Showers (From "The Angry Birds Movie 3")' are the same
+// recording under a longer release name, and excluding those would undo the
+// Power Trip work. So the bracket content is EXAMINED, not discarded, and
+// only a different-recording marker disqualifies it.
+//
+// A REFUSAL HERE IS NOT A LOST PLAY. matchTrack returning null sends the
+// scrobble on to classifyArtist, which files it in the generic BLACKPINK or
+// member bucket — so a remix still counts toward the fan's total BP
+// scrobbles, exactly as Pink Venom does on the Last.fm side. It just does not
+// count toward a campaign track.
+const DIFFERENT_RECORDING = /\b(?:remix(?:es|ed)?|live|ver|version|instrumental|acoustic|karaoke|a\s*cappella|demo|reprise|sped\s*up|slowed|music\s*video|performance\s*video|dance\s*practice|mv)\b/i;
+// Spotify's merges override the exclusion: when it folds versions into the
+// original every id returns the identical play_count, so it is one product.
+// Empty because nothing is merged — measured across all nine tracked DDU-DU
+// DDU-DU variants on 2026-11-29, every count distinct. Keep in step with the
+// copies in api/cron-scrobbles.js, api/statsfm.js and index.html.
+const SPOTIFY_MERGED_VARIANTS = new Set([]);
+// Bracketed segments plus a Spotify-style ' - Remix' suffix. The dash half is
+// only load-bearing in api/statsfm.js (a PREFIX matcher); here keyName keeps
+// the suffix's letters, so 'ddududduduremix' never equalled 'ddududdudu' and
+// a dash form was already refused. Carried anyway so all four copies are one
+// text. Split on a SPACED dash, so 'DDU-DU DDU-DU' survives intact.
+function variantText(s) {
+  const str = String(s || '');
+  const brackets = (str.match(/\(([^)]*)\)|\[([^\]]*)\]/g) || []).join(' ');
+  const parts = str.split(/\s+[-–—]\s+/);
+  return (brackets + ' ' + (parts.length > 1 ? parts.slice(1).join(' ') : '')).trim();
+}
+function isDifferentRecording(name) {
+  const v = variantText(name);
+  if (!v || !DIFFERENT_RECORDING.test(v)) return false;
+  return !SPOTIFY_MERGED_VARIANTS.has(String(name || '').trim().toLowerCase());
+}
+
 function matchTrack(artist, title) {
+  // Applied to the SCROBBLED title only, never to our own x.track — a tracked
+  // song whose official title one day contains "Version" would otherwise stop
+  // matching itself.
+  if (isDifferentRecording(title)) return null;
   const a = deAccent(norm(artist));
   const tk = keyName(title);
   for (const x of TRACKS) {

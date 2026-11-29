@@ -14341,8 +14341,20 @@ const _DIFFERENT_RECORDING = /\b(?:remix(?:es|ed)?|live|ver|version|instrumental
 // Empty because nothing is merged — measured across all nine tracked DDU-DU
 // DDU-DU variants on 2026-11-29, every count distinct.
 const _SPOTIFY_MERGED_VARIANTS = new Set([]);
+// The bracketed segments AND a Spotify-style ' - Remix' / ' - Live' suffix.
+// The dash half is carried by all four copies of this rule even though it is
+// only load-bearing in api/statsfm.js, which matches by PREFIX; here (and in
+// the other title-equality matchers) a dash suffix already fails to match
+// because _trackKey keeps its letters. One text in four places is checkable,
+// two texts drift. Split on a SPACED dash so 'DDU-DU DDU-DU' survives.
+function _variantText(s) {
+  const str = String(s || '');
+  const brackets = (str.match(/\(([^)]*)\)|\[([^\]]*)\]/g) || []).join(' ');
+  const parts = str.split(/\s+[-–—]\s+/);
+  return (brackets + ' ' + (parts.length > 1 ? parts.slice(1).join(' ') : '')).trim();
+}
 function _isDifferentRecording(s) {
-  const v = (String(s || '').match(/\(([^)]*)\)|\[([^\]]*)\]/g) || []).join(' ');
+  const v = _variantText(s);
   if (!v || !_DIFFERENT_RECORDING.test(v)) return false;
   return !_SPOTIFY_MERGED_VARIANTS.has(String(s || '').trim().toLowerCase());
 }

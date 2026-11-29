@@ -683,8 +683,25 @@ const DIFFERENT_RECORDING = /\b(?:remix(?:es|ed)?|live|ver|version|instrumental|
 
 // Exactly the text trackKey() throws away. A ' - suffix' is already fatal to
 // the match (above), so brackets are the whole story.
+// WHAT THE TITLE SAYS ABOUT ITSELF, BEYOND THE SONG'S NAME: the bracketed
+// segments, and a Spotify-style ' - Remix' / ' - Live' suffix.
+//
+// THE DASH HALF IS HERE FOR api/statsfm.js, AND THAT IS WHY ALL FOUR COPIES
+// CARRY IT. On this matcher and the two other title-EQUALITY ones a dash
+// suffix is already fatal — trackKey/keyName keep the suffix's letters, so
+// 'ddududduduremix' never equals 'ddududdudu' — so inspecting it changes
+// nothing here. api/statsfm.js matches by PREFIX, where 'ddu-du ddu-du -
+// remix' matches outright. Writing the rule two different ways for two
+// different matchers is how they drift; one text in four places is checkable,
+// and test_artist_credit_parity.mjs drives all four over the same titles.
+//
+// Split on a SPACED dash only. 'DDU-DU DDU-DU' must survive intact, and it
+// does because its hyphens have no spaces around them.
 function variantText(s) {
-  return (String(s || '').match(/\(([^)]*)\)|\[([^\]]*)\]/g) || []).join(' ');
+  const str = String(s || '');
+  const brackets = (str.match(/\(([^)]*)\)|\[([^\]]*)\]/g) || []).join(' ');
+  const parts = str.split(/\s+[-–—]\s+/);
+  return (brackets + ' ' + (parts.length > 1 ? parts.slice(1).join(' ') : '')).trim();
 }
 
 // SPOTIFY'S MERGES OVERRIDE THE EXCLUSION. When Spotify folds a version into

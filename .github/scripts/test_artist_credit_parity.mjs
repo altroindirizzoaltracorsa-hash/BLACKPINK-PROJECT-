@@ -149,13 +149,34 @@ for (const [credit, want] of CREDITS) {
         `client [${clientLanded}] vs server [${serverLanded}]`);
 }
 
-// ── 4. TITLE PARITY: A DIFFERENT RECORDING IS EXCLUDED ON BOTH SIDES ────────
+// ── 4. TITLE PARITY: A DIFFERENT RECORDING IS EXCLUDED ON EVERY PATH ────────
 // Added 2026-11-29 with the rule "don't count the remixes or live versions
-// unless they are merged by spotify itself". The exclusion had to go into BOTH
-// matchers — the cron counts server-side, the badges page counts client-side,
-// and when they disagree a fan's number depends on which wrote last. That is
-// the same failure this file was created for, so it is checked the same way:
-// drive both over identical titles and require identical answers.
+// unless they are merged by spotify itself".
+//
+// THIS SECTION SAID "BOTH MATCHERS" AND THAT WAS THE BUG IN IT. It drove the
+// cron and the badges page, required them to agree, passed — and two whole
+// paths were never asked. A play reaches the board down FIVE paths carrying
+// FOUR title matchers, which test_scrobbler_track_lists.mjs lists at the top
+// of its own file:
+//
+//   Last.fm / Libre.fm   api/cron-scrobbles.js   countByTrack      <- was here
+//   ListenBrainz         (same matcher)                            <- was here
+//   BU browser extension api/ingest-scrobble.js  matchTrack        <- MISSED
+//   Musicat / Stats.fm   api/statsfm.js          countTracks       <- MISSED
+//   the badges page      index.html              _scrobbleKey      <- was here
+//
+// So for a month a fan on the extension, or listening on Spotify with
+// Stats.fm linked, kept counting DDU-DU DDU-DU (Remix) toward the campaign
+// track while a Last.fm fan did not — one number meaning two different things
+// depending on how the fan listens. A test that checks two of four paths and
+// calls the result parity is worse than no test, because it reports the
+// absence of the thing it did not look at.
+//
+// Two of the four expose a callable matcher and are driven end to end. The
+// Stats.fm one does not — countTracks is declared INSIDE its request handler
+// and cannot be imported — so its rule is driven directly and its WIRING is
+// asserted in source, because a rule that is present but never called passes
+// every behavioural check while counting remixes.
 //
 // The release-suffix cases are here for the opposite reason — trackKey() must
 // GO ON stripping brackets so a longer release name still matches. A fix that
@@ -177,7 +198,48 @@ const TITLES = [
   ['new trick',                            'ROSÉ',      true,  'no bracket at all'],
 ];
 
-console.log('--- a different recording is excluded by BOTH matchers, identically');
+// ── The two matchers this section used to skip ──────────────────────────────
+// Built the same way as the cron one above: strip the imports, append an
+// export, import from a temp file. For Stats.fm only the RULE can be reached;
+// countTracks lives inside the handler.
+async function buildModule(relPath, dropImports, exportLine, name) {
+  const s = readFileSync(ROOT + relPath, 'utf8');
+  let b = s;
+  for (const line of dropImports) {
+    if (!s.includes(line)) {
+      bad(`harness: expected import not found in ${relPath}`, line);
+      return null;
+    }
+    b = b.replace(line, '');
+  }
+  b = `const createClient = () => ({});\n` + b + `\n${exportLine}\n`;
+  const p = join(mkdtempSync(join(tmpdir(), 'bu-parity-')), name);
+  writeFileSync(p, b);
+  return import('file://' + p);
+}
+
+const ingest = await buildModule('/api/ingest-scrobble.js',
+  ["import { createClient } from '@supabase/supabase-js';"],
+  'export { matchTrack, isDifferentRecording };', 'ingest.mjs');
+const sfm = await buildModule('/api/statsfm.js', [],
+  'export { isDifferentRecording };', 'sfm.mjs');
+check(typeof ingest?.matchTrack === 'function', 'harness built the extension matcher');
+check(typeof sfm?.isDifferentRecording === 'function', 'harness built the Stats.fm rule');
+
+// THE STATS.FM RULE MUST BE WIRED INTO THE FILTER, not merely defined. Its
+// countTracks cannot be imported, so without this a file that declares
+// isDifferentRecording and never calls it would pass section 4 outright —
+// which is exactly the state this file failed to notice for a month.
+const sfmSrc = readFileSync(ROOT + '/api/statsfm.js', 'utf8');
+const sfmFilter = sfmSrc.slice(sfmSrc.indexOf('function countTracks'),
+                               sfmSrc.indexOf('return result;', sfmSrc.indexOf('function countTracks')));
+check(/!isDifferentRecording\(name\)/.test(sfmFilter),
+      'Stats.fm countTracks actually calls the rule',
+      'present-but-unwired passes every behavioural check');
+check(/name\.startsWith\(t\.prefix\)/.test(sfmFilter),
+      'Stats.fm still prefix-matches, so release suffixes keep counting');
+
+console.log('--- a different recording is excluded by ALL FOUR matchers, identically');
 const clientTitles = await page.evaluate(({ titles }) => {
   const out = {};
   for (const [title, artist] of titles) {
@@ -191,12 +253,47 @@ for (const [title, artist, shouldCount, why] of TITLES) {
   const serverCounts = mod.countByTrack([{ name: title, artist: { '#text': artist } }]);
   const serverLanded = Object.entries(serverCounts).filter(([, n]) => n > 0).map(([id]) => id);
   const clientLanded = clientTitles[title] || [];
+  // The extension path answers with an id or null rather than a count map.
+  const ingestLanded = ingest.matchTrack(artist, title);
   check(JSON.stringify(serverLanded) === JSON.stringify(clientLanded),
         `${JSON.stringify(title)}: client and server agree`,
         `client [${clientLanded}] vs server [${serverLanded}]`);
+  check((ingestLanded !== null) === (serverLanded.length > 0),
+        `${JSON.stringify(title)}: the extension agrees`,
+        `extension ${ingestLanded === null ? 'excluded' : `-> ${ingestLanded}`} vs server [${serverLanded}]`);
+  // Stats.fm matches by prefix, so it cannot be compared id-for-id — what has
+  // to agree is the VERDICT its rule reaches about the title.
+  check(sfm.isDifferentRecording(title.toLowerCase()) === !shouldCount,
+        `${JSON.stringify(title)}: Stats.fm agrees`,
+        `Stats.fm says ${sfm.isDifferentRecording(title.toLowerCase()) ? 'different recording' : 'same recording'}`);
+  check(ingest.isDifferentRecording(title) === !shouldCount,
+        `${JSON.stringify(title)}: the extension rule agrees`);
   check((serverLanded.length > 0) === shouldCount,
         `${JSON.stringify(title)} ${shouldCount ? 'counts' : 'is excluded'}`, why);
 }
+
+// ── The dash form, which only ONE of the four could ever have counted ───────
+// keyName/trackKey keep a ' - Remix' suffix's letters, so the three
+// title-equality matchers always refused it. api/statsfm.js matches by PREFIX,
+// where it matched outright — so it was counting variants the others never
+// saw, and the rule's dash half exists for it. Checked separately because
+// "all four agree" above would be satisfied by all four refusing for
+// different reasons, which would hide the prefix matcher regressing.
+console.log('--- the Spotify dash form');
+for (const [title, shouldBeVariant] of [
+  ['ddu-du ddu-du - remix', true],
+  ['ddu-du ddu-du - live', true],
+  ['ddu-du ddu-du', false],
+  ['power trip - from gtavi: the album', false],  // a release name, not a version
+]) {
+  check(sfm.isDifferentRecording(title) === shouldBeVariant,
+        `Stats.fm: ${JSON.stringify(title)} ${shouldBeVariant ? 'is a different recording' : 'still counts'}`);
+  check(ingest.isDifferentRecording(title) === shouldBeVariant,
+        `extension: ${JSON.stringify(title)} agrees`);
+}
+// And the hyphen inside the song's own name must survive the dash split.
+check(sfm.isDifferentRecording('ddu-du ddu-du') === false,
+      "'DDU-DU DDU-DU' is not split on its own hyphens");
 
 await browser.close();
 server.close();

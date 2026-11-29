@@ -9,6 +9,57 @@ const SFM_H = {
   'Accept-Language': 'en-US,en;q=0.9',
 };
 
+// ── REMIXES AND LIVE VERSIONS DO NOT COUNT ──────────────────────────────────
+//
+// Instruction, 2026-11-29: "from now on, don't count the remixes or live
+// versions unless they are merged by spotify itself".
+//
+// THIS PATH WAS MISSED WHEN THAT LANDED. The note in CLAUDE.md said the rule
+// "had to go into BOTH matchers" — the cron and the badges page — and there
+// were never two of them. A play reaches the board down FIVE paths carrying
+// FOUR title matchers, which test_scrobbler_track_lists.mjs has listed all
+// along; this file and api/ingest-scrobble.js are two of them. So a fan whose
+// plays arrive through Stats.fm or Musicat kept counting DDU-DU DDU-DU
+// (Remix) toward the campaign track while a Last.fm fan did not: one number
+// meaning two different things depending on how the fan listens.
+//
+// AND THIS MATCHER IS THE BROADEST OF THE FOUR, so it was counting the most.
+// countTracks matches on name.startsWith(prefix), which takes the bracketed
+// form AND the Spotify-style dash form — 'ddu-du ddu-du - remix' — that the
+// three title-equality matchers always refused, because keyName/trackKey keep
+// the suffix's letters. Hence the dash half of variantText below, which is
+// load-bearing here and carried by the other three only so that the rule is
+// one text in four places rather than two texts that drift.
+//
+// The prefix match itself must stay: it is what makes a soundtrack
+// attribution match without this list carrying it — 'power trip (from GTAVI:
+// The Album)', 'sun showers (from "the angry birds movie 3")', 'leave with me
+// (featured in always lalisa)' are the same recordings under longer release
+// names, and none of their bracket text holds a marker word.
+const DIFFERENT_RECORDING = /\b(?:remix(?:es|ed)?|live|ver|version|instrumental|acoustic|karaoke|a\s*cappella|demo|reprise|sped\s*up|slowed|music\s*video|performance\s*video|dance\s*practice|mv)\b/i;
+// Spotify's merges override the exclusion: when it folds versions into the
+// original every id returns the identical play_count, so it is one product.
+// Empty because nothing is merged — measured across all nine tracked DDU-DU
+// DDU-DU variants on 2026-11-29, every count distinct. Keep in step with the
+// copies in api/cron-scrobbles.js, api/ingest-scrobble.js and index.html.
+const SPOTIFY_MERGED_VARIANTS = new Set([]);
+// Split on a SPACED dash only, so 'ddu-du ddu-du' survives intact — its
+// hyphens have no spaces around them.
+function variantText(s) {
+  const str = String(s || '');
+  const brackets = (str.match(/\(([^)]*)\)|\[([^\]]*)\]/g) || []).join(' ');
+  const parts = str.split(/\s+[-–—]\s+/);
+  return (brackets + ' ' + (parts.length > 1 ? parts.slice(1).join(' ') : '')).trim();
+}
+// Applied to the LISTENED title only, never to our own t.prefix — a tracked
+// song whose official title one day contains "Version" would otherwise stop
+// matching itself.
+function isDifferentRecording(name) {
+  const v = variantText(name);
+  if (!v || !DIFFERENT_RECORDING.test(v)) return false;
+  return !SPOTIFY_MERGED_VARIANTS.has(String(name || '').trim().toLowerCase());
+}
+
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Content-Type': 'application/json',
@@ -286,7 +337,15 @@ export default async function handler(request) {
           .filter(i => {
             const name = (i.track?.name ?? i.name ?? '').toLowerCase();
             const artists = i.track?.artists ?? i.artists ?? [];
-            return name.startsWith(t.prefix) && artists.some(a => a.name === t.artist);
+            // Remixes and live versions do not count — see isDifferentRecording
+            // above. THIS MATCHER IS THE BROADEST OF THE FOUR and so the one
+            // the rule matters most on: a PREFIX match counts
+            // 'ddu-du ddu-du (remix)' AND 'ddu-du ddu-du - remix', where the
+            // three title-EQUALITY matchers only ever counted the bracketed
+            // form. Checked before the prefix, not after, so a different
+            // recording never reaches the artist compare.
+            return !isDifferentRecording(name)
+              && name.startsWith(t.prefix) && artists.some(a => a.name === t.artist);
           })
           .reduce((sum, i) => sum + (i.streams ?? i.count ?? Math.round((i.playedMs ?? 0) / 180000)), 0);
       }
