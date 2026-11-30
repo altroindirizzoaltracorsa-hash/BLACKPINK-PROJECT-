@@ -2057,23 +2057,39 @@
   .cd-card-ccety { --cc-red: #c0162b; --cc-deep: #4a0710; --cc-foil: #e6dcc8; --cc-warm: #f6e7cf;
                    padding: 0; overflow: hidden; }
   .cd-card-ccety .cc-art { position: relative; line-height: 0; background: var(--cc-deep); }
-  .cd-card-ccety .cc-hero { display: block; width: 100%; height: auto; }
-  /* The lettering is the release's own lockup, so it sits ON the photograph
-     the way the artwork does. A missing file leaves the title in words — see
-     the onerror on the img — rather than an empty band where type should be. */
-  /* CENTRED OVER THE WHOLE PLATE, not anchored to the bottom. Bottom-anchored
-     put the lettering across her dress and the foil tree — the two busiest
-     parts of the photograph — while the top third sat empty. The art is built
-     around a heart-shaped vignette in the middle, and the lockup is drawn to
-     wrap it, so centring is what the two files are composed for. */
-  .cd-card-ccety .cc-art-type { position: absolute; inset: 0; padding: 0.75rem;
-                                display: flex; align-items: center; justify-content: center; }
-  /* No gradient scrim. The plate is already a deep red with its own vignette;
-     laying a dark gradient over the lower half only greyed the lettering it
-     was supposed to be lifting. The element stays as a hook for a future
-     treatment, drawing nothing. */
-  .cd-card-ccety .cc-scrim { position: absolute; inset: 0; pointer-events: none; }
-  .cd-card-ccety .cc-type-img { width: min(86%, 420px); height: auto; display: block; }
+  /* CROPPED TOWARD THE VIGNETTE. The plate is 1920x1129 and most of that is
+     flat red field: shown whole at card width the heart — the only part with
+     anything in it — came out small and the card read as a red rectangle.
+     4/3 trims the empty sides and brings her up to a size worth looking at.
+     object-position sits slightly high because the tree's base and the hem of
+     the gown are the parts that can go.
+
+     `height: auto` IS LOAD-BEARING. The img carries width="1920" height="1129"
+     so the intrinsic size is known before it loads, and that height attribute
+     is a presentational hint that SETS the used height. aspect-ratio only
+     drives the box when a dimension is auto, so without this the ratio
+     computed as 4/3, was reported as 4/3, and the element still laid out
+     1129px tall — the card ran to three thousand pixels. */
+  .cd-card-ccety .cc-hero { display: block; width: 100%; height: auto; aspect-ratio: 5 / 4;
+                            object-fit: cover; object-position: center 45%; }
+  /* THE LETTERING IS NOT ON THE PHOTOGRAPH, and that is the whole point of
+     this block. Overlaid — centred or bottom-anchored, both were tried — the
+     script crossed the tinsel and the red gown, and script and tinsel are the
+     same tone: fine cream strokes over a glittering silver tree, which read
+     as neither. Lifting it onto the card's own dark field costs nothing (the
+     file is transparent) and the type finally has something flat behind it.
+     Their site can overlay the two because it sets them at poster size; at
+     card width the strokes are about a pixel wide. */
+  .cd-card-ccety .cc-type-wrap { display: flex; justify-content: center;
+                                 padding: 0.7rem 1rem 0.1rem; }
+  /* Sized UNDER the photograph, not against the card. At 84% the lettering
+     outweighed the picture it was titling — the script is wide and airy, so
+     it reads at a size that still leaves the plate the dominant thing. */
+  .cd-card-ccety .cc-type-img { width: min(70%, 280px); height: auto; display: block; }
+  /* Only a seam between picture and field, so the crop does not end on a hard
+     line. Not a scrim over the art — there is nothing on the art to lift. */
+  .cd-card-ccety .cc-scrim { position: absolute; inset: auto 0 0 0; height: 22%; pointer-events: none;
+                             background: linear-gradient(180deg, rgba(74,7,16,0) 0%, var(--cc-deep) 100%); }
   .cd-card-ccety .cc-title { font-family: var(--display); font-size: 1.6rem; line-height: 1.15;
                              letter-spacing: 0.02em; color: var(--cc-warm); text-align: center; }
   .cd-card-ccety .cc-body { padding: 0 1rem 1rem; }
@@ -4508,14 +4524,15 @@
                    alt="LISA in a red tulle gown reaching up to a silver foil Christmas tree, lit in a soft heart of light"
                    loading="lazy" onerror="this.remove()">
               <div class="cc-scrim"></div>
-              <div class="cc-art-type">
-                <!-- The release's own hand-lettered lockup. If it is missing the
-                     title is set as type instead, so the card never shows a
-                     nameless picture. -->
-                <img class="cc-type-img" src="/christmas/ccety-type.webp"
-                     alt="Christmas Came Early This Year" loading="lazy"
-                     onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'cc-title',textContent:'Christmas Came Early This Year'}))">
-              </div>
+            </div>
+            <!-- The release's own hand-lettered lockup, BELOW the photograph
+                 rather than over it — see the note on .cc-type-wrap. If it is
+                 missing the title is set as type instead, so the card is never
+                 a nameless picture. -->
+            <div class="cc-type-wrap">
+              <img class="cc-type-img" src="/christmas/ccety-type.webp"
+                   alt="Christmas Came Early This Year" loading="lazy"
+                   onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'cc-title',textContent:'Christmas Came Early This Year'}))">
             </div>
             <div class="cc-body">
             <!-- "Christmas Came Early" is how LLOUD's post and its own hashtag
@@ -28719,12 +28736,18 @@ async function openCcetyCard() {
     // cover crop fills the canvas and loses about 30px off the height. The
     // vignette is centred, so those 30px are field, not subject.
     photo: plate, photoWide: null, fitWhole: false,
-    // The hand-lettered lockup, used as the TITLE rather than as a logo: it is
-    // wide script, which is exactly the shape the titleImg slot is sized for,
-    // and the logoImg slot's fixed ~42px height would render this as a smudge.
-    // titleText is ignored whenever a titleImg exists; it is still set so a
-    // failed load leaves the card named instead of nameless.
-    titleImg: type, logoImg: null, emblemImg: null,
+    // NO titleImg, THOUGH THE LOCKUP IS RIGHT THERE AND LOADED. The titleImg
+    // slot draws inside the bottom block, which on a cover-cropped card sits
+    // ON the photograph — and that is the one thing this release's art cannot
+    // take. The lettering is fine cream script and the picture under it is a
+    // glittering silver tree in a red gown: same tone, same frequency, so the
+    // strokes dissolve into the tinsel. The countdown card had the same
+    // problem and solves it by putting the lockup below the picture on flat
+    // dark, which a fixed canvas layout cannot do.
+    // So the title is SET AS TYPE here, in the block that already has a dark
+    // field behind it. titleText is the opt-in for exactly this case — the
+    // one Sun Showers needed, for a sleeve that carried no lettering.
+    titleImg: null, logoImg: null, emblemImg: null,
     titleText: 'Christmas Came Early This Year',
     // Off the plate: its red field and the warm silver of the lettering.
     base: '#4a0710',
