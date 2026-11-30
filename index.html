@@ -4549,6 +4549,13 @@
             <div class="cd-eyebrow">LISA · New Single<div class="cd-badge-chip" id="ccety-badge" style="display:none;"><img src="/christmas/ccety-badge.webp" alt="" aria-hidden="true">Early Supporter</div></div>
             <div class="cd-sub">Out <b>midnight your time</b> · Thu, Dec 3, 2026<span class="cd-sub-local" data-local-target></span></div>
             <div class="cd-timer cd-timer-plain" data-timer></div>
+            <div class="cd-goal" id="ccety-goal" style="display:none;">
+              <div class="cd-goal-top">
+                <span class="cd-goal-label">🎯 Blinks pre-saved</span>
+                <span class="cd-goal-nums" id="ccety-goal-nums"></span>
+              </div>
+              <div class="cd-goal-bar"><div class="cd-goal-fill" id="ccety-goal-fill" style="width:0%"></div></div>
+            </div>
             <div class="cd-links">
               <!-- Label set by script, like POWER TRIP's and Sun Showers'. The
                    card lands at a different hour for every reader, so there is
@@ -8284,6 +8291,7 @@ window.addEventListener('DOMContentLoaded', () => {
   loadJisooSaveCount();
   loadNewTrickSaveCount();
   loadAddictedSaveCount();
+  loadCcetySaveCount();
   loadSthSaveCount();
   loadSsSaveCount();
   // Power Trip has no save-count to load, so its playlist note is rendered
@@ -21139,17 +21147,56 @@ function saveCCETY() {
     try { sb?.auth.updateUser({ data: { ccety_early_supporter: true } }); } catch {}
     refreshSupporterChips();
   }
-  // NO countPresaveOnce HERE, deliberately. Its endpoint has to exist in
-  // api/proxy-image.js and its count has to have somewhere to go — the other
-  // campaigns pair it with an "X / 50 pre-saved" goal bar. This card has no
-  // such bar, so calling it would fire a request at an endpoint that does not
-  // answer and hand the result to a renderer that does not exist. Add both
-  // together, or neither; CCETY_COUNTED_LS is reserved above for when they are.
+  // Both halves exist now — the ccety_save key in api/proxy-image.js and the
+  // bar this renders into — which is the condition the note here used to set
+  // before this was allowed to fire.
+  countPresaveOnce(CCETY_COUNTED_LS, 'ccety_save', renderCcetySaveCount);
 }
 
 function renderCcetyBadge() {
   const el = document.getElementById('ccety-badge');
   if (el) el.style.display = (_buSignedIn && localStorage.getItem(CCETY_SAVE_LS)) ? 'inline-flex' : 'none';
+}
+
+const CCETY_SAVE_GOAL = 50;
+
+// "X / 50 pre-saved", shown to everyone from zero until the single is out, so
+// the momentum is visible rather than only the fan's own click.
+//
+// Hidden at ccetyOutAt(), the reader's OWN midnight — the same instant the
+// clock counts to and the same one saveCCETY() gates the badge on. A UTC
+// constant here would leave a pre-save bar up for hours after the song was
+// out in Asia, inviting people to pre-save something already playing.
+function renderCcetySaveCount(count) {
+  const wrap = document.getElementById('ccety-goal');
+  const numsEl = document.getElementById('ccety-goal-nums');
+  const fillEl = document.getElementById('ccety-goal-fill');
+  if (!wrap || !numsEl || !fillEl) return;
+  if (Date.now() >= ccetyOutAt()) { wrap.style.display = 'none'; return; }
+  count = Math.max(0, Number(count) || 0);
+  wrap.style.display = 'flex';
+  // Rolls to the next 50 each time one is passed, like the others, so the bar
+  // never sits pinned at 100% for the rest of the campaign.
+  const milestonesPassed = Math.floor(count / CCETY_SAVE_GOAL);
+  const currentMilestone = milestonesPassed * CCETY_SAVE_GOAL;
+  const nextMilestone = currentMilestone + CCETY_SAVE_GOAL;
+  const pct = milestonesPassed > 0
+    ? ((count - currentMilestone) / CCETY_SAVE_GOAL) * 100
+    : (count / CCETY_SAVE_GOAL) * 100;
+  fillEl.style.width = Math.min(100, pct) + '%';
+  numsEl.innerHTML = milestonesPassed > 0
+    ? `🎉 ${currentMilestone.toLocaleString()} reached — ${count.toLocaleString()}<span> / ${nextMilestone.toLocaleString()} pre-saved</span>`
+    : `${count.toLocaleString()}<span> / ${CCETY_SAVE_GOAL.toLocaleString()} pre-saved</span>`;
+}
+
+async function loadCcetySaveCount() {
+  renderCcetyBadge();
+  renderCcetyCta();
+  try {
+    const r = await fetch('/api/proxy-image?ccety_save=count');
+    const d = await r.json();
+    renderCcetySaveCount(d.count || 0);
+  } catch {}
 }
 
 // The button says what it does. Before the reader's midnight it is a pre-save;

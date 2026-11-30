@@ -772,7 +772,8 @@ export default async function handler(req, res) {
       req.query.sth_save === 'count'    || req.query.sth_save === 'increment' ||
       req.query.sunshowers_save === 'count' || req.query.sunshowers_save === 'increment' ||
       req.query.newtrick_save === 'count' || req.query.newtrick_save === 'increment' ||
-      req.query.powertrip_save === 'count' || req.query.powertrip_save === 'increment') {
+      req.query.powertrip_save === 'count' || req.query.powertrip_save === 'increment' ||
+      req.query.ccety_save === 'count' || req.query.ccety_save === 'increment') {
     if (!storeUrl()) return res.status(200).json({ count: 0 });
     const campaign = req.query.jisoo_save != null ? 'jisoo'
                    : req.query.addicted_save != null ? 'addicted'
@@ -782,8 +783,9 @@ export default async function handler(req, res) {
                    : req.query.fa_save   != null ? 'fa'
                    : req.query.newtrick_save != null ? 'newtrick'
                    : req.query.powertrip_save != null ? 'powertrip'
+                   : req.query.ccety_save != null ? 'ccety'
                    : 'ltal';
-    const action = req.query.jisoo_save ?? req.query.addicted_save ?? req.query.sth_save ?? req.query.sunshowers_save ?? req.query.lisa_save ?? req.query.fa_save ?? req.query.newtrick_save ?? req.query.powertrip_save ?? req.query.jennie_save;
+    const action = req.query.jisoo_save ?? req.query.addicted_save ?? req.query.sth_save ?? req.query.sunshowers_save ?? req.query.lisa_save ?? req.query.fa_save ?? req.query.newtrick_save ?? req.query.powertrip_save ?? req.query.ccety_save ?? req.query.jennie_save;
     const KEY = campaign === 'jisoo' ? 'bu_jisoo_click_saves'
               : campaign === 'addicted' ? 'bu_jisoo_addicted_saves'
               : campaign === 'sth' ? 'bu_jennie_sth_saves'
@@ -798,6 +800,10 @@ export default async function handler(req, res) {
               // two JENNIE releases sharing a counter would open the new one at
               // the old one's total.
               : campaign === 'powertrip' ? 'bu_jennie_powertrip_saves'
+              // LISA's second counter, and its own key for the same reason as
+              // every one above: PRESS PLAY's total must not become the
+              // opening figure for Christmas Came Early.
+              : campaign === 'ccety' ? 'bu_lisa_ccety_saves'
               : 'bu_jennie_ltal_saves';
     try {
       if (action === 'increment') {
