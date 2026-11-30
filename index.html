@@ -28691,7 +28691,41 @@ async function openPowerTripCard() {
 
 // LISA — Christmas Came Early This Year. Lands with the artwork, which is the
 // condition its exemption in test_countdown_slugs.mjs named.
-let _ccetyPlateImg = null, _ccetyTypeImg = null;
+let _ccetyPlateImg = null, _ccetyTypeImg = null, _ccetyHaloImg = null;
+
+// THE LOCKUP WITH A DARK HALO BURNED INTO IT, so the real lettering can sit on
+// the photograph instead of being replaced by typeset text.
+//
+// The plain lockup over this plate is unreadable, and the reason is tonal: it
+// is fine cream script and the picture under it is a glittering silver tree,
+// same tone and roughly the same stroke width, so the letters dissolve into
+// the tinsel. The countdown card solves that by putting the lockup below the
+// picture on flat dark; a fixed canvas layout cannot, because titleImg draws
+// inside the bottom block and that block is over the art.
+//
+// A PANEL BEHIND IT WOULD READ AS A BOX on a card whose whole look is one
+// photograph, so this is a halo: the same image drawn several times through a
+// dark shadow, building a soft bed that follows the strokes. Four passes
+// because one is invisible under script this thin — each pass deepens the
+// same shadow rather than widening it.
+//
+// Returned as an <img>, NOT the canvas: drawPresaveCard sizes the slot from
+// titleImg.naturalWidth, which a canvas does not have, so a canvas is
+// silently skipped (titleH stays 0 and nothing is drawn).
+async function _ccetyHaloedLockup(img) {
+  if (_ccetyHaloImg) return _ccetyHaloImg;
+  if (!img || !img.naturalWidth) return null;
+  const w = img.naturalWidth, h = img.naturalHeight;
+  const pad = Math.round(w * 0.05);           // room for the halo to fall into
+  const c = document.createElement('canvas');
+  c.width = w + pad * 2; c.height = h + pad * 2;
+  const x = c.getContext('2d');
+  x.shadowColor = 'rgba(16,2,6,0.92)';
+  x.shadowBlur  = Math.round(w * 0.030);
+  for (let i = 0; i < 4; i++) x.drawImage(img, pad, pad, w, h);
+  try { _ccetyHaloImg = await loadImg(c.toDataURL('image/png')); } catch { _ccetyHaloImg = null; }
+  return _ccetyHaloImg;
+}
 async function openCcetyCard() {
   const overlay = document.getElementById('card-overlay');
   const label   = document.getElementById('card-box-label');
@@ -28719,6 +28753,7 @@ async function openCcetyCard() {
   const type = _ccetyTypeImg
     ? _ccetyTypeImg
     : await loadImg('/christmas/ccety-type.webp').then(i => (_ccetyTypeImg = i)).catch(() => null);
+  const halo = await _ccetyHaloedLockup(type);
   await document.fonts.ready;
 
   // The reader's own midnight, the same instant the card counts to and the
@@ -28736,19 +28771,19 @@ async function openCcetyCard() {
     // cover crop fills the canvas and loses about 30px off the height. The
     // vignette is centred, so those 30px are field, not subject.
     photo: plate, photoWide: null, fitWhole: false,
-    // NO titleImg, THOUGH THE LOCKUP IS RIGHT THERE AND LOADED. The titleImg
-    // slot draws inside the bottom block, which on a cover-cropped card sits
-    // ON the photograph — and that is the one thing this release's art cannot
-    // take. The lettering is fine cream script and the picture under it is a
-    // glittering silver tree in a red gown: same tone, same frequency, so the
-    // strokes dissolve into the tinsel. The countdown card had the same
-    // problem and solves it by putting the lockup below the picture on flat
-    // dark, which a fixed canvas layout cannot do.
-    // So the title is SET AS TYPE here, in the block that already has a dark
-    // field behind it. titleText is the opt-in for exactly this case — the
-    // one Sun Showers needed, for a sleeve that carried no lettering.
-    titleImg: null, logoImg: null, emblemImg: null,
+    // THE REAL LETTERING, carrying its own halo — see _ccetyHaloedLockup. The
+    // plain lockup here was unreadable against the tinsel, and typeset text
+    // read cleanly but threw away the thing that makes this release look like
+    // itself. The halo keeps the hand lettering and gives it a bed.
+    // titleText stays as the fallback: titleText is used only when there is no
+    // titleImg, so if the halo fails to build the card is still named.
+    titleImg: halo, logoImg: null, emblemImg: null,
     titleText: 'Christmas Came Early This Year',
+    // 0.42 rather than the 0.62 default. At full width the lockup spanned the
+    // card and "Early" landed across her face — legible, thanks to the halo,
+    // and still the wrong picture to publish. Narrower, it sits on the flat
+    // red field to her left, which is where this plate has room.
+    titleFrac: 0.42,
     // Off the plate: its red field and the warm silver of the lettering.
     base: '#4a0710',
     accent: '#e6dcc8',
