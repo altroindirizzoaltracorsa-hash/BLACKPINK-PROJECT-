@@ -23277,6 +23277,7 @@ const PRESAVE_CARD_LINKS = {
   sth:         'https://www.blinksunited.com/countdowns/steps',
   leavewithme: 'https://www.blinksunited.com/countdowns/leavewithme',
   powertrip:   'https://www.blinksunited.com/countdowns/powertrip',
+  ccety:       'https://www.blinksunited.com/countdowns/christmascameearly',
 };
 let _msShareBlob   = null; // pre-generated blob for shareMilestoneCard
 let _goalCardPhoto = null; // pre-loaded BLACKPINK photo for goal hit card
@@ -24227,6 +24228,15 @@ async function shareCard() {
         ? `\n🚗 ${d.act} — "${d.release}", her song on Grand Theft Auto VI: The Album\n📅 ${d.verb} ${d.dateShort} — at midnight wherever you are\n👉 ${d.verbCta} on Blinks United — share it!\n`
         : d.campaign === 'leavewithme'
         ? `\n🕊️ ${d.act} — "${d.release}" ${d.verb} ${d.dateShort}\n🎬 Her song for the documentary ALWAYS LALISA\n🎧 Out on every platform: https://LISA.lnk.to/leavewithme\n👉 Count it down on Blinks United — share it!\n`
+        : d.campaign === 'ccety'
+        // "at midnight wherever you are" rather than a bare date, for the
+        // reason the Leave With Me line above gives: no hour was announced,
+        // and a caption reading only "Dec 3" lets someone quote a precision
+        // nobody has published. Same wording as POWER TRIP, which lands the
+        // same way.
+        ? (d.earned
+            ? `\n🎄 I'm an Early Supporter of ${d.act} — "${d.release}"\n📅 ${d.verb} ${d.dateShort} — at midnight wherever you are\n👉 Pre-save it too on Blinks United — don't forget to share!\n`
+            : `\n🎄 ${d.act} — "${d.release}" (new single)\n📅 ${d.verb} ${d.dateShort} — at midnight wherever you are\n👉 ${d.verbCta} on Blinks United — every one counts. Share it!\n`)
         : d.campaign === 'sunshowers'
         ? (d.earned
             ? `\n🏆 I'm an Early Supporter of ${d.act} — "${d.release}"\n🐤 From The Angry Birds Movie 3 · out ${d.dateShort}\n👉 Pre-save it too on Blinks United — don't forget to share!\n`
@@ -28791,6 +28801,16 @@ async function openCcetyCard() {
     // titleImg, so if the halo fails to build the card is still named.
     titleImg: halo, logoImg: null, emblemImg: null,
     titleText: 'Christmas Came Early This Year',
+    // THE CAPTION READS THESE, NOT THE CANVAS. `act` and `release` are what
+    // the shared post is written from, and `campaign` is what picks the deep
+    // link out of PRESAVE_CARD_LINKS. Leaving them out does not fail: the
+    // caption came out '🕊️ undefined — "undefined" drops Dec 3, 2026' over a
+    // link to JENNIE's Fallen Angel countdown, because the link lookup falls
+    // back to `fa` for an unknown campaign. Reported from a real share.
+    campaign: 'ccety',
+    act: 'LISA',
+    release: 'Christmas Came Early This Year',
+    earned: !!localStorage.getItem(CCETY_SAVE_LS),
     // 0.42 rather than the 0.62 default. At full width the lockup spanned the
     // card and "Early" landed across her face — legible, thanks to the halo,
     // and still the wrong picture to publish. Narrower, it sits on the flat
