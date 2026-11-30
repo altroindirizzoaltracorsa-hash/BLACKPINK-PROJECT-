@@ -100,16 +100,6 @@ const SHARELESS_OK = {
   // Not a release: it is the awards-voting card, and it links out to the
   // ballot rather than to anything a fan would post an image of.
   vmas: 'a voting card, not a release — it links to the ballot',
-  // TEMPORARY, and the only reason it is here rather than built: every share
-  // card on this page draws the release's own artwork onto a canvas, and
-  // LLOUD's art for this single is not in the repo yet. A share card without
-  // it would post a blank frame with a title on it, which is worse than no
-  // button — a fan would share it once and not again.
-  // REMOVE THIS LINE when /christmas/ccety-key-art.webp lands, and add
-  // openCcetyCard() with the others. The staleExempt check below means this
-  // cannot be left behind once the card goes: if the slug is ever removed,
-  // this entry fails the run.
-  christmascameearly: 'artwork not in the repo yet — share card lands with it',
 };
 {
   // THE CARD'S OWN ELEMENT, found by matching its closing tag.

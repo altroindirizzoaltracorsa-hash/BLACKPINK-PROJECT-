@@ -4538,6 +4538,7 @@
                    is how a pre-save badge gets handed to someone who tapped
                    Listen. -->
               <a class="cd-btn" id="ccety-cta" href="https://lisa.lnk.to/christmascameearly" target="_blank" rel="noopener" onclick="saveCCETY()">Pre-save ↗</a>
+              <button class="cd-btn" onclick="openCcetyCard()">📸 Share</button>
             </div>
             </div>
           </div>
@@ -28667,6 +28668,88 @@ async function openPowerTripCard() {
     verbCta: 'Count it down',
   };
   label.textContent = 'POWER TRIP · COUNTDOWN';
+  drawPresaveCard(canvas, _presaveCardData);
+  _markCardReady(canvas);
+}
+
+// LISA — Christmas Came Early This Year. Lands with the artwork, which is the
+// condition its exemption in test_countdown_slugs.mjs named.
+let _ccetyPlateImg = null, _ccetyTypeImg = null;
+async function openCcetyCard() {
+  const overlay = document.getElementById('card-overlay');
+  const label   = document.getElementById('card-box-label');
+  overlay.style.display = 'flex';
+  label.textContent = 'GENERATING…';
+  document.getElementById('lb-card-range-toggle').style.display = 'none';
+  // One plate, so no picker — and the null stops the format toggle rebuilding
+  // this card around whatever the previous one had picked.
+  document.getElementById('release-pic-picker').style.display = 'none';
+  _presaveCardArtUrl = null;
+  _cardType = 'presave';
+  _cardTrackId = null;
+  _cardFormat = 'landscape';
+  document.getElementById('fmt-landscape')?.classList.add('active');
+  document.getElementById('fmt-square')?.classList.remove('active');
+  const canvas = document.getElementById('card-canvas');
+  canvas.width = 1200; canvas.height = 675;
+
+  // Loaded up front: the draw is synchronous, so anything fetched at draw time
+  // arrives after the frame it was wanted for and the first card comes out
+  // missing it while the second is right.
+  const plate = _ccetyPlateImg
+    ? _ccetyPlateImg
+    : await loadImg('/christmas/ccety-key-art.webp').then(i => (_ccetyPlateImg = i)).catch(() => null);
+  const type = _ccetyTypeImg
+    ? _ccetyTypeImg
+    : await loadImg('/christmas/ccety-type.webp').then(i => (_ccetyTypeImg = i)).catch(() => null);
+  await document.fonts.ready;
+
+  // The reader's own midnight, the same instant the card counts to and the
+  // same one saveCCETY() gates the badge on. Three copies of this moment
+  // would be three chances to disagree, so they all come from ccetyOutAt().
+  const out = Date.now() >= ccetyOutAt();
+
+  _presaveCardData = {
+    // A COVER CROP, NOT fitWhole, and the plate's shape is why. fitWhole is
+    // for a picture squarer than the canvas — it sets the art ABOVE the type
+    // block at 0.85 scale so nothing is lost, which is right for the Sun
+    // Showers square and the POWER TRIP portrait. This plate is 1920x1129
+    // (1.70:1) against a 1200x675 card (1.78:1), so fitWhole shrank it into a
+    // small framed box with two thirds of the card left as flat red, while a
+    // cover crop fills the canvas and loses about 30px off the height. The
+    // vignette is centred, so those 30px are field, not subject.
+    photo: plate, photoWide: null, fitWhole: false,
+    // The hand-lettered lockup, used as the TITLE rather than as a logo: it is
+    // wide script, which is exactly the shape the titleImg slot is sized for,
+    // and the logoImg slot's fixed ~42px height would render this as a smudge.
+    // titleText is ignored whenever a titleImg exists; it is still set so a
+    // failed load leaves the card named instead of nameless.
+    titleImg: type, logoImg: null, emblemImg: null,
+    titleText: 'Christmas Came Early This Year',
+    // Off the plate: its red field and the warm silver of the lettering.
+    base: '#4a0710',
+    accent: '#e6dcc8',
+    // AN ISO STRING, NOT THE EPOCH NUMBER ccetyOutAt() RETURNS. drawPresaveCard
+    // does Date.parse(d.releaseAt), and Date.parse of a number is NaN, which
+    // falls through to the no-date branch — the card came out headlined
+    // "DATE TBA · RELEASE DATE NOT ANNOUNCED" while the line underneath it
+    // read "Out midnight your time · Thu, Dec 3, 2026". The PRESS PLAY card,
+    // the other one built on a local midnight, already converts for exactly
+    // this reason.
+    releaseAt: new Date(ccetyOutAt()).toISOString(),
+    // NO HOUR, because there is no one hour. LLOUD announced a date and
+    // nothing else, so it lands at midnight in each country — "your time" is
+    // the only honest way to put that on a picture that will be read in every
+    // timezone there is. Same wording as the POWER TRIP card, for the same
+    // reason.
+    dateLine: out ? 'Out now · Dec 3, 2026'
+                  : 'Out midnight your time · Thu, Dec 3, 2026',
+    dateShort: 'Dec 3, 2026',
+    cta: 'lisa.lnk.to/christmascameearly',
+    verb: out ? 'is out' : 'drops',
+    verbCta: 'Count it down',
+  };
+  label.textContent = 'CHRISTMAS CAME EARLY · COUNTDOWN';
   drawPresaveCard(canvas, _presaveCardData);
   _markCardReady(canvas);
 }
