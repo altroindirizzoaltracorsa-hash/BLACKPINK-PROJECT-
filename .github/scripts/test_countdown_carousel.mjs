@@ -122,10 +122,13 @@ console.log('--- the countdown cards, on the home page');
   // it, second behind Leave With Me (18 Nov). Leaving it below two releases
   // that are already out would have been the dated-card rule applied to a card
   // that no longer matched the reason for the exception.
-  // Power Trip leads from 19 Nov: it is the only release still ahead, and
-  // Leave With Me came out on the 18th. Soonest-first among the dated cards,
-  // which is the same rule that put Leave With Me here before it.
-  const ORDER = ['powertrip','leavewithme','sunshowers','addicted','steps','lalisaofficial.com','newtrick','hellosawadika.com'];
+  // Christmas Came Early leads from 30 Nov: it is now the only release still
+  // ahead, and Power Trip came out on the 20th. Soonest-first among the dated
+  // cards — the same rule that put Power Trip here before it, and Leave With
+  // Me before that. THIS LIST MOVES ON EVERY RELEASE, by design: the carousel
+  // picks the leader itself, so a failure here means the expectation went
+  // stale, not that the page is wrong. Check which it is before editing.
+  const ORDER = ['christmascameearly','powertrip','leavewithme','sunshowers','addicted','steps','lalisaofficial.com','newtrick','hellosawadika.com'];
   // Read the AUTHORED order, not the DOM order: with looping on, the track
   // rotates cards between its ends, so the DOM order is the running order
   // turned by however many times it has wrapped.

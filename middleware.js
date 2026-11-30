@@ -45,6 +45,19 @@ const COUNTDOWNS = {
     // cropped to 1200x630, not the album sleeve: the sleeve is the game's.
     image: '/og-countdown-powertrip.jpg',
   },
+  christmascameearly: {
+    title: 'LISA — Christmas Came Early This Year, Dec 3, 2026 | Countdown · BLINKS UNITED',
+    // NO HOUR IN THIS LINE, unlike its neighbours, because none was announced:
+    // LLOUD said "Out Dec 3rd" and nothing more, lalisaofficial.com carries no
+    // countdown, and the lnk.to presave reports only a "source":"fallback"
+    // timestamp from before the announcement. The card counts to the reader's
+    // own midnight for the same reason. Add the hour here when one exists.
+    description: "LISA's 'Christmas Came Early This Year' — out Dec 3, 2026, midnight your time. Pre-save at lisa.lnk.to/christmascameearly.",
+    // No `image` yet: the key art is LLOUD's and is not in this repo, so a
+    // path here would point at a 404 and the preview would come up bare —
+    // worse than falling back to the site card. Add /og-countdown-ccety.jpg
+    // with the others once the art is in.
+  },
   sunshowers: {
     title: 'JISOO — Sun Showers, Nov 20, 2026 | Countdown · BLINKS UNITED',
     description: "JISOO performs and co-wrote \u201cSun Showers\u201d, an original song for The Angry Birds Movie 3, out Nov 20, 2026 (2PM KST / 12AM EST).",
@@ -138,6 +151,7 @@ export const config = {
     '/countdowns/lalisaofficial.com', '/countdowns/steps', '/countdowns/vmas',
     '/countdowns/addicted', '/countdowns/newtrick', '/countdowns/sunshowers',
     '/countdowns/leavewithme', '/countdowns/powertrip',
+    '/countdowns/christmascameearly',
     // The member-name aliases. The page resolves each to that member's live
     // release and rewrites the address bar to the card's own slug, so these
     // are an entry point rather than a second address for a release — which

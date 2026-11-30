@@ -2048,6 +2048,35 @@
      clock, button, the note explaining the album link — is type that has to
      stay readable at any length, and laying it over a fixed-height image is
      how a card overflows the moment the copy grows. */
+  /* LISA — Christmas Came Early This Year (2026-12-03).
+     Red tinsel and warm silver, taken off the key art rather than picked: a
+     red tulle gown against a foil tree, lit in a soft heart. Same banner
+     structure as POWER TRIP below — the picture is a BANNER, not the card's
+     background, so the clock and the button sit on type that stays readable
+     however long the copy grows. */
+  .cd-card-ccety { --cc-red: #c0162b; --cc-deep: #4a0710; --cc-foil: #e6dcc8; --cc-warm: #f6e7cf;
+                   padding: 0; overflow: hidden; }
+  .cd-card-ccety .cc-art { position: relative; line-height: 0; background: var(--cc-deep); }
+  .cd-card-ccety .cc-hero { display: block; width: 100%; height: auto; }
+  /* The lettering is the release's own lockup, so it sits ON the photograph
+     the way the artwork does. A missing file leaves the title in words — see
+     the onerror on the img — rather than an empty band where type should be. */
+  .cd-card-ccety .cc-art-type { position: absolute; inset: auto 0 0 0; padding: 1rem 1rem 1.1rem;
+                                display: flex; flex-direction: column; align-items: center; gap: 0.35rem; }
+  .cd-card-ccety .cc-scrim { position: absolute; inset: 0; pointer-events: none;
+                             background: linear-gradient(180deg, rgba(74,7,16,0) 45%, rgba(74,7,16,0.72) 100%); }
+  .cd-card-ccety .cc-type-img { width: min(78%, 320px); height: auto; display: block; }
+  .cd-card-ccety .cc-title { font-family: var(--display); font-size: 1.6rem; line-height: 1.15;
+                             letter-spacing: 0.02em; color: var(--cc-warm); text-align: center; }
+  .cd-card-ccety .cc-body { padding: 0 1rem 1rem; }
+  .cd-card-ccety .cd-eyebrow { color: var(--cc-foil); }
+  .cd-card-ccety .cd-sub { color: var(--cc-warm); opacity: 0.9; }
+  .cd-card-ccety .cd-timer, .cd-card-ccety .cd-links { justify-content: center; }
+  .cd-card-ccety .cd-out { color: var(--cc-foil); }
+  .cd-card-ccety .cd-badge-chip { color: var(--cc-warm); border-color: rgba(230,220,200,0.55);
+                                  background: rgba(74,7,16,0.45); }
+  .cd-card-ccety .cd-badge-chip img { height: 1rem; width: auto; display: block; }
+
   .cd-card-powertrip { padding: 0; overflow: hidden; }
   .cd-card-powertrip .pt-art { position: relative; line-height: 0; }
   .cd-card-powertrip .pt-hero { display: block; width: 100%; height: auto; }
@@ -4441,6 +4470,70 @@
                Stone are reported to have confirmed through sources, and the
                album's own Spotify listing is what this card actually rests on.
                The card therefore says where the song is and when, and stops. -->
+          <!-- LISA — Christmas Came Early This Year.
+               ANNOUNCED AS A DATE AND NOTHING ELSE. LLOUD's post says "Out Dec
+               3rd" with no hour and no zone, lalisaofficial.com carries no
+               countdown at all (checked: no ISO timestamp, no epoch, no
+               data-* date anywhere in the page or its scripts), and the
+               lnk.to presave reports only a `"source":"fallback"` date two
+               days in the PAST — its own creation time, not the release.
+               So there is no instant to count to, and inventing one is the
+               bug this repo keeps re-learning: ADDICTED's comment below
+               records an assumed 1PM KST that would have shown five hours
+               remaining while the song was already out.
+               data-target-local names the DATE and lets cardTargetAt() resolve
+               the reader's own midnight — the same rule PRESS PLAY needed, on
+               this same site, for this same artist. data-target is the
+               fallback only: midnight US Eastern, which is the hour LISA's
+               PRESS PLAY used, and EST in December rather than October's EDT.
+               If a real instant is ever published, data-target-local GOES and
+               data-target carries it; see the Sun Showers note for why both
+               cannot stay once an hour is known. -->
+          <div class="cd-card cd-card-ccety" data-slug="christmascameearly" data-member="lisa"
+               data-target-local="2026-12-03" data-target="2026-12-03T05:00:00Z"
+               data-live="OUT NOW 🎄" data-plain="1" data-prerelease-name="christmas came early">
+            <div class="cc-art">
+              <!-- LLOUD's key art. onerror leaves the card on its own
+                   background rather than a broken frame, exactly as the
+                   POWER TRIP hero and the ADDICTED lockup do. -->
+              <img class="cc-hero" src="/christmas/ccety-key-art.webp" width="1920" height="1129"
+                   alt="LISA in a red tulle gown reaching up to a silver foil Christmas tree, lit in a soft heart of light"
+                   loading="lazy" onerror="this.remove()">
+              <div class="cc-scrim"></div>
+              <div class="cc-art-type">
+                <!-- The release's own hand-lettered lockup. If it is missing the
+                     title is set as type instead, so the card never shows a
+                     nameless picture. -->
+                <img class="cc-type-img" src="/christmas/ccety-type.webp"
+                     alt="Christmas Came Early This Year" loading="lazy"
+                     onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'cc-title',textContent:'Christmas Came Early This Year'}))">
+              </div>
+            </div>
+            <div class="cc-body">
+            <!-- "Christmas Came Early" is how LLOUD's post and its own hashtag
+                 name it; "This Year" comes from the artwork lettering and the
+                 lnk.to landing title, which both carry it. The site's meta tags
+                 read "Christmas COME Early This Year" — that is their typo, and
+                 it is not repeated here. The definitive string is whatever
+                 Spotify ships on the 3rd, so re-run audit-track-spellings.yml
+                 after release before trusting any of this for counting. -->
+            <div class="cd-eyebrow">LISA · New Single<div class="cd-badge-chip" id="ccety-badge" style="display:none;">🎄 Early Supporter</div></div>
+            <div class="cd-sub">Out <b>midnight your time</b> · Thu, Dec 3, 2026<span class="cd-sub-local" data-local-target></span></div>
+            <div class="cd-timer cd-timer-plain" data-timer></div>
+            <div class="cd-links">
+              <!-- Label set by script, like POWER TRIP's and Sun Showers'. The
+                   card lands at a different hour for every reader, so there is
+                   no release morning on which somebody could remember to edit
+                   "Pre-save" to "Listen". The badge guard lives inside
+                   saveCCETY(), which refuses a grant once the reader's own
+                   midnight has passed — renaming a button without that guard
+                   is how a pre-save badge gets handed to someone who tapped
+                   Listen. -->
+              <a class="cd-btn" id="ccety-cta" href="https://lisa.lnk.to/christmascameearly" target="_blank" rel="noopener" onclick="saveCCETY()">Pre-save ↗</a>
+            </div>
+            </div>
+          </div>
+
           <div class="cd-card cd-card-powertrip" data-slug="powertrip" data-member="jennie"
                data-target-local="2026-11-20" data-target="2026-11-20T00:00:00Z"
                data-live="OUT NOW ✨" data-plain="1" data-prerelease-name="power trip">
@@ -16756,6 +16849,17 @@ const SPECIAL_BADGES = [
     desc: 'Pre-saved before release',
     check: () => addictedEarlySupporterEarned(),
   },
+  {
+    // An emoji rather than an <img>, unlike its neighbours: the release's own
+    // art is LLOUD's and is not in this repo yet. Swap in the lockup here once
+    // it is, the way the others carry theirs.
+    id: 'lisa-ccety-presave',
+    icon: '🎄',
+    label: 'EARLY SUPPORTER',
+    song: 'Christmas Came Early This Year — LISA',
+    desc: 'Pre-saved before release',
+    check: () => ccetyEarlySupporterEarned(),
+  },
 ];
 
 async function renderSpecialBadges() {
@@ -20224,7 +20328,7 @@ async function refreshSupporterChips() {
   let user = null;
   try { user = (await sb?.auth.getUser())?.data?.user || null; } catch {}
   _buSignedIn = !!user;
-  if (user) { try { await Promise.all([faEarlySupporterEarned(), lisaEarlySupporterEarned(), jisooEarlySupporterEarned(), newtrickEarlySupporterEarned(), addictedEarlySupporterEarned(), sthEarlySupporterEarned(), ssEarlySupporterEarned()]); } catch {} }
+  if (user) { try { await Promise.all([faEarlySupporterEarned(), lisaEarlySupporterEarned(), jisooEarlySupporterEarned(), newtrickEarlySupporterEarned(), addictedEarlySupporterEarned(), sthEarlySupporterEarned(), ssEarlySupporterEarned(), ccetyEarlySupporterEarned()]); } catch {} }
   renderFaBadge();
   renderSthBadge();
   renderLisaBadge();
@@ -20233,6 +20337,8 @@ async function refreshSupporterChips() {
   renderAddictedBadge();
   renderSsBadge();
   renderPtBadge();
+  renderCcetyBadge();
+  renderCcetyCta();
 }
 
 function renderFaSaveCount(count) {
@@ -20941,6 +21047,81 @@ const ADDICTED_SAVE_GOAL  = 50;
 // instant off the official timetable. If one ever moves, move both —
 // test_countdown_slugs.mjs checks they agree.
 const ADDICTED_RELEASE_AT = '2026-10-29T23:00:00Z'; // Oct 30, 2026 · 8AM KST / Oct 29 7PM EDT
+
+// ── LISA — Christmas Came Early This Year (2026-12-03) ─────────────────────
+//
+// THE DAY, NOT AN INSTANT, and the badge has to be gated the same way the card
+// counts or the two disagree for most of the planet. LLOUD announced "Out Dec
+// 3rd" with no hour and no zone; lalisaofficial.com carries no countdown and
+// the lnk.to presave only reports a `"source":"fallback"` timestamp from
+// before the announcement. So the card uses data-target-local and the reader's
+// own midnight, and this guard is built from the SAME parts by the same rule —
+// mirroring pressPlayOutAt(), which exists for exactly this case.
+//
+// Not a UTC constant. A fixed instant would keep the badge earnable for hours
+// after the song was out in Asia, or shut it early in the Americas, which is
+// the ADDICTED mistake (an assumed 1PM KST that would have shown five hours
+// left while the single was already playing) wearing a different hat.
+const CCETY_DAY        = [2026, 12, 3];
+const CCETY_SAVE_LS    = 'bu_lisa_ccety_saved';
+const CCETY_COUNTED_LS = 'bu_lisa_ccety_counted';
+function ccetyOutAt() {
+  const [y, m, d] = CCETY_DAY;
+  // Constructed from parts — local by definition. Parsing '2026-12-03' would
+  // give UTC midnight, which is the whole bug this avoids.
+  return new Date(y, m - 1, d, 0, 0, 0, 0).getTime();
+}
+
+async function ccetyEarlySupporterEarned() {
+  const localFlag = !!localStorage.getItem(CCETY_SAVE_LS);
+  let metaFlag = false;
+  try {
+    const user = (await sb?.auth.getUser())?.data?.user || null;
+    if (user) {
+      metaFlag = !!user.user_metadata?.ccety_early_supporter;
+      if (localFlag && !metaFlag) {
+        await sb.auth.updateUser({ data: { ccety_early_supporter: true } });
+        metaFlag = true;
+      } else if (metaFlag && !localFlag) {
+        localStorage.setItem(CCETY_SAVE_LS, '1');
+      }
+    }
+  } catch {}
+  return localFlag || metaFlag;
+}
+
+// THE BADGE IS A CLAIM ABOUT TIMING, SO IT STOPS BEING EARNABLE AT RELEASE —
+// the reader's own release, per ccetyOutAt(). Anyone who already earned it
+// keeps it; this refuses only NEW grants. The link opens either way.
+function saveCCETY() {
+  if (Date.now() >= ccetyOutAt()) return;
+  if (!localStorage.getItem(CCETY_SAVE_LS)) {
+    localStorage.setItem(CCETY_SAVE_LS, '1');
+    _showShareToast(_buSignedIn ? '🏆 Badge unlocked: Christmas Came Early — Early Supporter!' : '✅ Pre-saved! Sign in on My Badges to claim your Early Supporter badge.');
+    try { sb?.auth.updateUser({ data: { ccety_early_supporter: true } }); } catch {}
+    refreshSupporterChips();
+  }
+  // NO countPresaveOnce HERE, deliberately. Its endpoint has to exist in
+  // api/proxy-image.js and its count has to have somewhere to go — the other
+  // campaigns pair it with an "X / 50 pre-saved" goal bar. This card has no
+  // such bar, so calling it would fire a request at an endpoint that does not
+  // answer and hand the result to a renderer that does not exist. Add both
+  // together, or neither; CCETY_COUNTED_LS is reserved above for when they are.
+}
+
+function renderCcetyBadge() {
+  const el = document.getElementById('ccety-badge');
+  if (el) el.style.display = (_buSignedIn && localStorage.getItem(CCETY_SAVE_LS)) ? 'inline-flex' : 'none';
+}
+
+// The button says what it does. Before the reader's midnight it is a pre-save;
+// after it, the song is out for THEM and "Pre-save" would be a lie — set by
+// script because that moment is a different hour for every reader, so there is
+// no release morning on which to edit it by hand.
+function renderCcetyCta() {
+  const el = document.getElementById('ccety-cta');
+  if (el) el.textContent = Date.now() >= ccetyOutAt() ? 'Listen ↗' : 'Pre-save ↗';
+}
 
 function renderAddictedBadge() {
   const el = document.getElementById('addicted-badge');
