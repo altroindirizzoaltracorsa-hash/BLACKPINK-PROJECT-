@@ -2099,7 +2099,11 @@
   .cd-card-ccety .cd-out { color: var(--cc-foil); }
   .cd-card-ccety .cd-badge-chip { color: var(--cc-warm); border-color: rgba(230,220,200,0.55);
                                   background: rgba(74,7,16,0.45); }
-  .cd-card-ccety .cd-badge-chip img { height: 1rem; width: auto; display: block; }
+  /* Square and cropped, matching the badges-page icon: the source is the same
+     128px crop, so the chip and the badge are the same picture at the same
+     shape rather than two different readings of the plate. */
+  .cd-card-ccety .cd-badge-chip img { height: 1rem; width: 1rem; object-fit: cover;
+                                      border-radius: 3px; display: block; }
 
   .cd-card-powertrip { padding: 0; overflow: hidden; }
   .cd-card-powertrip .pt-art { position: relative; line-height: 0; }
@@ -4542,7 +4546,7 @@
                  it is not repeated here. The definitive string is whatever
                  Spotify ships on the 3rd, so re-run audit-track-spellings.yml
                  after release before trusting any of this for counting. -->
-            <div class="cd-eyebrow">LISA · New Single<div class="cd-badge-chip" id="ccety-badge" style="display:none;">🎄 Early Supporter</div></div>
+            <div class="cd-eyebrow">LISA · New Single<div class="cd-badge-chip" id="ccety-badge" style="display:none;"><img src="/christmas/ccety-badge.webp" alt="" aria-hidden="true">Early Supporter</div></div>
             <div class="cd-sub">Out <b>midnight your time</b> · Thu, Dec 3, 2026<span class="cd-sub-local" data-local-target></span></div>
             <div class="cd-timer cd-timer-plain" data-timer></div>
             <div class="cd-links">
@@ -16876,11 +16880,19 @@ const SPECIAL_BADGES = [
     check: () => addictedEarlySupporterEarned(),
   },
   {
-    // An emoji rather than an <img>, unlike its neighbours: the release's own
-    // art is LLOUD's and is not in this repo yet. Swap in the lockup here once
-    // it is, the way the others carry theirs.
+    // THE PICTURE, NOT THE LETTERING, and that was measured rather than
+    // chosen. Rendered at the real 22px this row gives an icon: the lockup is
+    // fine script and came out an unreadable smudge, while the red gown
+    // carries at any size. The lockup only becomes legible around 96px wide,
+    // which is four times the height of every other badge in the list.
+    //
+    // Its own 128px crop rather than the 1920x1129 plate: a 22px icon that
+    // downloads 93KB is a page cost for nothing, and `object-fit: cover`
+    // cannot zoom a wide image into a square anyway — it scales to fill the
+    // height and pans horizontally, so the full plate would show its red
+    // field and almost none of her. 5.7KB, cut from the same file.
     id: 'lisa-ccety-presave',
-    icon: '🎄',
+    icon: '<img src="/christmas/ccety-badge.webp" alt="" style="height:22px;width:22px;object-fit:cover;border-radius:4px;vertical-align:middle;">',
     label: 'EARLY SUPPORTER',
     song: 'Christmas Came Early This Year — LISA',
     desc: 'Pre-saved before release',
