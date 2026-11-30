@@ -38,6 +38,14 @@ on:
         description: 'Set 1 to also fetch same-origin <script src> bundles — a countdown target often lives in one'
         required: false
         default: '1'
+      dump:
+        description: 'Keyword whose surrounding HTML to print in full (e.g. christmas). Use when the candidate lists come back empty.'
+        required: false
+        default: ''
+      dump_small_js:
+        description: 'Set 1 to print same-origin scripts under 8KB in full — where a hand-written countdown usually is'
+        required: false
+        default: ''
 
 jobs:
   probe:
@@ -49,6 +57,8 @@ jobs:
           URL: ${{ github.event.inputs.url }}
           NEEDLE: ${{ github.event.inputs.needle }}
           SCRIPTS: ${{ github.event.inputs.scripts }}
+          DUMP: ${{ github.event.inputs.dump }}
+          DUMP_SMALL_JS: ${{ github.event.inputs.dump_small_js }}
         run: |
           set -uo pipefail
           # A browser User-Agent because a bare curl UA is what a bot filter
@@ -82,10 +92,27 @@ jobs:
                     *)      u="${origin}/${s}" ;;
                   esac
                   sc=$(curl -sS -L --max-time 30 -o s.js -w '%{http_code}' -A "$UA" "$u") || sc=000
-                  echo "  HTTP $sc  $(wc -c < s.js 2>/dev/null || echo 0)B  $u"
+                  sz=$(wc -c < s.js 2>/dev/null || echo 0)
+                  echo "  HTTP $sc  ${sz}B  $u"
                   [ "$sc" = "200" ] && cat s.js >> all.txt
+                  # A hand-written countdown lives in a small same-origin file,
+                  # not in jQuery or MusicKit. Printed whole because at this
+                  # size there is no reason to grep: a regex that found nothing
+                  # is exactly when you want to read the thing yourself.
+                  if [ "$DUMP_SMALL_JS" = "1" ] && [ "$sc" = "200" ] && [ "$sz" -lt 8192 ] \
+                     && printf '%s' "$u" | grep -q "$(printf '%s' "$URL" | sed -E 's#https?://([^/]+).*#\1#')"; then
+                    echo "  ┌─ full contents ─────────────────────────────────"
+                    sed 's/^/  │ /' s.js
+                    echo "  └─────────────────────────────────────────────────"
+                  fi
                 done
           fi
+
+          # ── IFRAMES, because a countdown widget is often not ours ──────────
+          echo
+          echo "### iframes / embeds (a third-party countdown would be here)"
+          grep -oE '<iframe[^>]*src="[^"]+"' page.html | sed -E 's/.*src="([^"]+)".*/  \1/' | sort -u | head -10 \
+            || echo "  none"
           echo
           echo "total searched: $(wc -c < all.txt) bytes"
 
@@ -136,6 +163,25 @@ jobs:
           echo "### streaming / pre-save links"
           grep -oE 'https?://[^"'"'"' <>]*(spotify|apple|youtu|presave|pre-save|found\.ee|lnk\.to|orcd\.co|ffm\.to|smarturl)[^"'"'"' <>]*' all.txt \
             | sort -u | head -25 || echo "  none"
+
+          # ── The page's own words around a keyword ──────────────────────────
+          # When every candidate list comes back empty, the answer is that the
+          # date is not in the markup at all — and then what the page DOES say
+          # is the evidence. Printed raw, tags and all: an alt text or a file
+          # name often carries the official title more exactly than the visible
+          # copy does.
+          if [ -n "$DUMP" ]; then
+            echo
+            echo "### raw HTML around \"$DUMP\""
+            if grep -oiE ".{0,700}$(printf '%s' "$DUMP" | sed 's/[][\.*^$(){}?+|/]/\\&/g').{0,700}" page.html \
+                 | head -6 | sed 's/></>\n</g' | sed 's/^/  /'; then :; else
+              echo "  not found in the HTML"
+            fi
+            echo
+            echo "### asset paths mentioning it (a filename can carry the title)"
+            grep -oiE '[A-Za-z0-9_/.-]*'"$(printf '%s' "$DUMP" | sed 's/[][\.*^$(){}?+|/]/\\&/g')"'[A-Za-z0-9_/.-]*' page.html \
+              | sort -u | head -20 || echo "  none"
+          fi
 
           echo
           echo "─────────────────────────────────────────────────────────────"
