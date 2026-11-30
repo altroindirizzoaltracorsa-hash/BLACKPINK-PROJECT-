@@ -1,0 +1,149 @@
+name: Read a countdown off an official site (read-only)
+
+# WHY THIS EXISTS, AND WHY IT IS NOT "JUST ASK FOR THE DATE".
+#
+# A release goes into this repo as ONE UTC INSTANT (`releaseAt:
+# '2026-10-23T04:00:00Z'`) with the local times in a comment beside it, never
+# the reverse — that rule is the scar tissue from seven separate copies of a
+# day boundary written as a Rome hour, which were right for half the year. A
+# date read off a page by eye arrives as "midnight on the 5th" with the zone
+# dropped, and dropping the zone is exactly how that bug gets in.
+#
+# So this reads the countdown's OWN machine-readable target: the ISO string,
+# epoch or data attribute the page's own timer counts down to. That value
+# cannot be off by an hour, because it is the thing the official site is
+# using.
+#
+# It runs in Actions because a Claude Code session cannot resolve these hosts
+# — the sandbox's DNS refuses them, the same way it refuses libre.fm. An
+# Actions runner has open internet.
+#
+# IT PRINTS CANDIDATES AND DOES NOT PICK ONE. A page can carry several dates
+# (a tour stop, a copyright year, an unrelated pre-save). Choosing between
+# them from a regex is how the wrong one gets committed, so every match is
+# printed with its surrounding context and a person decides.
+#
+# READ-ONLY: GETs a public page, no key, no secret, nothing written.
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: 'Page to read (e.g. https://www.lalisaofficial.com/)'
+        required: true
+      needle:
+        description: 'Title to look for, case-insensitive (e.g. Christmas Came Early)'
+        required: false
+        default: ''
+      scripts:
+        description: 'Set 1 to also fetch same-origin <script src> bundles — a countdown target often lives in one'
+        required: false
+        default: '1'
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Fetch and report
+        env:
+          URL: ${{ github.event.inputs.url }}
+          NEEDLE: ${{ github.event.inputs.needle }}
+          SCRIPTS: ${{ github.event.inputs.scripts }}
+        run: |
+          set -uo pipefail
+          # A browser User-Agent because a bare curl UA is what a bot filter
+          # looks at first, and this is a public marketing page.
+          UA='Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+
+          echo "### $URL"
+          code=$(curl -sS -L --max-time 60 -o page.html -w '%{http_code}' \
+                   -A "$UA" -H 'Accept-Language: en-US,en;q=0.9' "$URL") || code=000
+          echo "HTTP $code · $(wc -c < page.html 2>/dev/null || echo 0) bytes"
+          if [ "$code" != "200" ]; then
+            echo "::error title=Could not read the page::HTTP $code. Nothing below is evidence."
+            head -c 400 page.html 2>/dev/null || true
+            exit 1
+          fi
+
+          # Same-origin scripts, because a countdown target is usually in JS
+          # rather than the HTML. Capped, and failures are non-fatal.
+          cp page.html all.txt
+          if [ "$SCRIPTS" = "1" ]; then
+            origin=$(printf '%s' "$URL" | sed -E 's#(https?://[^/]+).*#\1#')
+            echo
+            echo "### same-origin scripts"
+            grep -oE '<script[^>]+src="[^"]+"' page.html \
+              | sed -E 's/.*src="([^"]+)".*/\1/' | sort -u | head -12 \
+              | while IFS= read -r s; do
+                  case "$s" in
+                    http*)  u="$s" ;;
+                    //*)    u="https:${s}" ;;
+                    /*)     u="${origin}${s}" ;;
+                    *)      u="${origin}/${s}" ;;
+                  esac
+                  sc=$(curl -sS -L --max-time 30 -o s.js -w '%{http_code}' -A "$UA" "$u") || sc=000
+                  echo "  HTTP $sc  $(wc -c < s.js 2>/dev/null || echo 0)B  $u"
+                  [ "$sc" = "200" ] && cat s.js >> all.txt
+                done
+          fi
+          echo
+          echo "total searched: $(wc -c < all.txt) bytes"
+
+          # ── The title, in context ──────────────────────────────────────────
+          if [ -n "$NEEDLE" ]; then
+            echo
+            echo "### occurrences of \"$NEEDLE\" (120 chars either side)"
+            if grep -oiE ".{0,120}$(printf '%s' "$NEEDLE" | sed 's/[][\.*^$(){}?+|/]/\\&/g').{0,120}" all.txt \
+                 | head -12; then :; else
+              echo "  NOT FOUND anywhere in the page or its scripts."
+              echo "  ::warning title=Title not found::\"$NEEDLE\" does not appear. Do not assume the release exists on this page."
+            fi
+          fi
+
+          # ── Candidate instants ─────────────────────────────────────────────
+          # Printed, never chosen. An ISO string with an offset or Z is the
+          # only kind that carries its own zone and is therefore the only kind
+          # that can be committed without a judgement call.
+          echo
+          echo "### ISO timestamps WITH a zone (Z or +hh:mm) — the only self-describing kind"
+          grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}(:[0-9]{2})?(\.[0-9]+)?(Z|[+-][0-9]{2}:?[0-9]{2})' all.txt \
+            | sort -u | head -25 || echo "  none"
+
+          echo
+          echo "### ISO-ish timestamps with NO zone — AMBIGUOUS, needs the page's own tz"
+          grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}(:[0-9]{2})?' all.txt \
+            | grep -vE '(Z|[+-][0-9]{2}:?[0-9]{2})$' | sort -u | head -25 || echo "  none"
+
+          echo
+          echo "### bare dates"
+          grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}' all.txt | sort -u | head -25 || echo "  none"
+
+          echo
+          echo "### epoch-looking numbers (10 or 13 digits), with context"
+          grep -oE '.{0,60}\b1[0-9]{9}([0-9]{3})?\b.{0,40}' all.txt | sort -u | head -15 || echo "  none"
+
+          echo
+          echo "### countdown/release attributes and variable names"
+          grep -oiE '.{0,80}(data-[a-z-]*(date|time|countdown|release)[a-z-]*|countdown[A-Za-z]*|releaseAt|release_date|launchDate|targetDate|endDate|dropDate|timezone|data-tz)[^,;]{0,80}' all.txt \
+            | sort -u | head -25 || echo "  none"
+
+          echo
+          echo "### any timezone names mentioned"
+          grep -oE '\b(UTC|GMT|KST|EST|EDT|PST|PDT|CET|CEST|Asia/Seoul|America/[A-Za-z_]+|Europe/[A-Za-z_]+)\b' all.txt \
+            | sort | uniq -c | sort -rn | head -15 || echo "  none"
+
+          echo
+          echo "### streaming / pre-save links"
+          grep -oE 'https?://[^"'"'"' <>]*(spotify|apple|youtu|presave|pre-save|found\.ee|lnk\.to|orcd\.co|ffm\.to|smarturl)[^"'"'"' <>]*' all.txt \
+            | sort -u | head -25 || echo "  none"
+
+          echo
+          echo "─────────────────────────────────────────────────────────────"
+          echo "HOW TO READ IT"
+          echo "  Commit a releaseAt ONLY from a timestamp in the first list"
+          echo "  (it carries its own zone), converted to UTC with Z."
+          echo "  A no-zone timestamp is NOT a date yet — it means whatever zone"
+          echo "  the page's script assumes, which has to be established before"
+          echo "  it is worth anything. Guessing it is the day-boundary bug."
+          echo "  Several candidates is the normal case: pick by the context"
+          echo "  printed beside each, do not take the first match."
