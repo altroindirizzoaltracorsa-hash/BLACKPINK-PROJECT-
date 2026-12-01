@@ -13284,10 +13284,11 @@ function drawBtVoting() {
     ${_vvArchive ? '' : vmaAwardSwitchHtml()}
     <div class="vv-head">
       <div class="vv-title">🏆 BreakTudo Voting Leaderboard</div>
-      <div class="vv-note">Register the BreakTudo Awards votes you cast for BLACKPINK &amp; members and race other blinks up the board. Voting closes Oct 17. <a href="/voting">how &amp; where to vote →</a></div>
+      <div class="vv-note">The BreakTudo Awards have finished — voting ran Sep 17 – Oct 17, and the winners were called on Nov 24. The board below is the record of what blinks logged. <a href="/voting">how it worked →</a></div>
       <button class="vv-guide-btn" onclick="startGuide()">🧭 New here? Step-by-step guide</button>
     </div>
     ${vmaVideoGuidesHtml()}
+    ${vvWinsHtml('BU_BREAKTUDO_WINS', 'BreakTudo Awards 2026')}
     ${me}
     ${btQualified ? vmaExtensionHtml() : ''}
     ${vvCommunityHtml({ award: 'breaktudo', label: 'Together, as a community', showToday: true })}
