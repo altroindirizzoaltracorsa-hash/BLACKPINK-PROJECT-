@@ -156,6 +156,64 @@
     padding-top: 132px;
   }
 
+  /* ── LAST.FM API OUTAGE NOTICE — temporary, added 2026-12-01 ──────────────
+     Last.fm made their API Pro-only on 1 Dec 2026. Our key is answered with
+     error 33 ("Pro Required") on EVERY method, so no Last.fm account can be
+     read and every Last.fm fan's daily count sits at 0 until access returns.
+     Fans read that as their own account having broken — the first DM arrived
+     within hours. This bar is the answer to those DMs.
+
+     TO REMOVE once access is back: delete this CSS block, the markup block
+     (search LFM-NOTICE-MARKUP) and the script block (LFM-NOTICE-SCRIPT).
+     Nothing else in the page references any of them.
+
+     WHY THE HEIGHT IS MEASURED RATHER THAN HARDCODED: the text rewraps at
+     every width, so the bar is two lines on a desktop and five on a phone.
+     A fixed number is wrong on the first device that disagrees with it, and
+     wrong silently — the page just overlaps. --lfm-notice-h is set from
+     offsetHeight and drives both offsets below.
+
+     The body padding is what shifts the PAGE; nav, .playlist-banner and
+     .site-votebar are position:fixed and ignore it, so the playlist banner
+     gets its own rule or the two bars sit on top of each other. */
+  :root { --lfm-notice-h: 0px; }
+  .lfm-notice {
+    position: fixed;
+    top: 80px; left: 0; right: 0;
+    z-index: 160;            /* over .playlist-banner (150), under nav (200) */
+    display: flex;
+    align-items: flex-start;
+    gap: 0.7rem;
+    padding: 0.75rem 1.5rem;
+    background: rgba(42,13,22,0.97);
+    backdrop-filter: blur(12px);
+    border-bottom: 1px solid rgba(255,0,102,0.45);
+    box-shadow: inset 3px 0 0 var(--pink);
+    font-family: var(--mono);
+  }
+  .lfm-notice[hidden] { display: none; }
+  .lfm-notice-icon { font-size: 1rem; line-height: 1.4; flex: 0 0 auto; }
+  .lfm-notice-text {
+    margin: 0; flex: 1 1 auto; min-width: 0;
+    font-size: 0.78rem; line-height: 1.55; color: var(--white);
+  }
+  .lfm-notice-text b { color: var(--pink); font-weight: 700; }
+  .lfm-notice-text a { color: var(--white); text-decoration: underline; }
+  .lfm-notice-text a:hover { color: var(--pink); }
+  .lfm-notice-x {
+    flex: 0 0 auto; background: transparent; border: 0; cursor: pointer;
+    color: var(--white); opacity: 0.6; font-size: 1.3rem; line-height: 1;
+    padding: 0 0.2rem;
+  }
+  .lfm-notice-x:hover { opacity: 1; color: var(--pink); }
+  body.has-lfm-notice { padding-top: var(--lfm-notice-h); }
+  body.has-lfm-notice .playlist-banner { top: calc(80px + var(--lfm-notice-h)); }
+  @media (max-width: 600px) {
+    .lfm-notice { top: 62px; padding: 0.7rem 1rem; gap: 0.5rem; }
+    .lfm-notice-text { font-size: 0.72rem; line-height: 1.5; }
+    body.has-lfm-notice .playlist-banner { top: calc(62px + var(--lfm-notice-h)); }
+  }
+
   /* ── VMA vote sticky bar — persists across every page, like the /vmas bottom bar ── */
   :root { --votebar-h: 3.5rem; }
   .site-votebar {
@@ -4306,6 +4364,56 @@
     </button>
   </div>
 </nav>
+
+<!-- LFM-NOTICE-MARKUP — temporary; see the .lfm-notice CSS block for what this
+     is and how to remove it. A direct child of <body> on purpose: all three
+     embed modes hide `body > *` except their own root, so this cannot leak
+     into an iframed card. Ships `hidden` so a fan who already dismissed it
+     never sees it flash before the script runs. -->
+<div id="lfm-notice" class="lfm-notice" role="status" hidden>
+  <span class="lfm-notice-icon" aria-hidden="true">⚠️</span>
+  <p class="lfm-notice-text">
+    <b>Last.fm changed their API on 1 December</b> — apps now need a paid Pro subscription to read
+    listening data, so Last.fm plays aren’t counting right now. <b>Nothing is wrong with your account</b>,
+    and nothing is lost: your all-time totals will catch up once access is restored. To keep counting in
+    the meantime, link <a href="/badges" onclick="goToMyBadges(); return false;">ListenBrainz, Stats.fm or
+    Musicat</a> — all three still work normally.
+  </p>
+  <button class="lfm-notice-x" type="button" onclick="dismissLfmNotice()" aria-label="Dismiss this notice">×</button>
+</div>
+<script>
+/* LFM-NOTICE-SCRIPT — temporary; see the .lfm-notice CSS block. */
+(function () {
+  // Bump the suffix to re-show the bar to everyone who dismissed an older
+  // wording. Without that, an edited message reaches only new visitors.
+  var KEY = 'bu_lfm_notice_dismissed_v1';
+  var el = document.getElementById('lfm-notice');
+  if (!el) return;
+  // Storage can throw (private windows, blocked site data) and must never be
+  // the reason the page fails to render — the notice simply shows again.
+  try { if (localStorage.getItem(KEY) === '1') return; } catch (e) {}
+
+  el.hidden = false;
+  document.body.classList.add('has-lfm-notice');
+
+  function measure() {
+    document.documentElement.style.setProperty('--lfm-notice-h', el.offsetHeight + 'px');
+  }
+  measure();
+  window.addEventListener('resize', measure);
+  // Fonts land after first paint and rewrap the text, so the first measurement
+  // can be short by a line. ResizeObserver catches that; the listener above is
+  // the fallback where it is unavailable.
+  if (window.ResizeObserver) { try { new ResizeObserver(measure).observe(el); } catch (e) {} }
+
+  window.dismissLfmNotice = function () {
+    el.hidden = true;
+    document.body.classList.remove('has-lfm-notice');
+    document.documentElement.style.setProperty('--lfm-notice-h', '0px');
+    try { localStorage.setItem(KEY, '1'); } catch (e) {}
+  };
+})();
+</script>
 
 <a id="playlist-banner" class="playlist-banner" href="#" target="_blank" rel="noopener" style="display:none;">
   <span class="playlist-banner-label">⬡ Today's Playlist</span>

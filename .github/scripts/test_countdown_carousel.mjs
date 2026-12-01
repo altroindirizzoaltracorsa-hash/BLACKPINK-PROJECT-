@@ -244,6 +244,17 @@ console.log('--- the countdown cards, on the home page');
     const r = await page.evaluate(async ()=>{
       const grab=document.querySelector('#home-countdowns .cd-card-addicted .ad-grab');
       if (!grab) return { missing:true };
+      // SCROLL IT IN FIRST. The pointer events below carry viewport
+      // coordinates, so the box has to be IN the viewport — and where it
+      // lands depends on everything stacked above it on the page. This check
+      // was relying on luck: adding a site-wide banner (the Last.fm outage
+      // notice) shifts the page down by its height and pushed the box past
+      // the fold, turning a drag test into a layout test. The sibling swipe
+      // check further down already scrolls for exactly this reason.
+      // The guard below still fires if it is off screen AFTER scrolling,
+      // which is the real failure it was written for.
+      grab.scrollIntoView({ block:'center', inline:'nearest', behavior:'instant' });
+      await new Promise(r2=>requestAnimationFrame(r2));
       const b=grab.getBoundingClientRect();
       if (!b.width || b.bottom<0 || b.top>innerHeight) return { offscreen:`${Math.round(b.x)},${Math.round(b.y)}` };
       const x=Math.round(b.x+b.width/2), y=Math.round(b.y+b.height/2);
