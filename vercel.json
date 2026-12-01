@@ -129,6 +129,10 @@
       "destination": "/vote-link.html"
     },
     {
+      "source": "/extension",
+      "destination": "/extension-guide.html"
+    },
+    {
       "source": "/extension-link",
       "destination": "/extension-link.html"
     }

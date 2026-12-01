@@ -100,9 +100,10 @@
       '<b>Last.fm changed their API on 1 December</b> — apps now need a paid Pro ' +
       'subscription to read listening data, so Last.fm plays aren’t counting right now. ' +
       '<b>Nothing is wrong with your account</b>, and nothing is lost: your all-time totals ' +
-      'will catch up once access is restored. To keep counting in the meantime, add another ' +
-      'scrobbler in <a href="/badges">My Badges</a> — ListenBrainz, Stats.fm, Musicat or the ' +
-      'browser extension all still work normally.' +
+      'will catch up once access is restored. To keep counting in the meantime, get the ' +
+      '<a href="/extension">Blinks Scrobbler extension</a>, which sends plays straight to us and ' +
+      'does not use Last.fm — or link ListenBrainz, Stats.fm or Musicat in ' +
+      '<a href="/badges">My Badges</a>.' +
     '</p>' +
     '<button class="x" type="button" aria-label="Dismiss this notice">×</button>' +
     '</div>';
