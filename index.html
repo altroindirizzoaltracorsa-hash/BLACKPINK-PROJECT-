@@ -3924,6 +3924,7 @@
 </style>
 <script src="/vma-wins.js"></script>
 <script src="/kca-wins.js"></script>
+<script src="/breaktudo-wins.js"></script>
   <script src="/i18n/i18n.js" defer></script>
 </head>
 <body>
@@ -11465,8 +11466,12 @@ const VOTE_CAMPAIGNS = [
       '<b>Mnet Plus app — 90%.</b> Once a day from one ID on one device. <b>One vote each</b> in Male, Female and <b>Fans’ Choice of the Year with Visa</b> — nothing submits until all three are filled in. Vote <b>BLACKPINK</b> in Female <i>and</i> in Fans’ Choice of the Year',
       '<b>X — 10%.</b> One post a day carrying <b>#2026MAMAVOTE</b> and <b>#BLACKPINK</b>. Only your <b>first</b> voting post of the day is read, so get it right first time — a repost of someone else’s valid post counts just the same',
       'Your X account has to be <b>public</b>, and a post naming several artists is <b>not counted at all</b>',
-      '<b>Round 2 is open now</b> — 28 Oct 18:00 – 8 Nov 23:59 KST. This is the final round: only the <b>top 10</b> take it',
-      'Winners at the ceremony, <b>20–21 Nov</b>, Kyocera Dome Osaka',
+      // PAST TENSE, BECAUSE BOTH ARE PAST. This read "Round 2 is open now"
+      // for three weeks after round 2 closed, and the rules block has no
+      // `!ended` guard — it renders on a finished card exactly as it did on
+      // a live one, so the card was still telling people to go and vote.
+      '<b>Round 2 closed 8 Nov, 23:59 KST</b> — the final round, top 10 only',
+      'The ceremony was <b>20–21 Nov</b> at Kyocera Dome Osaka',
       '<a href="/voting?award=mama">Log your X vote on our board →</a> — it is the one award here we can count, because the X account is the vote',
     ],
     // DERIVED from MAMA_NOMS rather than restated, so the card and the MAMA tab
@@ -11580,6 +11585,11 @@ const VOTE_CAMPAIGNS = [
   {
     id: 'breaktudo-2026',
     shareText: breaktudoShareText,
+    // The called categories, read at render time out of /breaktudo-wins.js —
+    // named rather than referenced, for the reason the kca-2026 entry above
+    // gives: a direct reference would freeze whatever the global held when
+    // this literal was evaluated.
+    wins: 'BU_BREAKTUDO_WINS',
     platform: 'BreakTudo Awards',
     title: 'BreakTudo Awards 2026',
     url: 'https://vote.breaktudoawards.com/',
@@ -11592,8 +11602,11 @@ const VOTE_CAMPAIGNS = [
       'Vote at vote.breaktudoawards.com — no app or account needed',
       'No total vote limit — cast in sequences of 5, complete the Cloudflare check, then hit “Enviar Votos”',
       'The page refreshes after each batch so you can keep going — vote in every category below',
-      'Voting: Sep 17 – Oct 17, 23:59 BRT (Brasília)',
-      'Winners revealed Nov 24, 2026',
+      'Voting ran Sep 17 – Oct 17, 23:59 BRT (Brasília)',
+      // Was 'Winners revealed Nov 24, 2026', which stopped being a
+      // forecast on the 24th. The called categories are shown as ribbons
+      // on the rows above, from /breaktudo-wins.js.
+      '<b>Winners were revealed Nov 24, 2026</b> — JENNIE took International Female Artist, and International Series went to “Boyfriend On Demand”',
     ],
     categories: [
       { name: 'International Female Group', url: 'https://vote.breaktudoawards.com/',
