@@ -46,10 +46,7 @@
     /* The bar is fixed, so the page has to be pushed down by its height or it
        starts underneath it. Fixed siblings ignore body padding, which is why
        .playlist-banner (index.html only) needs its own line. */
-    'body.has-lfm-notice { padding-top: var(--lfm-notice-h); }',
-    'body.has-lfm-notice .playlist-banner {',
-    '  top: calc(var(--lfm-notice-top) + var(--lfm-notice-h));',
-    '}'
+    'body.has-lfm-notice { padding-top: var(--lfm-notice-h); }'
   ].join('\n');
 
   // SHADOW CSS. Scoped to the shadow root, so a page rule for `p`, `div` or
@@ -129,11 +126,67 @@
   // The height is measured, never assumed: the text rewraps from two lines on
   // a desktop to five on a phone, and a hardcoded number is wrong on the first
   // device that disagrees — silently, as an overlap.
+  // ── MOVE WHAT THE BAR WOULD OTHERWISE COVER ──────────────────────────────
+  //
+  // body padding shifts the PAGE, but a position:fixed element ignores it and
+  // simply ends up underneath the bar. On /awards that hid the "back to
+  // blinks united" link -- the only way back to the site from a page that IS
+  // the front door -- and the same `.back` mark is on /10years, /achievements,
+  // /breaktudo, /collabs and /vmas, with a fixed `.accent-bar` on two of them
+  // and the playlist banner on index.
+  //
+  // MEASURED, NOT LISTED BY SELECTOR. Fifteen hand-written stylesheets is too
+  // many to audit, the rules are formatted differently in each (a grep for
+  // them finds a different subset depending on how it is written), and the
+  // next page added would be missed silently. So: find what is actually
+  // sitting in the band the bar occupies, and move it down by the bar's
+  // height.
+  //
+  // THE BAND IS THE WHOLE POINT, not "anything near the top". On index the
+  // bar sits BELOW the fixed nav, and shifting that nav would push it off its
+  // own position for no reason -- so only elements starting at or after the
+  // bar's own top qualify. A full-viewport overlay is excluded by height: it
+  // is a backdrop, not something the bar covers.
+  var shifted = [];
+  function shiftCoveredFixed(top, h) {
+    for (var i = 0; i < shifted.length; i++) {
+      shifted[i].el.style.setProperty('top', shifted[i].orig, 'important');
+    }
+    shifted = [];
+    if (!h) return;
+    var vh = window.innerHeight || 0;
+    var all = document.body ? document.body.querySelectorAll('*') : [];
+    for (var j = 0; j < all.length; j++) {
+      var e = all[j];
+      if (e === el) continue;
+      var cs = window.getComputedStyle(e);
+      if (cs.position !== 'fixed') continue;
+      if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+      var r = e.getBoundingClientRect();
+      if (!r.height || !r.width) continue;
+      if (r.height > vh * 0.5) continue;          // a backdrop, not a bar
+      if (r.top < top - 2) continue;              // above the bar (e.g. the nav)
+      if (r.top > top + h + 8) continue;          // below it already
+      var cur = parseFloat(cs.top);
+      if (!isFinite(cur)) continue;               // positioned by bottom/auto
+      // A NEGATIVE top means "parked out of view on purpose", not "sitting
+      // under the bar". 10years.html hides a 1px #yt-holder at top:-2px for
+      // its background player; shifting that by the bar's height dragged it
+      // back into the layout, which is the opposite of what it asked for.
+      if (cur < 0) continue;
+      shifted.push({ el: e, orig: e.style.top || '' });
+      e.style.setProperty('top', (cur + h) + 'px', 'important');
+    }
+  }
+
   function measure() {
     if (!el) return;
     var s = document.documentElement.style;
-    s.setProperty('--lfm-notice-top', topOffset() + 'px');
-    s.setProperty('--lfm-notice-h', el.offsetHeight + 'px');
+    var top = topOffset();
+    var h = el.offsetHeight;
+    s.setProperty('--lfm-notice-top', top + 'px');
+    s.setProperty('--lfm-notice-h', h + 'px');
+    shiftCoveredFixed(top, h);
   }
 
   function dismiss() {
@@ -142,6 +195,7 @@
     document.body.classList.remove('has-lfm-notice');
     var s = document.documentElement.style;
     s.setProperty('--lfm-notice-h', '0px');
+    shiftCoveredFixed(0, 0);   // put back whatever the bar had displaced
     try { localStorage.setItem(KEY, '1'); } catch (e) {}
   }
 
