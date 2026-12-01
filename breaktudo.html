@@ -4,11 +4,11 @@
 <meta charset="UTF-8">
 <title>BLACKPINK at the 2026 BreakTudo Awards</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="BLACKPINK, JENNIE, LISA, JISOO and BLINKs are nominated in 8 categories at the 2026 BreakTudo Awards. Voting has closed — the winners are revealed at the ceremony in São Paulo on 24 November 2026.">
+<meta name="description" content="BLACKPINK, JENNIE, LISA, JISOO and BLINKs were nominated in 8 categories at the 2026 BreakTudo Awards. JENNIE won International Female Artist and “Boyfriend On Demand” won International Series.">
 <meta name="theme-color" content="#080808">
 <meta property="og:site_name" content="Blinks United">
 <meta property="og:title" content="BLACKPINK at the 2026 BreakTudo Awards">
-<meta property="og:description" content="Nominated in 8 categories. Voting closed on Oct 17 — the winners are revealed at the ceremony in São Paulo on 24 November 2026.">
+<meta property="og:description" content="Nominated in 8 categories. Two were called at the ceremony in São Paulo on 24 November 2026: JENNIE won International Female Artist and “Boyfriend On Demand” won International Series.">
 <meta property="og:url" content="https://www.blinksunited.com/breaktudo">
 <meta property="og:image" content="https://www.blinksunited.com/og-awards.jpg">
 <meta property="og:image:width" content="1200">
@@ -17,7 +17,7 @@
 <meta property="og:type" content="website">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="BLACKPINK at the 2026 BreakTudo Awards">
-<meta name="twitter:description" content="Nominated in 8 categories. Voting closed on Oct 17 — the winners are revealed at the ceremony in São Paulo on 24 November 2026.">
+<meta name="twitter:description" content="Nominated in 8 categories. Two were called at the ceremony in São Paulo on 24 November 2026: JENNIE won International Female Artist and “Boyfriend On Demand” won International Series.">
 <meta name="twitter:image" content="https://www.blinksunited.com/og-awards.jpg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -294,7 +294,7 @@
     <div class="cta-row" id="cta-row">
       <a class="cta-btn" href="https://vote.breaktudoawards.com/" target="_blank" rel="noopener noreferrer">🗳️ Vote now ↗</a>
     </div>
-    <div class="cta-note" id="cta-note">Opens vote.breaktudoawards.com · winners revealed Nov 24</div>
+    <div class="cta-note" id="cta-note">Opens vote.breaktudoawards.com · winners revealed Nov 24 · 2 wins</div>
 
     <!-- The ceremony, as BreakTudo themselves announce it. Not a schedule we
          worked out: every line here is from the award's own site, which is
@@ -325,7 +325,7 @@
 
 <section class="section">
   <div class="wrap">
-    <p class="hero-sub noms-intro">BLACKPINK, JENNIE, LISA, JISOO and BLINKs are up for <b>8 awards</b>. No account, no app and no daily limit while the ballot was open — it closed on <b>Oct 17</b>, and the winners come at the ceremony.</p>
+    <p class="hero-sub noms-intro">BLACKPINK, JENNIE, LISA, JISOO and BLINKs are up for <b>8 awards</b>. No account, no app and no daily limit while the ballot was open — it closed on <b>Oct 17</b>, and <b>two were called</b> at the ceremony on <b>Nov 24</b>.</p>
     <div class="section-head" id="noms-head">Nominations</div>
     <div class="noms" id="noms"></div>
   </div>
@@ -460,7 +460,10 @@
     'Cast in <b>sequences of 5</b>, clear the Cloudflare check, then hit <b>“Enviar Votos”</b>.',
     '<b>No total limit.</b> The page refreshes after each batch so you can keep going — and every category is separate, so vote in all eight.',
     'Voting ran to <b>Oct 17, 23:59 BRT</b> (Brasília time) and is now closed.',
-    'Winners are revealed <b>Nov 24, 2026</b>.',
+    // Past tense since the 24th. The two called are named on the nomination
+    // rows above; the other seven are NOT marked as losses, because no final
+    // placement was published for them — see the note in /breaktudo-wins.js.
+    'Winners were revealed <b>Nov 24, 2026</b> — we took <b>2</b>.',
   ];
 
   // ── Render ────────────────────────────────────────────────────────────────
@@ -851,7 +854,7 @@
     if (diff <= 0) {
       document.getElementById('cd-label').textContent = 'Fan voting';
       cd.innerHTML = '<span class="cd-closed">Closed</span>';
-      reset.innerHTML = 'Winners revealed <b>Nov 24, 2026</b>';
+      reset.innerHTML = 'Winners revealed <b>Nov 24</b> \u00b7 <b>2 wins</b>';
       var row = document.getElementById('cta-row');
       if (row) row.style.display = 'none';
       var note = document.getElementById('cta-note');
