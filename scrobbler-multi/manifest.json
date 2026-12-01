@@ -1,9 +1,14 @@
 {
   "manifest_version": 3,
   "name": "SessionBox Multi-Account Scrobbler",
-  "version": "1.5.4",
+  "version": "1.5.5",
   "description": "Scrobble every SessionBox Spotify tab (including background tabs) to Last.fm / Libre.fm / ListenBrainz, routed by each tab's Spotify identity.",
-  "permissions": ["storage", "scripting", "alarms", "tabs"],
+  "permissions": [
+    "storage",
+    "scripting",
+    "alarms",
+    "tabs"
+  ],
   "host_permissions": [
     "https://open.spotify.com/*",
     "https://ws.audioscrobbler.com/*",
@@ -28,12 +33,18 @@
         "http://localhost/extension-link*",
         "http://127.0.0.1/extension-link*"
       ],
-      "js": ["src/link-receiver.js"],
+      "js": [
+        "src/link-receiver.js"
+      ],
       "run_at": "document_idle"
     },
     {
-      "matches": ["https://open.spotify.com/*"],
-      "js": ["src/spotify-storage-shim.js"],
+      "matches": [
+        "https://open.spotify.com/*"
+      ],
+      "js": [
+        "src/spotify-storage-shim.js"
+      ],
       "run_at": "document_start",
       "world": "MAIN"
     }

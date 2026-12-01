@@ -38,6 +38,12 @@ on:
       - 'middleware.js'
       - 'vercel.json'
       - '.github/scripts/test_*.mjs'
+      # The extension's version check needs these, or bumping the manifest
+      # alone never runs the test that exists to catch a stale bump.
+      - 'scrobbler-multi/**'
+      - 'api/ingest-scrobble.js'
+      - 'extension-guide.html'
+      - 'blinks-scrobbler-*.zip'
       - '.github/scripts/_playwright.mjs'
       - '.github/workflows/page-checks.yml'
   pull_request:
@@ -67,6 +73,12 @@ on:
       - 'middleware.js'
       - 'vercel.json'
       - '.github/scripts/test_*.mjs'
+      # The extension's version check needs these, or bumping the manifest
+      # alone never runs the test that exists to catch a stale bump.
+      - 'scrobbler-multi/**'
+      - 'api/ingest-scrobble.js'
+      - 'extension-guide.html'
+      - 'blinks-scrobbler-*.zip'
       - '.github/scripts/_playwright.mjs'
       - '.github/workflows/page-checks.yml'
   workflow_dispatch:
@@ -148,6 +160,14 @@ jobs:
       - name: Country labels
         if: always()
         run: node .github/scripts/test_country_labels.mjs
+
+      # The extension's version lives in four places (manifest, the server's
+      # EXT_LATEST, the published zip, the guide's download link) and every
+      # way they can disagree fails silently -- usually as "no fan is ever
+      # told an update exists", which is the whole point of the feature.
+      - name: The extension's version agrees with itself
+        if: always()
+        run: node .github/scripts/test_extension_version.mjs
 
       - name: The iTunes peak column
         if: always()

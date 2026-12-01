@@ -12,6 +12,14 @@
     <p class="sub">Scrobbles every SessionBox Spotify tab, including background tabs.</p>
   </header>
 
+  <!-- Shown only when the server reports a newer build; see update-check.js.
+       Unpacked extensions are never auto-updated, so this bar and the toolbar
+       badge are the only way a fan finds out. -->
+  <div id="update-bar" hidden>
+    <span id="update-text"></span>
+    <a id="update-link" href="https://www.blinksunited.com/extension" target="_blank" rel="noopener">Get the update</a>
+  </div>
+
   <section class="card">
     <div class="row space">
       <h2>Scrobble activity <span id="stat-total" class="badge">0</span></h2>
@@ -144,5 +152,6 @@
   </template>
 
   <script src="options.js"></script>
+  <script type="module" src="update-bar.js"></script>
 </body>
 </html>

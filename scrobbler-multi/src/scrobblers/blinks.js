@@ -23,6 +23,12 @@ const BACKOFF_MS = [800, 2400]; // wait before attempt 2, then attempt 3
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// The server answers every scrobble with `ext: { latest, url }`; this is where
+// that gets turned into a badge. Importing it here rather than handling it in
+// background.js because run() there discards the resolved value, and because
+// this module is the one that talks to blinksunited.
+import { noteServerVersion, currentVersion } from '../update-check.js';
+
 export async function scrobble(endpoint, token, track, timestamp, account) {
   const body = JSON.stringify({
     token,
@@ -32,6 +38,10 @@ export async function scrobble(endpoint, token, track, timestamp, account) {
     duration: track.duration || 0,
     timestamp,
     account: account || '',
+    // Sent so the SERVER knows which build each install is running, which is
+    // what lets the website tell a specific fan their extension is out of
+    // date. Harmless to a server that ignores it.
+    client: currentVersion(),
   });
 
   let lastErr;
@@ -49,7 +59,12 @@ export async function scrobble(endpoint, token, track, timestamp, account) {
       continue;
     }
     const data = await res.json().catch(() => ({}));
-    if (res.ok && data.ok !== false) return data;
+    if (res.ok && data.ok !== false) {
+      // Never let an update check break a scrobble: this is bookkeeping on a
+      // successful play, not part of delivering it.
+      try { await noteServerVersion(data); } catch (e) { /* ignore */ }
+      return data;
+    }
     // Permanent failure (non-retryable status, or app-level ok:false): give up.
     if (!RETRYABLE_STATUS.has(res.status)) {
       throw new Error(data.error || `HTTP ${res.status}`);

@@ -224,6 +224,25 @@ async function debugRead(n = 80) {
   } catch { return []; }
 }
 
+// ── Telling an unpacked extension that a newer build exists ───────────────
+//
+// The extension is installed with Load unpacked, which Chrome never
+// auto-updates, and a self-hosted update_url is not honoured for ordinary
+// installs on Windows or macOS. So the only way a fan learns about a new
+// build is for something they already talk to to mention it — and they talk
+// to THIS endpoint on every scrobble. The extension compares `latest` with
+// its own manifest and badges its toolbar icon; see
+// scrobbler-multi/src/update-check.js.
+//
+// KEEP IN LOCKSTEP WITH scrobbler-multi/manifest.json. If this number falls
+// behind the manifest nothing breaks and nobody is ever told — a silent
+// failure of the one thing this exists to do — so
+// .github/scripts/test_extension_version.mjs pins the two together along
+// with the published zip and the download link on the guide page.
+const EXT_LATEST = '1.5.5';
+const EXT_URL = 'https://www.blinksunited.com/extension';
+const extInfo = () => ({ latest: EXT_LATEST, url: EXT_URL });
+
 async function resolveToken(sb, token) {
   if (!token) return null;
   const { data, error } = await sb
@@ -348,7 +367,7 @@ export default async function handler(req, res) {
 
   // Options-page connectivity check.
   if (body.validate) {
-    return res.status(200).json({ ok: true, valid: true, profile: profile.label || null });
+    return res.status(200).json({ ok: true, valid: true, profile: profile.label || null, ext: extInfo() });
   }
 
   // Campaign track first (keeps its stable id → cards/badges/leaderboard);
@@ -360,7 +379,7 @@ export default async function handler(req, res) {
     // error. Logged so a campaign play arriving under an unrecognized artist string
     // (which would otherwise vanish here) is still visible in the peek.
     await debugLog({ t: Date.now(), a: body.artist, ti: body.title, ts: body.timestamp ?? null, r: 'no-match' });
-    return res.status(200).json({ ok: true, counted: false, reason: 'not a tracked artist' });
+    return res.status(200).json({ ok: true, counted: false, reason: 'not a tracked artist', ext: extInfo() });
   }
 
   const listenedAt = body.timestamp
@@ -407,7 +426,7 @@ export default async function handler(req, res) {
     await debugLog({ t: Date.now(), id: trackId, a: row.artist, ti: row.title, acct: row.spotify_account, la: listenedAt, r: inserted ? 'insert' : 'dup' });
   }
 
-  return res.status(200).json({ ok: true, counted: true, trackId, deduped: !inserted });
+  return res.status(200).json({ ok: true, counted: true, trackId, deduped: !inserted, ext: extInfo() });
 }
 
 // NOTE — leaderboard wiring (do this deliberately, it touches production):
