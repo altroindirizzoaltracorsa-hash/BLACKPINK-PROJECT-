@@ -1,9 +1,14 @@
 # SessionBox Multi-Account Scrobbler
 
 A Manifest V3 browser extension that scrobbles **every SessionBox Spotify tab**
-— foreground *and* background — to Last.fm / Libre.fm / ListenBrainz. It can
-route each Spotify account to its own scrobbling account, or funnel **many
-Spotify accounts into one** scrobbling account.
+— foreground *and* background — straight to your **blinksunited.com** profile.
+Every Spotify account in the browser funnels to the one blinksunited profile the
+extension is linked to; each play is tagged with the Spotify account it came from.
+
+> Last.fm / Libre.fm / ListenBrainz support was removed in v1.5.6 (Last.fm's
+> policy change made its username/password scrobbling path unreliable). The
+> extension now targets blinksunited only. The removed code is in git history if
+> a public-scrobble target is ever needed again.
 
 ## How it works
 
@@ -25,51 +30,55 @@ alarm (~30s) ─▶ background worker
                   │    advance that tab's play-time (persisted in
                   │      chrome.storage.session so it survives worker restarts)
                   ▼
-        map Spotify account ──▶ its scrobble targets (or the shared default)
-        apply timing rule ──▶ Last.fm / Libre.fm / ListenBrainz
+        apply timing rule (40s played) ──▶ POST /api/ingest-scrobble
+                                           (blinksunited, install-wide token)
 ```
 
 - `src/background.js` — the alarm, the poll/inject, per-tab play tracking, the
-  AudioScrobbler timing rule (half the track or 4 min; skip < 30s), and dispatch.
-- `src/scrobblers/audioscrobbler.js` — Last.fm **and** Libre.fm (same GNU FM 2.0
-  API). Uses `auth.getMobileSession` so each account authenticates with its own
-  username/password, independent of any browser login.
-- `src/scrobblers/listenbrainz.js` — token-based submit.
-- `src/lib/md5.js` — UTF-8-safe MD5 for `api_sig`.
+  40s timing rule (skip < 30s tracks), the stuck-tab watchdog, and dispatch.
+- `src/scrobblers/blinks.js` — posts each accepted play to blinksunited's
+  `/api/ingest-scrobble` (idempotent, with retry/backoff on transient failures),
+  and reads the server's advertised latest build for the update check.
+- `src/update-check.js` / `src/options/update-bar.js` — unpacked extensions never
+  auto-update, so the server's ingest reply carries `ext: { latest, url }`; this
+  shows a toolbar badge + a popup bar when a newer build exists.
+- `src/link-receiver.js` — runs on the blinksunited `/extension-link` page; after
+  you log in there it relays the minted profile token to the extension and
+  auto-configures the target (no token to copy).
+- `src/spotify-storage-shim.js` — injected into Spotify tabs at `document_start`.
 
 ## Install (unpacked)
 
 1. `chrome://extensions` → enable **Developer mode** → **Load unpacked** → pick
-   this `scrobbler-multi/` folder. Works in any Chromium browser.
+   this `scrobbler-multi/` folder. Works in any Chromium browser (incl. Kiwi).
 2. Open the extension's options.
 
 ## Setup
 
-1. **API credentials** (section 1): create one app at
-   <https://www.last.fm/api/account/create> (callback URL can be blank) and paste
-   the key + secret. Same for Libre.fm if you use it. ListenBrainz needs nothing.
-2. **Many Spotify → one account** (section 2, "Default account"): connect one
-   Last.fm / Libre.fm / ListenBrainz account here, and **every** Spotify tab
-   scrobbles to it. Type that account's own username + password (or ListenBrainz
-   token) and click Connect.
-3. **Different targets per account** (section 3): play a track in a SessionBox
-   tab so its profile appears, then connect a *different* account on that
-   profile — it overrides the default for that profile only.
+1. **Connect blinksunited** (section 1): click **Connect blinksunited account**,
+   log in on the page that opens, and the extension links automatically — no
+   token to copy. The toggle must be **On**.
+2. **Spotify accounts** (section 2): play a track in each SessionBox tab once so
+   its account appears. All accounts scrobble to the connected blinksunited
+   profile; toggle an account **off** to stop scrobbling that tab.
+
+(Advanced: a site URL + profile token can be entered manually under
+"Advanced" in section 1 — for testing or a non-default deployment.)
 
 ## Caveats
 
-- **Poll cadence ~30s**, so now-playing and scrobbles can lag up to a minute.
-  For full plays that's fine; very short skips may be missed.
+- **Poll cadence ~30s**, so scrobbles can lag up to a minute. For full plays
+  that's fine; very short skips may be missed.
 - **A tab must stay alive to be read.** Chrome does not freeze tabs that are
   actively producing audio, so simultaneously *playing* tabs are read. But a
   tab that is **muted and long-backgrounded can be frozen/discarded** by Chrome,
   and then neither this extension nor any other in-browser scrobbler can see it.
   For that scenario a server-side scrobbler is the only reliable option.
-- **Spotify DOM/endpoints change.** Track title/artist come from `mediaSession`
-  (stable); account detection and duration use Spotify endpoints/`data-testid`
-  elements that Spotify occasionally renames — update the selectors in the
-  `readState` function in `src/background.js` if detection stops working.
-- Credentials are used once to obtain a session key; only the key/token is stored
-  (in `chrome.storage.local`), on this machine.
-- Driving play counts across many accounts is against Spotify's and Last.fm's
-  terms of service; this tool only attributes plays you already make.
+- **Spotify DOM changes.** Track title/artist come from `mediaSession` (stable);
+  account detection and duration use `data-testid` elements that Spotify
+  occasionally renames — update the selectors in the `readState` function in
+  `src/background.js` if detection stops working.
+- Only the blinksunited **profile token** is stored (in `chrome.storage.local`),
+  on this machine. Counts sent to blinksunited are self-reported.
+- Driving play counts across many accounts is against Spotify's terms of service;
+  this tool only attributes plays you already make.

@@ -154,3 +154,20 @@ button:hover { filter: brightness(1.1); }
 .adv .grid { margin-top: 8px; }
 
 .hidden { display: none !important; }
+
+/* Update bar — see src/update-check.js. Removed along with it if this ever
+   moves to the Chrome Web Store, which auto-updates and makes it pointless. */
+#update-bar {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  margin: 0 0 14px; padding: 10px 12px;
+  background: rgba(255, 0, 102, 0.10);
+  border: 1px solid rgba(255, 0, 102, 0.45);
+  border-radius: 8px; font-size: 13px;
+}
+#update-bar[hidden] { display: none; }
+#update-text { flex: 1 1 auto; min-width: 0; }
+#update-link {
+  flex: 0 0 auto; color: #ff0066; font-weight: 700; text-decoration: none;
+  border: 1px solid #ff0066; border-radius: 6px; padding: 4px 10px;
+}
+#update-link:hover { background: #ff0066; color: #fff; }
