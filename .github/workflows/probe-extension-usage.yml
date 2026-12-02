@@ -89,6 +89,21 @@ jobs:
           ) q;
 
           \echo ''
+          \echo '== TOKENS PER ACCOUNT (the duplicate-minting check) =='
+          select 'accounts with exactly 1 token', count(*)::text from (
+            select app_user_id from scrobble_tokens group by 1 having count(*) = 1) q
+          union all
+          select 'accounts with more than 1', count(*)::text from (
+            select app_user_id from scrobble_tokens group by 1 having count(*) > 1) q
+          union all
+          select 'most tokens held by one account', coalesce(max(c)::text,'0') from (
+            select count(*) c from scrobble_tokens group by app_user_id) q
+          union all
+          select 'median tokens per account', coalesce(
+            percentile_cont(0.5) within group (order by c)::numeric(10,1)::text,'0') from (
+            select count(*) c from scrobble_tokens group by app_user_id) q;
+
+          \echo ''
           \echo '== DAILY, LAST 14 DAYS (plays / distinct accounts) =='
           select to_char(d::date, 'YYYY-MM-DD'),
                  coalesce(count(e.id), 0)::text,
