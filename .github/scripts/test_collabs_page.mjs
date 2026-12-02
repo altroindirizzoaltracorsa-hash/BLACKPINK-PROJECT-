@@ -23,7 +23,7 @@ const SPA = /^\/(voting|vote|feedback|votecard-embed)(\/|$)/;
 
 const server = createServer(async (req, res) => {
   const p = req.url.split('?')[0];
-  const file = PAGES[p] || (p === '/' ? '/awards.html' : SPA.test(p) ? '/index.html' : p);
+  const file = PAGES[p] || (p === '/' ? '/index.html' : SPA.test(p) ? '/index.html' : p);
   try {
     const buf = await readFile(ROOT + file);
     const ext = file.split('.').pop();

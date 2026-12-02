@@ -2,7 +2,9 @@
 //
 // Run: node .github/scripts/test_awards_page.mjs
 //
-// /awards is the site's front door (vercel.json redirects / to it). It shows
+// /awards WAS the site's front door: vercel.json redirected / to it while the
+// ballots were open, and that redirect was removed on 2026-12-02 once both had
+// closed, so / is the homepage again. The page still stands on its own. It shows
 // nothing of its own: each half is index.html in card-embed mode, so the
 // countdowns, rules, nominations and MAMA's round switch stay correct without
 // a second copy. That makes three things worth checking, none of which are
@@ -36,7 +38,7 @@ const BALLOTS = [
 
 const server = createServer(async (req, res) => {
   const p = req.url.split('?')[0];
-  const file = PAGES[p] || (p === '/' ? '/awards.html' : SPA.test(p) ? '/index.html' : p);
+  const file = PAGES[p] || (p === '/' ? '/index.html' : SPA.test(p) ? '/index.html' : p);
   try {
     const buf = await readFile(ROOT + file);
     const ext = file.split('.').pop();
@@ -405,9 +407,11 @@ console.log('--- the collab is reachable from the front door');
 }
 
 console.log('--- the way back to the site');
-// This page IS the front door — / redirects here — so it is the one page with
-// no nav above it. Without a link out, the site proper is unreachable from the
-// thing that replaced it. It shipped that way once.
+// These pages carry no nav above them, so without a link out the site proper
+// is unreachable from them. It shipped that way once. The check outlives the
+// redirect that made it urgent: / no longer lands here, but a reader who
+// arrives from a shared link still needs the way back, and the next page to
+// take this shape should fail here rather than ship without the escape hatch.
 //
 // Checked on all three front doors rather than just this one, read from their
 // own markup: /vmas and /breaktudo took this role before /awards, and the next
