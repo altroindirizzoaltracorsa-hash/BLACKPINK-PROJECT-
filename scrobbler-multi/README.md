@@ -73,3 +73,28 @@ alarm (~30s) ─▶ background worker
   (in `chrome.storage.local`), on this machine.
 - Driving play counts across many accounts is against Spotify's and Last.fm's
   terms of service; this tool only attributes plays you already make.
+
+## Privacy
+
+What it reads: the Spotify now-playing widget in `open.spotify.com` tabs —
+track, artist, duration, and which account the tab is signed into. Nothing
+else on the page, and no cookies.
+
+Where it sends: only the scrobble targets you configure. The manifest's
+`host_permissions` are the complete list of hosts it can reach at all —
+`open.spotify.com`, `ws.audioscrobbler.com`, `libre.fm`,
+`api.listenbrainz.org` and `blinksunited.com` — and Chrome enforces it.
+
+Permissions: `storage`, `scripting`, `alarms`, `tabs`. No `cookies`, no
+`history`, no `webRequest`. `tabs` is used to find which Spotify tabs are
+open, which is how background tabs get scrobbled at all.
+
+Telemetry: none. There is no analytics of any kind in this extension.
+
+The source ships unminified in the download, so none of the above has to be
+taken on trust — it can be read in the folder you load.
+
+## Licence
+
+MIT — see [LICENSE](LICENSE). That covers this directory only; the rest of
+the repository is not licensed for reuse.
