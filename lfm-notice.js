@@ -163,13 +163,19 @@
   var HTML = '<div class="bar">' +
     '<span class="icon" aria-hidden="true">⚠️</span>' +
     '<p class="text">' +
-      '<b>Last.fm changed their API on 1 December</b> — apps now need a paid Pro ' +
-      'subscription to read listening data, so Last.fm plays aren’t counting right now. ' +
-      '<b>Nothing is wrong with your account</b>, and nothing is lost: your all-time totals ' +
-      'will catch up once access is restored. To keep counting in the meantime, get the ' +
-      '<a href="/extension">Blinks Scrobbler extension</a>, which sends plays straight to us and ' +
-      'does not use Last.fm — or link ListenBrainz, Stats.fm or Musicat in ' +
-      '<a href="/badges">My Badges</a>.' +
+      // THE FIRST THING A FAN READS MUST BE THAT THIS DOES NOT COST THEM
+      // ANYTHING. The earlier wording opened with "apps now need a paid Pro
+      // subscription", which is true but reads, at a glance, as a bill being
+      // handed to the reader. The subscription Last.fm now requires is held
+      // by the APPLICATION that reads the data -- us -- and a fan's own
+      // scrobbling is completely unaffected by the change.
+      '<b>Last.fm changed their API on 1 December.</b> ' +
+      '<b>You don’t need Pro — your scrobbling still works normally.</b> ' +
+      'The paid subscription is needed on <b>our</b> side, to read your plays and count ' +
+      'them here. Nothing is lost: your totals catch up as soon as we can read them again. ' +
+      'To keep counting meanwhile, get the <a href="/extension">Blinks Scrobbler extension</a> ' +
+      '(plays come straight to us, no Last.fm involved) or link ListenBrainz, Stats.fm or ' +
+      'Musicat in <a href="/badges">My Badges</a>.' +
     '</p>' +
     '<button class="x" type="button" aria-label="Hide this for now" title="Hide for now \u2014 it will be back next visit, until another scrobbler is connected">×</button>' +
     '</div>';
