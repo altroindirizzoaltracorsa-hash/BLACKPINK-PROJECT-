@@ -167,6 +167,15 @@ jobs:
           #
           # Any rate limiting at all is a real signal — the request budget is
           # supposed to be under the ceiling now, so a 29 means it is not.
+          # CHECKED BEFORE THE RATE LIMIT, because it is the bigger failure and
+          # the one that went unnoticed for a day. error 33 is Last.fm refusing
+          # the KEY (Pro-only since 2026-12-01), not refusing one account: when
+          # it fires, no Last.fm fan on the board is counting anything.
+          pro=$(jq -r '.proRequired // 0' response.json)
+          if [ "$pro" -gt 0 ]; then
+            echo "::error title=Last.fm key refused (error 33)::$pro user(s) got \"Pro Required\". This is the API KEY being rejected, not an account problem — every Last.fm fan on the board is counting ZERO until the key owner (prettysavageice) holds Pro or Last.fm grants an exemption. The site keeps serving last-known values, so nothing else will look wrong."
+            exit 1
+          fi
           rl=$(jq -r '.rateLimited // 0' response.json)
           refreshed=$(jq -r '.refreshed | length' response.json)
           failed=$(jq -r '.failed | length' response.json)

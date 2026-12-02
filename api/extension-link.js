@@ -34,11 +34,31 @@ export default async function handler(req, res) {
   if (authErr || !user) return res.status(401).json({ ok: false, error: 'session expired — sign in again' });
 
   // Reuse an existing token for this profile if there is one.
-  const { data: existing } = await sb
+  //
+  // .limit(1) IS LOAD BEARING, and its absence cost 1,112 junk rows. This was
+  // `.maybeSingle()` on its own, which ERRORS when more than one row matches
+  // rather than returning the first — and only `data` was destructured, so the
+  // error was dropped and `existing` came back null. Once an account held two
+  // tokens the reuse path could never fire again: every later visit inserted
+  // another, 2 -> 3 -> 4, with no ceiling. Measured 2026-12-02: 1,224 tokens
+  // across 112 accounts, 43 of them compounding, the worst holding 406.
+  // Nothing in the schema objected because scrobble_tokens_app_user_id_idx is
+  // a plain index, not unique.
+  //
+  // Ordered oldest-first so the answer is STABLE: whichever token a repeat
+  // visitor is handed today is the one they are handed next month. Any of an
+  // account's tokens resolves to the same profile, so handing back the oldest
+  // breaks nothing for an install holding a newer one.
+  const { data: existingRows, error: lookupErr } = await sb
     .from('scrobble_tokens')
     .select('token, label')
     .eq('app_user_id', user.id)
-    .maybeSingle();
+    .order('created_at', { ascending: true })
+    .limit(1);
+  // A lookup that FAILED is not the same as a profile with no token, and
+  // treating them alike is what minted the junk. Stop instead of inserting.
+  if (lookupErr) return res.status(500).json({ ok: false, error: lookupErr.message });
+  const existing = (existingRows && existingRows[0]) || null;
 
   const md = user.user_metadata || {};
   const profileLabel = md.display_name || md.user_name || md.name

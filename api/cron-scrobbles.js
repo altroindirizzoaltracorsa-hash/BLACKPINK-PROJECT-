@@ -2621,6 +2621,20 @@ export default async function handler(req, res) {
   // is not a report, so the shape of the failure is named here, in the body,
   // where the workflow can act on it.
   const rateLimited = failed.filter(f => /error 29|Rate Limit/i.test(f.error || '')).length;
+  // THE KEY BEING GATED LOOKS NOTHING LIKE THE KEY BEING SPENT, AND ONLY ONE
+  // OF THEM WAS COUNTED. On 2026-12-01 Last.fm made their API Pro-only: every
+  // method began answering HTTP 403 with error 33 ("Pro Required"). Every
+  // Last.fm fan on the board went to a daily 0, and this endpoint still
+  // returned ok:true while refresh-scrobbles.yml went green, because the only
+  // failure shape it named was error 29. The outage was found by a fan writing
+  // in, which is the same way the error-29 outage was found, for the same
+  // reason: a failure mode nobody counted.
+  //
+  // Matched on the CODE as well as the status, because a 403 alone is also
+  // what a private profile returns, and those are isolated per account rather
+  // than fatal. error 33 is the whole key being switched off.
+  const proRequired = failed.filter(f =>
+    /error 33|Pro Required/i.test(f.error || '')).length;
   // Released on the way out so the next scheduler is not made to wait out the
   // TTL for a run that finished minutes ago. The TTL is what covers the run
   // that never gets here.
@@ -2633,6 +2647,9 @@ export default async function handler(req, res) {
     // the figure to watch: it was ~3,600 before the idle gate.
     lastfmCalls:  lfmCalls,
     rateLimited,
+    // Non-zero means the API key itself is refused, not that one account is
+    // unreachable. refresh-scrobbles.yml fails the run on it.
+    proRequired,
     // Same account linked twice on one row (e.g. 'name' and '@name').
     duplicateAccounts,
     // Linked Last.fm/Libre.fm accounts that answered 404/403 — not there. The

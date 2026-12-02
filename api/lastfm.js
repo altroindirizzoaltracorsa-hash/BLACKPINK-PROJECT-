@@ -34,7 +34,18 @@ export default async function handler(req) {
   try {
     const r = await fetch(lfmUrl, { signal: controller.signal });
     const data = await r.json();
-    return json(data);
+    // PASS THE UPSTREAM STATUS THROUGH. This returned json(data) — always 200,
+    // whatever Last.fm said. On 2026-12-01 Last.fm began answering every
+    // method with HTTP 403 and error 33 ("Pro Required"), and this endpoint
+    // dutifully re-served it as a 200. Anything watching status codes, here or
+    // in a probe, saw a healthy API while nothing could be read at all; the
+    // outage was found by a fan writing in.
+    //
+    // Safe for the one caller: badges-page code parses the body FIRST and then
+    // does `if (!r.ok) throw new Error(data?.message ...)`, so a 403 carrying
+    // Last.fm's own message is handled exactly as before — and it already
+    // threw on `data.error` regardless of status.
+    return json(data, r.ok ? 200 : r.status);
   } catch (e) {
     if (e.name === 'AbortError') return json({ message: 'Last.fm request timed out' }, 504);
     return json({ message: e.message }, 502);
