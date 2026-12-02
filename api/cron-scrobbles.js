@@ -407,6 +407,10 @@ const LASTFM_RATE_LIMIT_ERROR = 29;
 // A track with no page has a userplaycount of 0 for everyone, so 0 is the
 // honest answer and the only one that lets the other 17 figures through.
 const LASTFM_TRACK_NOT_FOUND = 6;
+// "Pro Required" -- the whole API key refused, not one account. Last.fm began
+// returning it on every method on 2026-12-01. Permanent until the key's owner
+// holds Pro or Last.fm exempts it, so it is never worth retrying.
+const LASTFM_PRO_REQUIRED = 33;
 // WHICH TITLES CAME BACK 6, so that swallowing the error cannot hide a title
 // WE have wrong. That is the real risk here: error 6 is also what a misspelled
 // entry in TRACKS returns, and "Someone to Hold" already cost this repo an
@@ -489,10 +493,31 @@ async function lfmFetch(params, attempt = 0) {
   await lfmSlot();
   try {
     const r = await fetch(url);
-    if (!r.ok) throw new Error(`Last.fm HTTP ${r.status}`);
+    if (!r.ok) {
+      // READ THE BODY BEFORE THROWING. Last.fm sends its own error code in the
+      // body even on a non-2xx, and `HTTP 403` discards the one detail that
+      // separates "this key is switched off" (error 33, everybody) from "this
+      // profile is private" (a plain 403, one account). Throwing only the
+      // status is why the Pro-only change could be counted as 201 ordinary
+      // per-account refusals and leave every workflow green.
+      let body = null;
+      try { body = await r.json(); } catch { /* not JSON: keep the status */ }
+      const code = body && body.error;
+      // The status stays IN the message: the per-account isolation below and
+      // markMiss both test /HTTP (404|403)/, and dropping it would turn a
+      // private profile into a fatal error for the whole fan.
+      const err = new Error(code
+        ? `Last.fm error ${code}: ${body.message || ''} (HTTP ${r.status})`
+        : `Last.fm HTTP ${r.status}`);
+      if (code) err.lfmError = code;
+      // Retrying a refused key costs ~2s per call and cannot succeed. With
+      // every method returning 33, that was the whole run budget.
+      if (code === LASTFM_PRO_REQUIRED) err.noRetry = true;
+      throw err;
+    }
     data = await r.json();
   } catch (e) {
-    if (attempt < 2) {
+    if (!e?.noRetry && attempt < 2) {
       await new Promise(res => setTimeout(res, 500 * 3 ** attempt));
       return lfmFetch(params, attempt + 1);
     }
