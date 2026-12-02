@@ -82,3 +82,32 @@ alarm (~30s) ─▶ background worker
   on this machine. Counts sent to blinksunited are self-reported.
 - Driving play counts across many accounts is against Spotify's terms of service;
   this tool only attributes plays you already make.
+
+## Privacy
+
+What it reads: the Spotify now-playing widget in `open.spotify.com` tabs —
+track, artist, duration, and which account the tab is signed into. Nothing
+else on the page, and no cookies.
+
+Where it sends: only your blinksunited profile. The manifest's
+`host_permissions` are the complete list of hosts it can reach at all —
+`open.spotify.com` and `blinksunited.com` (plus `www.blinksunited.com`,
+`*.vercel.app` and localhost for preview/local testing) — and Chrome enforces
+it. As of v1.5.6 there are no Last.fm / Libre.fm / ListenBrainz hosts, because
+those targets were removed.
+
+Permissions: `storage`, `scripting`, `alarms`, `tabs`. No `cookies`, no
+`history`, no `webRequest`. `tabs` is used to find which Spotify tabs are
+open, which is how background tabs get scrobbled at all.
+
+Telemetry: none. There is no analytics of any kind. The only thing sent beyond
+a scrobble is the extension's own version number, included in each ingest POST
+so the site can tell you when a newer build exists (see `update-check.js`).
+
+The source ships unminified in the download, so none of the above has to be
+taken on trust — it can be read in the folder you load.
+
+## Licence
+
+MIT — see [LICENSE](LICENSE). That covers this directory only; the rest of
+the repository is not licensed for reuse.
