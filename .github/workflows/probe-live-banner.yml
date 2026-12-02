@@ -1,0 +1,108 @@
+name: Probe the live outage banner (read-only)
+
+# DOES THE BANNER ACTUALLY RENDER ON THE DEPLOYED SITE?
+#
+# curl can only prove the <script> tag is in the HTML; the bar is injected by
+# JavaScript, so proving it REACHES A READER needs a real browser. A Claude
+# Code session cannot reach blinksunited.com at all, and the maintainer's own
+# browser carries a dismissal flag in localStorage that hides the bar
+# permanently once clicked — so neither of the two machines that noticed the
+# problem can answer the question.
+#
+# A fresh Playwright context has no localStorage and no service worker, which
+# is exactly a first-time visitor. If the bar is missing here, it is missing
+# for everyone and it is our bug; if it is present here but absent in a
+# particular browser, that browser has dismissed it.
+#
+# Read-only: one GET of a public page. Writes nothing, needs no secret.
+on:
+  workflow_dispatch:
+    inputs:
+      path:
+        description: 'Path on www.blinksunited.com'
+        required: false
+        default: '/'
+      width:
+        description: 'Viewport width (390 for a phone)'
+        required: false
+        default: '1280'
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      # Same pin and same install as page-checks.yml, deliberately: that step
+      # is the one every browser check depends on and is left alone there.
+      - name: Install Playwright and Chromium
+        run: |
+          npm install --no-save playwright@1.56.1
+          npx playwright install --with-deps chromium
+      - name: Look
+        env:
+          P: ${{ github.event.inputs.path }}
+          W: ${{ github.event.inputs.width }}
+        run: |
+          cat > probe.mjs <<'JS'
+          import { chromium } from 'playwright';
+          const url = 'https://www.blinksunited.com' + (process.env.P || '/');
+          const width = parseInt(process.env.W || '1280', 10);
+          const note = (s) => console.log('::notice title=banner::' + String(s).replace(/%/g, '%25'));
+
+          const b = await chromium.launch();
+          const ctx = await b.newContext({ viewport: { width, height: 900 } });
+          const p = await ctx.newPage();
+          const errs = [], logs = [];
+          p.on('pageerror', (e) => errs.push(String(e).slice(0, 200)));
+          p.on('console', (m) => { if (m.type() === 'error') logs.push(m.text().slice(0, 160)); });
+          const resp = await p.goto(url, { waitUntil: 'domcontentloaded' });
+          note(`${url} -> HTTP ${resp && resp.status()}  (viewport ${width})`);
+          await p.waitForTimeout(6000);
+
+          const r = await p.evaluate(() => {
+            const tag = document.querySelector('script[src*="lfm-notice"]');
+            const el = document.getElementById('lfm-notice');
+            const out = {
+              scriptTag: tag ? tag.getAttribute('src') : null,
+              scriptDefer: tag ? tag.defer : null,
+              barInDom: !!el,
+              bodyClass: document.body.classList.contains('has-lfm-notice'),
+              bodyPad: getComputedStyle(document.body).paddingTop,
+              dismissFlag: (() => { try { return localStorage.getItem('bu_lfm_notice_dismissed_v1'); } catch (e) { return 'throw'; } })(),
+              htmlClass: document.documentElement.className || '(none)',
+            };
+            if (el) {
+              const q = el.getBoundingClientRect();
+              out.rect = { top: Math.round(q.top), height: Math.round(q.height), width: Math.round(q.width) };
+              out.hidden = el.hidden;
+              out.shadow = !!el.shadowRoot;
+              out.text = el.shadowRoot ? (el.shadowRoot.textContent || '').trim().slice(0, 80) : '(no shadow root)';
+            }
+            return out;
+          });
+          for (const [k, v] of Object.entries(r)) note(`  ${k}: ${JSON.stringify(v)}`);
+
+          // Did the file itself load? A 404 or a MIME refusal is invisible in
+          // the DOM and is the difference between "our bug" and "not deployed".
+          const js = await p.request.get('https://www.blinksunited.com/lfm-notice.js');
+          note(`  /lfm-notice.js -> HTTP ${js.status()} ${js.headers()['content-type'] || ''} ${(await js.body()).length} bytes`);
+
+          if (errs.length) errs.forEach((e) => note('  PAGEERROR ' + e));
+          if (logs.length) logs.slice(0, 5).forEach((e) => note('  console.error ' + e));
+          if (!errs.length && !logs.length) note('  no page errors, no console errors');
+
+          await p.screenshot({ path: 'live.png' });
+          await b.close();
+          if (!r.barInDom) { console.log('::error::the bar is NOT in the DOM on the live site'); process.exit(1); }
+          JS
+          node probe.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: live-screenshot
+          path: live.png
+          if-no-files-found: ignore
