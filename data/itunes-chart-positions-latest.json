@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-01T01:27:53.586Z",
-  "date": "2026-12-01",
+  "generatedAt": "2026-12-02T01:41:25.687Z",
+  "date": "2026-12-02",
   "regions": {
     "us": {
       "region": "United States",
@@ -20,7 +20,7 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 43,
+          "position": 41,
           "name": "Dracula (with JENNIE)",
           "artists": "Tame Impala",
           "member": "JENNIE"
@@ -49,20 +49,20 @@
       "region": "Italy",
       "cc": "it",
       "totalEntries": 199,
-      "hits": [
-        {
-          "position": 41,
-          "name": "One Of The Girls",
-          "artists": "The Weeknd, JENNIE & Lily Rose Depp",
-          "member": "JENNIE"
-        }
-      ]
+      "hits": []
     },
     "es": {
       "region": "Spain",
       "cc": "es",
       "totalEntries": 199,
-      "hits": []
+      "hits": [
+        {
+          "position": 120,
+          "name": "Power Trip",
+          "artists": "JENNIE",
+          "member": "JENNIE"
+        }
+      ]
     },
     "br": {
       "region": "Brazil",
@@ -82,10 +82,10 @@
       "totalEntries": 99,
       "hits": [
         {
-          "position": 28,
-          "name": "ADDICTED",
-          "artists": "JISOO",
-          "member": "JISOO"
+          "position": 54,
+          "name": "Leave With Me",
+          "artists": "LISA",
+          "member": "LISA"
         }
       ]
     },
@@ -95,34 +95,16 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 36,
-          "name": "ADDICTED",
-          "artists": "JISOO",
-          "member": "JISOO"
-        },
-        {
-          "position": 41,
-          "name": "APT.",
-          "artists": "ROSÉ & Bruno Mars",
-          "member": "ROSÉ"
-        },
-        {
-          "position": 105,
+          "position": 102,
           "name": "SaWaDiKa",
           "artists": "LISA",
           "member": "LISA"
         },
         {
-          "position": 170,
-          "name": "Leave With Me",
-          "artists": "LISA",
-          "member": "LISA"
-        },
-        {
-          "position": 196,
-          "name": "CLICK",
-          "artists": "JISOO",
-          "member": "JISOO"
+          "position": 182,
+          "name": "Power Trip",
+          "artists": "JENNIE",
+          "member": "JENNIE"
         }
       ]
     },
@@ -132,8 +114,26 @@
       "totalEntries": 99,
       "hits": [
         {
-          "position": 49,
+          "position": 12,
+          "name": "APT.",
+          "artists": "ROSÉ & Bruno Mars",
+          "member": "ROSÉ"
+        },
+        {
+          "position": 34,
           "name": "SaWaDiKa",
+          "artists": "LISA",
+          "member": "LISA"
+        },
+        {
+          "position": 67,
+          "name": "Less than a Lover",
+          "artists": "JENNIE",
+          "member": "JENNIE"
+        },
+        {
+          "position": 100,
+          "name": "Leave With Me",
           "artists": "LISA",
           "member": "LISA"
         }
@@ -145,10 +145,10 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 193,
-          "name": "Dracula (with JENNIE)",
-          "artists": "Tame Impala",
-          "member": "JENNIE"
+          "position": 128,
+          "name": "JUMP",
+          "artists": "BLACKPINK",
+          "member": "BLACKPINK"
         }
       ]
     },
@@ -158,52 +158,64 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 4,
+          "position": 9,
           "name": "Leave With Me",
           "artists": "LISA",
           "member": "LISA"
         },
         {
-          "position": 16,
+          "position": 27,
           "name": "Dream",
           "artists": "LISA",
           "member": "LISA"
         },
         {
-          "position": 27,
+          "position": 41,
           "name": "Tarantino",
           "artists": "LISA",
           "member": "LISA"
         },
         {
-          "position": 38,
-          "name": "SaWaDiKa",
+          "position": 63,
+          "name": "Sweat",
           "artists": "LISA",
           "member": "LISA"
         },
         {
-          "position": 42,
+          "position": 64,
           "name": "Moonlit Floor",
           "artists": "LISA",
           "member": "LISA"
         },
         {
-          "position": 47,
-          "name": "Less than a Lover",
-          "artists": "JENNIE",
-          "member": "JENNIE"
-        },
-        {
-          "position": 61,
+          "position": 89,
           "name": "One Of The Girls",
           "artists": "The Weeknd, JENNIE & Lily Rose Depp",
           "member": "JENNIE"
         },
         {
-          "position": 149,
-          "name": "Power Trip",
+          "position": 100,
+          "name": "New Woman (feat. ROSALÍA)",
+          "artists": "LISA",
+          "member": "LISA"
+        },
+        {
+          "position": 127,
+          "name": "Less than a Lover",
           "artists": "JENNIE",
           "member": "JENNIE"
+        },
+        {
+          "position": 164,
+          "name": "Handlebars",
+          "artists": "JENNIE & Dua Lipa",
+          "member": "JENNIE"
+        },
+        {
+          "position": 184,
+          "name": "Bad Angel",
+          "artists": "Anyma & LISA",
+          "member": "LISA"
         }
       ]
     },
@@ -213,33 +225,21 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 55,
-          "name": "Mantra",
-          "artists": "JENNIE",
+          "position": 83,
+          "name": "One Of The Girls",
+          "artists": "The Weeknd, JENNIE & Lily Rose Depp",
           "member": "JENNIE"
         },
         {
-          "position": 64,
-          "name": "Less than a Lover",
-          "artists": "JENNIE",
-          "member": "JENNIE"
+          "position": 86,
+          "name": "APT.",
+          "artists": "ROSÉ & Bruno Mars",
+          "member": "ROSÉ"
         },
         {
-          "position": 66,
+          "position": 137,
           "name": "Dracula (with JENNIE)",
           "artists": "Tame Impala",
-          "member": "JENNIE"
-        },
-        {
-          "position": 122,
-          "name": "SaWaDiKa",
-          "artists": "LISA",
-          "member": "LISA"
-        },
-        {
-          "position": 169,
-          "name": "Power Trip",
-          "artists": "JENNIE",
           "member": "JENNIE"
         }
       ]
@@ -250,40 +250,28 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 47,
-          "name": "Tarantino",
-          "artists": "LISA",
-          "member": "LISA"
-        },
-        {
-          "position": 52,
-          "name": "Less than a Lover",
-          "artists": "JENNIE",
-          "member": "JENNIE"
-        },
-        {
-          "position": 71,
+          "position": 62,
           "name": "APT.",
           "artists": "ROSÉ & Bruno Mars",
           "member": "ROSÉ"
         },
         {
-          "position": 72,
-          "name": "toxic till the end",
-          "artists": "ROSÉ",
-          "member": "ROSÉ"
+          "position": 142,
+          "name": "SOLO",
+          "artists": "JENNIE",
+          "member": "JENNIE"
         },
         {
-          "position": 99,
-          "name": "SaWaDiKa",
+          "position": 176,
+          "name": "Moonlit Floor",
           "artists": "LISA",
           "member": "LISA"
         },
         {
-          "position": 134,
-          "name": "MONEY",
-          "artists": "LISA",
-          "member": "LISA"
+          "position": 184,
+          "name": "like JENNIE",
+          "artists": "JENNIE",
+          "member": "JENNIE"
         }
       ]
     },
@@ -293,22 +281,10 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 92,
+          "position": 90,
           "name": "Power Trip",
           "artists": "JENNIE",
           "member": "JENNIE"
-        },
-        {
-          "position": 125,
-          "name": "Dracula (with JENNIE)",
-          "artists": "Tame Impala",
-          "member": "JENNIE"
-        },
-        {
-          "position": 141,
-          "name": "Kill This Love",
-          "artists": "BLACKPINK",
-          "member": "BLACKPINK"
         }
       ]
     },
@@ -316,26 +292,33 @@
       "region": "India",
       "cc": "in",
       "totalEntries": 199,
-      "hits": [
-        {
-          "position": 89,
-          "name": "One Of The Girls",
-          "artists": "The Weeknd, JENNIE & Lily Rose Depp",
-          "member": "JENNIE"
-        }
-      ]
+      "hits": []
     },
     "nz": {
       "region": "New Zealand",
       "cc": "nz",
       "totalEntries": 199,
-      "hits": []
+      "hits": [
+        {
+          "position": 196,
+          "name": "ADDICTED",
+          "artists": "JISOO",
+          "member": "JISOO"
+        }
+      ]
     },
     "nl": {
       "region": "Netherlands",
       "cc": "nl",
       "totalEntries": 199,
-      "hits": []
+      "hits": [
+        {
+          "position": 177,
+          "name": "JUMP",
+          "artists": "BLACKPINK",
+          "member": "BLACKPINK"
+        }
+      ]
     },
     "se": {
       "region": "Sweden",
@@ -359,14 +342,7 @@
       "region": "Turkey",
       "cc": "tr",
       "totalEntries": 199,
-      "hits": [
-        {
-          "position": 120,
-          "name": "SaWaDiKa",
-          "artists": "LISA",
-          "member": "LISA"
-        }
-      ]
+      "hits": []
     },
     "ar": {
       "region": "Argentina",
@@ -378,7 +354,20 @@
       "region": "Chile",
       "cc": "cl",
       "totalEntries": 199,
-      "hits": []
+      "hits": [
+        {
+          "position": 117,
+          "name": "JUMP",
+          "artists": "BLACKPINK",
+          "member": "BLACKPINK"
+        },
+        {
+          "position": 171,
+          "name": "Born Again (feat. Doja Cat & RAYE)",
+          "artists": "LISA",
+          "member": "LISA"
+        }
+      ]
     },
     "co": {
       "region": "Colombia",
@@ -395,7 +384,7 @@
     "sa": {
       "region": "Saudi Arabia",
       "cc": "sa",
-      "totalEntries": 98,
+      "totalEntries": 99,
       "hits": []
     },
     "za": {
@@ -444,18 +433,11 @@
       "region": "Ireland",
       "cc": "ie",
       "totalEntries": 199,
-      "hits": [
-        {
-          "position": 22,
-          "name": "APT.",
-          "artists": "ROSÉ & Bruno Mars",
-          "member": "ROSÉ"
-        }
-      ]
+      "hits": []
     }
   },
   "summary": {
-    "totalHits": 35,
+    "totalHits": 32,
     "regionsChecked": 38
   }
 }
