@@ -1,0 +1,90 @@
+name: Probe Last.fm's share of the board (read-only)
+
+# HOW MUCH OF THE BOARD DOES LAST.FM ACTUALLY CARRY?
+#
+# "176 of 212 fans linked Last.fm" is a headcount, and headcount is the wrong
+# unit for what the outage costs. Two things it cannot tell you:
+#
+#   1. A fan with Last.fm AND Stats.fm is still counted today, through the
+#      other source. Only a fan whose sources are ALL Last.fm/Libre.fm goes
+#      to zero. Those two groups are very different sizes of problem.
+#   2. Fans are not equal. The top of a streaming leaderboard is heavily
+#      skewed, so losing a few big scrobblers can outweigh losing many small
+#      ones. Share of PLAYS is the number that matters, not share of people.
+#
+# WHY ALL-TIME AND NOT TODAY. The daily and weekly columns are already
+# distorted by this very outage -- every Last.fm fan reads 0 right now, so
+# using them would "prove" Last.fm contributes nothing. overall_all predates
+# the change and is intact, so it is the only honest basis for weight.
+#
+# Read-only: one GET of the public leaderboard. No admin secret, no writes.
+on:
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Measure
+        run: |
+          set -euo pipefail
+          curl -sS -L --location-trusted -o board.json \
+            -w "leaderboard: HTTP %{http_code}  %{size_download} bytes\n" \
+            "https://www.blinksunited.com/api/leaderboard"
+          python3 - <<'PY'
+          import json
+          b = json.load(open('board.json'))
+          users = b.get('users') or {}
+          LFM = ('lastfm', 'librefm')
+          # Sources the site can still read with Last.fm down. Libre.fm is NOT
+          # here: Cloudflare has refused our servers for weeks, so a Libre.fm
+          # handle is not a working fallback even though it is not Last.fm.
+          WORKING = ('statsfm', 'listenbrainz', 'musicat', 'extension')
+
+          def pts(d):
+              return float((d.get('scores') or {}).get('overall_all') or 0)
+
+          groups = {'lfm_only': [], 'lfm_plus': [], 'no_lfm': []}
+          for name, d in users.items():
+              kinds = {a.get('type') for a in (d.get('linkedAccounts') or []) if a.get('username')}
+              has_lfm = bool(kinds & set(LFM))
+              has_other = bool(kinds & set(WORKING))
+              key = 'no_lfm' if not has_lfm else ('lfm_plus' if has_other else 'lfm_only')
+              groups[key].append((name, pts(d)))
+
+          total_people = len(users)
+          total_pts = sum(p for g in groups.values() for _, p in g) or 1
+
+          def row(label, g):
+              n = len(g); p = sum(x for _, x in g)
+              print(f"  {label:<46} {n:>4} fans ({n/total_people*100:5.1f}%)   "
+                    f"{p:>14,.0f} plays ({p/total_pts*100:5.1f}%)")
+
+          print(f"\nBoard: {total_people} fans, {total_pts:,.0f} all-time plays\n")
+          print("── BY WHAT THE SITE CAN STILL READ ──")
+          row("Last.fm/Libre.fm ONLY  (counting nothing now)", groups['lfm_only'])
+          row("Last.fm + a source that works (partly hit)", groups['lfm_plus'])
+          row("No Last.fm at all      (unaffected)", groups['no_lfm'])
+
+          lfm_any = groups['lfm_only'] + groups['lfm_plus']
+          row("\n  any Last.fm link (the headline figure)", lfm_any)
+
+          # Concentration: the reason headcount misleads. If the blocked group
+          # holds a far larger share of plays than of people, the outage is
+          # worse than "36 of 212"; if smaller, it is milder.
+          only_n, only_p = len(groups['lfm_only']), sum(x for _, x in groups['lfm_only'])
+          if only_n:
+              share_people = only_n / total_people * 100
+              share_plays = only_p / total_pts * 100
+              print(f"\n  The fully-blocked group is {share_people:.1f}% of fans but "
+                    f"{share_plays:.1f}% of plays "
+                    f"({'over' if share_plays > share_people else 'under'}-represented "
+                    f"by {abs(share_plays - share_people):.1f} points).")
+
+          top = sorted(groups['lfm_only'], key=lambda x: -x[1])[:10]
+          if top:
+              print("\n  Biggest fans who are counting nothing right now:")
+              for name, p in top:
+                  print(f"    {name[:28]:<30} {p:>12,.0f}")
+          PY
