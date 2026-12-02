@@ -1,0 +1,115 @@
+name: Probe extension usage (read-only)
+
+# HOW MANY PEOPLE HAVE THE SCROBBLER EXTENSION, AND HOW MANY ACTUALLY USE IT?
+#
+# Those are two different questions and only one of them has an answer here.
+#
+#   CONNECTED   scrobble_tokens -- one row per install that completed the
+#               pairing step on /extension-link. This is the closest thing to
+#               an install count we have, and it is an UNDERCOUNT of downloads
+#               and an OVERCOUNT of current users: someone can download the
+#               zip and never pair, and someone who paired and later removed
+#               the extension leaves their token behind.
+#
+#   USING       extension_scrobbles -- rows only exist because a browser
+#               actually sent a play. Distinct app_user_id over a window is
+#               the real "people using it" figure.
+#
+#   DOWNLOADED  not measured anywhere. The zip is a static file served by
+#               Vercel; nothing counts the GETs. See the note at the end of
+#               the output for what it would take.
+#
+# PRIVACY: counts only. No user ids, no Spotify account names, no track rows
+# are printed -- a usage report does not need to name anybody, and this one
+# runs in a public log.
+#
+# Read-only: SELECTs only, no writes.
+on:
+  workflow_dispatch:
+    inputs:
+      days:
+        description: 'Window for "active" (default 7)'
+        required: false
+        default: '7'
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Count
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          DAYS: ${{ github.event.inputs.days }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SUPABASE_DB_URL:-}" ]; then echo "::error::SUPABASE_DB_URL is not set"; exit 1; fi
+          D="${DAYS:-7}"
+          psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -v days="$D" -At -F ' | ' <<'SQL'
+          \echo '== PAIRED (completed Connect browser extension) =='
+          select 'tokens issued, all time', count(*)::text from scrobble_tokens
+          union all
+          select 'distinct accounts that paired', count(distinct app_user_id)::text from scrobble_tokens
+          union all
+          select 'paired in the last 7 days', count(*)::text from scrobble_tokens
+            where created_at > now() - interval '7 days'
+          union all
+          select 'paired in the last 24 hours', count(*)::text from scrobble_tokens
+            where created_at > now() - interval '24 hours';
+
+          \echo ''
+          \echo '== ACTUALLY SENDING PLAYS =='
+          select 'accounts that ever sent a play', count(distinct app_user_id)::text from extension_scrobbles
+          union all
+          select 'active in the window', count(distinct app_user_id)::text from extension_scrobbles
+            where listened_at > now() - (:'days' || ' days')::interval
+          union all
+          select 'active in the last 24 hours', count(distinct app_user_id)::text from extension_scrobbles
+            where listened_at > now() - interval '24 hours'
+          union all
+          select 'plays in the window', count(*)::text from extension_scrobbles
+            where listened_at > now() - (:'days' || ' days')::interval
+          union all
+          select 'plays in the last 24 hours', count(*)::text from extension_scrobbles
+            where listened_at > now() - interval '24 hours'
+          union all
+          select 'distinct Spotify accounts seen', count(distinct spotify_account)::text
+            from extension_scrobbles where spotify_account is not null
+          union all
+          select 'newest play recorded', coalesce(to_char(max(listened_at) at time zone 'UTC',
+                 'YYYY-MM-DD HH24:MI') || ' UTC', 'none') from extension_scrobbles;
+
+          \echo ''
+          \echo '== PAIRED BUT NEVER SENT ANYTHING =='
+          \echo '(downloaded, paired, then nothing -- install that failed, was removed, or sits idle)'
+          select 'accounts', count(*)::text from (
+            select distinct t.app_user_id from scrobble_tokens t
+            left join extension_scrobbles e on e.app_user_id = t.app_user_id
+            where e.app_user_id is null
+          ) q;
+
+          \echo ''
+          \echo '== DAILY, LAST 14 DAYS (plays / distinct accounts) =='
+          select to_char(d::date, 'YYYY-MM-DD'),
+                 coalesce(count(e.id), 0)::text,
+                 count(distinct e.app_user_id)::text
+          from generate_series(now()::date - 13, now()::date, interval '1 day') d
+          left join extension_scrobbles e
+            on e.listened_at >= d and e.listened_at < d + interval '1 day'
+          group by d order by d;
+          SQL
+
+          cat <<'NOTE'
+
+          == DOWNLOADS: NOT MEASURED ==
+          The zip is a static file on Vercel and nothing counts requests for
+          it, so there is no download figure to report. The paired count above
+          is the nearest substitute, and it is lower than downloads by however
+          many people unzipped it and never finished pairing.
+
+          To measure downloads properly, the download link would have to go
+          through a counter -- the same pattern /api/proxy-image.js already
+          uses for the CCETY saves -- rather than pointing straight at the
+          file. That is a small change, but it is a change: say so before
+          quoting a download number to anyone.
+          NOTE
