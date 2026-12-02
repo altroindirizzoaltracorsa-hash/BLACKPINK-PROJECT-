@@ -172,10 +172,11 @@
       '<b>Last.fm changed their API on 1 December.</b> ' +
       '<b>You don’t need Pro — your scrobbling still works normally.</b> ' +
       'The paid subscription is needed on <b>our</b> side, to read your plays and count ' +
-      'them here. Nothing is lost: your totals catch up as soon as we can read them again. ' +
-      'To keep counting meanwhile, get the <a href="/extension">Blinks Scrobbler extension</a> ' +
-      '(plays come straight to us, no Last.fm involved) or link ListenBrainz, Stats.fm or ' +
-      'Musicat in <a href="/badges">My Badges</a>.' +
+      'them here. Your all-time numbers are safe and there is no need to unlink Last.fm, but ' +
+      '<b>your streak stays frozen</b> and your plays will not add to the daily goal until you ' +
+      'connect another scrobbler. Link <a href="/badges">Stats.fm, Musicat or ListenBrainz</a> ' +
+      '— they work on a phone and on a computer — or, on a computer, get the ' +
+      '<a href="/extension">Blinks Scrobbler extension</a>, which sends plays straight to us.' +
     '</p>' +
     '<button class="x" type="button" aria-label="Hide this for now" title="Hide for now \u2014 it will be back next visit, until another scrobbler is connected">×</button>' +
     '</div>';
