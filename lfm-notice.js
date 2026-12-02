@@ -24,9 +24,35 @@
 (function () {
   'use strict';
 
-  // Bump the suffix to re-show the bar to everyone who dismissed an older
-  // wording. Without that, an edited message reaches only new visitors.
-  var KEY = 'bu_lfm_notice_dismissed_v1';
+  // DISMISSAL IS NOT PERMANENT, AND THAT IS THE POINT.
+  //
+  // The first version wrote a localStorage flag and never showed the bar
+  // again. That is wrong for this message: a fan who taps the x is not
+  // telling us their plays are counting, they are telling us they have read
+  // the sentence. Silencing it for good leaves them permanently uncounted and
+  // permanently uninformed, which is the exact situation the bar exists to
+  // end -- and it was reported from the other side too, as "the banner is not
+  // there" on a browser that had dismissed it hours earlier.
+  //
+  // So there are two separate things, and only one of them is forever:
+  //   SESSION_KEY  the x. Quiet for this browsing session, back next visit.
+  //   COVERED_KEY  set when we have SEEN a scrobbler that still works on this
+  //                account. That is the real end condition -- the fan is
+  //                counting again, so there is nothing left to tell them.
+  //
+  // The old permanent key is deliberately NOT read any more. Every flag it
+  // holds was written under the old rule, by someone who could not have been
+  // agreeing to the new one, and leaving it honoured would keep the bar
+  // hidden from exactly the fans who dismissed it before it mentioned the
+  // extension at all.
+  var SESSION_KEY = 'bu_lfm_hidden_session';
+  var COVERED_KEY = 'bu_lfm_covered_v1';
+
+  // Anything here reaches the board without Last.fm, so a fan who has one is
+  // counting and does not need telling. Last.fm and Libre.fm are absent on
+  // purpose: Last.fm is the thing that is down, and Libre.fm has been
+  // unreachable from our servers since Cloudflare started refusing them.
+  var WORKING_SOURCES = ['statsfm', 'listenbrainz', 'musicat', 'extension'];
 
   // index.html's embed modes (?embed=ltal / vmaboard / votecard) render ONE
   // card inside an iframe and hide every other child of <body>. The bar would
@@ -35,8 +61,51 @@
   if (/\bembed-/.test(document.documentElement.className || '')) return;
 
   // Storage throws in a private window or with site data blocked, and must
-  // never be the reason a page fails to render. Worst case the bar reappears.
-  try { if (localStorage.getItem(KEY) === '1') return; } catch (e) {}
+  // never be the reason a page fails to render. Worst case the bar reappears,
+  // which is the right way for this to fail.
+  function suppressed() {
+    try { if (localStorage.getItem(COVERED_KEY) === '1') return true; } catch (e) {}
+    try { if (sessionStorage.getItem(SESSION_KEY) === '1') return true; } catch (e) {}
+    return false;
+  }
+  // DEFINED BEFORE THE EARLY RETURN, DELIBERATELY. If this only existed on
+  // pages that render the bar, then once COVERED_KEY was set the script would
+  // return here, the hook would never be defined, and a fan who unlinked
+  // their last working scrobbler could never be told again -- the flag would
+  // be one-way for the one person it most needs to reach. Caught by the test
+  // below, not by reading this.
+  /* THE REAL END CONDITION: a scrobbler that still works.
+   *
+   * Called by index.html once it has loaded the signed-in fan's linked
+   * accounts -- the one place on the site that knows them, and which costs
+   * nothing extra because that query already happens. Pass the list of source
+   * names; if any of them still reaches the board without Last.fm, the bar
+   * goes away and stays away.
+   *
+   * It also CLEARS the flag when the last working source is removed, so a fan
+   * who unlinks Stats.fm starts being told again. A one-way flag would quietly
+   * leave them uncounted and unwarned, which is this bar's whole failure mode
+   * in miniature.
+   */
+  window.lfmNoticeCovered = function (sources) {
+    var list = [].concat(sources || []).map(function (x) {
+      return String((x && x.source) || x || '').toLowerCase();
+    });
+    var covered = list.some(function (x) { return WORKING_SOURCES.indexOf(x) >= 0; });
+    try {
+      if (covered) localStorage.setItem(COVERED_KEY, '1');
+      else localStorage.removeItem(COVERED_KEY);
+    } catch (e) {}
+    if (covered && el) {
+      el.hidden = true;
+      document.body.classList.remove('has-lfm-notice');
+      document.documentElement.style.setProperty('--lfm-notice-h', '0px');
+      shiftCoveredFixed(0, 0);
+    }
+    return covered;
+  };
+
+  if (suppressed()) return;
 
   // PAGE-LEVEL CSS — the only rules that touch the host document. Everything
   // that draws the bar lives in the shadow root below, out of reach of the
@@ -102,7 +171,7 @@
       'does not use Last.fm — or link ListenBrainz, Stats.fm or Musicat in ' +
       '<a href="/badges">My Badges</a>.' +
     '</p>' +
-    '<button class="x" type="button" aria-label="Dismiss this notice">×</button>' +
+    '<button class="x" type="button" aria-label="Hide this for now" title="Hide for now \u2014 it will be back next visit, until another scrobbler is connected">×</button>' +
     '</div>';
 
   var el = null;
@@ -196,7 +265,7 @@
     var s = document.documentElement.style;
     s.setProperty('--lfm-notice-h', '0px');
     shiftCoveredFixed(0, 0);   // put back whatever the bar had displaced
-    try { localStorage.setItem(KEY, '1'); } catch (e) {}
+    try { sessionStorage.setItem(SESSION_KEY, '1'); } catch (e) {}
   }
 
   function start() {
@@ -256,4 +325,5 @@
 
   // Exposed so index.html's own code (or a console) can close it.
   window.dismissLfmNotice = dismiss;
+
 })();

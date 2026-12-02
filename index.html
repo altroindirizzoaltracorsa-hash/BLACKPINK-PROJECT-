@@ -10514,6 +10514,14 @@ async function initMyBadgesFromAccount(_retry = 0) {
     return;
   }
 
+  // THE LAST.FM OUTAGE BAR'S END CONDITION, evaluated here because this is the
+  // one place on the site that knows a fan's linked accounts, and the query
+  // has already happened — so it costs nothing. If any source still reaches
+  // the board without Last.fm, the bar stops appearing; if the last one is
+  // removed, it comes back. Called before the early return below so a fan with
+  // NO accounts is still told. Temporary, with lfm-notice.js.
+  try { window.lfmNoticeCovered && window.lfmNoticeCovered(data || []); } catch (e) {}
+
   if (!data || data.length === 0) {
     // No linked scrobblers yet. The old onboarding hero is retired — send them to
     // their profile with Settings → Account open, the single place linking happens.
