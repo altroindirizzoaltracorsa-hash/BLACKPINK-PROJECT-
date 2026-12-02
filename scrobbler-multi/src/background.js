@@ -16,22 +16,15 @@
  * playback progress lives in chrome.storage.session (in-memory, cleared when
  * the browser closes) rather than a plain variable.
  */
-import * as AS from './scrobblers/audioscrobbler.js';
-import * as LB from './scrobblers/listenbrainz.js';
 import * as BU from './scrobblers/blinks.js';
 
 const POLL_ALARM = 'poll';
 const POLL_MINUTES = 0.5; // 30s (Chrome clamps to its minimum if lower)
-const DEFAULT_ACCT = '__default__';
 
 const DEFAULT_SETTINGS = {
-  lastfm: { apiKey: '', secret: '' },
-  librefm: { apiKey: '', secret: '' },
-  // A connection here is used by any profile that has no connection of its own.
-  defaults: { lastfm: null, librefm: null, listenbrainz: null },
-  // blinksunited direct target: one profile token for the whole browser
-  // install; every Spotify account funnels to it. Additive, off by default.
-  // Endpoints are derived from `site` (so login-linking can set both at once).
+  // blinksunited direct target: one profile token for the whole browser install;
+  // every Spotify account funnels to it. Set by the Connect-login flow (see
+  // link-receiver.js); the endpoint is derived from `site`.
   blinks: { site: 'https://blinksunited.com', token: '', enabled: false },
 };
 
@@ -40,7 +33,6 @@ const DEFAULT_SETTINGS = {
 async function getStore() {
   const s = await chrome.storage.local.get(['settings', 'profiles']);
   const settings = { ...DEFAULT_SETTINGS, ...(s.settings || {}) };
-  settings.defaults = { ...DEFAULT_SETTINGS.defaults, ...(settings.defaults || {}) };
   settings.blinks = { ...DEFAULT_SETTINGS.blinks, ...(settings.blinks || {}) };
   return { settings, profiles: s.profiles || {} };
 }
@@ -57,9 +49,6 @@ async function ensureProfile(account) {
       id: account.id,
       label: account.name || account.id,
       enabled: true,
-      lastfm: null,
-      librefm: null,
-      listenbrainz: null,
     };
     await setProfiles(profiles);
   } else if (account.name && profiles[account.id].label !== account.name) {
@@ -74,60 +63,31 @@ function trackKey(t) {
   return t ? `${(t.artist || '').toLowerCase()}${(t.title || '').toLowerCase()}` : '';
 }
 
+// blinksunited is the only target and it is scrobble-only (no now-playing), so a
+// 'nowplaying' dispatch is a no-op. The 'kind' parameter and the now-playing call
+// sites are kept so the playback-tracking logic in advance() stays untouched.
 async function dispatch(kind, account, track, timestamp, meta) {
+  if (kind !== 'scrobble') return;
   if (!account || !account.id) return;
   const { settings, profiles } = await getStore();
   const profile = profiles[account.id];
-  if (profile && profile.enabled === false) return;
-
-  // Per-profile connection wins; otherwise fall back to the shared default.
-  const pick = (svc) => (profile && profile[svc]) || settings.defaults[svc] || null;
-  const jobs = [];
+  if (profile && profile.enabled === false) return;   // this Spotify account is toggled off
 
   const track_ = () => `"${track.artist} - ${track.title}" (${account.name || account.id})`;
-  const targets = [];
-  const run = (label, promise) => promise
-    .then(() => true)
-    .catch((e) => { console.warn(`[${label}] ${kind} failed for ${track_()}:`, e.message); return false; });
 
-  for (const svc of ['lastfm', 'librefm']) {
-    const conn = pick(svc);
-    const cfg = settings[svc];
-    if (conn && conn.sk && cfg && cfg.apiKey && cfg.secret) {
-      targets.push(`${svc}:${conn.name || '?'}`);
-      jobs.push(run(svc, kind === 'nowplaying'
-        ? AS.updateNowPlaying(svc, cfg.apiKey, cfg.secret, conn.sk, track)
-        : AS.scrobble(svc, cfg.apiKey, cfg.secret, conn.sk, track, timestamp)));
-    }
-  }
-
-  const lb = pick('listenbrainz');
-  if (lb && lb.token) {
-    targets.push(`listenbrainz:${lb.user || '?'}`);
-    jobs.push(run('listenbrainz', kind === 'nowplaying'
-      ? LB.updateNowPlaying(lb.token, track)
-      : LB.scrobble(lb.token, track, timestamp)));
-  }
-
-  // blinksunited direct — scrobble only (no now-playing), install-wide token.
   const bu = settings.blinks;
-  if (kind === 'scrobble' && bu && bu.enabled && bu.token) {
-    const endpoint = `${(bu.site || 'https://blinksunited.com').replace(/\/$/, '')}/api/ingest-scrobble`;
-    targets.push('blinksunited');
-    jobs.push(run('blinks', BU.scrobble(endpoint, bu.token, track, timestamp, account.name || account.id)));
+  if (!(bu && bu.enabled && bu.token)) {
+    console.warn(`⚠️ Not connected to blinksunited — click "Connect blinksunited account" in the options. Dropped ${track_()}`);
+    return;
   }
 
-  const results = await Promise.all(jobs);
-  if (kind === 'scrobble') {
-    const okTargets = targets.filter((_, i) => results[i]);
-    if (!jobs.length) {
-      console.warn(`⚠️ No scrobble target for ${account.name || account.id} — connect a default or per-profile account.`);
-    } else if (okTargets.length) {
-      console.log(`✅ Scrobbled ${track_()} → ${okTargets.join(', ')}`);
-      recordScrobble(account, track, okTargets, meta);
-    } else {
-      console.warn(`❌ Scrobble rejected for ${track_()} (see the failure line above)`);
-    }
+  const endpoint = `${(bu.site || 'https://blinksunited.com').replace(/\/$/, '')}/api/ingest-scrobble`;
+  try {
+    await BU.scrobble(endpoint, bu.token, track, timestamp, account.name || account.id);
+    console.log(`✅ Scrobbled ${track_()} → blinksunited`);
+    recordScrobble(account, track, ['blinksunited'], meta);
+  } catch (e) {
+    console.warn(`❌ blinksunited scrobble failed for ${track_()}:`, e.message);
   }
 }
 
@@ -623,19 +583,6 @@ chrome.alarms.onAlarm.addListener((a) => { if (a.name === POLL_ALARM) poll(); })
 
 // ---------- message router (options page) ----------
 
-async function saveConnection(profileId, svc, value) {
-  const { settings, profiles } = await getStore();
-  if (profileId === DEFAULT_ACCT) {
-    settings.defaults[svc] = value;
-    await chrome.storage.local.set({ settings });
-  } else {
-    const p = profiles[profileId];
-    if (!p) throw new Error('Profile no longer exists.');
-    p[svc] = value;
-    await setProfiles(profiles);
-  }
-}
-
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   (async () => {
     try {
@@ -655,15 +602,6 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           sendResponse({ ok: true });
           break;
 
-        case 'saveSettings': {
-          const { settings } = await getStore();
-          settings.lastfm = msg.settings.lastfm;
-          settings.librefm = msg.settings.librefm;
-          await chrome.storage.local.set({ settings });
-          sendResponse({ ok: true });
-          break;
-        }
-
         case 'saveBlinks': {
           const { settings } = await getStore();
           const site = (msg.site || DEFAULT_SETTINGS.blinks.site).trim().replace(/\/$/, '');
@@ -676,33 +614,6 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           sendResponse({ ok: true, check, site });
           break;
         }
-
-        case 'connectPassword': {
-          const { settings } = await getStore();
-          const cfg = settings[msg.service];
-          if (!cfg || !cfg.apiKey || !cfg.secret) {
-            throw new Error(`Set the ${msg.service} API key and secret first.`);
-          }
-          const session = await AS.getMobileSession(
-            msg.service, cfg.apiKey, cfg.secret, msg.username, msg.password,
-          );
-          await saveConnection(msg.profileId, msg.service, { sk: session.key, name: session.name });
-          sendResponse({ ok: true, name: session.name });
-          break;
-        }
-
-        case 'saveListenBrainz': {
-          const check = await LB.validateToken(msg.token);
-          if (!check.valid) throw new Error('ListenBrainz rejected that token.');
-          await saveConnection(msg.profileId, 'listenbrainz', { token: msg.token, user: check.user });
-          sendResponse({ ok: true, user: check.user });
-          break;
-        }
-
-        case 'disconnect':
-          await saveConnection(msg.profileId, msg.service, null);
-          sendResponse({ ok: true });
-          break;
 
         case 'toggleProfile': {
           const { profiles } = await getStore();

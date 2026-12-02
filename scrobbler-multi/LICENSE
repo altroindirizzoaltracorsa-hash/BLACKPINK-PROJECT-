@@ -24,9 +24,11 @@ SOFTWARE.
 
 THIRD-PARTY CODE
 
-src/lib/md5.js is based on the public-domain implementation by Joseph Myers
-(blueimp). It carries no copyleft obligation and is compatible with the terms
-above.
+As of v1.5.6 this extension contains no third-party code. (Earlier versions
+bundled src/lib/md5.js, based on the public-domain implementation by Joseph
+Myers / blueimp; it was removed together with the Last.fm/Libre.fm client that
+was its only user. That implementation carried no copyleft obligation, so
+nothing constrains the terms above.)
 
 SCOPE
 

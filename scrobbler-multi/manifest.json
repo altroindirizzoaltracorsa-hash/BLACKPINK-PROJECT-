@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "SessionBox Multi-Account Scrobbler",
-  "version": "1.5.5",
-  "description": "Scrobble every SessionBox Spotify tab (including background tabs) to Last.fm / Libre.fm / ListenBrainz, routed by each tab's Spotify identity.",
+  "version": "1.5.6",
+  "description": "Scrobble every SessionBox Spotify tab (including background tabs) straight to your blinksunited.com profile.",
   "permissions": [
     "storage",
     "scripting",
@@ -11,9 +11,6 @@
   ],
   "host_permissions": [
     "https://open.spotify.com/*",
-    "https://ws.audioscrobbler.com/*",
-    "https://libre.fm/*",
-    "https://api.listenbrainz.org/*",
     "https://blinksunited.com/*",
     "https://www.blinksunited.com/*",
     "https://*.vercel.app/*",

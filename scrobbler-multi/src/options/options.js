@@ -14,17 +14,9 @@ function toast(text, isErr = false) {
   toastTimer = setTimeout(() => el.classList.add('hidden'), 3500);
 }
 
-const SVC_NAMES = { lastfm: 'Last.fm', librefm: 'Libre.fm', listenbrainz: 'ListenBrainz' };
-const DEFAULT_ACCT = '__default__';
-
-// ---------- settings ----------
+// ---------- blinksunited connection ----------
 
 function loadSettings(settings) {
-  $('#lastfm-key').value = settings.lastfm.apiKey || '';
-  $('#lastfm-secret').value = settings.lastfm.secret || '';
-  $('#librefm-key').value = settings.librefm.apiKey || '';
-  $('#librefm-secret').value = settings.librefm.secret || '';
-
   const b = settings.blinks || {};
   $('#blinks-enabled').checked = !!b.enabled;
   $('#blinks-token').value = b.token || '';
@@ -56,80 +48,23 @@ $('#save-blinks').addEventListener('click', async () => {
   refresh();
 });
 
+// Toggling "On" without re-logging in: keep the stored token/site, flip enabled.
+$('#blinks-enabled').addEventListener('change', async () => {
+  await send({
+    type: 'saveBlinks',
+    enabled: $('#blinks-enabled').checked,
+    token: $('#blinks-token').value.trim(),
+    site: $('#blinks-site').value.trim(),
+  });
+  refresh();
+});
+
 // When the link page saves the token via the content script, reflect it live.
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && changes.settings) refresh();
 });
 
-$('#save-settings').addEventListener('click', async () => {
-  const settings = {
-    lastfm: { apiKey: $('#lastfm-key').value.trim(), secret: $('#lastfm-secret').value.trim() },
-    librefm: { apiKey: $('#librefm-key').value.trim(), secret: $('#librefm-secret').value.trim() },
-  };
-  const res = await send({ type: 'saveSettings', settings });
-  toast(res && res.ok ? 'Credentials saved.' : 'Save failed.', !(res && res.ok));
-});
-
-// ---------- one service row ----------
-
-// targetId is a profile id, or DEFAULT_ACCT for the shared default account.
-// conn is the stored connection object for this service (or null).
-function wireService(svcEl, targetId, conn, svc) {
-  const state = $('.svc-state', svcEl);
-  const cred = $('.cred', svcEl);
-  const disconnectBtn = $('.c-disconnect', svcEl);
-  const connectBtn = $('.c-connect', svcEl);
-  const connected = !!(conn && (conn.sk || conn.token));
-
-  if (connected) {
-    const who = conn.name || conn.user;
-    state.textContent = `connected${who ? ` as ${who}` : ''}`;
-    state.classList.add('on');
-    cred.classList.add('hidden');
-    disconnectBtn.classList.remove('hidden');
-  } else {
-    state.textContent = 'not connected';
-    state.classList.remove('on');
-    cred.classList.remove('hidden');
-    disconnectBtn.classList.add('hidden');
-  }
-
-  disconnectBtn.addEventListener('click', async () => {
-    await send({ type: 'disconnect', profileId: targetId, service: svc });
-    refresh();
-  });
-
-  connectBtn.addEventListener('click', async () => {
-    let msg;
-    if (svc === 'listenbrainz') {
-      const token = $('.c-token', svcEl).value.trim();
-      if (!token) return;
-      msg = { type: 'saveListenBrainz', profileId: targetId, token };
-    } else {
-      const username = $('.c-user', svcEl).value.trim();
-      const password = $('.c-pass', svcEl).value;
-      if (!username || !password) return;
-      msg = { type: 'connectPassword', service: svc, profileId: targetId, username, password };
-    }
-    connectBtn.disabled = true;
-    const res = await send(msg);
-    connectBtn.disabled = false;
-    if (res && res.ok) {
-      toast(`${SVC_NAMES[svc]} connected as ${res.name || res.user}.`);
-      refresh();
-    } else {
-      toast(res && res.error ? res.error : 'Connect failed — check the credentials.', true);
-    }
-  });
-}
-
-function servicesNode(targetId, connSource) {
-  const node = $('#services-tpl').content.firstElementChild.cloneNode(true);
-  for (const svc of ['lastfm', 'librefm', 'listenbrainz']) {
-    wireService($(`.svc[data-svc="${svc}"]`, node), targetId, connSource[svc], svc);
-  }
-  return node;
-}
+// ---------- per-profile (Spotify accounts) ----------
 
 function renderProfile(profile) {
   const node = $('#profile-tpl').content.firstElementChild.cloneNode(true);
@@ -146,17 +81,12 @@ function renderProfile(profile) {
     refresh();
   });
 
-  $('.profile-services', node).appendChild(servicesNode(profile.id, profile));
   return node;
 }
 
 async function refresh() {
   const { settings, profiles } = await send({ type: 'getState' });
   loadSettings(settings);
-
-  const def = $('#default-container');
-  def.innerHTML = '';
-  def.appendChild(servicesNode(DEFAULT_ACCT, settings.defaults || {}));
 
   const list = $('#profiles');
   list.innerHTML = '';
