@@ -100,7 +100,6 @@
       el.hidden = true;
       document.body.classList.remove('has-lfm-notice');
       document.documentElement.style.setProperty('--lfm-notice-h', '0px');
-      shiftCoveredFixed(0, 0);
     }
     return covered;
   };
@@ -112,9 +111,10 @@
   // page's own stylesheets.
   var PAGE_CSS = [
     ':root { --lfm-notice-h: 0px; --lfm-notice-top: 0px; }',
-    /* The bar is fixed, so the page has to be pushed down by its height or it
-       starts underneath it. Fixed siblings ignore body padding, which is why
-       .playlist-banner (index.html only) needs its own line. */
+    /* The bar is absolutely positioned, so it is out of flow and reserves no
+       space of its own; this is what keeps the page from starting underneath
+       it. Nothing else is moved: the bar starts BELOW whatever is pinned to
+       the top of each page rather than shoving it out of the way. */
     'body.has-lfm-notice { padding-top: var(--lfm-notice-h); }'
   ].join('\n');
 
@@ -182,86 +182,68 @@
 
   var el = null;
 
-  // WHERE THE TOP OF THE BAR IS. index.html pins a <nav> to the top; the
-  // standalone pages have no nav at all, so there the answer is 0. Measuring
-  // beats a per-page constant: it is also right when the nav changes height
-  // between breakpoints, which it does (about 75px wide, 58px on a phone).
-  function topOffset() {
-    var best = 0, cands = document.querySelectorAll('nav, header, .nav, #nav');
-    for (var i = 0; i < cands.length; i++) {
-      var e = cands[i], s = window.getComputedStyle(e);
-      if (s.position !== 'fixed' && s.position !== 'sticky') continue;
-      if (s.display === 'none' || s.visibility === 'hidden') continue;
-      var r = e.getBoundingClientRect();
-      if (r.top <= 2 && r.height > best) best = r.height;
-    }
-    return Math.round(best);
-  }
-
-  // The height is measured, never assumed: the text rewraps from two lines on
-  // a desktop to five on a phone, and a hardcoded number is wrong on the first
-  // device that disagrees — silently, as an overlap.
-  // ── MOVE WHAT THE BAR WOULD OTHERWISE COVER ──────────────────────────────
+  // ── WHERE THE BAR SITS, AND WHY IT IS NOT position:fixed ────────────────
   //
-  // body padding shifts the PAGE, but a position:fixed element ignores it and
-  // simply ends up underneath the bar. On /awards that hid the "back to
-  // blinks united" link -- the only way back to the site from a page that IS
-  // the front door -- and the same `.back` mark is on /10years, /achievements,
-  // /breaktudo, /collabs and /vmas, with a fixed `.accent-bar` on two of them
-  // and the playlist banner on index.
+  // It was fixed, pinned under the nav. Two things were wrong with that, both
+  // reported from the live site rather than found here:
   //
-  // MEASURED, NOT LISTED BY SELECTOR. Fifteen hand-written stylesheets is too
-  // many to audit, the rules are formatted differently in each (a grep for
-  // them finds a different subset depending on how it is written), and the
-  // next page added would be missed silently. So: find what is actually
-  // sitting in the band the bar occupies, and move it down by the bar's
-  // height.
+  //   1. A fixed bar covers a strip of the page FOR EVER. Scroll, and the
+  //      hero slides underneath it -- "the banner shouldn't hide the actual
+  //      page". Padding the body only clears it at scroll position 0; there
+  //      is no amount of padding that fixes the other 100% of the scroll.
+  //   2. The playlist banner is revealed LATE by the site's own code, after
+  //      this script has measured, so it kept its top:80px and ended up
+  //      behind the bar. Two bars, one visible.
   //
-  // THE BAND IS THE WHOLE POINT, not "anything near the top". On index the
-  // bar sits BELOW the fixed nav, and shifting that nav would push it off its
-  // own position for no reason -- so only elements starting at or after the
-  // bar's own top qualify. A full-viewport overlay is excluded by height: it
-  // is a backdrop, not something the bar covers.
-  var shifted = [];
-  function shiftCoveredFixed(top, h) {
-    for (var i = 0; i < shifted.length; i++) {
-      shifted[i].el.style.setProperty('top', shifted[i].orig, 'important');
-    }
-    shifted = [];
-    if (!h) return;
-    var vh = window.innerHeight || 0;
+  // So the bar is in the document flow now. It takes its own space, the page
+  // follows it, and it scrolls away like everything else -- it cannot hide
+  // content it is not next to. And instead of MOVING other people's fixed
+  // elements out of its way (which is what the old version did, and what
+  // dragged a hidden 1px player back into view on /10years), it simply
+  // starts below them.
+  //
+  // CLEARANCE IS MEASURED, NOT ASSUMED. Each of these fifteen documents has
+  // different furniture pinned to its top: index has a nav and the playlist
+  // banner, six pages have a fixed `.back` mark, two of those also an
+  // `.accent-bar`, and the standalone pages have no nav at all. The margin is
+  // the lowest edge of whatever is actually pinned there.
+  function clearanceTop() {
+    var low = 0;
     var all = document.body ? document.body.querySelectorAll('*') : [];
-    for (var j = 0; j < all.length; j++) {
-      var e = all[j];
-      if (e === el) continue;
+    for (var i = 0; i < all.length; i++) {
+      var e = all[i];
+      if (e === el || (el && el.contains(e))) continue;
       var cs = window.getComputedStyle(e);
       if (cs.position !== 'fixed') continue;
       if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+      if (parseFloat(cs.opacity) === 0) continue;
       var r = e.getBoundingClientRect();
       if (!r.height || !r.width) continue;
-      if (r.height > vh * 0.5) continue;          // a backdrop, not a bar
-      if (r.top < top - 2) continue;              // above the bar (e.g. the nav)
-      if (r.top > top + h + 8) continue;          // below it already
-      var cur = parseFloat(cs.top);
-      if (!isFinite(cur)) continue;               // positioned by bottom/auto
-      // A NEGATIVE top means "parked out of view on purpose", not "sitting
-      // under the bar". 10years.html hides a 1px #yt-holder at top:-2px for
-      // its background player; shifting that by the bar's height dragged it
-      // back into the layout, which is the opposite of what it asked for.
-      if (cur < 0) continue;
-      shifted.push({ el: e, orig: e.style.top || '' });
-      e.style.setProperty('top', (cur + h) + 'px', 'important');
+      // A backdrop or dialog covers the viewport; it is not furniture to sit
+      // under, and treating it as such would push the bar off the screen.
+      if (r.height > window.innerHeight * 0.5) continue;
+      // Only things actually pinned at the TOP. A chat button at the bottom
+      // right is fixed too, and is none of our business.
+      if (r.top > 120) continue;
+      // Scroll position matters: getBoundingClientRect is viewport-relative,
+      // so this is only meaningful while we are at the top of the page.
+      var bottom = r.bottom;
+      if (bottom > low) low = bottom;
     }
+    return Math.max(0, Math.round(low));
   }
 
   function measure() {
-    if (!el) return;
-    var s = document.documentElement.style;
-    var top = topOffset();
-    var h = el.offsetHeight;
-    s.setProperty('--lfm-notice-top', top + 'px');
-    s.setProperty('--lfm-notice-h', h + 'px');
-    shiftCoveredFixed(top, h);
+    if (!el || el.hidden) return;
+    // Only meaningful at the top of the page, since the clearance is read
+    // from viewport-relative boxes. Re-measuring mid-scroll would compute a
+    // smaller margin and make the bar jump.
+    if ((window.pageYOffset || document.documentElement.scrollTop || 0) > 4) return;
+    var top = clearanceTop();
+    el.style.setProperty('top', top + 'px', 'important');
+    var st = document.documentElement.style;
+    st.setProperty('--lfm-notice-top', top + 'px');
+    st.setProperty('--lfm-notice-h', el.offsetHeight + 'px');
   }
 
   function dismiss() {
@@ -270,7 +252,6 @@
     document.body.classList.remove('has-lfm-notice');
     var s = document.documentElement.style;
     s.setProperty('--lfm-notice-h', '0px');
-    shiftCoveredFixed(0, 0);   // put back whatever the bar had displaced
     try { sessionStorage.setItem(SESSION_KEY, '1'); } catch (e) {}
   }
 
@@ -290,11 +271,27 @@
     // still match it as a `div`, and on two of these pages that is exactly
     // what went wrong. Inline !important is the one declaration a page
     // stylesheet cannot outrank.
+    // ABSOLUTE, NOT FIXED AND NOT IN FLOW -- the only one of the three that
+    // satisfies both requirements at once.
+    //
+    //   fixed    scrolls with nothing, so it covers a strip of the page for
+    //            ever. That is the bug being fixed here.
+    //   in flow  scrolls away correctly, but becomes a CHILD of whatever
+    //            layout the body uses -- and extension-link and vote-link
+    //            centre their card with `display:flex`, where the bar was
+    //            stretched to the full height of the viewport (900px) and
+    //            pushed the page 74px wide. Measured, not predicted.
+    //   absolute scrolls away with the document AND is out of flow, so a
+    //            flex or grid body does not lay it out at all.
+    //
+    // Its space is reserved with padding on the body instead, which a flex
+    // body honours without trying to lay the bar out.
     var host = {
-      position: 'fixed', top: 'var(--lfm-notice-top, 0px)', left: '0', right: '0',
+      position: 'absolute', display: 'block',
+      top: '0px', left: '0', right: '0', bottom: 'auto',
       width: 'auto', height: 'auto', margin: '0', padding: '0', border: '0',
-      'max-width': 'none', 'min-width': '0', 'min-height': '0', display: 'block',
-      'z-index': '160'   /* over .playlist-banner (150), under nav (200) */
+      float: 'none', 'max-width': 'none', 'min-width': '0', 'min-height': '0',
+      'box-sizing': 'border-box', 'z-index': '160'
     };
     for (var k in host) { if (Object.prototype.hasOwnProperty.call(host, k)) el.style.setProperty(k, host[k], 'important'); }
 
@@ -307,7 +304,9 @@
       // message still reaches the reader, which is the point.
       el.innerHTML = '<style>' + SHADOW_CSS + '</style>' + HTML;
     }
-    document.body.appendChild(el);
+    // First child, so it reads as a band at the top of the page rather
+    // than something that arrives underneath the footer.
+    document.body.insertBefore(el, document.body.firstChild);
     (root || el).querySelector('.x').addEventListener('click', dismiss);
     document.body.classList.add('has-lfm-notice');
 
@@ -319,6 +318,35 @@
     if (window.ResizeObserver) {
       try { new window.ResizeObserver(measure).observe(el); } catch (e) {}
     }
+
+    // THE PLAYLIST BANNER ARRIVES LATE, and that is what put it behind the
+    // bar: the site reveals it from `display:none` once its fetch returns,
+    // long after this script has measured, so the clearance was computed
+    // without it. Nothing fires an event we could listen for.
+    //
+    // So watch the body for the kinds of change that move top furniture --
+    // a child added, or a style/class/hidden attribute flipped -- and
+    // re-measure. Coalesced into one pass per frame, because toggling a
+    // banner touches several attributes in a row and each would otherwise
+    // force its own layout read.
+    var queued = false;
+    function remeasure() {
+      if (queued) return;
+      queued = true;
+      window.requestAnimationFrame(function () { queued = false; measure(); });
+    }
+    if (window.MutationObserver) {
+      try {
+        new window.MutationObserver(remeasure).observe(document.body, {
+          childList: true, subtree: true,
+          attributes: true, attributeFilter: ['style', 'class', 'hidden'],
+        });
+      } catch (e) {}
+    }
+    // A backstop for anything the observer cannot see -- a stylesheet landing
+    // late, a web font changing the nav's height. Three cheap passes over the
+    // first few seconds, then it stops; this is not a polling loop.
+    [400, 1500, 4000].forEach(function (ms) { window.setTimeout(measure, ms); });
   }
 
   // `defer` normally means the body is already there, but the file is also
