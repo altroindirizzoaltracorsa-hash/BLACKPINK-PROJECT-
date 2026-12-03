@@ -21153,6 +21153,35 @@ function ccetyOutAt() {
   return Number.isFinite(t) ? t : Date.UTC(2026, 11, 4, 0, 0, 0);
 }
 
+// The release instant in the reader's own clock, zone named: "Thu, Dec 4,
+// 1:00 AM CET". Built off ccetyOutAt() rather than a literal, so the card, the
+// caption and the countdown cannot disagree. The zone is not decoration — a
+// shared card is read in other countries, and without it a baked-in local time
+// is unconvertible.
+function ccetyLocalWhen() {
+  const d = new Date(ccetyOutAt());
+  try {
+    const when = new Intl.DateTimeFormat(undefined, {
+      weekday: 'short', month: 'short', day: 'numeric',
+      hour: 'numeric', minute: '2-digit',
+    }).format(d);
+    const tz = localTzLabel();
+    return when + (tz ? ' ' + tz : '');
+  } catch (_) {
+    // Never a bare "Dec 3"/"Dec 4": both are wrong for a big share of readers.
+    return d.toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
+  }
+}
+// Date only, for the post-release line where the hour no longer matters.
+function ccetyLocalDate() {
+  const d = new Date(ccetyOutAt());
+  try {
+    return new Intl.DateTimeFormat(undefined, {
+      month: 'short', day: 'numeric', year: 'numeric',
+    }).format(d);
+  } catch (_) { return d.toISOString().slice(0, 10); }
+}
+
 async function ccetyEarlySupporterEarned() {
   const localFlag = !!localStorage.getItem(CCETY_SAVE_LS);
   let metaFlag = false;
@@ -24328,14 +24357,15 @@ async function shareCard() {
         : d.campaign === 'leavewithme'
         ? `\n🕊️ ${d.act} — "${d.release}" ${d.verb} ${d.dateShort}\n🎬 Her song for the documentary ALWAYS LALISA\n🎧 Out on every platform: https://LISA.lnk.to/leavewithme\n👉 Count it down on Blinks United — share it!\n`
         : d.campaign === 'ccety'
-        // "at midnight wherever you are" rather than a bare date, for the
-        // reason the Leave With Me line above gives: no hour was announced,
-        // and a caption reading only "Dec 3" lets someone quote a precision
-        // nobody has published. Same wording as POWER TRIP, which lands the
-        // same way.
+        // NO "at midnight wherever you are" — it was right while only a date
+        // was announced and became false the moment 4PM PT was published,
+        // which is not midnight in any timezone. d.dateShort now carries the
+        // real instant in the reader's own clock with the zone named, so the
+        // caption needs no qualifier at all; a shared post is read abroad,
+        // and a named zone is what lets anyone convert it.
         ? (d.earned
-            ? `\n🎄 I'm an Early Supporter of ${d.act} — "${d.release}"\n📅 ${d.verb} ${d.dateShort} — at midnight wherever you are\n👉 Pre-save it too on Blinks United — don't forget to share!\n`
-            : `\n🎄 ${d.act} — "${d.release}" (new single)\n📅 ${d.verb} ${d.dateShort} — at midnight wherever you are\n👉 ${d.verbCta} on Blinks United — every one counts. Share it!\n`)
+            ? `\n🎄 I'm an Early Supporter of ${d.act} — "${d.release}"\n📅 ${d.verb} ${d.dateShort}\n👉 Pre-save it too on Blinks United — don't forget to share!\n`
+            : `\n🎄 ${d.act} — "${d.release}" (new single)\n📅 ${d.verb} ${d.dateShort}\n👉 ${d.verbCta} on Blinks United — every one counts. Share it!\n`)
         : d.campaign === 'sunshowers'
         ? (d.earned
             ? `\n🏆 I'm an Early Supporter of ${d.act} — "${d.release}"\n🐤 From The Angry Birds Movie 3 · out ${d.dateShort}\n👉 Pre-save it too on Blinks United — don't forget to share!\n`
@@ -28926,14 +28956,20 @@ async function openCcetyCard() {
     // the other one built on a local midnight, already converts for exactly
     // this reason.
     releaseAt: new Date(ccetyOutAt()).toISOString(),
-    // NO HOUR, because there is no one hour. LLOUD announced a date and
-    // nothing else, so it lands at midnight in each country — "your time" is
-    // the only honest way to put that on a picture that will be read in every
-    // timezone there is. Same wording as the POWER TRIP card, for the same
-    // reason.
-    dateLine: out ? 'Out now · Dec 3, 2026'
-                  : 'Out midnight your time · Thu, Dec 3, 2026',
-    dateShort: 'Dec 3, 2026',
+    // THE HOUR IS KNOWN, AND THE DATE ALONE IS NOT ENOUGH TO SAY IT.
+    // 4PM PT on the 3rd is 2026-12-04T00:00:00Z, so the calendar date differs
+    // by timezone: the 3rd in the Americas, the 4th everywhere from London
+    // eastward. "Dec 3" and "Dec 4" are each wrong for a large part of the
+    // audience, and the old line said "Out midnight your time", which after
+    // the real time was published is not midnight ANYWHERE.
+    //
+    // So it is formatted in the reader's own clock WITH THE ZONE NAMED, which
+    // is the rule the rest of the site follows (localResetLabel). The zone is
+    // what makes it safe to share: a card is read by people in other
+    // countries, so "Thu, Dec 4, 1:00 AM CET" can be converted by anyone,
+    // whereas a bare local time baked into a picture cannot.
+    dateLine: out ? `Out now · ${ccetyLocalDate()}` : `Out ${ccetyLocalWhen()}`,
+    dateShort: ccetyLocalWhen(),
     cta: 'lisa.lnk.to/christmascameearly',
     verb: out ? 'is out' : 'drops',
     verbCta: 'Count it down',
