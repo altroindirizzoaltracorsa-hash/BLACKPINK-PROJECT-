@@ -192,17 +192,67 @@ export default async function handler(req, res) {
     // Here because the alternative, when a name is wrong, is guessing a
     // second time.
     if (req.query.fields === '1') {
-      const q = `{ __type(name: "${DATASET}Dimensions") { fields { name } } }`;
-      const r = await fetch(GRAPHQL, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ query: q }),
-      });
-      const j = await r.json().catch(() => null);
+      // WALK THE SCHEMA, DO NOT GUESS TYPE NAMES. The first version asked for
+      // `<DATASET>Dimensions` and got `[]` — which is what a type that does
+      // not exist looks like, indistinguishable from a type with no fields.
+      // An empty answer from a diagnostic is worse than an error, because it
+      // reads as information. So this starts at the query root and follows
+      // the fields it is actually given, naming each hop it took.
+      const gql = async (query) => {
+        const r = await fetch(GRAPHQL, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ query }),
+        });
+        const j = await r.json().catch(() => null);
+        return { status: r.status, data: j?.data, errors: j?.errors || null };
+      };
+      // Peel NON_NULL and LIST wrappers down to the named type.
+      const TY = 'type { name kind ofType { name kind ofType { name kind ofType { name kind } } } }';
+      const named = (t) => { let c = t; while (c && !c.name && c.ofType) c = c.ofType; return c?.name || null; };
+      const fieldsOf = async (typeName) => {
+        const { data, errors } = await gql(`{ __type(name: "${typeName}") { fields { name ${TY} } } }`);
+        return { fields: data?.__type?.fields || null, errors };
+      };
+
+      const trail = [];
+      const root = await gql('{ __schema { queryType { name } } }');
+      const qName = root.data?.__schema?.queryType?.name;
+      if (!qName) return res.status(200).json({ ok: false, reason: 'introspection is disabled or refused', errors: root.errors });
+      trail.push(`query root = ${qName}`);
+
+      let cur = qName;
+      for (const hop of ['viewer', 'accounts']) {
+        const { fields, errors } = await fieldsOf(cur);
+        if (!fields) return res.status(200).json({ ok: false, reason: `cannot introspect ${cur}`, trail, errors });
+        const f = fields.find(x => x.name === hop);
+        if (!f) return res.status(200).json({ ok: false, reason: `${cur} has no field '${hop}'`, trail, has: fields.map(x => x.name).slice(0, 40) });
+        cur = named(f.type);
+        trail.push(`${hop} -> ${cur}`);
+      }
+
+      const acct = await fieldsOf(cur);
+      // Every RUM dataset on the account, so a wrong dataset name is as
+      // visible as a wrong dimension name.
+      const rumSets = (acct.fields || []).filter(x => /rum/i.test(x.name)).map(x => x.name);
+      const ds = (acct.fields || []).find(x => x.name === DATASET);
+      if (!ds) return res.status(200).json({ ok: false, reason: `no dataset called ${DATASET}`, trail, rumDatasets: rumSets });
+
+      const rowType = named(ds.type);
+      trail.push(`${DATASET} -> ${rowType}`);
+      const row = await fieldsOf(rowType);
+      const dimsField = (row.fields || []).find(x => x.name === 'dimensions');
+      if (!dimsField) return res.status(200).json({ ok: false, reason: `${rowType} has no 'dimensions'`, trail, rumDatasets: rumSets, rowFields: (row.fields || []).map(x => x.name) });
+
+      const dimsType = named(dimsField.type);
+      trail.push(`dimensions -> ${dimsType}`);
+      const dims = await fieldsOf(dimsType);
+      const names = (dims.fields || []).map(f => f.name);
       return res.status(200).json({
-        ok: !!j?.data, status: r.status,
-        dimensions: (j?.data?.__type?.fields || []).map(f => f.name),
-        errors: j?.errors || null,
+        ok: names.length > 0, trail, rumDatasets: rumSets,
+        dimensions: names,
+        // The ones this handler's query relies on, checked rather than hoped.
+        using: { requestPath: names.includes('requestPath'), refererHost: names.includes('refererHost'), countryName: names.includes('countryName'), date: names.includes('date') },
       });
     }
 
