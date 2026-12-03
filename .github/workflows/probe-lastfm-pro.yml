@@ -1,0 +1,181 @@
+name: Is Last.fm still Pro-only? (read-only)
+
+# EVERY LAST.FM READ HAS FAILED SINCE 2026-12-01 AND WE HAVE NEVER ASKED WHY
+# IN A WAY THAT COULD ANSWER IT.
+#
+# What we know: `refresh-scrobbles` run 46964651979 (2026-12-02 20:33 UTC)
+# reported 14 of 18 users as `Last.fm HTTP 403`, and 72 linked accounts as
+# "not read (404/403)". What we do NOT know from that run is anything about
+# the cause, because `lfmFetch` threw on `!r.ok` before reading the body --
+# so the error code Last.fm put IN that body was discarded every single time.
+# That was fixed in 547e331a; this probe is the other half, because the fix
+# only records the code once a run happens, and a run cannot tell us whether
+# the thing is OUR KEY or THE WHOLE API.
+#
+# WHY THE DISTINCTION IS THE WHOLE POINT. Three explanations fit "403 on
+# everything", and they have completely different responses:
+#
+#   1. OUR KEY IS GATED (error 33, "Pro Required"). The API went
+#      subscription-only and this key is not subscribed. Response: pay,
+#      get an exemption, or move fans to other scrobblers. Nothing in our
+#      code helps.
+#   2. OUR KEY IS SPENT (error 29, "Rate limit exceeded"). One key serves
+#      five call sites; a burst empties it. Response: ours to fix, by
+#      asking less often -- and it LIFTS BY ITSELF, so the outage would
+#      already be over.
+#   3. THE REQUEST IS REFUSED BEFORE LAST.FM SEES IT (a WAF/proxy 403, no
+#      JSON error at all). Response: the same shape as the Libre.fm
+#      finding -- about our address, not our account.
+#
+# A 403 alone cannot be told from a 403 by looking at it. The body's `error`
+# number can, and so can the CONTROLS below.
+#
+#   our key vs a nonsense key   -- a nonsense key answering 6 ("Invalid API
+#                                  key") while ours answers 33 proves Last.fm
+#                                  RECOGNISES our key and is gating it. Both
+#                                  answering the same thing means the refusal
+#                                  is not about our key at all.
+#   our key vs no key           -- same logic from the other side.
+#   four methods, not one       -- the cron calls user.getInfo,
+#                                  user.getRecentTracks, track.getInfo and
+#                                  artist.getInfo. If ANY still answers, part
+#                                  of the pipeline is recoverable today and
+#                                  the right fix is to lean on that method.
+#   a user that cannot exist    -- a service still willing to talk answers
+#                                  "no such user" (error 6); one that is
+#                                  refusing wholesale does not get that far.
+#
+# THE KEY IS NOT A SECRET and is not passed as one. It is committed in plain
+# text at api/lastfm.js:8 and in four other files (CLAUDE.md records all
+# five), so it is read from the source file here rather than duplicated into
+# a sixth place where it could drift. It is masked in the output anyway --
+# a public log does not need to repeat it.
+#
+# READ-ONLY: GETs against a public API. Writes nothing, touches no secret,
+# changes no board row.
+on:
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Ask Last.fm
+        run: |
+          set -uo pipefail
+
+          # Read the key from the one file that already holds it, so this
+          # workflow is not a sixth copy to keep in sync.
+          KEY=$(grep -oE "LFM_KEY *= *'[0-9a-f]{32}'" api/lastfm.js \
+                | grep -oE '[0-9a-f]{32}' | head -1)
+          if [ -z "$KEY" ]; then
+            echo "::error::Could not read LFM_KEY from api/lastfm.js — did the constant move?"
+            exit 1
+          fi
+          MASK="${KEY:0:4}…${KEY: -4}"
+          echo "key read from api/lastfm.js: $MASK"
+          API=https://ws.audioscrobbler.com/2.0/
+
+          # A real, busy account that certainly exists, so "no such user" can
+          # never be the explanation. Not a board member's handle: this log is
+          # public and a diagnostic does not need to name a fan.
+          REAL_USER=rj
+
+          ask() {
+            local label="$1"; shift
+            local url="$1"; shift
+            local out code body err msg
+            out=$(curl -sS -m 25 -w '\n__CODE__%{http_code}' \
+                       -H 'User-Agent: blinks-united-probe' "$url" 2>&1) || true
+            code="${out##*__CODE__}"
+            body="${out%$'\n'__CODE__*}"
+            # The error NUMBER is the whole reason this probe exists.
+            err=$(printf '%s' "$body" | jq -r '.error // empty' 2>/dev/null || true)
+            msg=$(printf '%s' "$body" | jq -r '.message // empty' 2>/dev/null || true)
+            printf '  %-32s HTTP %-5s' "$label" "${code:-<none>}"
+            if [ -n "$err" ]; then
+              printf ' error %-3s %s\n' "$err" "$msg"
+            elif printf '%s' "$body" | jq -e . >/dev/null 2>&1; then
+              printf ' OK (valid JSON, no error field)\n'
+            else
+              # Not JSON at all -> nothing from the application layer.
+              printf ' NON-JSON: %s\n' \
+                "$(printf '%s' "$body" | tr -d '\n' | head -c 110)"
+            fi
+          }
+
+          echo
+          echo "═══ 1. THE FOUR METHODS THE CRON ACTUALLY USES ═══"
+          echo "    Any one of these answering means part of the pipeline works today."
+          ask "user.getInfo"        "$API?method=user.getinfo&user=$REAL_USER&api_key=$KEY&format=json"
+          ask "user.getRecentTracks" "$API?method=user.getrecenttracks&user=$REAL_USER&limit=1&api_key=$KEY&format=json"
+          ask "track.getInfo"      "$API?method=track.getinfo&artist=BLACKPINK&track=JUMP&api_key=$KEY&format=json"
+          ask "artist.getInfo"     "$API?method=artist.getinfo&artist=BLACKPINK&api_key=$KEY&format=json"
+
+          echo
+          echo "═══ 2. IS IT OUR KEY, OR EVERY KEY? ═══"
+          echo "    ours=33 and nonsense=6  -> our key is recognised and GATED."
+          echo "    all three the same      -> the refusal is not about our key."
+          ask "our key"        "$API?method=user.getinfo&user=$REAL_USER&api_key=$KEY&format=json"
+          ask "a nonsense key" "$API?method=user.getinfo&user=$REAL_USER&api_key=00000000000000000000000000000000&format=json"
+          ask "no key at all"  "$API?method=user.getinfo&user=$REAL_USER&format=json"
+
+          echo
+          echo "═══ 3. THE CONTROL: a user that cannot exist ═══"
+          echo "    error 6 'no such user' -> Last.fm is still answering questions,"
+          echo "    so a 403 above is a decision, not an outage."
+          ask "zzz-no-such-user-99887766" "$API?method=user.getinfo&user=zzz-no-such-user-99887766&api_key=$KEY&format=json"
+
+          echo
+          echo "═══ 4. THE FULL BODY OF A REFUSAL ═══"
+          echo "    Truncated bodies are how the Libre.fm cause stayed unknown for"
+          echo "    a week. Print all of it."
+          curl -sS -m 25 -H 'User-Agent: blinks-united-probe' \
+               "$API?method=user.getinfo&user=$REAL_USER&api_key=$KEY&format=json" \
+            | head -c 1200 | sed "s/$KEY/$MASK/g" || true
+          echo
+          echo
+          echo "    …and its headers. An application 403 carries Last.fm's own"
+          echo "    server banner; a WAF 403 names the WAF (cf-ray, server:"
+          echo "    cloudflare) and would mean this is about our address."
+          curl -sS -m 25 -D - -o /dev/null -H 'User-Agent: blinks-united-probe' \
+               "$API?method=user.getinfo&user=$REAL_USER&api_key=$KEY&format=json" 2>&1 \
+            | head -20 | sed "s/$KEY/$MASK/g" || true
+
+          echo
+          echo "═══ 5. IS LAST.FM ITSELF UP? ═══"
+          echo "    If the website is fine, this is an API POLICY change and not"
+          echo "    an outage to wait out."
+          for u in https://www.last.fm/ https://www.last.fm/api; do
+            c=$(curl -sS -m 25 -o /dev/null -w '%{http_code}' \
+                     -A 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36' \
+                     "$u" 2>&1) || true
+            printf '  %-28s HTTP %s\n' "$u" "${c:-<none>}"
+          done
+
+          echo
+          echo "─────────────────────────────────────────────────────────────"
+          echo "HOW TO READ IT"
+          echo "  error 33 on every method, nonsense key gets 6"
+          echo "     -> Pro-only, our key not subscribed. Confirms the diagnosis."
+          echo "        Nothing in our code fixes it: it is pay, exemption, or"
+          echo "        move fans to Stats.fm / ListenBrainz / Musicat / the"
+          echo "        extension. The banner and /extension already do the last."
+          echo "  error 29"
+          echo "     -> NOT the Pro gate, it is the shared key being spent, and"
+          echo "        it lifts by itself. Lower LASTFM_RATE_PER_SEC. The whole"
+          echo "        Pro reading would be wrong."
+          echo "  some methods answer, others 33"
+          echo "     -> partial gate. Lean the cron on whatever still answers;"
+          echo "        user.getInfo alone is enough for the idle gate, which is"
+          echo "        most of the board on a quiet day."
+          echo "  non-JSON 403 with a WAF banner"
+          echo "     -> about our address, not our key. Same shape as Libre.fm,"
+          echo "        and Vercel is a datacenter too, so the cron sees it as"
+          echo "        well. Say nothing about accounts."
+          echo "  everything answers"
+          echo "     -> it is over. Dispatch refresh-scrobbles and watch"
+          echo "        lastfmCalls and the failed count."
