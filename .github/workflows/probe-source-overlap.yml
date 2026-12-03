@@ -1,0 +1,163 @@
+name: Do two scrobblers double-count the same plays? (read-only)
+
+# WE HAVE JUST ASKED FANS TO ADD A SECOND SCROBBLER, AND ALL-TIME TOTALS SUM
+# ACROSS SOURCES WITH NO OVERLAP GUARD. This probe exists to find out whether
+# that means a fan's all-time doubles when they switch.
+#
+# THE CONCERN, from reading the code and NOT yet from any measurement:
+# refreshUser adds each source's figure into the same totalPlays accumulator --
+# Last.fm (or its cache while the key is refused), ListenBrainz, Stats.fm, the
+# extension, and providerScores. Stats.fm's contribution is
+# `top/tracks?range=lifetime`, and Last.fm's is `track.getInfo` userplaycount,
+# which is also lifetime. If a fan scrobbles Spotify to Last.fm AND has
+# Stats.fm on that same Spotify account, both services saw the same plays, so
+# adding them counts every play twice.
+#
+# The extension is the one case where non-overlap is REASONED ABOUT in the
+# source: its plays are sent to blinksunited precisely because Last.fm filtered
+# them out, so they are not also on the Last.fm account. No such reasoning
+# exists for Stats.fm, and that is why this is worth measuring rather than
+# assuming in either direction.
+#
+# WHY IT MATTERS MORE TODAY THAN LAST WEEK. A fan with both linked has always
+# been at risk of this; what changed is that Last.fm went Pro-only, we told
+# fans to add another scrobbler, and so the number of fans holding both is
+# about to climb. An inflated total also FLATTERS, which this repo has already
+# learned is the dangerous direction: nobody reports a number that is too high.
+#
+# WHAT THIS PRINTS
+#   1. The board broken down by source combination, so the exposure is a count
+#      and not a worry. "lastfm + statsfm" is the population at risk.
+#   2. For a sample of those fans, the three figures side by side for one
+#      track: what Last.fm last recorded, what Stats.fm reports lifetime, and
+#      what the board is showing. If board ~= lastfm + statsfm then the two are
+#      being added; if board ~= max(lastfm, statsfm) something already dedups.
+#      That comparison is the whole point -- it can come out either way.
+#
+# READ-ONLY: GETs to our own public leaderboard and to /api/statsfm, which is
+# itself a read. No writes, no admin key, no board row touched.
+on:
+  workflow_dispatch:
+    inputs:
+      sample:
+        description: 'How many overlap fans to compare in detail (default 6, max 20)'
+        required: false
+        default: '6'
+      track:
+        description: 'Which track id to compare on (default jump)'
+        required: false
+        default: 'jump'
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Probe
+        env:
+          BASE:   ${{ secrets.VERCEL_URL }}
+          SAMPLE: ${{ github.event.inputs.sample }}
+          TRACK:  ${{ github.event.inputs.track }}
+        run: |
+          set -euo pipefail
+          if [ -z "${BASE:-}" ]; then echo "::error::VERCEL_URL is not set"; exit 1; fi
+          curl -sS -L --location-trusted -o board.json \
+               -w "leaderboard: HTTP %{http_code}  %{size_download} bytes\n" \
+               "${BASE}/api/leaderboard"
+
+          python3 - <<'PY'
+          import json, os, urllib.request, urllib.parse, collections
+          base   = os.environ['BASE'].rstrip('/')
+          sample = max(1, min(20, int(os.environ.get('SAMPLE') or 6)))
+          track  = (os.environ.get('TRACK') or 'jump').strip()
+
+          board = json.load(open('board.json'))
+          users = board.get('users') or {}
+          print(f"board entries: {len(users)}\n")
+
+          # ── 1. EXPOSURE, AS A COUNT ─────────────────────────────────────
+          # Grouped by the SET of source types on the row, because the risk is
+          # a property of the combination and not of any one source.
+          combos = collections.Counter()
+          overlap = []
+          for key, e in users.items():
+              types = sorted({(a.get('type') or '').lower()
+                              for a in (e.get('linkedAccounts') or [])
+                              if a.get('username')})
+              combos[' + '.join(types) or '(none)'] += 1
+              # Both lifetime-style sources on one row is the case in question.
+              if 'lastfm' in types and 'statsfm' in types:
+                  overlap.append((key, e, types))
+
+          print("== BOARD BY SOURCE COMBINATION ==")
+          for combo, n in combos.most_common():
+              flag = '  <-- both lifetime sources' if ('lastfm' in combo and 'statsfm' in combo) else ''
+              print(f"  {n:4}  {combo}{flag}")
+          print(f"\nrows carrying BOTH Last.fm and Stats.fm: {len(overlap)} of {len(users)}")
+          if not overlap:
+              print("\nNobody holds both today, so nothing is being double counted yet.")
+              print("Re-run this after fans act on the switch notice -- that is when")
+              print("the population at risk appears.")
+              raise SystemExit(0)
+
+          # ── 2. THE THREE FIGURES SIDE BY SIDE ───────────────────────────
+          def get(url):
+              try:
+                  with urllib.request.urlopen(url, timeout=45) as r:
+                      return json.loads(r.read().decode())
+              except Exception as ex:
+                  return {'__err': str(ex)[:90]}
+
+          print(f"\n== WHAT EACH SOURCE SAYS vs WHAT THE BOARD SHOWS (track '{track}') ==")
+          print("   board ~= lastfm + statsfm  -> they are being ADDED (double counted)")
+          print("   board ~= max of the two    -> something already dedups")
+          print("   NOTE: Stats.fm lifetime only covers what Stats.fm has imported,")
+          print("   so a PARTIAL overlap is the expected shape, not an exact 2x.\n")
+          print(f"  {'row':<22} {'lastfm':>10} {'statsfm':>10} {'sum':>11} {'board':>11}  reading")
+          added = same = unclear = 0
+          for key, e, types in overlap[:sample]:
+              scores = e.get('scores') or {}
+              board_v = scores.get(f'overall_{track}')
+              lfm_h = next((a['username'] for a in e['linkedAccounts']
+                            if (a.get('type') or '').lower() == 'lastfm' and a.get('username')), None)
+              sfm_h = next((a['username'] for a in e['linkedAccounts']
+                            if (a.get('type') or '').lower() == 'statsfm' and a.get('username')), None)
+              # Last.fm's own cached per-track figure, which is what the cron is
+              # contributing while the key is refused. redis-report exposes it.
+              lfm_v = None
+              rr = get(f"{base}/api/redis-report?account={urllib.parse.quote(lfm_h or '')}")
+              if isinstance(rr, dict):
+                  for k in ('tracks', 't'):
+                      if isinstance(rr.get(k), dict) and track in rr[k]:
+                          lfm_v = rr[k][track]; break
+                  if lfm_v is None and isinstance(rr.get('account'), dict):
+                      t = rr['account'].get('tracks') or rr['account'].get('t') or {}
+                      lfm_v = t.get(track)
+              sfm = get(f"{base}/api/statsfm?username={urllib.parse.quote(sfm_h or '')}")
+              sfm_v = (sfm.get('tracks') or {}).get(track) if isinstance(sfm, dict) else None
+
+              def f(v): return f"{v:,}" if isinstance(v, int) else ('?' if v is None else str(v)[:10])
+              if isinstance(lfm_v, int) and isinstance(sfm_v, int) and isinstance(board_v, int):
+                  s = lfm_v + sfm_v
+                  m = max(lfm_v, sfm_v)
+                  # 10% tolerance: the board also carries extension and
+                  # providerScores contributions, so an exact match is not the test.
+                  if s and abs(board_v - s) <= 0.10 * s:   reading, added = 'ADDED', added + 1
+                  elif m and abs(board_v - m) <= 0.10 * m: reading, same  = 'deduped', same + 1
+                  else:                                    reading, unclear = 'neither', unclear + 1
+                  print(f"  {key[:22]:<22} {f(lfm_v):>10} {f(sfm_v):>10} {f(s):>11} {f(board_v):>11}  {reading}")
+              else:
+                  unclear += 1
+                  print(f"  {key[:22]:<22} {f(lfm_v):>10} {f(sfm_v):>10} {'-':>11} {f(board_v):>11}  incomplete")
+
+          print(f"\n  ADDED: {added}   deduped: {same}   neither/incomplete: {unclear}")
+          print("\nHOW TO READ IT")
+          print("  Any ADDED row is a fan whose all-time is inflated by however much")
+          print("  their two services both saw. It is a CAMPAIGN RULES decision which")
+          print("  source wins, not a bug with one obvious fix, so this probe reports")
+          print("  and changes nothing.")
+          print("  All 'neither' is not a clean bill of health -- it means this")
+          print("  comparison could not decide, most likely because the board total")
+          print("  also carries extension or providerScores plays. Widen the sample")
+          print("  or compare on a track only one source could have seen.")
+          PY
