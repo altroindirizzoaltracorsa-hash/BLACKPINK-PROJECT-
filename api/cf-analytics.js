@@ -49,6 +49,9 @@
 
 const GRAPHQL = 'https://api.cloudflare.com/client/v4/graphql';
 const DATASET = 'rumPageloadEventsAdaptiveGroups';
+// The only host whose page views are real audience. Overridable, because a
+// domain change should not need a code change.
+const SITE_HOST = process.env.CF_SITE_HOST || 'www.blinksunited.com';
 
 const dayKeyUTC = (ms) => new Date(ms).toISOString().slice(0, 10);
 
@@ -63,9 +66,17 @@ const dayKeyUTC = (ms) => new Date(ms).toISOString().slice(0, 10);
 // have been rejected outright. An inline literal names no type at all, so
 // there is nothing left to get wrong — and the values are ours (a hex site
 // tag and two ISO timestamps), never user input.
-function buildQuery({ siteTag, start, end, limit = 25 } = {}) {
+function buildQuery({ siteTag, start, end, host = SITE_HOST, limit = 25 } = {}) {
   if (siteTag && !/^[A-Za-z0-9_-]{1,64}$/.test(siteTag)) throw new Error('bad siteTag');
-  const f = `filter: { siteTag: "${siteTag}", datetime_geq: "${start}", datetime_leq: "${end}" }`;
+  if (host && !/^[A-Za-z0-9.-]{1,253}$/.test(host)) throw new Error('bad host');
+  // ONLY THE LIVE SITE. The same beacon ships in every Vercel preview
+  // deployment and in anything served from localhost, and they all report
+  // under this site tag: the first live read found `127.0.0.1` and nine
+  // `blackpink-project-*.vercel.app` hosts inside a 218-page-view day.
+  // Counting our own development traffic as audience is not a rounding
+  // error — on a quiet day it is most of the figure.
+  const f = `filter: { siteTag: "${siteTag}", requestHost: "${host}", `
+          + `datetime_geq: "${start}", datetime_leq: "${end}" }`;
   const grp = (alias, dim) => `
       ${alias}: ${DATASET}(${f}, limit: ${limit}, orderBy: [count_DESC]) {
         count
@@ -322,7 +333,7 @@ export default async function handler(req, res) {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        query: buildQuery({ siteTag, ...win }),
+        query: buildQuery({ siteTag, host: SITE_HOST, ...win }),
         variables: { accountTag: account },
       }),
     });
@@ -349,7 +360,7 @@ export default async function handler(req, res) {
     }
 
     const body = {
-      ok: true, source: 'cloudflare', siteTag,
+      ok: true, source: 'cloudflare', siteTag, host: SITE_HOST,
       // Which site was picked and what else was on offer, so a wrong pick
       // shows itself instead of quietly reporting someone else's traffic.
       ...(picked ? { resolvedSite: picked.pickedHost, siteChoices: picked.choices, candidates: picked.candidates } : {}),
@@ -366,4 +377,4 @@ export default async function handler(req, res) {
   }
 }
 
-export { buildQuery, buildSiteTagQuery, mapResponse, dayKeyUTC, DATASET };
+export { buildQuery, buildSiteTagQuery, mapResponse, dayKeyUTC, DATASET, SITE_HOST };

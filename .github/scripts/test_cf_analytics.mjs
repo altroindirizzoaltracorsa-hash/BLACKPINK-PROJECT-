@@ -96,6 +96,14 @@ console.log('--- the query names no GraphQL type');
 check(!/Filter_InputObject/.test(q), 'no input-object type name to get wrong');
 check(!/\$filter/.test(q), 'the filter is inlined, not a typed variable');
 check(q.includes('siteTag: "abc123"'), 'the site tag reaches the filter');
+// Preview deployments and localhost carry the same beacon and report under
+// the same site tag — a live read found 127.0.0.1 and nine
+// blackpink-project-*.vercel.app hosts inside one day's figures. Without
+// this filter our own development traffic is counted as audience.
+check(/requestHost: "[a-z0-9.-]+"/.test(q), 'the query is pinned to one host');
+let threwHost = false;
+try { buildQuery({ siteTag: 'abc', host: 'a" }', start: 'x', end: 'y' }); } catch { threwHost = true; }
+check(threwHost, 'a host that is not a hostname is refused');
 check(q.includes('datetime_geq: "2026-12-01T00:00:00.000Z"'), 'the window reaches the filter');
 // Inlining means the value is pasted into the query text, so it is validated.
 let threw = false;
