@@ -2045,7 +2045,7 @@
      clock, button, the note explaining the album link — is type that has to
      stay readable at any length, and laying it over a fixed-height image is
      how a card overflows the moment the copy grows. */
-  /* LISA — Christmas Came Early This Year (2026-12-03).
+  /* LISA — Christmas Came Early This Year (out 2026-12-04T00:00:00Z).
      Red tinsel and warm silver, taken off the key art rather than picked: a
      red tulle gown against a foil tree, lit in a soft heart. Same banner
      structure as POWER TRIP below — the picture is a BANNER, not the card's
@@ -4484,26 +4484,28 @@
                album's own Spotify listing is what this card actually rests on.
                The card therefore says where the song is and when, and stops. -->
           <!-- LISA — Christmas Came Early This Year.
-               ANNOUNCED AS A DATE AND NOTHING ELSE. LLOUD's post says "Out Dec
-               3rd" with no hour and no zone, lalisaofficial.com carries no
-               countdown at all (checked: no ISO timestamp, no epoch, no
-               data-* date anywhere in the page or its scripts), and the
-               lnk.to presave reports only a `"source":"fallback"` date two
-               days in the PAST — its own creation time, not the release.
-               So there is no instant to count to, and inventing one is the
-               bug this repo keeps re-learning: ADDICTED's comment below
-               records an assumed 1PM KST that would have shown five hours
-               remaining while the song was already out.
-               data-target-local names the DATE and lets cardTargetAt() resolve
-               the reader's own midnight — the same rule PRESS PLAY needed, on
-               this same site, for this same artist. data-target is the
-               fallback only: midnight US Eastern, which is the hour LISA's
-               PRESS PLAY used, and EST in December rather than October's EDT.
-               If a real instant is ever published, data-target-local GOES and
-               data-target carries it; see the Sun Showers note for why both
-               cannot stay once an hour is known. -->
+               THE HOUR IS NOW KNOWN: 4PM PT on 3 December, which in PST
+               (UTC-8, DST ended 1 November) is 2026-12-04T00:00:00Z. One
+               absolute instant, so data-target carries it and
+               data-target-local is gone — see the Sun Showers note for why
+               both cannot stay once an hour is known.
+               It had been counting to an INFERRED 05:00 UTC, copied from
+               JISOO's Sun Showers because LLOUD announced "Out Dec 3rd" with
+               no hour and no zone, lalisaofficial.com carried no countdown,
+               and the lnk.to presave reported only a `"source":"fallback"`
+               date from before the announcement. That guess was wrong by 19
+               hours. It cost nothing, because availability is gated on
+               CCETY_OUT_CONFIRMED rather than on the clock: the card read
+               "OUT TODAY" through the whole of the 3rd and never claimed the
+               song was playing.
+               NOTE THE INSTANT: 00:00 UTC exactly, the Spotify day boundary.
+               So this release does NOT split across two streaming days the
+               way a midnight-local one does (see the PRESS PLAY note in
+               CLAUDE.md) — every market is inside Spotify's 4 December from
+               the first second, so day one is a full day over the whole map
+               rather than a few hours over part of it. -->
           <div class="cd-card cd-card-ccety" data-slug="christmascameearly" data-member="lisa"
-               data-target="2026-12-03T05:00:00Z"
+               data-target="2026-12-04T00:00:00Z"
                data-live="OUT TODAY 🎄" data-plain="1" data-prerelease-name="christmas came early">
             <div class="cc-art">
               <!-- LLOUD's key art. onerror leaves the card on its own
@@ -21093,30 +21095,35 @@ const ADDICTED_SAVE_GOAL  = 50;
 // test_countdown_slugs.mjs checks they agree.
 const ADDICTED_RELEASE_AT = '2026-10-29T23:00:00Z'; // Oct 30, 2026 · 8AM KST / Oct 29 7PM EDT
 
-// ── LISA — Christmas Came Early This Year (2026-12-03) ─────────────────────
+// ── LISA — Christmas Came Early (out 2026-12-04T00:00:00Z) ────────────────
 //
-// THE DAY, NOT AN INSTANT, and the badge has to be gated the same way the card
-// counts or the two disagree for most of the planet. LLOUD announced "Out Dec
-// 3rd" with no hour and no zone; lalisaofficial.com carries no countdown and
-// the lnk.to presave only reports a `"source":"fallback"` timestamp from
-// before the announcement. So the card uses data-target-local and the reader's
-// own midnight, and this guard is built from the SAME parts by the same rule —
-// mirroring pressPlayOutAt(), which exists for exactly this case.
+// AN INSTANT, NOW THAT THERE IS ONE, and the badge is gated off the same value
+// the card counts to or the two disagree for most of the planet.
 //
-// Not a UTC constant. A fixed instant would keep the badge earnable for hours
-// after the song was out in Asia, or shut it early in the Americas, which is
-// the ADDICTED mistake (an assumed 1PM KST that would have shown five hours
-// left while the single was already playing) wearing a different hat.
-// THE DAY IS KNOWN, THE HOUR IS NOT -- and the card was claiming otherwise.
-// LLOUD announced 3 December with no time, so ccetyOutAt() falls back to the
-// reader's local midnight. That is the right thing for the COUNTDOWN (a date
-// with no hour belongs in the reader's own day, which is why data-target-local
-// exists), and the wrong thing for anything that asserts the song is out: at
-// 02:26 UTC on the 3rd the card already read "OUT NOW" in Rome, Seoul and
-// Auckland, for a single nobody could play yet.
+// It went through all three states in a day, which is why the history is kept:
+//   1. A DATE ONLY. LLOUD announced "Out Dec 3rd" with no hour and no zone;
+//      lalisaofficial.com carried no countdown and the lnk.to presave reported
+//      only a `"source":"fallback"` timestamp from before the announcement. So
+//      the card resolved the reader's own midnight via data-target-local.
+//   2. THAT BROKE EVERYTHING DOWNSTREAM OF THE COUNTDOWN. A local midnight is
+//      right for a clock and wrong for any claim about availability: at 02:26
+//      UTC on the 3rd the card read "OUT NOW" in Rome, Seoul and Auckland for
+//      a single nobody could play, and a reader in Auckland stopped being
+//      offered the pre-save a full day before anyone could buy the record.
+//      Same shape as the ADDICTED mistake (an assumed 1PM KST that would have
+//      shown five hours left while the song was already out).
+//   3. A REAL TIME, 4PM PT on the 3rd = 2026-12-04T00:00:00Z. One instant
+//      worldwide, in data-target, read from the card by ccetyOutAt().
 //
-// So the two are separated. The countdown still runs to local midnight; what
-// claims availability is gated on this flag instead. Flip it to true the
+// Between 2 and 3 the countdown ran to an INFERRED 05:00 UTC borrowed from
+// JISOO's Sun Showers, and that guess was wrong by 19 hours. It cost nothing,
+// and the reason it cost nothing is the thing to keep: availability is gated
+// on this flag and never on the clock, so the card said "OUT TODAY" all day
+// and never claimed the song was playing. A wrong clock is a wrong clock; a
+// wrong clock wired to a claim is a lie to every fan who reads it.
+//
+// So the two stay separated. The countdown runs to the instant; what claims
+// availability is gated on this flag. Flip it to true the
 // moment the single is actually streaming -- that one edit switches the card
 // text to "OUT NOW" and the button to "Listen", together.
 const CCETY_OUT_CONFIRMED = false;
@@ -21130,11 +21137,12 @@ const CCETY_COUNTED_LS = 'bu_lisa_ccety_counted';
 // so a reader in Auckland stopped being offered the pre-save a full day
 // before anyone could buy the record.
 //
-// The hour is still not announced. 05:00 UTC is an INFERENCE from JISOO's
-// Sun Showers, which went out at exactly 2026-11-20T05:00:00Z -- same label,
-// five weeks earlier, and the conventional slot. If the single lands at some
-// other hour the countdown will be out by the difference, and nothing else
-// breaks: what asserts availability is CCETY_OUT_CONFIRMED, not this.
+// The hour is KNOWN now: 4PM PT on 3 December = 2026-12-04T00:00:00Z (PST,
+// UTC-8; DST ended 1 November, so not October's PDT). It had been counting to
+// an inferred 05:00 UTC borrowed from JISOO's Sun Showers, which was wrong by
+// 19 hours -- and cost nothing, because what asserts availability is
+// CCETY_OUT_CONFIRMED and never the clock. The card read "OUT TODAY" through
+// the whole of the 3rd and never once claimed the song was playing.
 //
 // Read from the card's data-target rather than repeated here, so the
 // countdown and the badge cannot drift apart -- which is exactly what the
@@ -21142,7 +21150,7 @@ const CCETY_COUNTED_LS = 'bu_lisa_ccety_counted';
 function ccetyOutAt() {
   const card = document.querySelector('.cd-card[data-slug="christmascameearly"]');
   const t = card && card.dataset.target ? Date.parse(card.dataset.target) : NaN;
-  return Number.isFinite(t) ? t : Date.UTC(2026, 11, 3, 5, 0, 0);
+  return Number.isFinite(t) ? t : Date.UTC(2026, 11, 4, 0, 0, 0);
 }
 
 async function ccetyEarlySupporterEarned() {
