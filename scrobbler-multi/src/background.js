@@ -17,6 +17,7 @@
  * the browser closes) rather than a plain variable.
  */
 import * as BU from './scrobblers/blinks.js';
+import { refreshBadge } from './update-check.js';
 
 const POLL_ALARM = 'poll';
 const POLL_MINUTES = 0.5; // 30s (Chrome clamps to its minimum if lower)
@@ -479,6 +480,10 @@ async function poll() {
   } finally {
     polling = false;
   }
+  // Keep the toolbar badge honest even between scrobbles: clears the live count
+  // once it goes stale (fan stopped streaming) and restores the update arrow
+  // after a worker restart. Best-effort; never blocks the poll.
+  try { await refreshBadge(); } catch (e) { /* badge is best-effort */ }
 }
 
 async function pollOnce() {

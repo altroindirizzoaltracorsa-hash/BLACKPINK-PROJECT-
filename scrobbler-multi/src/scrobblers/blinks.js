@@ -27,7 +27,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // that gets turned into a badge. Importing it here rather than handling it in
 // background.js because run() there discards the resolved value, and because
 // this module is the one that talks to blinksunited.
-import { noteServerVersion, currentVersion } from '../update-check.js';
+import { noteServerVersion, noteLive, currentVersion } from '../update-check.js';
 
 export async function scrobble(endpoint, token, track, timestamp, account) {
   const body = JSON.stringify({
@@ -60,9 +60,10 @@ export async function scrobble(endpoint, token, track, timestamp, account) {
     }
     const data = await res.json().catch(() => ({}));
     if (res.ok && data.ok !== false) {
-      // Never let an update check break a scrobble: this is bookkeeping on a
-      // successful play, not part of delivering it.
+      // Never let an update check or the live-count badge break a scrobble:
+      // both are bookkeeping on a successful play, not part of delivering it.
       try { await noteServerVersion(data); } catch (e) { /* ignore */ }
+      try { await noteLive(data); } catch (e) { /* ignore */ }
       return data;
     }
     // Permanent failure (non-retryable status, or app-level ok:false): give up.
