@@ -7429,6 +7429,7 @@
         <button class="admin-menu-tile" onclick="adminShowPanel('ranking')"><span class="amt-ico">🏆</span><span class="amt-lbl">Leaderboard</span><span class="amt-sub">Ranking · bans · remove entry</span></button>
         <button class="admin-menu-tile" onclick="adminShowPanel('goals')"><span class="amt-ico">🎯</span><span class="amt-lbl">Campaign Goals</span><span class="amt-sub">Per-release checklists</span></button>
         <button class="admin-menu-tile" onclick="adminShowPanel('stats')"><span class="amt-ico">📊</span><span class="amt-lbl">Stats</span><span class="amt-sub">YouTube · 24H streams</span></button>
+        <button class="admin-menu-tile" onclick="adminShowPanel('visitors')"><span class="amt-ico">👣</span><span class="amt-lbl">Visitors</span><span class="amt-sub">Unique browsers per day</span></button>
         <button class="admin-menu-tile" onclick="adminShowPanel('charts')"><span class="amt-ico">📈</span><span class="amt-lbl">Charts &amp; Countries</span><span class="amt-sub">Positions · iTunes #1</span></button>
         <button class="admin-menu-tile" onclick="adminShowPanel('milestones')"><span class="amt-ico">🎉</span><span class="amt-lbl">Milestones</span><span class="amt-sub">Stream milestones</span></button>
         <button class="admin-menu-tile" onclick="adminShowPanel('data')"><span class="amt-ico">🎵</span><span class="amt-lbl">Playlist &amp; Data</span><span class="amt-sub">Playlist · catalog · CSV</span></button>
@@ -7504,6 +7505,32 @@
       </section>
 
       <!-- ── CHARTS & COUNTRIES PANEL ───────────────────────── -->
+      <!-- ── VISITORS PANEL ─────────────────────────────────── -->
+      <section class="admin-panel" data-panel="visitors" style="display:none">
+        <div class="admin-ban-section">
+          <div style="display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap;">
+            <select id="admin-visitors-range" class="admin-input" style="flex:0 0 auto;cursor:pointer;" onchange="loadAdminVisitors()">
+              <option value="14">Last 14 days</option>
+              <option value="30" selected>Last 30 days</option>
+              <option value="90">Last 90 days</option>
+            </select>
+            <button class="btn-primary" onclick="loadAdminVisitors()">Refresh</button>
+          </div>
+          <div id="admin-visitors-summary" class="admin-song-note" style="margin-top:0.7rem;"></div>
+          <div id="admin-visitors-chart" style="margin-top:0.6rem;"></div>
+          <!-- WHAT THE NUMBER IS NOT, on the panel rather than in a comment.
+               A figure with no caveat attached gets quoted as a census, and
+               this one is a floor: ad blockers eat the ping and a browser
+               with storage switched off is not counted at all. -->
+          <div class="admin-song-note" style="margin-top:0.7rem;opacity:0.65;line-height:1.5;">
+            Unique <b>browsers</b> per UTC day, not people — a phone and a laptop are two.
+            An estimate (~0.81% error), and a <b>floor</b>: ad blockers and storage-less
+            browsers are not in it. Counting began 3 Dec 2026; earlier days read 0 because
+            there is nothing to backfill.
+          </div>
+        </div>
+      </section>
+
       <section class="admin-panel" data-panel="charts" style="display:none">
         <button class="admin-back" onclick="adminShowMenu()">‹ Menu</button>
         <div class="admin-ban-section">
@@ -19069,9 +19096,83 @@ function closeAdminPanel() {
   document.getElementById('admin-overlay').style.display = 'none';
 }
 
+// ── VISITORS PANEL ──────────────────────────────────────────────────────────
+//
+// Reads the same counter the probe workflow reads, so the panel and the
+// workflow can never tell different stories: one endpoint, one figure.
+//
+// ADMIN-ONLY, and sent as a header rather than a query parameter, matching
+// what api/proxy-image.js already does for its other admin route. The ping is
+// public because every visitor sends it; the totals are not, because they are
+// the site's own traffic figures and nobody asked to publish them.
+//
+// The endpoint is no-store, so Refresh reads the real number. It used to be
+// cached for 600s while it was public, and reading through that cache is what
+// made the first self test report a working counter as broken.
+async function loadAdminVisitors() {
+  const chart = document.getElementById('admin-visitors-chart');
+  const sum   = document.getElementById('admin-visitors-summary');
+  if (!chart || !sum) return;
+  const days = Number(document.getElementById('admin-visitors-range')?.value || 30);
+  sum.textContent = 'Loading…';
+  chart.innerHTML = '';
+  const key = localStorage.getItem(ADMIN_KEY_LS);
+  if (!key) { sum.textContent = 'Not signed in as admin.'; return; }
+  let d;
+  try {
+    const r = await fetch(`/api/proxy-image?visit=stats&days=${days}`,
+                          { cache: 'no-store', headers: { 'x-admin-secret': key } });
+    if (r.status === 401) { sum.textContent = 'Admin key rejected — sign in again.'; return; }
+    d = await r.json();
+  } catch (e) {
+    sum.textContent = 'Could not reach the counter: ' + (e && e.message || e);
+    return;
+  }
+  if (!d || !d.ok) {
+    // Say which failure it is. "no store" means the Redis env vars are not set
+    // on the deployment, which is a different problem from an empty counter
+    // and would otherwise look identical.
+    sum.textContent = d && d.reason === 'no store'
+      ? 'The counter has no Redis configured on this deployment (UPSTASH_REDIS_REST_URL unset).'
+      : 'The counter did not answer: ' + ((d && d.reason) || 'unknown');
+    return;
+  }
+  const rows = (d.days || []).slice().reverse();         // oldest first
+  const vals = rows.map(r => r.visitors);
+  const peak = Math.max(0, ...vals);
+  const nz   = vals.filter(v => v > 0);
+  const todayRow = rows[rows.length - 1];
+
+  if (!peak) {
+    sum.textContent = 'No visits recorded yet in this window.';
+    return;
+  }
+  const mean = Math.round(nz.reduce((a, b) => a + b, 0) / nz.length);
+  sum.innerHTML =
+    `<b>${(todayRow?.visitors || 0).toLocaleString()}</b> today · ` +
+    `<b>${mean.toLocaleString()}</b> average · ` +
+    `<b>${peak.toLocaleString()}</b> best · ` +
+    `${d.total.toLocaleString()} over ${rows.length} days`;
+
+  // A plain div-width bar chart: no library, nothing to load, and it reads
+  // fine on a phone where the admin panel is usually opened.
+  chart.innerHTML = rows.map(r => {
+    const pct = peak ? Math.max(r.visitors ? 2 : 0, Math.round(100 * r.visitors / peak)) : 0;
+    const isToday = r.day === todayRow?.day;
+    return `<div style="display:flex;align-items:center;gap:0.5rem;margin-bottom:2px;font-size:0.62rem;letter-spacing:0.06em;">
+      <span style="flex:0 0 5.2em;opacity:${isToday ? 1 : 0.6};">${r.day.slice(5)}</span>
+      <span style="flex:1;background:rgba(255,255,255,0.06);border-radius:2px;overflow:hidden;">
+        <span style="display:block;height:11px;width:${pct}%;background:${isToday ? '#ff3f8e' : 'rgba(255,63,142,0.45)'};"></span>
+      </span>
+      <span style="flex:0 0 4em;text-align:right;opacity:${r.visitors ? 1 : 0.35};">${r.visitors.toLocaleString()}</span>
+    </div>`;
+  }).join('');
+}
+
 const ADMIN_PANEL_TITLES = {
   ranking: '🏆 LEADERBOARD', goals: '🎯 CAMPAIGN GOALS', stats: '📊 STATS',
   charts: '📈 CHARTS & COUNTRIES', milestones: '🎉 MILESTONES', data: '🎵 PLAYLIST & DATA',
+  visitors: '👣 VISITORS',
 };
 
 // Return to the tile menu.
@@ -19098,6 +19199,8 @@ function adminShowPanel(name) {
     loadBannedUsers(key);
   } else if (name === 'goals') {
     renderAdminGoalsEditor();
+  } else if (name === 'visitors') {
+    loadAdminVisitors();
   } else if (name === 'stats' || name === 'charts') {
     loadAdminCountryList();
     if (name === 'charts') {

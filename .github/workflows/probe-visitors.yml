@@ -40,11 +40,14 @@ jobs:
       - name: Read the counter
         env:
           BASE: ${{ secrets.VERCEL_URL }}
+          # Reading the totals is admin-only now; the ping stays public.
+          ADMIN_KEY: ${{ secrets.ADMIN_KEY }}
           DAYS: ${{ github.event.inputs.days }}
           SELFTEST: ${{ github.event.inputs.selftest }}
         run: |
           set -euo pipefail
           if [ -z "${BASE:-}" ]; then echo "::error::VERCEL_URL is not set"; exit 1; fi
+          if [ -z "${ADMIN_KEY:-}" ]; then echo "::error::ADMIN_KEY is not set — reading the counter needs it"; exit 1; fi
           D="${DAYS:-30}"
 
           # ── IS IT WORKING? A ZERO CANNOT ANSWER THAT ──────────────────────
@@ -66,7 +69,7 @@ jobs:
             # times and the count cannot move — which is exactly what the
             # first run of this reported as a broken write path. s-maxage keys
             # on the full URL, so a unique query makes each read reach origin.
-            before=$(curl -sS -L --location-trusted "${BASE}/api/proxy-image?visit=stats&days=1&nocache=$(date +%s%N)" \
+            before=$(curl -sS -L --location-trusted -H "x-admin-secret: ${ADMIN_KEY}" "${BASE}/api/proxy-image?visit=stats&days=1&nocache=$(date +%s%N)" \
                      | python3 -c "import json,sys; d=json.load(sys.stdin); print((d.get('days') or [{}])[0].get('visitors',0))")
             echo "  today before: $before"
             for i in 1 2 3; do
@@ -75,7 +78,7 @@ jobs:
               echo "  ping $i -> HTTP $code $(cat /tmp/ping.json)"
             done
             sleep 2
-            after=$(curl -sS -L --location-trusted "${BASE}/api/proxy-image?visit=stats&days=1&nocache=$(date +%s%N)" \
+            after=$(curl -sS -L --location-trusted -H "x-admin-secret: ${ADMIN_KEY}" "${BASE}/api/proxy-image?visit=stats&days=1&nocache=$(date +%s%N)" \
                     | python3 -c "import json,sys; d=json.load(sys.stdin); print((d.get('days') or [{}])[0].get('visitors',0))")
             echo "  today after:  $after"
             if [ "$after" -ge "$((before + 3))" ]; then
@@ -87,6 +90,7 @@ jobs:
             echo ""
           fi
           curl -sS -L --location-trusted -o visits.json \
+               -H "x-admin-secret: ${ADMIN_KEY}" \
                -w "visitors endpoint: HTTP %{http_code}\n" \
                "${BASE}/api/proxy-image?visit=stats&days=${D}&nocache=$(date +%s%N)"
 

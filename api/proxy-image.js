@@ -876,15 +876,31 @@ export default async function handler(req, res) {
         res.setHeader('Cache-Control', 'no-store');
         return res.status(200).json({ ok: true });
       }
+      // ── READING THE NUMBERS IS ADMIN-ONLY ─────────────────────────────
+      //
+      // The ping has to be public — every visitor sends it — but the totals
+      // are the site's own traffic figures, and they were asked for in the
+      // ADMIN panel. World-readable aggregate traffic is not a privacy leak
+      // about any reader, it is simply business data that nobody asked to
+      // publish, and an endpoint that answers it to anyone is the kind of
+      // thing that is never noticed until it is quoted back at you.
+      const adminSecret = process.env.ADMIN_SECRET;
+      if (!adminSecret || req.headers['x-admin-secret'] !== adminSecret) {
+        return res.status(401).json({ ok: false, reason: 'admin only' });
+      }
       // ?visit=stats&days=N — the last N days, newest first.
       const days = Math.min(Math.max(parseInt(req.query.days || '30', 10) || 30, 1), 90);
       const keys = [];
       for (let i = 0; i < days; i++) keys.push(dayKeyUTC(Date.now() - i * 86400000));
       const out = await pipeline(keys.map(d => ['PFCOUNT', KEY(d)]));
       const rows = keys.map((d, i) => ({ day: d, visitors: Number(out?.[i]?.result) || 0 }));
-      // Cached hard: this is a dashboard read, and without it a page that
-      // showed the figure would spend N commands per visitor to display it.
-      res.setHeader('Cache-Control', 's-maxage=600, stale-while-revalidate=3600');
+      // NO SHARED CACHE. It was s-maxage=600 while this was public, to stop
+      // a page spending N commands per visitor to display the figure. Now it
+      // is admin-only and read by hand, so a cache buys nothing and costs the
+      // thing an admin actually wants: pressing Refresh and seeing the real
+      // number. A cached response behind an auth header is also a shared copy
+      // of an authenticated answer, which is its own mistake.
+      res.setHeader('Cache-Control', 'no-store');
       return res.status(200).json({
         ok: true, days: rows,
         total: rows.reduce((n, r) => n + r.visitors, 0),
