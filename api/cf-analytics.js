@@ -66,7 +66,27 @@ const dayKeyUTC = (ms) => new Date(ms).toISOString().slice(0, 10);
 // have been rejected outright. An inline literal names no type at all, so
 // there is nothing left to get wrong — and the values are ours (a hex site
 // tag and two ISO timestamps), never user input.
-function buildQuery({ siteTag, start, end, host = SITE_HOST, limit = 25 } = {}) {
+// ── A LONG RANGE IS ASKED FOR IN SHORT PIECES ─────────────────────────────
+// Cloudflare samples this dataset by how much it is asked for, measured on
+// one day's data: 2 days and 7 days both come back sampleInterval 1 reading
+// 86 visits, while 30 days reads 50 and every figure is a multiple of ten.
+// So a month of history does not have to be an estimate — it is thirty days
+// that each fit inside an unsampled window. Chunk the range, ask for every
+// chunk as its own alias in the SAME request, and add them up: one HTTP
+// call, exact figures, and no storage of our own.
+const CHUNK_DAYS = 7;
+
+function dayChunks(start, end, span = CHUNK_DAYS) {
+  const a = Date.parse(start), b = Date.parse(end);
+  const out = [];
+  for (let from = a; from < b; from += span * 86400000) {
+    const to = Math.min(from + span * 86400000 - 1, b);
+    out.push({ start: new Date(from).toISOString(), end: new Date(to).toISOString() });
+  }
+  return out.length ? out : [{ start, end }];
+}
+
+function buildQuery({ siteTag, start, end, host = SITE_HOST, limit = 25, span = CHUNK_DAYS } = {}) {
   if (siteTag && !/^[A-Za-z0-9_-]{1,64}$/.test(siteTag)) throw new Error('bad siteTag');
   if (host && !/^[A-Za-z0-9.-]{1,253}$/.test(host)) throw new Error('bad host');
   // ONLY THE LIVE SITE. The same beacon ships in every Vercel preview
@@ -75,22 +95,27 @@ function buildQuery({ siteTag, start, end, host = SITE_HOST, limit = 25 } = {}) 
   // `blackpink-project-*.vercel.app` hosts inside a 218-page-view day.
   // Counting our own development traffic as audience is not a rounding
   // error — on a quiet day it is most of the figure.
-  const f = `filter: { siteTag: "${siteTag}", requestHost: "${host}", `
-          + `datetime_geq: "${start}", datetime_leq: "${end}" }`;
-  const grp = (alias, dim) => `
-      ${alias}: ${DATASET}(${f}, limit: ${limit}, orderBy: [count_DESC]) {
+  const chunks = dayChunks(start, end, span);
+  const body = chunks.map((c, i) => {
+    const f = `filter: { siteTag: "${siteTag}", requestHost: "${host}", `
+            + `datetime_geq: "${c.start}", datetime_leq: "${c.end}" }`;
+    const grp = (alias, dim) => `
+      ${alias}_${i}: ${DATASET}(${f}, limit: ${limit}, orderBy: [count_DESC]) {
         count
         dimensions { ${dim} }
       }`;
-  return `query BUVisitors($accountTag: String!) {
-  viewer {
-    accounts(filter: { accountTag: $accountTag }) {
-      daily: ${DATASET}(${f}, limit: 1000, orderBy: [date_ASC]) {
+    return `
+      daily_${i}: ${DATASET}(${f}, limit: 1000, orderBy: [date_ASC]) {
         count
         sum { visits }
         avg { sampleInterval }
         dimensions { date }
-      }${grp('pages', 'requestPath')}${grp('referrers', 'refererHost')}${grp('countries', 'countryName')}
+      }${grp('pages', 'requestPath')}${grp('referrers', 'refererHost')}${grp('countries', 'countryName')}`;
+  }).join('');
+
+  return `query BUVisitors($accountTag: String!) {
+  viewer {
+    accounts(filter: { accountTag: $accountTag }) {${body}
     }
   }
 }`;
@@ -131,14 +156,22 @@ function mapResponse(json, { days }) {
   // and "one Italian visitor we did not sample", so the figure travels with
   // the data instead of being inferred from round numbers.
   let sampleInterval = 1;
-  for (const row of acct.daily || []) {
-    const d = row?.dimensions?.date;
-    if (!d) continue;
-    sampleInterval = Math.max(sampleInterval, Number(row?.avg?.sampleInterval) || 1);
-    byDay.set(d, {
-      visitors:  Number(row?.sum?.visits) || 0,
-      pageViews: Number(row?.count) || 0,
-    });
+  // The range arrives as one alias per chunk (daily_0, daily_1, …). A day
+  // belongs to exactly one chunk, so these are added, never merged — and the
+  // worst sample interval across the chunks is the one reported, because a
+  // single sampled chunk makes the whole window an estimate.
+  const chunkKeys = Object.keys(acct).filter(k => /^daily_\d+$/.test(k)).sort();
+  for (const key of chunkKeys) {
+    for (const row of acct[key] || []) {
+      const d = row?.dimensions?.date;
+      if (!d) continue;
+      sampleInterval = Math.max(sampleInterval, Number(row?.avg?.sampleInterval) || 1);
+      const cur = byDay.get(d) || { visitors: 0, pageViews: 0 };
+      byDay.set(d, {
+        visitors:  cur.visitors  + (Number(row?.sum?.visits) || 0),
+        pageViews: cur.pageViews + (Number(row?.count) || 0),
+      });
+    }
   }
 
   const keys = [];
@@ -149,22 +182,37 @@ function mapResponse(json, { days }) {
     pageViews: byDay.get(d)?.pageViews || 0,
   }));
 
-  const roll = (list, dim) => (list || [])
-    .map(r => ({ name: String(r?.dimensions?.[dim] ?? ''), count: Number(r?.count) || 0 }))
-    // An empty referrer is a direct arrival, and "" renders as a blank row
-    // that looks like a bug. Cloudflare's own dashboard calls it this.
-    .map(r => (dim === 'refererHost' && !r.name ? { ...r, name: '(direct)' } : r))
-    .filter(r => r.name)
-    .sort((a, b) => b.count - a.count);
+  // A breakdown is summed across the chunks by name. ONE CAVEAT, AND IT IS
+  // REAL: each chunk returns only its own top N, so a value that is 26th in
+  // every week and would have been 10th over the month is missing from all
+  // of them. That trims the long tail; it cannot distort the leaders, which
+  // is what this panel is read for. The daily totals above have no such
+  // caveat — a day sits in exactly one chunk and is returned whole.
+  const roll = (prefix, dim) => {
+    const tot = new Map();
+    for (const key of Object.keys(acct).filter(k => k.startsWith(prefix + '_'))) {
+      for (const r of acct[key] || []) {
+        let name = String(r?.dimensions?.[dim] ?? '');
+        // An empty referrer is a direct arrival, and "" renders as a blank
+        // row that looks like a bug. Cloudflare's own dashboard calls it this.
+        if (dim === 'refererHost' && !name) name = '(direct)';
+        if (!name) continue;
+        tot.set(name, (tot.get(name) || 0) + (Number(r?.count) || 0));
+      }
+    }
+    return [...tot.entries()].map(([name, count]) => ({ name, count }))
+      .sort((a, b) => b.count - a.count);
+  };
 
   return {
     days: rows,
     sampleInterval: Math.round(sampleInterval * 100) / 100,
     total:     rows.reduce((n, r) => n + r.visitors, 0),
     pageViews: rows.reduce((n, r) => n + r.pageViews, 0),
-    pages:     roll(acct.pages, 'requestPath'),
-    referrers: roll(acct.referrers, 'refererHost'),
-    countries: roll(acct.countries, 'countryName'),
+    pages:     roll('pages', 'requestPath'),
+    referrers: roll('referrers', 'refererHost'),
+    countries: roll('countries', 'countryName'),
+    chunks:    chunkKeys.length,
   };
 }
 
@@ -408,4 +456,4 @@ export default async function handler(req, res) {
   }
 }
 
-export { buildQuery, buildSiteTagQuery, mapResponse, dayKeyUTC, DATASET, SITE_HOST };
+export { buildQuery, buildSiteTagQuery, mapResponse, dayChunks, dayKeyUTC, DATASET, SITE_HOST, CHUNK_DAYS };

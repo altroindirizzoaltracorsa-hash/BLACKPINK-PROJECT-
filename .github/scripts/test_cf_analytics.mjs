@@ -16,7 +16,7 @@
 // verbatim). Asserting those names here would only pin my own guess.
 
 import { readFileSync } from 'node:fs';
-import { buildQuery, buildSiteTagQuery, mapResponse, DATASET } from '../../api/cf-analytics.js';
+import { buildQuery, buildSiteTagQuery, mapResponse, dayChunks, DATASET, CHUNK_DAYS } from '../../api/cf-analytics.js';
 
 let fails = 0;
 const check = (cond, label, detail = '') => {
@@ -34,15 +34,24 @@ const dayAgo = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(0,
 // it saw, and the day between must come back as a zero rather than vanish.
 const sample = {
   data: { viewer: { accounts: [{
-    daily: [
+    daily_0: [
       { dimensions: { date: dayAgo(2) }, count: 40, sum: { visits: 10 } },
       { dimensions: { date: today },     count: 9,  sum: { visits: 3  } },
     ],
-    pages:     [{ dimensions: { requestPath: '/streams' }, count: 6 },
+    pages_0:     [{ dimensions: { requestPath: '/streams' }, count: 6 },
                 { dimensions: { requestPath: '/' },        count: 3 }],
-    referrers: [{ dimensions: { refererHost: '' },         count: 7 },
+    referrers_0: [{ dimensions: { refererHost: '' },         count: 7 },
                 { dimensions: { refererHost: 'x.com' },    count: 2 }],
-    countries: [{ dimensions: { countryName: 'Mexico' },   count: 9 }],
+    countries_0: [{ dimensions: { countryName: 'Mexico' },   count: 9 }],
+    // dayAgo(1) in both chunks on purpose: chunks are disjoint by date today,
+    // so a later one overwriting an earlier one is invisible — until a
+    // boundary bug makes a day straddle two, and the history silently halves.
+    daily_1:     [{ dimensions: { date: dayAgo(1) }, count: 5, sum: { visits: 2 } },
+                  { dimensions: { date: dayAgo(2) }, count: 1, sum: { visits: 1 },
+                    avg: { sampleInterval: 10 } }],
+    pages_1:     [{ dimensions: { requestPath: '/streams' }, count: 4 }],
+    referrers_1: [{ dimensions: { refererHost: 'x.com' },    count: 1 }],
+    countries_1: [{ dimensions: { countryName: 'Italy' },    count: 1 }],
   }] } },
 };
 
@@ -61,11 +70,22 @@ console.log('--- the window is complete, newest first');
 check(m.days.length === 3, 'one row per day asked for', `${m.days.length} rows`);
 check(m.days[0].day === today, 'newest first', m.days[0].day);
 // The middle day is the one Cloudflare never mentioned.
-check(m.days[1].visitors === 0, 'a day with no data reads 0, it is not missing');
-check(m.days[0].visitors === 3 && m.days[2].visitors === 10, 'real days keep their figures');
-check(m.total === 13, 'total sums visits, not page views', String(m.total));
-check(m.pageViews === 49, 'page views are carried separately', String(m.pageViews));
-check('sampleInterval' in m, 'the sample interval reaches the caller');
+check(m.days[0].visitors === 3 && m.days[2].visitors === 11, 'a day split across two chunks is added, not replaced', String(m.days[2].visitors));
+// The middle day came from the SECOND chunk — a day sits in exactly one
+// chunk, so chunked days are added, and losing one would silently shorten
+// the history this whole design exists to keep exact.
+check(m.days[1].visitors === 2, 'a day from another chunk is kept, not overwritten');
+check(m.total === 16, 'total sums visits across chunks', String(m.total));
+check(m.pageViews === 55, 'page views are carried separately', String(m.pageViews));
+check(m.chunks === 2, 'it reports how many chunks it merged', String(m.chunks));
+const it = m.countries.find(c => c.name === 'Italy');
+check(!!it, 'a value seen only in one chunk still appears');
+const xc = m.referrers.find(r => r.name === 'x.com');
+check(xc && xc.count === 3, 'the same value in two chunks is summed', String(xc?.count));
+// The VALUE, not just the key: the whole point is telling an exact figure
+// from an estimate, and the worst interval across the chunks is the one
+// that counts — one sampled chunk makes the window an estimate.
+check(m.sampleInterval === 10, 'the worst sample interval reaches the caller', String(m.sampleInterval));
 
 console.log('--- a blank referrer is named, not rendered as an empty row');
 const direct = m.referrers.find(r => r.count === 7);
@@ -90,6 +110,22 @@ check(q.includes('avg { sampleInterval }'), 'asks how heavily sampled the data i
 check((q.match(new RegExp(DATASET + '\\(', 'g')) || []).length === 4,
       'all four aggregations are in one request',
       `${(q.match(new RegExp(DATASET + '\\(', 'g')) || []).length} call sites`);
+
+console.log('--- a long range is asked for in short pieces');
+// Cloudflare samples by how much it is asked for: 7 days comes back
+// sampleInterval 1, 30 days comes back in multiples of ten. So a month is
+// requested as weeks and added up — exact history, one HTTP call, no
+// storage. If this reverts to a single wide filter the figures silently
+// become estimates again.
+check(dayChunks('2026-11-04T00:00:00.000Z', '2026-12-03T12:00:00.000Z').length >= 4,
+      'a 30-day range splits into several chunks',
+      `${dayChunks('2026-11-04T00:00:00.000Z','2026-12-03T12:00:00.000Z').length} chunks`);
+check(CHUNK_DAYS <= 7, 'each chunk stays inside the window measured as unsampled', `${CHUNK_DAYS} days`);
+const chunked = buildQuery({ siteTag: 'abc123', start: '2026-11-04T00:00:00.000Z', end: '2026-12-03T12:00:00.000Z' });
+check(/daily_0:/.test(chunked) && /daily_3:/.test(chunked), 'every chunk is its own alias in ONE request');
+check((chunked.match(/query /g) || []).length === 1, 'still a single query');
+check(dayChunks('2026-12-03T00:00:00.000Z', '2026-12-03T12:00:00.000Z').length === 1,
+      'a short range is not split needlessly');
 
 console.log('--- the query names no GraphQL type');
 // A `$filter: <name>!` declaration has to name the input type exactly, and
@@ -152,15 +188,15 @@ check(/Cloudflare · visits \(arrivals\)/.test(html), 'the Cloudflare label name
 check(/unique browsers per UTC day/.test(html), 'our label names the unit');
 check(/d\.source === 'cloudflare'/.test(html), 'the label is driven by the response, not assumed');
 
-console.log('--- the default window is one that comes back unsampled');
+console.log('--- the default window is wide, and chunking is what keeps it exact');
 // Measured 2026-12-03 on the same day's data: 7 days reports sampleInterval 1
 // and 86 visits; 30 days reports 50, every figure a multiple of ten. A wide
 // default turns exact counts into estimates and drops small countries
 // entirely, which is how a real visitor went missing from the panel.
 const sel = html.match(/id="admin-visitors-range"[\s\S]{0,1400}?<\/select>/);
 check(!!sel, 'the range selector is there');
-check(/<option value="7" selected>/.test(sel?.[0] || ''), 'it defaults to 7 days');
-check(/value \|\| 7\)/.test(html), 'and the fallback when the select is absent agrees');
+check(/<option value="30" selected>/.test(sel?.[0] || ''), 'it defaults to 30 days, which chunking keeps exact');
+check(/value \|\| 30\)/.test(html), 'and the fallback when the select is absent agrees');
 check(/SAMPLED 1-in-/.test(html), 'sampling is flagged on the headline, not only in the note');
 
 console.log('--- a failure says what to do about it');

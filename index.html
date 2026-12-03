@@ -7510,20 +7510,23 @@
         <div class="admin-ban-section">
           <div style="display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap;">
             <select id="admin-visitors-range" class="admin-input" style="flex:0 0 auto;cursor:pointer;" onchange="loadAdminVisitors()">
-              <!-- DEFAULTS TO 7 BECAUSE THAT WINDOW COMES BACK UNSAMPLED.
+              <!-- 30 DAYS, AND STILL UNSAMPLED, BECAUSE THE RANGE IS ASKED FOR
+                   IN WEEK-SIZED PIECES AND ADDED UP (see buildQuery).
                    Measured 2026-12-03 against the same day's data: 2 days and
                    7 days both report sampleInterval 1 and read 86 visits /
                    149 page views; 30 days reads 50 / 90, every figure a
                    multiple of ten. Cloudflare samples by how much it is
-                   asked for, so the wide window was turning real counts into
+                   asked for in ONE aggregation, so a month arrives as weeks:
+                   thirty days of exact figures in a single request. Before
+                   that, the wide window was turning real counts into
                    estimates and dropping whole countries — which is how the
-                   site's own owner, in Italy, was missing from the list.
+                   site's own owner, in Italy, went missing from the list.
                    The labels say nothing about which ranges are sampled: the
                    panel reports the live sampleInterval on every load, and a
                    measured figure beats a label that can go stale. -->
-              <option value="7" selected>Last 7 days</option>
+              <option value="7">Last 7 days</option>
               <option value="14">Last 14 days</option>
-              <option value="30">Last 30 days</option>
+              <option value="30" selected>Last 30 days</option>
               <option value="90">Last 90 days</option>
             </select>
             <button class="btn-primary" onclick="loadAdminVisitors()">Refresh</button>
@@ -19133,7 +19136,7 @@ async function loadAdminVisitors() {
   const chart = document.getElementById('admin-visitors-chart');
   const sum   = document.getElementById('admin-visitors-summary');
   if (!chart || !sum) return;
-  const days = Number(document.getElementById('admin-visitors-range')?.value || 7);
+  const days = Number(document.getElementById('admin-visitors-range')?.value || 30);
   sum.textContent = 'Loading…';
   chart.innerHTML = '';
   const key = localStorage.getItem(ADMIN_KEY_LS);
