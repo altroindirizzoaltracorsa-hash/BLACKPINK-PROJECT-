@@ -4562,6 +4562,27 @@
               <a class="cd-btn" id="ccety-cta" href="https://lisa.lnk.to/christmascameearly" target="_blank" rel="noopener" onclick="saveCCETY()">Pre-save ↗</a>
               <button class="cd-btn" onclick="openCcetyCard()">📸 Share</button>
             </div>
+            <!-- COMMUNITY PLAYLISTS. Same shape as Sun Showers' and Leave
+                 With Me's: head, a note set by script, then the pills.
+                 Titles are Spotify's own, read back from its oembed endpoint
+                 for each id rather than copied from the message that supplied
+                 them -- the three links arrived concatenated with no separator
+                 and in a different order from the names beside them, so the
+                 mapping was matched on the id prefixes and then CONFIRMED
+                 (5ZM2N -> Focused, 6075B -> x PINKS, 5XFuR -> x BP). A
+                 mislabelled pill sends fans to the wrong playlist and looks
+                 like a working link.
+                 No ?si= or utm_* on the links, as everywhere else here: those
+                 carry the sharer's own click identifiers. -->
+            <div class="cd-pl-pills">
+              <div class="cd-pl-pills-head">🎧 Community Playlists</div>
+              <p class="cd-pl-note" id="ccety-pl-note"></p>
+              <div class="cd-pl-pills-list">
+                <a class="cd-pl-pill" href="https://open.spotify.com/playlist/5ZM2Ntx84GJP29vHDUZind" target="_blank" rel="noopener"><svg width="15" height="15" viewBox="0 0 24 24" fill="#1DB954" aria-hidden="true"><path d="M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.5 17.32c-.22.36-.68.47-1.03.26-2.82-1.72-6.37-2.11-10.55-1.16-.4.09-.8-.16-.9-.56-.09-.4.16-.8.56-.9 4.57-1.04 8.5-.6 11.66 1.33.36.22.47.68.26 1.03zm1.47-3.27c-.27.44-.85.58-1.29.31-3.23-1.98-8.15-2.56-11.97-1.4-.5.15-1.02-.13-1.17-.62-.15-.5.13-1.02.62-1.17 4.36-1.32 9.78-.68 13.49 1.6.44.27.58.85.31 1.29zm.13-3.41C16.7 8.87 10.75 8.65 7.17 9.74c-.59.18-1.22-.15-1.4-.75-.18-.59.15-1.22.75-1.4 4.11-1.25 10.68-1 14.9 1.5.53.31.7 1 .39 1.53-.31.53-1 .7-1.53.39z"/></svg>CHRISTMAS CAME EARLY Focused</a>
+                <a class="cd-pl-pill" href="https://open.spotify.com/playlist/6075B0Ic2cuJmiLQyWuKot" target="_blank" rel="noopener"><svg width="15" height="15" viewBox="0 0 24 24" fill="#1DB954" aria-hidden="true"><path d="M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.5 17.32c-.22.36-.68.47-1.03.26-2.82-1.72-6.37-2.11-10.55-1.16-.4.09-.8-.16-.9-.56-.09-.4.16-.8.56-.9 4.57-1.04 8.5-.6 11.66 1.33.36.22.47.68.26 1.03zm1.47-3.27c-.27.44-.85.58-1.29.31-3.23-1.98-8.15-2.56-11.97-1.4-.5.15-1.02-.13-1.17-.62-.15-.5.13-1.02.62-1.17 4.36-1.32 9.78-.68 13.49 1.6.44.27.58.85.31 1.29zm.13-3.41C16.7 8.87 10.75 8.65 7.17 9.74c-.59.18-1.22-.15-1.4-.75-.18-.59.15-1.22.75-1.4 4.11-1.25 10.68-1 14.9 1.5.53.31.7 1 .39 1.53-.31.53-1 .7-1.53.39z"/></svg>XMAS CAME EARLY x PINKS</a>
+                <a class="cd-pl-pill" href="https://open.spotify.com/playlist/5XFuRcDHCyWnbaONfCfo9O" target="_blank" rel="noopener"><svg width="15" height="15" viewBox="0 0 24 24" fill="#1DB954" aria-hidden="true"><path d="M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.5 17.32c-.22.36-.68.47-1.03.26-2.82-1.72-6.37-2.11-10.55-1.16-.4.09-.8-.16-.9-.56-.09-.4.16-.8.56-.9 4.57-1.04 8.5-.6 11.66 1.33.36.22.47.68.26 1.03zm1.47-3.27c-.27.44-.85.58-1.29.31-3.23-1.98-8.15-2.56-11.97-1.4-.5.15-1.02-.13-1.17-.62-.15-.5.13-1.02.62-1.17 4.36-1.32 9.78-.68 13.49 1.6.44.27.58.85.31 1.29zm.13-3.41C16.7 8.87 10.75 8.65 7.17 9.74c-.59.18-1.22-.15-1.4-.75-.18-.59.15-1.22.75-1.4 4.11-1.25 10.68-1 14.9 1.5.53.31.7 1 .39 1.53-.31.53-1 .7-1.53.39z"/></svg>XMAS CAME EARLY x BP</a>
+              </div>
+            </div>
             </div>
           </div>
 
@@ -21274,12 +21295,24 @@ async function loadCcetySaveCount() {
 // after it, the song is out for THEM and "Pre-save" would be a lie — set by
 // script because that moment is a different hour for every reader, so there is
 // no release morning on which to edit it by hand.
+function renderCcetyPlNote() {
+  const el = document.getElementById('ccety-pl-note');
+  if (!el) return;
+  // CCETY_OUT_CONFIRMED, not a clock. Sun Showers' note uses ssLive(), and
+  // copying that here would have the note declare the single out at 00:00 UTC
+  // whether or not it is -- the error this card spent the morning having.
+  el.textContent = CCETY_OUT_CONFIRMED
+    ? '\u201cChristmas Came Early This Year\u201d is out \u2014 open one and let it run.'
+    : 'Pre-save them \u2014 they\u2019ll be updated the moment the single lands.';
+}
+
 function renderCcetyCta() {
   const el = document.getElementById('ccety-cta');
   // Gated on the flag, NOT on the clock: lisa.lnk.to serves a pre-save page
   // until release, so "Listen" before then sends a fan to a button that says
   // pre-save -- and tells every reader ahead of UTC the song exists.
   if (el) el.textContent = CCETY_OUT_CONFIRMED ? 'Listen ↗' : 'Pre-save ↗';
+  renderCcetyPlNote();
   // The countdown's zero text comes off the same switch. data-live is markup,
   // so without this the flag would move the button and leave the card still
   // reading "OUT TODAY" after release -- one of the two states updated, which
