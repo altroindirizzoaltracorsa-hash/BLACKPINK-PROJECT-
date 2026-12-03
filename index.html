@@ -7524,10 +7524,12 @@
                this one is a floor: ad blockers eat the ping and a browser
                with storage switched off is not counted at all. -->
           <div class="admin-song-note" style="margin-top:0.7rem;opacity:0.65;line-height:1.5;">
-            Unique <b>browsers</b> per UTC day, not people — a phone and a laptop are two.
-            An estimate (~0.81% error), and a <b>floor</b>: ad blockers and storage-less
-            browsers are not in it. Counting began 3 Dec 2026; earlier days read 0 because
-            there is nothing to backfill.<br>
+            Unique <b>browsers</b> per UTC day. One person opening the site twenty times
+            in a day counts <b>once</b> — the browser is only counted on its first visit each
+            day. A phone and a laptop are two, and a private window is counted separately
+            each session. An estimate (~0.81% error), and a <b>floor</b>: ad blockers and
+            storage-less browsers are not in it. Counting began 3 Dec 2026; earlier days
+            read 0 because there is nothing to backfill.<br>
             The breakdowns count a browser once per day per value, so they will not add up
             to the visitor total — somebody here on three days is three. Referrer and
             country are recorded once per visit, pages once per page opened.
@@ -19190,8 +19192,32 @@ async function loadAdminVisitors() {
       </div>`;
     };
     const esc = (t) => String(t).replace(/[&<>"]/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
+    // Readable names, not raw paths. "/" meaning the homepage is obvious only
+    // to whoever wrote the router; everyone else reads a slash. Anything not
+    // in the map falls back to the path itself, so a route added later shows
+    // up as something rather than disappearing.
+    const PAGE_LABELS = {
+      '/': 'Homepage',
+      '/countdowns': 'Countdowns',
+      '/countdowns/:slug': 'Countdown pages',
+      '/badges': 'Badges',
+      '/leaderboard': 'Leaderboard',
+      '/voting': 'Voting',
+      '/account': 'My Account',
+      '/feedback': 'Feedback',
+      '/streams': 'Spotify Streams',
+      '/youtube': 'YouTube Views',
+      '/spotify-charts': 'Spotify Charts',
+      '/youtube-charts': 'YouTube Charts',
+      '/apple-charts': 'Apple Music Charts',
+      '/itunes-charts': 'iTunes Charts',
+      '/kcharts': 'K-Charts',
+      '/charts': 'Charts',
+      '/other': 'Other / unrecognised',
+    };
+    const pageLabel = (pth) => PAGE_LABELS[pth] || pth;
     bd.innerHTML =
-      section('📄 TOP PAGES', d.pages, esc) +
+      section('📄 TOP PAGES', d.pages, p => esc(pageLabel(p))) +
       section('↗ TOP REFERRERS', d.referrers, esc) +
       section('🌍 TOP COUNTRIES', d.countries, c => esc(c === 'ZZ' ? 'Unknown' : CC(c)));
   }
