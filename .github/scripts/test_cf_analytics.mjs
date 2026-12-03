@@ -152,6 +152,17 @@ check(/Cloudflare · visits \(arrivals\)/.test(html), 'the Cloudflare label name
 check(/unique browsers per UTC day/.test(html), 'our label names the unit');
 check(/d\.source === 'cloudflare'/.test(html), 'the label is driven by the response, not assumed');
 
+console.log('--- the default window is one that comes back unsampled');
+// Measured 2026-12-03 on the same day's data: 7 days reports sampleInterval 1
+// and 86 visits; 30 days reports 50, every figure a multiple of ten. A wide
+// default turns exact counts into estimates and drops small countries
+// entirely, which is how a real visitor went missing from the panel.
+const sel = html.match(/id="admin-visitors-range"[\s\S]{0,1400}?<\/select>/);
+check(!!sel, 'the range selector is there');
+check(/<option value="7" selected>/.test(sel?.[0] || ''), 'it defaults to 7 days');
+check(/value \|\| 7\)/.test(html), 'and the fallback when the select is absent agrees');
+check(/SAMPLED 1-in-/.test(html), 'sampling is flagged on the headline, not only in the note');
+
 console.log('--- a failure says what to do about it');
 check(api.includes('fields=1'), 'the handler can list the dataset dimensions');
 check(/errors: j\?\.errors/.test(api), 'GraphQL errors are passed through verbatim');
