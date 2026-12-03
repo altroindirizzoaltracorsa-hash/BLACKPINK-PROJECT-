@@ -7523,17 +7523,12 @@
                A figure with no caveat attached gets quoted as a census, and
                this one is a floor: ad blockers eat the ping and a browser
                with storage switched off is not counted at all. -->
-          <div class="admin-song-note" style="margin-top:0.7rem;opacity:0.65;line-height:1.5;">
-            Unique <b>browsers</b> per UTC day. One person opening the site twenty times
-            in a day counts <b>once</b> — the browser is only counted on its first visit each
-            day. A phone and a laptop are two, and a private window is counted separately
-            each session. An estimate (~0.81% error), and a <b>floor</b>: ad blockers and
-            storage-less browsers are not in it. Counting began 3 Dec 2026; earlier days
-            read 0 because there is nothing to backfill.<br>
-            The breakdowns count a browser once per day per value, so they will not add up
-            to the visitor total — somebody here on three days is three. Referrer and
-            country are recorded once per visit, pages once per page opened.
-          </div>
+          <!-- WRITTEN BY loadAdminVisitors, NOT STATIC. It was static, describing
+               HyperLogLog and unique browsers, and stayed that way when the tile
+               switched to Cloudflare — so the panel explained one counter's
+               numbers underneath another counter's. A caveat attached to the
+               wrong figure is worse than none: it is confidently wrong. -->
+          <div id="admin-visitors-note" class="admin-song-note" style="margin-top:0.7rem;opacity:0.65;line-height:1.5;"></div>
         </div>
       </section>
 
@@ -19191,6 +19186,38 @@ async function loadAdminVisitors() {
     ? 'Cloudflare · visits (arrivals), beacon-blockers not counted'
     : 'our counter · unique browsers per UTC day'
       + (usedFallback ? ' · Cloudflare not configured on this deployment yet' : '');
+
+  // THE CAVEAT HAS TO FOLLOW THE SOURCE. These two counters measure
+  // different things, so one fixed paragraph is wrong half the time — and it
+  // was: the panel described HyperLogLog and unique browsers while showing
+  // Cloudflare's arrivals.
+  const noteEl = document.getElementById('admin-visitors-note');
+  if (noteEl) {
+    // Own escaper: the breakdowns' `esc` is declared inside their own block
+    // and is not in scope here.
+    const escN = (t) => String(t).replace(/[&<>"]/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
+    noteEl.innerHTML = d.source === 'cloudflare'
+      ? `<b>Cloudflare Web Analytics.</b> A <b>visit</b> is an arrival from off-site, not a
+         person and not a browser: coming back after lunch counts twice, and clicking
+         around once you are here does not. Page views count every route, in-page
+         navigation included.<br>
+         <b>Cloudflare samples, so small numbers are rounded and tiny ones can vanish.</b>
+         If every figure on this panel is a multiple of ten, that is the sampling, not
+         the traffic — one visitor from a country can be missed entirely.
+         It also misses anyone blocking <code>static.cloudflareinsights.com</code>, which
+         uBlock Origin, Brave and AdGuard do by default. Counts
+         <code>${escN(d.host || 'the live site')}</code> only, so preview deployments and
+         localhost are excluded. Began 3 Dec 2026; earlier days read 0.`
+      : `Unique <b>browsers</b> per UTC day. One person opening the site twenty times
+         in a day counts <b>once</b> — the browser is only counted on its first visit each
+         day. A phone and a laptop are two, and a private window is counted separately
+         each session. An estimate (~0.81% error), and a <b>floor</b>: ad blockers and
+         storage-less browsers are not in it. Counting began 3 Dec 2026; earlier days
+         read 0 because there is nothing to backfill.<br>
+         The breakdowns count a browser once per day per value, so they will not add up
+         to the visitor total — somebody here on three days is three. Referrer and
+         country are recorded once per visit, pages once per page opened.`;
+  }
   sum.innerHTML =
     `<b>${(todayRow?.visitors || 0).toLocaleString()}</b> today · ` +
     `<b>${mean.toLocaleString()}</b> average · ` +

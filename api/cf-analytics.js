@@ -298,9 +298,29 @@ export default async function handler(req, res) {
       trail.push(`dimensions -> ${dimsType}`);
       const dims = await fieldsOf(dimsType);
       const names = (dims.fields || []).map(f => f.name);
+
+      // IS IT SAMPLED? Every figure on the first rendered panel was a
+      // multiple of ten (50, 60, 20, 10, 70 …), which is what scaled sample
+      // counts look like and would explain a real visitor's country missing
+      // entirely. Round numbers are a hint, not a finding — so list what the
+      // row's aggregations actually offer, and look for a sampleInterval.
+      const aggregations = {};
+      for (const f of (row.fields || [])) {
+        if (!['sum', 'avg', 'count', 'ratio', 'quantiles'].includes(f.name)) continue;
+        const t = named(f.type);
+        if (!t || t === 'UInt64' || t === 'Float64' || t === 'Int64') { aggregations[f.name] = t; continue; }
+        const sub = await fieldsOf(t);
+        aggregations[f.name] = (sub.fields || []).map(x => x.name);
+      }
+      const sampling = Object.entries(aggregations)
+        .filter(([, v]) => Array.isArray(v) && v.some(n => /sample/i.test(n)))
+        .map(([k, v]) => `${k}.${v.filter(n => /sample/i.test(n)).join('/')}`);
+
       return res.status(200).json({
         ok: names.length > 0, trail, rumDatasets: rumSets,
         dimensions: names,
+        aggregations,
+        samplingFields: sampling.length ? sampling : 'none offered by this dataset',
         // The ones this handler's query relies on, checked rather than hoped.
         using: { requestPath: names.includes('requestPath'), refererHost: names.includes('refererHost'), countryName: names.includes('countryName'), date: names.includes('date') },
       });
