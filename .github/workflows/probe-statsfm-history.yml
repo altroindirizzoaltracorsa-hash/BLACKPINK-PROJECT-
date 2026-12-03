@@ -1,0 +1,172 @@
+name: How far back does Stats.fm data go, and is it Plus-only? (read-only)
+
+# TWO QUESTIONS, BOTH LOAD-BEARING FOR A DECISION ALREADY TAKEN.
+#
+# The decision: Last.fm's all-time figure stays frozen and untouched, and
+# whatever a fan connects from now on is summed on top STARTING FROM THE MOMENT
+# THEY CONNECT IT. That makes the overlap moot by construction -- a source can
+# only ever contribute plays that happened after it was linked, so it cannot
+# re-count what Last.fm already holds.
+#
+#   1. IS `range=lifetime` PLUS-ONLY? If free accounts cannot serve it, the
+#      double-count measured by test_source_overlap.mjs (1,000 + 1,000 =
+#      2,000) was real in code but rare in practice, and the 15 both-linked
+#      rows were mostly contributing nothing from Stats.fm anyway. Worth
+#      knowing before describing the damage to anyone.
+#
+#   2. DO ARBITRARY `after`/`before` WINDOWS WORK FOR A FREE ACCOUNT? This is
+#      the one that matters, because it is the mechanism the decision needs.
+#      api/statsfm.js already asks for windows (today, and the week), so the
+#      call shape is proven -- but "works for today" is not "works for an
+#      arbitrary span", and a cutoff implementation rests entirely on it. If
+#      windows are Plus-only too, the cutoff cannot be implemented this way
+#      and needs a different design.
+#
+# HOW THE TWO ARE TOLD APART. For each sampled account, ask for the lifetime
+# list and for a window of after=0 (the epoch) to now, which is the same span
+# by another route. Then:
+#
+#   lifetime answers, window answers, figures agree  -> both routes work; the
+#      cutoff is implementable and `lifetime` was never the Plus-gated thing.
+#   lifetime 403/empty, window answers               -> the user's hunch is
+#      right AND the cutoff still works. Best case.
+#   lifetime answers, window 403/empty               -> the cutoff needs a
+#      different design. Say so rather than building it.
+#   both empty                                       -> that account has no
+#      readable history at all; it contributes nothing either way.
+#
+# A WINDOW IS ALSO HOW "HOW FAR BACK" GETS ANSWERED. A free Stats.fm account
+# only holds what Spotify handed over since it was linked; Plus adds an
+# imported back catalogue. So the 30-day and 1-year windows below say how deep
+# each account really is, which is the honest measure of how much a given fan
+# could ever have double-counted.
+#
+# PRIVACY: handles come from our own public board and are printed because the
+# figures are meaningless without knowing they are different accounts. No
+# per-track breakdown, no display names, no owner identities -- totals only.
+#
+# READ-ONLY: GETs to our own leaderboard and to api.stats.fm, which needs no
+# key. Nothing written.
+on:
+  workflow_dispatch:
+    inputs:
+      sample:
+        description: 'How many Stats.fm accounts to ask about (default 8, max 20)'
+        required: false
+        default: '8'
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Probe
+        env:
+          BASE:   ${{ secrets.VERCEL_URL }}
+          SAMPLE: ${{ github.event.inputs.sample }}
+        run: |
+          set -euo pipefail
+          if [ -z "${BASE:-}" ]; then echo "::error::VERCEL_URL is not set"; exit 1; fi
+          curl -sS -L --location-trusted -o board.json \
+               -w "leaderboard: HTTP %{http_code}  %{size_download} bytes\n" \
+               "${BASE}/api/leaderboard"
+
+          python3 - <<'PY'
+          import json, os, time, urllib.request, urllib.parse, urllib.error
+
+          SFM = 'https://api.stats.fm/api/v1'
+          UA  = {'User-Agent': 'blinks-united-probe', 'Accept': 'application/json'}
+          sample = max(1, min(20, int(os.environ.get('SAMPLE') or 8)))
+
+          def get(url):
+              req = urllib.request.Request(url, headers=UA)
+              try:
+                  with urllib.request.urlopen(req, timeout=40) as r:
+                      return r.status, json.loads(r.read().decode())
+              except urllib.error.HTTPError as e:
+                  body = ''
+                  try: body = e.read().decode()[:160]
+                  except Exception: pass
+                  return e.code, {'__http': e.code, '__body': body}
+              except Exception as e:
+                  return 0, {'__err': str(e)[:120]}
+
+          board = json.load(open('board.json'))
+          users = board.get('users') or {}
+          handles, both = [], set()
+          for key, e in users.items():
+              types = {(a.get('type') or '').lower() for a in (e.get('linkedAccounts') or []) if a.get('username')}
+              for a in (e.get('linkedAccounts') or []):
+                  if (a.get('type') or '').lower() == 'statsfm' and a.get('username'):
+                      h = a['username'].strip().lstrip('@')
+                      handles.append(h)
+                      if 'lastfm' in types: both.add(h)
+          # Deduped, and the both-linked ones FIRST: those are the only accounts
+          # where a double count was ever possible, so they are the sample worth
+          # spending the requests on.
+          seen, ordered = set(), []
+          for h in sorted(handles, key=lambda x: (x not in both, x.lower())):
+              if h.lower() not in seen:
+                  seen.add(h.lower()); ordered.append(h)
+          print(f"Stats.fm handles on the board: {len(ordered)} ({len(both)} also carry Last.fm)\n")
+
+          now  = int(time.time() * 1000)
+          d30  = now - 30  * 86400 * 1000
+          y1   = now - 365 * 86400 * 1000
+
+          def total(status, data):
+              """Sum playcounts over a top/tracks response; None if it did not answer."""
+              if status != 200 or not isinstance(data, dict): return None
+              items = data.get('items')
+              if not isinstance(items, list): return None
+              n = 0
+              for it in items:
+                  v = it.get('playedMs') if isinstance(it, dict) else None
+                  c = it.get('streams') if isinstance(it, dict) else None
+                  if isinstance(c, int): n += c
+                  elif isinstance(v, int): n += 0
+              return n
+
+          print(f"  {'handle':<22} {'plus?':>6} {'lifetime':>10} {'epoch win':>10} {'1 year':>8} {'30 days':>8}  reading")
+          agree = lifetime_only = window_only = neither = 0
+          for h in ordered[:sample]:
+              st, ud = get(f"{SFM}/users/{urllib.parse.quote(h)}")
+              if st != 200:
+                  print(f"  {h[:22]:<22} {'-':>6} {'-':>10} {'-':>10} {'-':>8} {'-':>8}  user lookup HTTP {st}")
+                  continue
+              u = ud.get('item') or ud
+              cid = u.get('customId') or u.get('id') or h
+              # Whatever the plan field is actually called -- printed as found
+              # rather than guessed at, because the whole question is whether a
+              # paid tier gates the history.
+              plus = u.get('isPlus')
+              if plus is None: plus = u.get('plan') or u.get('isPro')
+              plus_s = {True: 'yes', False: 'no', None: '?'}.get(plus, str(plus)[:6])
+
+              life = total(*get(f"{SFM}/users/{urllib.parse.quote(str(cid))}/top/tracks?range=lifetime&limit=100"))
+              epo  = total(*get(f"{SFM}/users/{urllib.parse.quote(str(cid))}/top/tracks?after=0&before={now}&limit=100"))
+              yr   = total(*get(f"{SFM}/users/{urllib.parse.quote(str(cid))}/top/tracks?after={y1}&before={now}&limit=100"))
+              mo   = total(*get(f"{SFM}/users/{urllib.parse.quote(str(cid))}/top/tracks?after={d30}&before={now}&limit=100"))
+
+              if life and epo:      reading, agree = 'both routes work', agree + 1
+              elif life and not epo: reading, lifetime_only = 'WINDOWS DO NOT WORK', lifetime_only + 1
+              elif epo and not life: reading, window_only = 'lifetime gated, windows fine', window_only + 1
+              else:                  reading, neither = 'no readable history', neither + 1
+              f = lambda v: '-' if v is None else (f"{v:,}" if v else '0')
+              print(f"  {h[:22]:<22} {plus_s:>6} {f(life):>10} {f(epo):>10} {f(yr):>8} {f(mo):>8}  {reading}")
+
+          print(f"\n  both work: {agree}   windows broken: {lifetime_only}   "
+                f"lifetime gated: {window_only}   nothing readable: {neither}")
+          print("\nHOW TO READ IT")
+          print("  'windows broken' on any account  -> the connect-date cutoff cannot be")
+          print("     built on after/before for that account. Do not build it before")
+          print("     checking why; a cutoff that silently falls back to lifetime would")
+          print("     reintroduce the double count it exists to prevent.")
+          print("  'lifetime gated' everywhere      -> the measured 1,000+1,000=2,000 was")
+          print("     real in code but rare live, and the cutoff is straightforward.")
+          print("  A 30-day figure close to the lifetime one means that account has")
+          print("     almost no history, so it could never have double-counted much.")
+          print("  A large 1-year figure means it could have, and the cutoff is what")
+          print("     stops it going forward.")
+          PY
