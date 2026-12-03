@@ -933,10 +933,55 @@ async function handlerInner(req, res) {
       }
     }
 
+    // ── WHEN DID THIS FAN CONNECT THIS SOURCE? ──────────────────────────────
+    //
+    // Needed because of the policy taken on 2026-12-03: Last.fm's all-time stays
+    // frozen and anything a fan connects afterwards is summed on top FROM THE
+    // MOMENT THEY CONNECTED IT. Without a per-account timestamp that has no
+    // anchor, and a second scrobbler's lifetime figure would re-count plays
+    // Last.fm already holds (measured: one fan, both sources reporting 1,000
+    // plays, board showed 2,000 — test_source_overlap.mjs).
+    //
+    // IT IS STAMPED HERE, SERVER-SIDE, AND IT IS PRESERVED RATHER THAN SET.
+    // Two reasons, and the second is the whole reason this is not in the client:
+    //
+    //   · The client cannot know it. index.html rebuilds linkedAccounts from
+    //     the signed-in profile on every visit, so a `since` it invented would
+    //     be today's date, every day, for everybody.
+    //   · THIS LINE REPLACED THE STORED ARRAY WHOLESALE. `linkedAccounts ||
+    //     [...]` takes the submitted array as-is, so a stamp written anywhere
+    //     would be wiped the next time the fan opened the site — the anchor
+    //     would silently reset and every source would look newly connected.
+    //     So the prior value wins and `Date.now()` is only a fallback for an
+    //     account we have genuinely not seen before.
+    //
+    // The anchor is exact for every link made from here on. For accounts that
+    // were ALREADY linked when this shipped there is no record of the real
+    // moment, so they get stamped on first sight — which is safe only because
+    // those rows keep their current all-time as a baseline (see the carry note
+    // where the figures are summed): the baseline already contains everything
+    // observed up to now, so stamping "now" leaves neither a gap nor an overlap.
+    //
+    // Keyed on type AND username: a fan can hold two handles on one service,
+    // and two services can use the same handle.
+    const linkKeyOf = a =>
+      `${String(a?.type || a?.source || 'lastfm').toLowerCase()}/${String(a?.username || '').toLowerCase()}`;
+    const priorSince = new Map();
+    for (const a of (Array.isArray(existingEntry?.linkedAccounts) ? existingEntry.linkedAccounts : [])) {
+      // Only a positive number counts. A null, a string or a 0 from some older
+      // write must not be preserved as though it were a real timestamp.
+      if (a && Number.isFinite(a.since) && a.since > 0) priorSince.set(linkKeyOf(a), a.since);
+    }
+    const stampNow = Date.now();
+    const stampedAccounts = (linkedAccounts || [{ type: 'lastfm', username }]).map(a => {
+      const prior = priorSince.get(linkKeyOf(a));
+      return { ...a, since: prior || stampNow };
+    });
+
     data.users[username.toLowerCase()] = {
       username,
       displayName: displayName || username,
-      linkedAccounts: linkedAccounts || [{ type: 'lastfm', username }],
+      linkedAccounts: stampedAccounts,
       avatar,
       scores,
       updatedAt,

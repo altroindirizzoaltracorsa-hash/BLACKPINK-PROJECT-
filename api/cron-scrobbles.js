@@ -1988,9 +1988,17 @@ export default async function handler(req, res) {
     for (const [uid, accts] of linkedByUser) {
       if (boardOwners.has(uid)) continue; // this signed-in user already has a row
       if (accts.some(a => legacyOnBoard.has((a.source_username || '').toLowerCase()))) continue;
+      // `since` = when this fan connected this source, the anchor the
+      // connect-date policy needs (see the long note in api/leaderboard.js).
+      // A row seeded here has never been submitted from the client, so this is
+      // genuinely the first moment we knew about the link. Stamped here as well
+      // as there, or a seeded row would reach the summing step with no anchor
+      // and its second source would have to fall back to a lifetime figure —
+      // which is the double count the policy exists to avoid.
+      const seedSince = Date.now();
       const linkedAccounts = accts
         .filter(a => a.source_username)
-        .map(a => ({ type: a.source, username: a.source_username }));
+        .map(a => ({ type: a.source, username: a.source_username, since: seedSince }));
       const seedable = linkedAccounts.some(a => ['lastfm', 'librefm', 'listenbrainz'].includes(a.type));
       if (!seedable) continue; // provider-only: needs a client visit to be correct
       const primary = linkedAccounts.find(a => a.type === 'lastfm' || a.type === 'librefm')
