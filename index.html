@@ -4503,7 +4503,7 @@
                data-target carries it; see the Sun Showers note for why both
                cannot stay once an hour is known. -->
           <div class="cd-card cd-card-ccety" data-slug="christmascameearly" data-member="lisa"
-               data-target-local="2026-12-03" data-target="2026-12-03T05:00:00Z"
+               data-target="2026-12-03T05:00:00Z"
                data-live="OUT TODAY 🎄" data-plain="1" data-prerelease-name="christmas came early">
             <div class="cc-art">
               <!-- LLOUD's key art. onerror leaves the card on its own
@@ -21101,7 +21101,6 @@ const ADDICTED_RELEASE_AT = '2026-10-29T23:00:00Z'; // Oct 30, 2026 · 8AM KST /
 // after the song was out in Asia, or shut it early in the Americas, which is
 // the ADDICTED mistake (an assumed 1PM KST that would have shown five hours
 // left while the single was already playing) wearing a different hat.
-const CCETY_DAY        = [2026, 12, 3];
 // THE DAY IS KNOWN, THE HOUR IS NOT -- and the card was claiming otherwise.
 // LLOUD announced 3 December with no time, so ccetyOutAt() falls back to the
 // reader's local midnight. That is the right thing for the COUNTDOWN (a date
@@ -21117,11 +21116,27 @@ const CCETY_DAY        = [2026, 12, 3];
 const CCETY_OUT_CONFIRMED = false;
 const CCETY_SAVE_LS    = 'bu_lisa_ccety_saved';
 const CCETY_COUNTED_LS = 'bu_lisa_ccety_counted';
+// ONE INSTANT, WORLDWIDE, READ OFF THE CARD.
+//
+// This used to build local midnight from a [y, m, d], because LLOUD gave a
+// date and no hour. That is right for a countdown and wrong for everything
+// downstream of it: the badge and the pre-save counter were keyed to it too,
+// so a reader in Auckland stopped being offered the pre-save a full day
+// before anyone could buy the record.
+//
+// The hour is still not announced. 05:00 UTC is an INFERENCE from JISOO's
+// Sun Showers, which went out at exactly 2026-11-20T05:00:00Z -- same label,
+// five weeks earlier, and the conventional slot. If the single lands at some
+// other hour the countdown will be out by the difference, and nothing else
+// breaks: what asserts availability is CCETY_OUT_CONFIRMED, not this.
+//
+// Read from the card's data-target rather than repeated here, so the
+// countdown and the badge cannot drift apart -- which is exactly what the
+// two separate values were already doing.
 function ccetyOutAt() {
-  const [y, m, d] = CCETY_DAY;
-  // Constructed from parts — local by definition. Parsing '2026-12-03' would
-  // give UTC midnight, which is the whole bug this avoids.
-  return new Date(y, m - 1, d, 0, 0, 0, 0).getTime();
+  const card = document.querySelector('.cd-card[data-slug="christmascameearly"]');
+  const t = card && card.dataset.target ? Date.parse(card.dataset.target) : NaN;
+  return Number.isFinite(t) ? t : Date.UTC(2026, 11, 3, 5, 0, 0);
 }
 
 async function ccetyEarlySupporterEarned() {
