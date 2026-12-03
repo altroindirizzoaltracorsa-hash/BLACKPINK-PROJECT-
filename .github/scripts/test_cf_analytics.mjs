@@ -65,6 +65,7 @@ check(m.days[1].visitors === 0, 'a day with no data reads 0, it is not missing')
 check(m.days[0].visitors === 3 && m.days[2].visitors === 10, 'real days keep their figures');
 check(m.total === 13, 'total sums visits, not page views', String(m.total));
 check(m.pageViews === 49, 'page views are carried separately', String(m.pageViews));
+check('sampleInterval' in m, 'the sample interval reaches the caller');
 
 console.log('--- a blank referrer is named, not rendered as an empty row');
 const direct = m.referrers.find(r => r.count === 7);
@@ -78,6 +79,10 @@ for (const dim of ['requestPath', 'refererHost', 'countryName', 'date']) {
   check(q.includes(dim), `asks for ${dim}`, 'the mapper reads this dimension');
 }
 check(q.includes('sum { visits }'), 'asks for visits', 'the headline figure');
+// Adaptive dataset: counts come back already scaled by the sample interval,
+// so at 10 a country with one real visitor reads 0 or 10 and never 1. Without
+// this the panel cannot tell 'nobody came' from 'not sampled'.
+check(q.includes('avg { sampleInterval }'), 'asks how heavily sampled the data is');
 // One request, four aggregations. Four round trips would be four times the
 // latency for nothing.
 // Counting the bare dataset name also catches the Filter_InputObject type,

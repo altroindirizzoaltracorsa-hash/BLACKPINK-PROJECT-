@@ -19201,9 +19201,15 @@ async function loadAdminVisitors() {
          person and not a browser: coming back after lunch counts twice, and clicking
          around once you are here does not. Page views count every route, in-page
          navigation included.<br>
-         <b>Cloudflare samples, so small numbers are rounded and tiny ones can vanish.</b>
-         If every figure on this panel is a multiple of ten, that is the sampling, not
-         the traffic — one visitor from a country can be missed entirely.
+         ${Number(d.sampleInterval) > 1
+           ? `<b>Sampled 1 in ${Math.round(d.sampleInterval)}, and scaled back up.</b>
+              So every figure here is a multiple of ${Math.round(d.sampleInterval)}, and a
+              country with one real visitor reads 0 or ${Math.round(d.sampleInterval)} —
+              never 1. A missing country means <b>not sampled</b>, not "nobody came".
+              Small numbers on this panel are estimates; the daily total is sound.`
+           : `<b>Not sampled right now</b> — Cloudflare samples this dataset when traffic
+              is high, and the figures are scaled back up when it does. If every number
+              here turns into a multiple of ten, that is sampling, not traffic.`}
          It also misses anyone blocking <code>static.cloudflareinsights.com</code>, which
          uBlock Origin, Brave and AdGuard do by default. Counts
          <code>${escN(d.host || 'the live site')}</code> only, so preview deployments and

@@ -88,6 +88,7 @@ function buildQuery({ siteTag, start, end, host = SITE_HOST, limit = 25 } = {}) 
       daily: ${DATASET}(${f}, limit: 1000, orderBy: [date_ASC]) {
         count
         sum { visits }
+        avg { sampleInterval }
         dimensions { date }
       }${grp('pages', 'requestPath')}${grp('referrers', 'refererHost')}${grp('countries', 'countryName')}
     }
@@ -122,9 +123,18 @@ function mapResponse(json, { days }) {
   if (!acct) return null;
 
   const byDay = new Map();
+  // HOW HEAVILY SAMPLED. `rumPageloadEventsAdaptiveGroups` is an *adaptive*
+  // dataset: Cloudflare records a fraction of events and the counts come back
+  // already scaled up, so at an interval of 10 every figure is a multiple of
+  // ten and a country with one real visitor reads 0 or 10 — never 1. That is
+  // not a rounding nicety, it is the difference between "no Italian visitors"
+  // and "one Italian visitor we did not sample", so the figure travels with
+  // the data instead of being inferred from round numbers.
+  let sampleInterval = 1;
   for (const row of acct.daily || []) {
     const d = row?.dimensions?.date;
     if (!d) continue;
+    sampleInterval = Math.max(sampleInterval, Number(row?.avg?.sampleInterval) || 1);
     byDay.set(d, {
       visitors:  Number(row?.sum?.visits) || 0,
       pageViews: Number(row?.count) || 0,
@@ -149,6 +159,7 @@ function mapResponse(json, { days }) {
 
   return {
     days: rows,
+    sampleInterval: Math.round(sampleInterval * 100) / 100,
     total:     rows.reduce((n, r) => n + r.visitors, 0),
     pageViews: rows.reduce((n, r) => n + r.pageViews, 0),
     pages:     roll(acct.pages, 'requestPath'),
