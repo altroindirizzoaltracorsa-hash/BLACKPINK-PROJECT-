@@ -4504,7 +4504,7 @@
                cannot stay once an hour is known. -->
           <div class="cd-card cd-card-ccety" data-slug="christmascameearly" data-member="lisa"
                data-target-local="2026-12-03" data-target="2026-12-03T05:00:00Z"
-               data-live="OUT NOW 🎄" data-plain="1" data-prerelease-name="christmas came early">
+               data-live="OUT TODAY 🎄" data-plain="1" data-prerelease-name="christmas came early">
             <div class="cc-art">
               <!-- LLOUD's key art. onerror leaves the card on its own
                    background rather than a broken frame, exactly as the
@@ -21102,6 +21102,19 @@ const ADDICTED_RELEASE_AT = '2026-10-29T23:00:00Z'; // Oct 30, 2026 · 8AM KST /
 // the ADDICTED mistake (an assumed 1PM KST that would have shown five hours
 // left while the single was already playing) wearing a different hat.
 const CCETY_DAY        = [2026, 12, 3];
+// THE DAY IS KNOWN, THE HOUR IS NOT -- and the card was claiming otherwise.
+// LLOUD announced 3 December with no time, so ccetyOutAt() falls back to the
+// reader's local midnight. That is the right thing for the COUNTDOWN (a date
+// with no hour belongs in the reader's own day, which is why data-target-local
+// exists), and the wrong thing for anything that asserts the song is out: at
+// 02:26 UTC on the 3rd the card already read "OUT NOW" in Rome, Seoul and
+// Auckland, for a single nobody could play yet.
+//
+// So the two are separated. The countdown still runs to local midnight; what
+// claims availability is gated on this flag instead. Flip it to true the
+// moment the single is actually streaming -- that one edit switches the card
+// text to "OUT NOW" and the button to "Listen", together.
+const CCETY_OUT_CONFIRMED = false;
 const CCETY_SAVE_LS    = 'bu_lisa_ccety_saved';
 const CCETY_COUNTED_LS = 'bu_lisa_ccety_counted';
 function ccetyOutAt() {
@@ -21198,7 +21211,16 @@ async function loadCcetySaveCount() {
 // no release morning on which to edit it by hand.
 function renderCcetyCta() {
   const el = document.getElementById('ccety-cta');
-  if (el) el.textContent = Date.now() >= ccetyOutAt() ? 'Listen ↗' : 'Pre-save ↗';
+  // Gated on the flag, NOT on the clock: lisa.lnk.to serves a pre-save page
+  // until release, so "Listen" before then sends a fan to a button that says
+  // pre-save -- and tells every reader ahead of UTC the song exists.
+  if (el) el.textContent = CCETY_OUT_CONFIRMED ? 'Listen ↗' : 'Pre-save ↗';
+  // The countdown's zero text comes off the same switch. data-live is markup,
+  // so without this the flag would move the button and leave the card still
+  // reading "OUT TODAY" after release -- one of the two states updated, which
+  // is the failure this flag exists to prevent.
+  const ccard = document.querySelector('.cd-card[data-slug="christmascameearly"]');
+  if (ccard) ccard.dataset.live = CCETY_OUT_CONFIRMED ? 'OUT NOW 🎄' : 'OUT TODAY 🎄';
 }
 
 function renderAddictedBadge() {
