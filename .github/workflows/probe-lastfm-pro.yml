@@ -30,11 +30,18 @@ name: Is Last.fm still Pro-only? (read-only)
 # A 403 alone cannot be told from a 403 by looking at it. The body's `error`
 # number can, and so can the CONTROLS below.
 #
-#   our key vs a nonsense key   -- a nonsense key answering 6 ("Invalid API
+#   our key vs a nonsense key   -- a nonsense key answering 10 ("Invalid API
 #                                  key") while ours answers 33 proves Last.fm
 #                                  RECOGNISES our key and is gating it. Both
 #                                  answering the same thing means the refusal
-#                                  is not about our key at all.
+#                                  is not about our key at all. (Measured
+#                                  2026-12-03: ours 33, nonsense 10, no key 6
+#                                  "Invalid parameters". This comment first
+#                                  predicted 6 for the nonsense key -- the
+#                                  logic held, the number was guessed, and a
+#                                  guessed number in a diagnostic is how a
+#                                  reader is told the probe disagrees with
+#                                  itself.)
 #   our key vs no key           -- same logic from the other side.
 #   four methods, not one       -- the cron calls user.getInfo,
 #                                  user.getRecentTracks, track.getInfo and
@@ -117,7 +124,7 @@ jobs:
 
           echo
           echo "═══ 2. IS IT OUR KEY, OR EVERY KEY? ═══"
-          echo "    ours=33 and nonsense=6  -> our key is recognised and GATED."
+          echo "    ours=33, nonsense=10   -> our key is recognised and GATED."
           echo "    all three the same      -> the refusal is not about our key."
           ask "our key"        "$API?method=user.getinfo&user=$REAL_USER&api_key=$KEY&format=json"
           ask "a nonsense key" "$API?method=user.getinfo&user=$REAL_USER&api_key=00000000000000000000000000000000&format=json"
@@ -125,8 +132,11 @@ jobs:
 
           echo
           echo "═══ 3. THE CONTROL: a user that cannot exist ═══"
-          echo "    error 6 'no such user' -> Last.fm is still answering questions,"
-          echo "    so a 403 above is a decision, not an outage."
+          echo "    error 6/'no such user' -> Last.fm is still answering questions."
+          echo "    ANOTHER 33 HERE IS THE REAL FINDING: the Pro gate fires"
+          echo "    BEFORE the user lookup, so a 33 says nothing about any"
+          echo "    account -- not even whether it exists. That is what makes"
+          echo "    'N accounts answered 404/403' the wrong way to report it."
           ask "zzz-no-such-user-99887766" "$API?method=user.getinfo&user=zzz-no-such-user-99887766&api_key=$KEY&format=json"
 
           echo
@@ -159,7 +169,7 @@ jobs:
           echo
           echo "─────────────────────────────────────────────────────────────"
           echo "HOW TO READ IT"
-          echo "  error 33 on every method, nonsense key gets 6"
+          echo "  error 33 on every method, nonsense key gets 10"
           echo "     -> Pro-only, our key not subscribed. Confirms the diagnosis."
           echo "        Nothing in our code fixes it: it is pay, exemption, or"
           echo "        move fans to Stats.fm / ListenBrainz / Musicat / the"

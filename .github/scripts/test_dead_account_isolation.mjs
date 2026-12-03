@@ -71,7 +71,7 @@ const createClient = () => { throw new Error('supabase must not be constructed i
 let built = src;
 for (const line of IMPORTS) built = built.replace(line, '');
 built = prelude + built + `
-export { refreshUser, TRACKS, deadAccounts, getDayBounds, getWeekBounds, dayKey };
+export { refreshUser, TRACKS, deadAccounts, proAccounts, getDayBounds, getWeekBounds, dayKey };
 `;
 const dir = mkdtempSync(join(tmpdir(), 'bu-deadacct-'));
 const modPath = join(dir, 'cron-scrobbles.mjs');
@@ -97,7 +97,19 @@ globalThis.fetch = async (url) => {
   const user = q.get('user') || q.get('username') || '';
   calls.push({ method, user });
   const st = statusFor[user];
-  if (st) return { ok: false, status: st, json: async () => ({}) };
+  // A status may be a bare number, or { status, error } to carry one of
+  // Last.fm's own error codes in the body — which is the only thing that
+  // separates "this account is not there" from "this KEY is switched off".
+  if (st) {
+    const status = typeof st === 'object' ? st.status : st;
+    const error  = typeof st === 'object' ? st.error  : undefined;
+    return {
+      ok: false, status,
+      json: async () => (error
+        ? { error, message: 'Pro Required - The owner of this API key must have an active Pro subscription to call this method' }
+        : {}),
+    };
+  }
   const body =
     method === 'user.getInfo'   ? { user: { playcount: String(playcount[user] ?? 1000) } } :
     method === 'artist.getInfo' ? { artist: { stats: { userplaycount: '500' } } } :
@@ -114,7 +126,11 @@ const entryWith = (name, accts, scores = {}) => ({
 });
 const lfm = u => ({ type: 'lastfm', username: u });
 const libre = u => ({ type: 'librefm', username: u });
-const reset = () => { calls = []; statusFor = {}; mod.deadAccounts.length = 0; STORE.clear(); };
+const reset = () => {
+  calls = []; statusFor = {};
+  mod.deadAccounts.length = 0; mod.proAccounts.length = 0;
+  STORE.clear();
+};
 
 // ── 1. THE BUG: a dead second account must not zero the working first ────────
 // Modelled directly on blackpinkshazam: lastfm works, librefm 403s.
@@ -291,6 +307,81 @@ console.log('--- a cached daily count is carried ONLY inside its own day window'
   check(sameDay.scores.daily_jump !== staleDay.scores.daily_jump,
         'the two cases really are distinguishable',
         `${sameDay.scores.daily_jump} vs ${staleDay.scores.daily_jump}`);
+}
+
+// ── 6. A REFUSED KEY IS NOT A MISSING ACCOUNT ────────────────────────────────
+//
+// Last.fm went Pro-only on 2026-12-01 and answers error 33 inside an HTTP 403.
+// The isolation above matches on /HTTP (404|403)/, so every Last.fm account on
+// the board was filed as one that "answered 404 or 403" — 316 of them in run
+// 47026631525, which reads as 316 broken handles and was one switched-off key.
+//
+// THE PROOF THAT THEY ARE NOT EVIDENCED AS ANYTHING: probe-lastfm-pro.yml (run
+// 47026419245) asked for `zzz-no-such-user-99887766`, a username that cannot
+// exist, and got error 33 rather than "no such user" — the Pro gate is checked
+// BEFORE the user lookup. So a 33 does not even establish that the handle
+// exists, let alone that it is wrong.
+//
+// What must hold, and the three are easy to get individually right and
+// collectively wrong:
+//   · a 403 carrying error 33 is filed apart, never as a dead account
+//   · a plain 403 with no error code is STILL a dead account (that is a
+//     private profile, which really is per-account)
+//   · the fan is still frozen, not republished as a fresh zero, and the
+//     error that surfaces is Last.fm's own — markMiss reads its text
+console.log('--- a refused KEY is reported apart from a missing ACCOUNT');
+{
+  reset();
+  // One handle Pro-gated, one plainly 403, one working — so the two lists are
+  // populated in the same run and a fix that merges them cannot pass.
+  statusFor = { gatedone: { status: 403, error: 33 }, privateone: 403 };
+  let res, threw = null;
+  try {
+    res = await mod.refreshUser(
+      entryWith('mixedfan', [lfm('works'), lfm('gatedone'), lfm('privateone')]),
+      null, null, null, {});
+  } catch (e) { threw = e; }
+  check(threw === null, 'a fan with one working account still refreshes',
+        threw ? threw.message : '');
+
+  const dead = mod.deadAccounts.join(' ');
+  const pro  = mod.proAccounts.join(' ');
+  check(pro.includes('gatedone'),
+        'the error-33 account is filed under the REFUSED KEY list', `pro=[${pro}]`);
+  check(!dead.includes('gatedone'),
+        'and NOT as an account that answered 404/403', `dead=[${dead}]`);
+  check(dead.includes('privateone'),
+        'a plain 403 with no error code IS still a dead account', `dead=[${dead}]`);
+  check(!pro.includes('privateone'),
+        'and is not swept into the refused-key list', `pro=[${pro}]`);
+  // Both lists non-empty in one run: without this the assertions above would
+  // also pass if proAccounts simply collected everything.
+  check(mod.deadAccounts.length === 1 && mod.proAccounts.length === 1,
+        'one account in each list, not all of them in one',
+        `dead=${mod.deadAccounts.length} pro=${mod.proAccounts.length}`);
+}
+
+// 6b. The fan whose ONLY source is a refused key must still be FROZEN. Their
+// row keeps its last-known numbers; republishing it as a fresh zero during
+// somebody else's policy change is the one thing that must not happen.
+console.log('--- a fan reachable only through the refused key is frozen, not zeroed');
+{
+  reset();
+  statusFor = { onlyone: { status: 403, error: 33 } };
+  let threw = null;
+  try {
+    await mod.refreshUser(entryWith('solofan', [lfm('onlyone')]), null, null, null, {});
+  } catch (e) { threw = e; }
+  check(threw !== null, 'the refresh throws, so the row is left alone');
+  // THE ORIGINAL ERROR, NOT A SYNTHETIC ONE. markMiss reads this text, and a
+  // message of our own wording silently stopped the skip list accumulating
+  // once before (see the note at the all-dead guard).
+  check(/error 33/.test(String(threw?.message || '')),
+        'and it is Last.fm\'s own error, not a message we invented',
+        `message=${threw?.message}`);
+  check(threw?.lfmError === 33,
+        'with the code still attached for the caller to count',
+        `lfmError=${threw?.lfmError}`);
 }
 
 console.log('');

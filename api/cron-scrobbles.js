@@ -446,6 +446,12 @@ let duplicateAccounts = [];
 // observed (the fetch failed) and not for a cause it cannot know.
 let deadAccounts = [];
 
+// Kept SEPARATE from deadAccounts on purpose: these are accounts we could not
+// read because the API key is refused (error 33), which says nothing about the
+// account itself — see the note at the push site. Reported under their own
+// heading so a reader is never invited to go and "fix" a handle that is fine.
+let proAccounts = [];
+
 // WHY THERE IS A RATE GATE HERE AT ALL — the scrobble outage of early November
 // 2026, reported as "no están contando mis reproducciones desde hace días".
 //
@@ -1322,7 +1328,28 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
         if (!/HTTP (404|403)/.test(String(e?.message || ''))) throw e;
         lfmAccountsDead++;
         lastDeadError = e;
-        deadAccounts.push(`${entry.username}: ${acct.type}/${u}`);
+        // ERROR 33 IS NOT A FACT ABOUT THIS ACCOUNT, AND WE CAN PROVE IT.
+        //
+        // It still counts toward lfmAccountsDead above — the fan really has
+        // nothing readable here, so the all-dead guard should still freeze
+        // their row — but it must NOT be filed as an account that answered
+        // 404/403, because the Pro gate is checked BEFORE the user lookup.
+        // probe-lastfm-pro.yml (run 47026419245, 2026-12-03) asked for
+        // `zzz-no-such-user-99887766`, a username that cannot exist, and got
+        // error 33 rather than "no such user" — so a 33 carries literally no
+        // information about the handle, not even whether it exists.
+        //
+        // Filing them together put 316 accounts under "answered 404 or 403 and
+        // contributed nothing" in run 47026631525, of which ~all were the one
+        // global cause. That is the third instance of the same mistake in this
+        // file: "Last.fm has no such account" for a 403 on a different
+        // service, then Libre.fm's Cloudflare block, now this. A label must
+        // never assert a cause the code did not check.
+        if (e?.lfmError === LASTFM_PRO_REQUIRED) {
+          proAccounts.push(`${entry.username}: ${acct.type}/${u}`);
+        } else {
+          deadAccounts.push(`${entry.username}: ${acct.type}/${u}`);
+        }
         // Carry this account's ALL-TIME totals forward from its own cache.
         // They are cumulative and only ever climb, so the last figure read is
         // the best available, and writing 0 would visibly shorten the fan's
@@ -2090,6 +2117,7 @@ export default async function handler(req, res) {
   lfmMissingTracks = new Set();
   duplicateAccounts = [];
   deadAccounts = [];
+  proAccounts = [];
   let   stoppedAt     = null;   // first user not reached, if we ran out of time
 
   const ok        = [];
@@ -2683,6 +2711,12 @@ export default async function handler(req, res) {
     // days is a handle worth correcting on that profile; the fan's score is
     // meanwhile no longer held hostage to it.
     deadAccounts,
+    // Accounts we could not read because the KEY is refused (error 33). Listed
+    // apart from deadAccounts because the Pro gate fires before the user
+    // lookup, so these names are not evidenced as wrong in any way — a
+    // nonexistent username gets error 33 too. Nothing here is a handle to go
+    // and correct, and the list empties by itself the moment the key works.
+    proRequiredAccounts: proAccounts,
     // Titles Last.fm answered "Track not found" for. Expected and transient on
     // a release day; a title still listed here a day later is OUR spelling
     // being wrong, and its all-time figure is reading 0 for everybody.

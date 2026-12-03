@@ -150,6 +150,23 @@ jobs:
           if [ "$deadn" -gt 0 ]; then
             echo "::notice title=Linked accounts that could not be read::$deadn linked account(s) answered 404 or 403 and contributed nothing this run. Their owners WERE refreshed from their remaining accounts — this is a per-account notice, not a failed fan. A 403 means refused (private profile, or the service declining), not that the account is gone. See the ACCOUNT NOT READ lines above."
           fi
+          # ── THE PRO-GATED ACCOUNTS ARE A THIRD CATEGORY, NOT A LONG TAIL ───
+          #
+          # These used to land in `.deadAccounts` with everything else, and on
+          # run 47026631525 that printed "316 linked account(s) answered 404 or
+          # 403" — a figure that reads as 316 broken handles and was in fact one
+          # switched-off key. Nobody can act on that, and somebody reading it
+          # would go and "fix" handles that are perfectly fine.
+          #
+          # They are not evidenced as anything. probe-lastfm-pro.yml asked for a
+          # username that CANNOT exist and got error 33 too, because the Pro gate
+          # is checked before the user lookup — so a 33 does not even tell us
+          # whether the handle exists. Counted and summarised, never itemised:
+          # the list is as long as the board and every line says the same thing.
+          pron=$(jq -r '.proRequiredAccounts // [] | length' response.json)
+          if [ "$pron" -gt 0 ]; then
+            echo "  KEY REFUSED on $pron linked account(s) (error 33 — says NOTHING about these accounts, not even that they exist; they are fine and will read again the moment the key does)"
+          fi
           miss=$(jq -r '.missingTracks // [] | length' response.json)
           if [ "$miss" -gt 0 ]; then
             echo "::warning title=Titles with no Last.fm page::$miss title(s) answered \"Track not found\" — normal within hours of a release, and OUR spelling being wrong if it persists past a day. See the NO LAST.FM PAGE lines above."
