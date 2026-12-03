@@ -847,7 +847,7 @@ export default async function handler(req, res) {
   // derived from an IP, a user agent or an account, nothing here reads or
   // stores an IP, and a HyperLogLog cannot be read back to a list of ids —
   // only counted. Capped at 64 chars so a caller cannot stuff the sketch.
-  if (req.query.visit === 'ping' || req.query.visit === 'stats') {
+  if (req.query.visit === 'ping' || req.query.visit === 'stats' || req.query.visit === 'adjust') {
     if (!storeUrl()) return res.status(200).json({ ok: false, reason: 'no store' });
     // 00:00 UTC, the boundary the whole site uses. toISOString() IS the UTC
     // day — do not "fix" this into a local date, which is the bug CLAUDE.md
@@ -928,7 +928,7 @@ export default async function handler(req, res) {
         res.setHeader('Cache-Control', 'no-store');
         return res.status(200).json({ ok: true });
       }
-      // ── READING THE NUMBERS IS ADMIN-ONLY ─────────────────────────────
+      // ── READING THE NUMBERS, OR CORRECTING THEM, IS ADMIN-ONLY ────────
       //
       // The ping has to be public — every visitor sends it — but the totals
       // are the site's own traffic figures, and they were asked for in the
@@ -940,12 +940,48 @@ export default async function handler(req, res) {
       if (!adminSecret || req.headers['x-admin-secret'] !== adminSecret) {
         return res.status(401).json({ ok: false, reason: 'admin only' });
       }
+      // ── ?visit=adjust&add=N — SUBTRACT KNOWN-SYNTHETIC VISITS ─────────
+      //
+      // A HyperLogLog cannot un-count an element: there is no delete, and
+      // rebuilding the day would throw away the real visitors with the fake
+      // ones. So a per-day correction is stored alongside and taken off at
+      // read time. It is a stated offset rather than a silent edit — `stats`
+      // reports how much it removed, so the figure can always be put back.
+      //
+      // The write-path self test calls this with add=3 after its three
+      // pings, which makes the tool honest by construction: checking that
+      // the counter works no longer costs the counter its accuracy.
+      if (req.query.visit === 'adjust') {
+        const add = parseInt(req.query.add || '', 10);
+        if (!Number.isFinite(add)) return res.status(400).json({ ok: false, reason: 'add must be a number' });
+        const day = String(req.query.day || dayKeyUTC(Date.now()));
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return res.status(400).json({ ok: false, reason: 'bad day' });
+        const out = await pipeline([['HINCRBY', 'bu_visit_adjust_v1', day, String(add)]]);
+        res.setHeader('Cache-Control', 'no-store');
+        return res.status(200).json({ ok: true, day, adjustment: Number(out?.[0]?.result) || 0 });
+      }
+
       // ?visit=stats&days=N — the last N days, newest first.
       const days = Math.min(Math.max(parseInt(req.query.days || '30', 10) || 30, 1), 90);
       const keys = [];
       for (let i = 0; i < days; i++) keys.push(dayKeyUTC(Date.now() - i * 86400000));
       const out = await pipeline(keys.map(d => ['PFCOUNT', KEY(d)]));
-      const rows = keys.map((d, i) => ({ day: d, visitors: Number(out?.[i]?.result) || 0 }));
+      // The corrections, one read for all days. Clamped at 0: an adjustment
+      // larger than the count would otherwise show negative visitors, which
+      // is worse than the error it is correcting.
+      let adj = {};
+      try {
+        const ares = await pipeline([['HGETALL', 'bu_visit_adjust_v1']]);
+        const flat = ares?.[0]?.result;
+        if (Array.isArray(flat)) for (let j = 0; j < flat.length; j += 2) adj[flat[j]] = Number(flat[j + 1]) || 0;
+      } catch {}
+      let removed = 0;
+      const rows = keys.map((d, i) => {
+        const raw = Number(out?.[i]?.result) || 0;
+        const take = Math.min(raw, adj[d] || 0);
+        removed += take;
+        return { day: d, visitors: raw - take };
+      });
 
       // The breakdowns, summed across the window. One HGETALL per day per
       // dimension — a lot of commands for one read, which is affordable only
@@ -976,6 +1012,9 @@ export default async function handler(req, res) {
       return res.status(200).json({
         ok: true, days: rows,
         total: rows.reduce((n, r) => n + r.visitors, 0),
+        // Stated, never silent: how many known-synthetic visits were taken
+        // off the figures above.
+        adjustedAway: removed,
         pages:     roll(0),
         referrers: roll(keys.length),
         countries: roll(keys.length * 2),

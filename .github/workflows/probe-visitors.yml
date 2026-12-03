@@ -31,6 +31,10 @@ on:
         description: 'Set 1 to prove the WRITE path: sends 3 marked pings and checks the count moves'
         required: false
         default: '0'
+      adjust:
+        description: 'One-off: subtract this many known-synthetic visits from today'
+        required: false
+        default: '0'
 
 jobs:
   probe:
@@ -44,6 +48,7 @@ jobs:
           ADMIN_KEY: ${{ secrets.ADMIN_KEY }}
           DAYS: ${{ github.event.inputs.days }}
           SELFTEST: ${{ github.event.inputs.selftest }}
+          ADJUST: ${{ github.event.inputs.adjust }}
         run: |
           set -euo pipefail
           if [ -z "${BASE:-}" ]; then echo "::error::VERCEL_URL is not set"; exit 1; fi
@@ -62,6 +67,13 @@ jobs:
           # on day one is a fair price for knowing the thing works; do not run
           # it repeatedly, and subtract 3 per run from today when reading the
           # chart below.
+          if [ -n "${ADJUST:-}" ] && [ "${ADJUST:-0}" != "0" ]; then
+            echo "== ONE-OFF CORRECTION =="
+            out=$(curl -sS -L --location-trusted -H "x-admin-secret: ${ADMIN_KEY}" \
+                  "${BASE}/api/proxy-image?visit=adjust&add=${ADJUST}")
+            echo "  $out"
+            echo ""
+          fi
           if [ "${SELFTEST:-0}" = "1" ]; then
             echo "== WRITE-PATH SELF TEST =="
             # CACHE-BUSTED. The stats response carries s-maxage=600, so reading
@@ -83,6 +95,13 @@ jobs:
             echo "  today after:  $after"
             if [ "$after" -ge "$((before + 3))" ]; then
               echo "  WRITE PATH OK — the count rose by $((after - before)) for 3 pings."
+            # Take the three synthetic visits back off today, so proving the
+            # counter works does not cost the counter its accuracy. A
+            # HyperLogLog cannot un-count, so this records an offset that the
+            # stats read subtracts and reports.
+            adj=$(curl -sS -L --location-trusted -H "x-admin-secret: ${ADMIN_KEY}" \
+                  "${BASE}/api/proxy-image?visit=adjust&add=3")
+            echo "  synthetic visits removed from today: $adj"
             else
               echo "::error title=Visitor counter write path is broken::3 pings moved the count from $before to $after. Both reads were cache-busted, so this is not the edge cache: the ping is not landing in Redis."
               exit 1
