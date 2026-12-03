@@ -19131,23 +19131,42 @@ async function loadAdminVisitors() {
   chart.innerHTML = '';
   const key = localStorage.getItem(ADMIN_KEY_LS);
   if (!key) { sum.textContent = 'Not signed in as admin.'; return; }
-  let d;
+  // ── CLOUDFLARE FIRST, OUR OWN COUNTER AS THE FALLBACK ───────────────────
+  // Both answer in the same shape, which is the only reason this is a URL
+  // swap and not a second renderer. Cloudflare is preferred because it costs
+  // nothing and keeps working after the Redis counter is removed; the
+  // fallback fires ONLY on 'not configured' (the Cloudflare env vars unset),
+  // never on an error — a token that has expired or lost its permission must
+  // surface as itself, or this quietly reverts to a counter we are in the
+  // middle of retiring and nobody finds out for a week.
+  const read = async (url) => {
+    const r = await fetch(url, { cache: 'no-store', headers: { 'x-admin-secret': key } });
+    if (r.status === 401) return { ok: false, reason: '__unauthorized' };
+    return await r.json();
+  };
+  let d, usedFallback = false;
   try {
-    const r = await fetch(`/api/proxy-image?visit=stats&days=${days}`,
-                          { cache: 'no-store', headers: { 'x-admin-secret': key } });
-    if (r.status === 401) { sum.textContent = 'Admin key rejected — sign in again.'; return; }
-    d = await r.json();
+    d = await read(`/api/cf-analytics?days=${days}`);
+    if (d && !d.ok && d.reason === 'not configured') {
+      usedFallback = true;
+      d = await read(`/api/proxy-image?visit=stats&days=${days}`);
+    }
   } catch (e) {
     sum.textContent = 'Could not reach the counter: ' + (e && e.message || e);
     return;
   }
+  if (d && d.reason === '__unauthorized') { sum.textContent = 'Admin key rejected — sign in again.'; return; }
   if (!d || !d.ok) {
     // Say which failure it is. "no store" means the Redis env vars are not set
     // on the deployment, which is a different problem from an empty counter
     // and would otherwise look identical.
     sum.textContent = d && d.reason === 'no store'
       ? 'The counter has no Redis configured on this deployment (UPSTASH_REDIS_REST_URL unset).'
-      : 'The counter did not answer: ' + ((d && d.reason) || 'unknown');
+      : 'The counter did not answer: ' + ((d && d.reason) || 'unknown')
+        // Cloudflare names the exact field it rejected, and that message is
+        // the whole fix. Dropping it would leave an admin with "did not
+        // answer" and nothing to act on.
+        + (d && d.hint ? ' — ' + d.hint : '');
     return;
   }
   const rows = (d.days || []).slice().reverse();         // oldest first
@@ -19163,11 +19182,22 @@ async function loadAdminVisitors() {
     return;
   }
   const mean = Math.round(nz.reduce((a, b) => a + b, 0) / nz.length);
+  // WHICH NUMBERS THESE ARE, ALWAYS ON SCREEN. The two sources count
+  // different things — Cloudflare's "visits" are arrivals, so one person
+  // returning after lunch is two, while ours was unique browsers per UTC day
+  // — so a figure shown without its source is a figure that will be compared
+  // against last week's and read as a change in traffic.
+  const src = d.source === 'cloudflare'
+    ? 'Cloudflare · visits (arrivals), beacon-blockers not counted'
+    : 'our counter · unique browsers per UTC day'
+      + (usedFallback ? ' · Cloudflare not configured on this deployment yet' : '');
   sum.innerHTML =
     `<b>${(todayRow?.visitors || 0).toLocaleString()}</b> today · ` +
     `<b>${mean.toLocaleString()}</b> average · ` +
     `<b>${peak.toLocaleString()}</b> best · ` +
-    `${d.total.toLocaleString()} over ${rows.length} days`;
+    `${d.total.toLocaleString()} over ${rows.length} days` +
+    (d.pageViews ? ` · ${d.pageViews.toLocaleString()} page views` : '') +
+    `<div style="font-size:0.58rem;letter-spacing:0.06em;opacity:0.55;margin-top:0.3rem;">${src}</div>`;
 
   // ── TOP PAGES / REFERRERS / COUNTRIES ───────────────────────────────────
   // Counted once per browser per day per value, so they read in the same unit

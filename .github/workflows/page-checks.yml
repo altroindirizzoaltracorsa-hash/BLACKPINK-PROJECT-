@@ -337,6 +337,21 @@ jobs:
         if: always()
         run: node .github/scripts/test_campaign_goals.mjs
 
+      # A page shipped without the analytics beacon is not undercounted, it is
+      # absent, and nothing at either end says so: the page works and the
+      # dashboard still looks plausible. There are eighteen HTML pages at the
+      # root and new ones get added.
+      - name: Every page carries the analytics beacon
+        if: always()
+        run: node .github/scripts/test_analytics_beacon.mjs
+
+      # The admin visitors tile renders whatever /api/cf-analytics returns on
+      # the assumption that it matches the shape the Redis counter returned.
+      # Drift there shows up as a blank chart under a 200 OK.
+      - name: The Cloudflare read matches the counter's shape
+        if: always()
+        run: node .github/scripts/test_cf_analytics.mjs
+
       # The canary hands its refresh to the chunked sweep. Every way that
       # handover breaks is quiet — above all a refused dispatch passing as
       # success, which looks just like a canary that found nothing to do.
