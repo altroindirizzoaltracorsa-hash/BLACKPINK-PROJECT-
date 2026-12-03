@@ -20,6 +20,14 @@
     <a id="update-link" href="https://www.blinksunited.com/extension" target="_blank" rel="noopener">Get the update</a>
   </div>
 
+  <!-- Live "blinks streaming now" pulse — distinct blinksunited profiles active
+       in the last few minutes, fetched from /api/ingest-scrobble?live=1. The same
+       number also rides each scrobble response onto the toolbar badge. -->
+  <div id="live-blinks" class="live-pill" hidden>
+    <span class="live-dot"></span>
+    <strong id="live-blinks-num">0</strong>&nbsp;<span id="live-blinks-label">blinks streaming now</span>
+  </div>
+
   <section class="card">
     <div class="row space">
       <h2>Scrobble activity <span id="stat-total" class="badge">0</span></h2>

@@ -16,6 +16,8 @@ function toast(text, isErr = false) {
 
 // ---------- blinksunited connection ----------
 
+let currentSettings = null;
+
 function loadSettings(settings) {
   const b = settings.blinks || {};
   $('#blinks-enabled').checked = !!b.enabled;
@@ -64,6 +66,22 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && changes.settings) refresh();
 });
 
+// ---------- live "blinks streaming now" ----------
+
+async function renderLive() {
+  const el = $('#live-blinks');
+  try {
+    const site = ((currentSettings && currentSettings.blinks && currentSettings.blinks.site) || 'https://blinksunited.com').replace(/\/$/, '');
+    const res = await fetch(`${site}/api/ingest-scrobble?live=1`, { cache: 'no-store' });
+    const d = await res.json().catch(() => ({}));
+    const n = typeof d.liveBlinks === 'number' ? d.liveBlinks : null;
+    if (n == null) { el.hidden = true; return; }
+    $('#live-blinks-num').textContent = n;
+    $('#live-blinks-label').textContent = n === 1 ? 'blink streaming now' : 'blinks streaming now';
+    el.hidden = false;
+  } catch (e) { el.hidden = true; }
+}
+
 // ---------- per-profile (Spotify accounts) ----------
 
 function renderProfile(profile) {
@@ -86,7 +104,9 @@ function renderProfile(profile) {
 
 async function refresh() {
   const { settings, profiles } = await send({ type: 'getState' });
+  currentSettings = settings;
   loadSettings(settings);
+  renderLive();
 
   const list = $('#profiles');
   list.innerHTML = '';
@@ -193,5 +213,6 @@ $('#clear-stats').addEventListener('click', async () => {
 $('#refresh').addEventListener('click', refresh);
 refresh();
 renderStats();
-// Keep the activity panel live while the popup is open.
+// Keep the activity panel and the live "streaming now" pulse fresh while open.
 setInterval(renderStats, 3000);
+setInterval(renderLive, 20000);
