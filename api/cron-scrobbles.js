@@ -493,7 +493,44 @@ async function lfmSlot() {
 // an unchanged clock, and they would all resume hammering in unison.
 function lfmPenalty(ms) { lfmNextSlot = Math.max(lfmNextSlot, Date.now() + ms); }
 
+// ── ONCE THE KEY IS REFUSED, STOP ASKING FOR THE REST OF THE RUN ────────────
+//
+// Error 33 is a fact about the KEY, not about the request, so the second call
+// of a run already knows the answer to the three-hundredth. Before this, a run
+// sent 314 requests that could not succeed (measured, run 47026631525) and
+// spent 100s of its 240s budget doing it — four runs a day, ~1,250 refused
+// requests, every one of them a round trip to a service we have just asked for
+// an exemption. Asking politely while hammering the door is not a good look,
+// and it is the one part of this outage that is ours to stop.
+//
+// PER-RUN AND NEVER PERSISTED, which is the whole safety of it. The flag is
+// reset at the top of every run, so the first Last.fm call of the next run
+// goes out for real and the pipeline heals BY ITSELF within one run of the key
+// working again — no deploy, no manual switch, nothing to remember. Caching
+// "Last.fm is off" in Redis would have been the obvious version and would have
+// kept it off after an exemption landed, which is exactly the failure this
+// file records for the Sun Showers title and the `bu_lfm_dead_v1` key: a
+// cached verdict outliving the thing it was a verdict about.
+//
+// It throws the SAME shape lfmFetch would have thrown, error code attached, so
+// every caller downstream — the per-account isolation, the all-dead guard,
+// markMiss, the proRequired counter — behaves identically to a real refusal.
+// A short-circuit that threw something of its own wording would silently
+// change all four, which is the mistake the all-dead guard's note describes.
+let lfmKeyRefused = false;
+function keyRefusedError() {
+  const err = new Error(
+    `Last.fm error ${LASTFM_PRO_REQUIRED}: Pro Required - key refused earlier this run, not re-asked (HTTP 403)`);
+  err.lfmError = LASTFM_PRO_REQUIRED;
+  err.noRetry  = true;
+  return err;
+}
+
 async function lfmFetch(params, attempt = 0) {
+  // Before the slot clock: a call we are not making must not take a pacing
+  // slot either, or 300 skipped calls would still cost 300/LFM_RATE_PER_SEC
+  // seconds of sleep and the run would be no faster than before.
+  if (lfmKeyRefused) throw keyRefusedError();
   const url = LASTFM_BASE + '?' + new URLSearchParams({ ...params, api_key: LASTFM_KEY, format: 'json' });
   let data;
   await lfmSlot();
@@ -516,6 +553,10 @@ async function lfmFetch(params, attempt = 0) {
         ? `Last.fm error ${code}: ${body.message || ''} (HTTP ${r.status})`
         : `Last.fm HTTP ${r.status}`);
       if (code) err.lfmError = code;
+      // Trip the breaker on the FIRST 33. Nothing else trips it: a 29 is the
+      // budget and recovers within the same run, a 500 is their bad morning
+      // and the next account may well succeed.
+      if (code === LASTFM_PRO_REQUIRED) lfmKeyRefused = true;
       // Retrying a refused key costs ~2s per call and cannot succeed. With
       // every method returning 33, that was the whole run budget.
       if (code === LASTFM_PRO_REQUIRED) err.noRetry = true;
@@ -2118,6 +2159,9 @@ export default async function handler(req, res) {
   duplicateAccounts = [];
   deadAccounts = [];
   proAccounts = [];
+  // Reset EVERY run, so the key is re-probed once per run and recovery is
+  // automatic. Do not move this, and do not persist it anywhere.
+  lfmKeyRefused = false;
   let   stoppedAt     = null;   // first user not reached, if we ran out of time
 
   const ok        = [];

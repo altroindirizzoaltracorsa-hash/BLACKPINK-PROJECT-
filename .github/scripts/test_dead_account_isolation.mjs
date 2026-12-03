@@ -72,6 +72,12 @@ let built = src;
 for (const line of IMPORTS) built = built.replace(line, '');
 built = prelude + built + `
 export { refreshUser, TRACKS, deadAccounts, proAccounts, getDayBounds, getWeekBounds, dayKey };
+// The once-per-run key breaker is module-private and is reset by the HANDLER,
+// which these sections deliberately bypass in order to drive refreshUser
+// directly. The harness is generating this file, so it can expose the reset —
+// same licence as the private helpers exported above. This stands in for "a
+// new run begins", nothing more.
+export function __newRun() { lfmKeyRefused = false; }
 `;
 const dir = mkdtempSync(join(tmpdir(), 'bu-deadacct-'));
 const modPath = join(dir, 'cron-scrobbles.mjs');
@@ -129,6 +135,7 @@ const libre = u => ({ type: 'librefm', username: u });
 const reset = () => {
   calls = []; statusFor = {};
   mod.deadAccounts.length = 0; mod.proAccounts.length = 0;
+  mod.__newRun();              // the key breaker is per-run; this is a new one
   STORE.clear();
 };
 
@@ -329,36 +336,77 @@ console.log('--- a cached daily count is carried ONLY inside its own day window'
 //     private profile, which really is per-account)
 //   · the fan is still frozen, not republished as a fresh zero, and the
 //     error that surfaces is Last.fm's own — markMiss reads its text
+// 6a. The error-33 account goes in the refused-key list and nowhere else.
 console.log('--- a refused KEY is reported apart from a missing ACCOUNT');
 {
   reset();
-  // One handle Pro-gated, one plainly 403, one working — so the two lists are
-  // populated in the same run and a fix that merges them cannot pass.
-  statusFor = { gatedone: { status: 403, error: 33 }, privateone: 403 };
-  let res, threw = null;
+  statusFor = { gatedone: { status: 403, error: 33 } };
+  let threw = null;
   try {
-    res = await mod.refreshUser(
-      entryWith('mixedfan', [lfm('works'), lfm('gatedone'), lfm('privateone')]),
-      null, null, null, {});
+    await mod.refreshUser(entryWith('mixedfan', [lfm('works'), lfm('gatedone')]),
+                          null, null, null, {});
   } catch (e) { threw = e; }
   check(threw === null, 'a fan with one working account still refreshes',
         threw ? threw.message : '');
-
   const dead = mod.deadAccounts.join(' ');
   const pro  = mod.proAccounts.join(' ');
   check(pro.includes('gatedone'),
         'the error-33 account is filed under the REFUSED KEY list', `pro=[${pro}]`);
   check(!dead.includes('gatedone'),
         'and NOT as an account that answered 404/403', `dead=[${dead}]`);
-  check(dead.includes('privateone'),
-        'a plain 403 with no error code IS still a dead account', `dead=[${dead}]`);
-  check(!pro.includes('privateone'),
-        'and is not swept into the refused-key list', `pro=[${pro}]`);
-  // Both lists non-empty in one run: without this the assertions above would
-  // also pass if proAccounts simply collected everything.
-  check(mod.deadAccounts.length === 1 && mod.proAccounts.length === 1,
-        'one account in each list, not all of them in one',
+  check(mod.deadAccounts.length === 0 && mod.proAccounts.length === 1,
+        'nothing else is swept in with it',
         `dead=${mod.deadAccounts.length} pro=${mod.proAccounts.length}`);
+}
+
+// 6b. A PLAIN 403 — no error code — is still a per-account dead handle. That
+// one really is a private profile, and the split must not have swallowed the
+// ordinary case. Its own run, because of 6c.
+console.log('--- a plain 403 is still a per-account dead handle');
+{
+  reset();
+  statusFor = { privateone: 403 };
+  let threw = null;
+  try {
+    await mod.refreshUser(entryWith('privfan', [lfm('works'), lfm('privateone')]),
+                          null, null, null, {});
+  } catch (e) { threw = e; }
+  check(threw === null, 'the fan still refreshes', threw ? threw.message : '');
+  check(mod.deadAccounts.join(' ').includes('privateone'),
+        'and the handle is a dead account, not a refused key',
+        `dead=[${mod.deadAccounts.join(' ')}] pro=[${mod.proAccounts.join(' ')}]`);
+  check(mod.proAccounts.length === 0,
+        'the refused-key list stays empty when no 33 occurred',
+        `pro=${mod.proAccounts.length}`);
+}
+
+// 6c. ONCE THE KEY IS REFUSED, NOTHING ELSE IN THAT RUN IS CALLED DEAD.
+//
+// This is the invariant the breaker ADDS, and it replaces an earlier version
+// of 6a that drove a 33 and a plain 403 through one run and required the 403
+// to still be classified. It cannot be: the breaker short-circuits every later
+// Last.fm call, so `privateone` is never asked and we do not know what it
+// would have said. Reporting it as a dead account anyway would be asserting a
+// cause nobody checked — the exact bug this whole section exists to stop — so
+// the honest answer is that the key was refused, which is what it now says.
+// Nothing is lost in production: while the key is off a genuine 404 is
+// undetectable regardless, and markMiss tests /HTTP 404/ so no row is retired
+// either way.
+console.log('--- after the key is refused, no other handle is judged that run');
+{
+  reset();
+  statusFor = { gatedone: { status: 403, error: 33 }, privateone: 403 };
+  try {
+    await mod.refreshUser(
+      entryWith('mixedfan', [lfm('gatedone'), lfm('privateone'), lfm('works')]),
+      null, null, null, {});
+  } catch { /* may throw if nothing was readable; not what this checks */ }
+  check(mod.deadAccounts.length === 0,
+        'no handle is filed as a dead account once the key is refused',
+        `dead=[${mod.deadAccounts.join(' ')}]`);
+  check(mod.proAccounts.length >= 2,
+        'they are all reported as the key being refused, which is what we know',
+        `pro=[${mod.proAccounts.join(' ')}]`);
 }
 
 // 6b. The fan whose ONLY source is a refused key must still be FROZEN. Their

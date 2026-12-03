@@ -747,6 +747,103 @@ console.log('--- a cache written under a different spelling is not reused');
   feed = [];
 }
 
+// ── 10. A REFUSED KEY IS ASKED ONCE PER RUN, NOT ONCE PER ACCOUNT ────────────
+//
+// Error 33 is a fact about the KEY, so the second call of a run already knows
+// the answer to the three-hundredth. Run 47026631525 sent 314 refused requests
+// and spent 100s of its 240s budget on them; four runs a day is ~1,250 round
+// trips to a service we have just asked for an exemption from.
+//
+// Two halves, and the second is the one that could quietly ruin everything:
+//   · the breaker trips, so a board of N fans costs ~1 call, not N x 18
+//   · it is PER RUN, so the next run re-probes and the pipeline heals by
+//     itself the moment the key works. A cached "Last.fm is off" would have
+//     kept it off after an exemption landed — the same shape as the Sun
+//     Showers title and the bu_lfm_dead_v1 key, a cached verdict outliving
+//     the thing it was a verdict about.
+console.log('--- a refused key is asked once per run, and re-probed the next');
+{
+  const base = globalThis.fetch;
+  let proMode = true;
+  globalThis.fetch = async (url) => {
+    const q = new URL(url).searchParams;
+    calls.push({ method: q.get('method'), user: q.get('user') || q.get('username'), at: Date.now() });
+    if (proMode) {
+      return { ok: false, status: 403, json: async () => ({
+        error: 33,
+        message: 'Pro Required - The owner of this API key must have an active Pro subscription to call this method',
+      }) };
+    }
+    return base(url);
+  };
+
+  process.env.SCROBBLE_RUN_BUDGET_MS = '600000';   // plenty: the point is CALLS
+  const boardOf = n => {
+    const names = Array.from({ length: n }, (_, i) => `pf${i}`);
+    const users = {};
+    for (const nm of names) users[nm] = entry(nm);
+    STORE.clear();
+    STORE.set('bu_leaderboard_v1', { users, banned: [] });
+    return names;
+  };
+  const runOnce = async () => {
+    reset();
+    let body = null;
+    const res = { setHeader() {}, status() { return this; }, json(b) { body = b; return this; } };
+    await mod.default({ headers: {} }, res);
+    return body;
+  };
+
+  // 10a. THE COST MUST NOT GROW WITH THE BOARD, which is the actual property —
+  // not any particular number. The first version of this check asserted "<= 2"
+  // and read 3, because the walk runs several accounts at a time and that many
+  // requests are already in flight before the first refusal comes back. That
+  // is the concurrency width, not a leak, and pinning a magic number would
+  // have had to be re-guessed every time the width changed. Comparing two
+  // board sizes cannot be fooled that way: 10 fans and 40 fans must cost the
+  // SAME, and ~720 apart is what no breaker looks like.
+  const small = boardOf(10);
+  const refusedSmall = await runOnce();
+  const big = boardOf(40);
+  const refusedBig = await runOnce();
+  check(refusedSmall && refusedBig && refusedBig.lastfmCalls === refusedSmall.lastfmCalls,
+        'a 40-fan board behind a refused key costs the SAME as a 10-fan one',
+        `10 fans -> ${refusedSmall?.lastfmCalls} calls, 40 fans -> ${refusedBig?.lastfmCalls}`);
+  // And that shared figure is a handful, not a per-fan cost. VARIANTS is
+  // derived from TRACKS at the top of this file, so the bound follows the real
+  // per-fan cost instead of a hardcoded 18 that would rot on the next release.
+  check(refusedBig && refusedBig.lastfmCalls < VARIANTS,
+        'and it is less than ONE fan\'s full read, for forty of them',
+        `${refusedBig?.lastfmCalls} calls vs ${VARIANTS} for a single full read`);
+  check((refusedBig?.proRequired || 0) === big.length,
+        'every one of them is still COUNTED as pro-required, not silently dropped',
+        `proRequired=${refusedBig?.proRequired} of ${big.length}`);
+  // The skipped calls must not take a pacing slot either, or the run is no
+  // faster for having skipped them.
+  check(refusedBig && refusedBig.tookMs < 20000,
+        'and the run does not sleep through the slots it skipped',
+        `tookMs=${refusedBig?.tookMs}`);
+  const names = big;
+
+  // 10b. THE HEALING HALF. Same module instance, key now works: the very next
+  // run must read the board for real. If the flag were persisted or module
+  // -level-without-reset, this is the check that fails.
+  proMode = false;
+  const healed = await runOnce();
+  check((healed?.refreshed || []).length === names.length,
+        'the NEXT run reads everyone again once the key works',
+        `refreshed=${(healed?.refreshed || []).length} of ${names.length}`);
+  check((healed?.proRequired || 0) === 0,
+        'and reports no pro-required failures',
+        `proRequired=${healed?.proRequired}`);
+  check(healed && healed.lastfmCalls > names.length,
+        'having actually spent calls to do it',
+        `lastfmCalls=${healed?.lastfmCalls}`);
+
+  globalThis.fetch = base;
+  STORE.clear();
+}
+
 globalThis.fetch = realFetch;
 console.log(fails ? `\n${fails} FAILED` : '\nAll correct.');
 process.exit(fails ? 1 : 0);
