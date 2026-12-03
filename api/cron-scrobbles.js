@@ -14,6 +14,18 @@ const LB_KEY = 'bu_leaderboard_v1';
 // would be paid for by every reader of the site. Here it is two Redis commands
 // per cron run and nobody else ever reads it.
 const LFM_CACHE_KEY = 'bu_lfm_cache_v1';
+// ONE FROZEN NUMBER PER ROW PER TRACK: what the fan's all-time already was
+// when source windowing started for them. Windowing makes a second scrobbler
+// report "plays since you connected" instead of "plays ever", which is right
+// going forward and would SHORTEN the badge of every fan who already had one
+// linked. This holds the difference so nothing a fan already earned is taken
+// away, and growth still shows immediately because it is added, not a floor.
+//
+// Its own key, deliberately NOT a field on bu_leaderboard_v1: that key is
+// 235 KB and every visitor downloads it, so twenty more numbers per row would
+// bill every reader for the cron's bookkeeping. Same reasoning as
+// bu_lfm_cache_v1.
+const SRC_BASE_KEY = 'bu_src_base_v1';
 // Where the next run starts walking the board. See the rotation note in the
 // handler: the point is that a run which cannot finish must not fail the same
 // people every time.
@@ -943,11 +955,19 @@ async function extensionCountsForUsers(sb, appUserIds, dayFrom, dayTo, weekFrom,
 // caller leaves the fan's stored numbers alone on null, because a confident
 // zero written over a real figure is exactly how this provider erased people
 // before.
-async function fetchStatsfmDay(host, username, weekFromSec, dayKey = null) {
+// `sinceMs` asks for the ALL-TIME figure as a window instead of a lifetime
+// total: plays since this fan connected Stats.fm. When it is given and the
+// endpoint answers, `tracks` is REPLACED by that window, so every caller —
+// the addition below and the providerScores subtraction further down — reads
+// one value and the two cannot drift apart. Swapping it at one site and not
+// the other would leave the subtraction cancelling a figure that was never
+// added, which is the paired-site bug this file keeps meeting.
+async function fetchStatsfmDay(host, username, weekFromSec, dayKey = null, sinceMs = null) {
   if (!host) return null;
   const qs = new URLSearchParams({ user: username });
   if (dayKey) qs.set('day', dayKey);
   if (weekFromSec) qs.set('weekFrom', String(weekFromSec));
+  if (sinceMs) qs.set('since', String(Math.floor(sinceMs)));
   try {
     const r = await fetch(`https://${host}/api/statsfm?${qs}`, { headers: { Accept: 'application/json' } });
     if (!r.ok) return null;
@@ -957,12 +977,73 @@ async function fetchStatsfmDay(host, username, weekFromSec, dayKey = null) {
     // silently received today's numbers for every date would look like it
     // worked, so the day asked for is checked rather than assumed.
     if (dayKey && d.day !== dayKey) return null;
+    if (sinceMs) {
+      // ASKED FOR A WINDOW AND DID NOT GET ONE -> "not answered", never a
+      // silent fall back to the lifetime figure. Falling back would re-count
+      // every play Last.fm already holds, which is the exact thing the window
+      // exists to prevent, and it would do it invisibly on a throttled call.
+      if (!d.since) return null;
+      return { ...d, tracks: d.since, lifetimeTracks: d.tracks };
+    }
     return d;
   } catch { return null; }
 }
 
-async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host = null) {
+// The window start for one linked account: the later of when the fan
+// connected it and when Last.fm's figure stopped advancing. Returns null when
+// there is no usable anchor, and null means "do not window" — the caller then
+// leaves that source's all-time alone rather than inventing a span.
+//
+// A `since` that is not a sane millisecond timestamp is refused rather than
+// coerced. A seconds-value passed here by mistake lands in 1970, which would
+// make the window the fan's entire history: the double count this is built to
+// prevent, arriving through a unit mix-up.
+const SINCE_EPOCH_FLOOR = Date.UTC(2015, 0, 1);
+function acctSinceMs(acct, lfmFrozenAt) {
+  const raw = acct && acct.since;
+  const ok = Number.isFinite(raw) && raw > SINCE_EPOCH_FLOOR && raw <= Date.now();
+  const connected = ok ? raw : null;
+  const floor = Number.isFinite(lfmFrozenAt) && lfmFrozenAt > SINCE_EPOCH_FLOOR ? lfmFrozenAt : null;
+  if (connected == null && floor == null) return null;
+  if (connected == null) return floor;
+  if (floor == null) return connected;
+  return Math.max(connected, floor);
+}
+
+async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host = null, baseCache = null) {
   const linkedAccounts = entry.linkedAccounts || [{ type: 'lastfm', username: entry.username }];
+
+  // ── HOW FAR LAST.FM'S FROZEN FIGURE REACHES ────────────────────────────────
+  //
+  // `tFull` is the moment an account's all-time totals were last read
+  // TOGETHER, so it is exactly the point past which that account's stored
+  // figure counts nothing. The latest one across this fan's Last.fm and
+  // Libre.fm handles is where a second source can start contributing without
+  // counting the same play twice.
+  //
+  // 0 when the fan has no Last.fm at all, or has one we have never completed a
+  // read of: there is no frozen figure to overlap, so no floor is imposed and
+  // the real connect date stands.
+  // ── IS THIS RUN'S PICTURE OF THE FAN COMPLETE? ────────────────────────────
+  //
+  // Only used to decide whether the baseline may be measured, and it is about
+  // one thing: did any source contribute a FALSE ZERO this run. A Last.fm
+  // account that did not answer is NOT incomplete — its all-time is carried
+  // forward from cache, which is exactly the figure the published total held,
+  // so the arithmetic is still right. That distinction matters right now,
+  // because Last.fm has answered nothing since it went Pro-only: treating its
+  // silence as incomplete would mean no baseline is ever measured, and every
+  // fan's all-time would drop the moment windowing took effect.
+  let sourcesComplete = true;
+  let lfmFrozenAt = 0;
+  if (lfmCache) {
+    for (const a of linkedAccounts) {
+      const ty = String(a?.type || '').toLowerCase();
+      if (ty !== 'lastfm' && ty !== 'librefm') continue;
+      const c = lfmCache[String(a?.username || '').toLowerCase()];
+      if (c && Number.isFinite(c.tFull) && c.tFull > lfmFrozenAt) lfmFrozenAt = c.tFull;
+    }
+  }
 
   // Resolve the stable owner id. It's often missing on the in-Redis entry — a
   // legacy row, or one written before appUserId was carried across refreshes — so
@@ -1398,6 +1479,11 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
         // nothing to carry — this account has never been read successfully, so
         // it has never contributed, and 0 is the honest figure rather than a
         // loss.
+        // Carried forward, so the figure is right and the run still counts as
+        // complete. With NO cache there is nothing to carry and this account
+        // contributes a true 0 — which is honest for the board but must not
+        // be frozen into a baseline.
+        if (!cached) sourcesComplete = false;
         if (cached) {
           artistPlays += cached.ap || 0;
           for (const t of TRACKS) totalPlays[t.id] += (cached.t && cached.t[t.id]) || 0;
@@ -1462,6 +1548,9 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
           }
         } catch {}
       } catch (e) {
+        // Same rule as Stats.fm: a failed read means this run under-counts the
+        // fan, so no baseline may be taken from it.
+        sourcesComplete = false;
         console.warn(`LB fetch failed for ${u}:`, e.message);
       }
     } else if (acct.type === 'statsfm') {
@@ -1479,7 +1568,36 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
       // the endpoint behind this call also caches, so a run that reaches the
       // same fan twice spends nothing the second time.
       const u = normHandle(acct.username);
-      const sfm = await fetchStatsfmDay(host, u, weekFrom);
+      // ── WHERE THE WINDOW STARTS, AND WHY IT IS NOT JUST THE CONNECT DATE ──
+      //
+      // The rule is "Last.fm's all-time stays frozen, anything connected
+      // afterwards is summed on top from the moment it was connected". Taken
+      // literally that still double counts, and this is the case that shows
+      // it: a fan who linked Stats.fm in June has a connect date in June,
+      // Last.fm's frozen figure covers everything up to the day it was last
+      // readable, and a window from June overlaps that whole stretch.
+      //
+      // So the window starts at the LATER of the two: when they connected,
+      // and when Last.fm's figure stopped advancing (`tFull`, the moment all
+      // of that account's all-time figures were last read together). Past
+      // that point Last.fm counts nothing, so nothing can be counted twice.
+      //
+      // It does not weaken the case the rule was written for. Someone who
+      // connected a scrobbler yesterday connected it after Last.fm went
+      // Pro-only on 1 December, so their connect date is already the later
+      // value and they get their Last.fm all-time plus everything since
+      // yesterday, exactly as asked. The floor only moves the anchor for fans
+      // who linked BEFORE the freeze — the only ones who could double count.
+      //
+      // A fan with no Last.fm at all has no frozen figure to overlap, so
+      // there is no floor and their real connect date stands.
+      const sinceAt = acctSinceMs(acct, lfmFrozenAt);
+      const sfm = await fetchStatsfmDay(host, u, weekFrom, null, sinceAt);
+      // Null is "Stats.fm did not answer", never "no plays": throttled, or the
+      // since-window was refused. Either way this run's total is short by
+      // whatever that account holds, so the baseline must not be measured
+      // against it.
+      if (!sfm) sourcesComplete = false;
       if (sfm) {
         statsfmFetched.set(u.toLowerCase(), { ...sfm, handle: u });
         const sfmDay = sfm.today || {};
@@ -1712,6 +1830,40 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
   // equivalent of campaignTotalOf, and a release is now counted by being added
   // to TRACKS and nowhere else. Same rule as the community-goal heading being
   // built rather than written out.
+  // ── NOBODY'S ALL-TIME GOES DOWN BECAUSE WE CHANGED THE RULE ───────────────
+  //
+  // Measured once, the first time this row is refreshed with windowing in
+  // play: whatever the fan's published all-time was, minus what the new
+  // arithmetic produces. From then on that difference is simply added, so the
+  // figure continues from where it was and every new play still shows up the
+  // run it happens. A floor would have done the first half and not the
+  // second — a double-counted fan would have sat frozen for months while
+  // their real plays caught up with the inflated number.
+  //
+  // IT IS ONLY MEASURED ON A RUN WHERE EVERY SOURCE ANSWERED. A throttled
+  // Stats.fm contributes 0, so measuring then would bank that 0 as permanent
+  // credit and the fan would keep it forever. `sourcesComplete` is false
+  // whenever any linked source failed to answer, and the baseline simply
+  // waits for a clean run.
+  if (baseCache) {
+    const bkey = String(entry.username || '').toLowerCase();
+    let base = baseCache[bkey];
+    if (!base && sourcesComplete) {
+      const prev = entry.scores || {};
+      base = {};
+      for (const t of TRACKS) {
+        const was = Number(prev[`overall_${t.id}`]) || 0;
+        const now = Number(totalPlays[t.id]) || 0;
+        // Never negative: if the new arithmetic is already higher there is
+        // nothing to make up, and a negative would quietly cut the fan.
+        base[t.id] = Math.max(0, was - now);
+      }
+      base.at = Date.now();
+      baseCache[bkey] = base;
+    }
+    if (base) for (const t of TRACKS) totalPlays[t.id] += Number(base[t.id]) || 0;
+  }
+
   const sumTracks = (counts) => TRACKS.reduce((n, t) => n + (counts[t.id] || 0), 0);
   const campaignTotal  = sumTracks(totalPlays);
 
@@ -2053,6 +2205,12 @@ export default async function handler(req, res) {
   // once here, mutated by refreshUser, written once at the end.
   let lfmCache = null;
   try { lfmCache = (await redis.get(LFM_CACHE_KEY)) || {}; } catch { lfmCache = {}; }
+  // A READ FAILURE MUST NOT LOOK LIKE "NO BASELINE YET". An empty object here
+  // would have every row re-measure its baseline against a windowed total and
+  // write a second one on top, inflating permanently. null means unavailable,
+  // and refreshUser then leaves baselines alone entirely for that run.
+  let baseCache = null;
+  try { baseCache = (await redis.get(SRC_BASE_KEY)) || {}; } catch { baseCache = null; }
 
   // The names Last.fm does not have — see LFM_DEAD_KEY. Read once, mutated in
   // the loop, written once at the end, exactly like lfmCache. Failing open
@@ -2202,7 +2360,7 @@ export default async function handler(req, res) {
       // blink further down the board.
       if (isDead(entry.username)) { dead.push(entry.username); return; }
       try {
-        const refreshed = await refreshUser(entry, sb, linkedMap, nameInfo, lfmCache, selfHost);
+        const refreshed = await refreshUser(entry, sb, linkedMap, nameInfo, lfmCache, selfHost, baseCache);
         markAlive(entry.username);
         // Key by displayName (lowercased) so linked-account rows consolidate
         data.users[refreshed.displayName.toLowerCase()] = refreshed;
@@ -2396,6 +2554,7 @@ export default async function handler(req, res) {
       }
       for (const k of Object.keys(lfmCache)) if (!live.has(k)) delete lfmCache[k];
       await redis.set(LFM_CACHE_KEY, lfmCache);
+      if (baseCache) { try { await redis.set(SRC_BASE_KEY, baseCache); } catch {} }
     }
   } catch (e) { console.error('lastfm cache write failed:', e.message || e); }
 

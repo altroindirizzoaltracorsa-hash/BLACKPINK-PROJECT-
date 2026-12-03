@@ -178,10 +178,163 @@ console.log('--- the extension is a different case and SHOULD add');
   check(note,
         'the extension\'s non-overlap is still reasoned about in the source',
         note ? 'comment present' : 'the justifying comment has gone — re-check before deduping');
-  const sfmNote = /statsfm[\s\S]{0,4000}?not also on|overlap[\s\S]{0,200}statsfm/i.test(src);
-  check(!sfmNote,
-        'and no such claim is made for Stats.fm, which is why section 2 matters',
-        'if this starts failing somebody has justified the Stats.fm sum — read it');
+  // The companion assertion here used to be "and no such claim is made for
+  // Stats.fm", a tripwire reading: if this starts failing, somebody has
+  // justified the Stats.fm sum, go and read it. It fired when windowing
+  // landed, which is the tripwire working. It is replaced by §4, which tests
+  // the justification instead of asserting its absence.
+}
+
+// ── 4. WINDOWING: THE SECOND SOURCE COUNTS ONLY FROM WHEN IT WAS CONNECTED ──
+//
+// The fix for §2. With an anchor, Stats.fm is asked for "plays since this fan
+// connected" instead of "plays ever", so it cannot re-count what Last.fm's
+// frozen all-time already holds.
+console.log('--- with a connect anchor, Stats.fm is asked for a window');
+{
+  fresh();
+  let askedSince = null;
+  const base = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes('/api/statsfm')) {
+      askedSince = new URL(u, 'https://x.test').searchParams.get('since');
+      const lifetime = {}, windowed = {};
+      for (const t of TRACKS) { lifetime[t.id] = PLAYS; windowed[t.id] = 7; }
+      // The endpoint answers BOTH, as the real one does. If the caller used
+      // the lifetime figure the total would come out at PLAYS, not 7 — which
+      // is what makes this check able to fail.
+      return { ok: true, json: async () => ({ ok: true, tracks: lifetime, since: windowed, today: {}, week: {} }) };
+    }
+    return base(url);
+  };
+  const connectedAt = Date.now() - 30 * 86400000;
+  const r = await mod.refreshUser(
+    entryWith([lfm('fan'), { ...sfm('fan'), since: connectedAt }]),
+    null, null, null, {}, 'example.test');
+  const both = r?.scores?.[`overall_${JUMP}`];
+  check(askedSince !== null, 'the endpoint is asked for a since window', `since=${askedSince}`);
+  check(Math.abs(Number(askedSince) - connectedAt) < 2000,
+        'and it is the fan\'s own connect time', `asked ${askedSince}, connected ${connectedAt}`);
+  check(both === PLAYS + 7,
+        'the total is Last.fm all-time + ONLY the windowed plays',
+        `${PLAYS} + 7 expected, got ${both}`);
+  check(both !== PLAYS * 2, 'and not the doubled figure §2 measured', `got ${both}`);
+  globalThis.fetch = base;
+}
+
+// 4b. THE DANGEROUS CASE: the window was asked for and NOT answered. Falling
+// back to the lifetime figure would silently restore the double count, on a
+// throttled call, with nothing in any log. It must contribute nothing instead.
+console.log('--- an unanswered window must NOT fall back to the lifetime figure');
+{
+  fresh();
+  const base = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes('/api/statsfm')) {
+      const lifetime = {};
+      for (const t of TRACKS) lifetime[t.id] = PLAYS;
+      // tracks present, `since` missing — exactly what a throttled window call
+      // produces.
+      return { ok: true, json: async () => ({ ok: true, tracks: lifetime, since: null, today: {}, week: {} }) };
+    }
+    return base(url);
+  };
+  const r = await mod.refreshUser(
+    entryWith([lfm('fan'), { ...sfm('fan'), since: Date.now() - 30 * 86400000 }]),
+    null, null, null, {}, 'example.test');
+  const both = r?.scores?.[`overall_${JUMP}`];
+  check(both === PLAYS,
+        'Stats.fm contributes nothing when its window went unanswered',
+        `expected ${PLAYS} (Last.fm alone), got ${both}`);
+  check(both !== PLAYS * 2,
+        'and specifically does not quietly use "plays ever" instead',
+        `got ${both}`);
+  globalThis.fetch = base;
+}
+
+// ── 5. NOBODY'S ALL-TIME DROPS BECAUSE THE RULE CHANGED ─────────────────────
+//
+// Windowing is right going forward and would shorten the badge of every fan
+// who already had a second scrobbler linked: their Stats.fm goes from "plays
+// ever" to "plays since you connected". The baseline holds the difference.
+// This is the half that was chosen deliberately — nothing a fan already
+// earned is taken away — so it is pinned rather than left to the comment.
+console.log('--- an existing fan keeps the total they already had');
+{
+  fresh();
+  const base0 = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes('/api/statsfm')) {
+      const lifetime = {}, windowed = {};
+      for (const t of TRACKS) { lifetime[t.id] = PLAYS; windowed[t.id] = 0; }
+      return { ok: true, json: async () => ({ ok: true, tracks: lifetime, since: windowed, today: {}, week: {} }) };
+    }
+    return base0(url);
+  };
+  // What the board shows today: Last.fm 1,000 + Stats.fm lifetime 1,000, the
+  // double-counted figure from §2.
+  const published = {}; for (const t of TRACKS) published[`overall_${t.id}`] = PLAYS * 2;
+  const accounts = [lfm('fan'), { ...sfm('fan'), since: Date.now() - 30 * 86400000 }];
+  const entry = { ...entryWith(accounts), scores: published };
+  const baseCache = {};
+
+  const first = await mod.refreshUser(entry, null, null, null, {}, 'example.test', baseCache);
+  check(first?.scores?.[`overall_${JUMP}`] === PLAYS * 2,
+        'the first windowed refresh keeps the published figure exactly',
+        `expected ${PLAYS * 2}, got ${first?.scores?.[`overall_${JUMP}`]}`);
+  const key = Object.keys(baseCache)[0];
+  check(!!key, 'and a baseline was recorded for the row', `keys=${Object.keys(baseCache)}`);
+  check(baseCache[key]?.[JUMP] === PLAYS,
+        'holding exactly the difference the rule change would have cost',
+        `baseline=${baseCache[key]?.[JUMP]}, expected ${PLAYS}`);
+
+  // NEW PLAYS STILL SHOW UP. A floor would have frozen this fan until their
+  // real plays overtook the inflated number — months, for a heavy listener.
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes('/api/statsfm')) {
+      const lifetime = {}, windowed = {};
+      for (const t of TRACKS) { lifetime[t.id] = PLAYS; windowed[t.id] = 25; }
+      return { ok: true, json: async () => ({ ok: true, tracks: lifetime, since: windowed, today: {}, week: {} }) };
+    }
+    return base0(url);
+  };
+  const second = await mod.refreshUser(entry, null, null, null, {}, 'example.test', baseCache);
+  check(second?.scores?.[`overall_${JUMP}`] === PLAYS * 2 + 25,
+        'and 25 new plays are added on top the very next run',
+        `expected ${PLAYS * 2 + 25}, got ${second?.scores?.[`overall_${JUMP}`]}`);
+  check(baseCache[key]?.[JUMP] === PLAYS,
+        'the baseline is measured once and never re-measured',
+        `baseline now ${baseCache[key]?.[JUMP]}`);
+  globalThis.fetch = base0;
+}
+
+// 5b. A BASELINE MUST NOT BE BANKED FROM AN INCOMPLETE RUN. If Stats.fm did
+// not answer, this run's total is short by whatever that account holds, and
+// freezing the shortfall as credit would hand the fan a permanent bonus.
+console.log('--- no baseline is taken from a run where a source went unanswered');
+{
+  fresh();
+  const base0 = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes('/api/statsfm')) return { ok: false, status: 429, json: async () => ({}) };
+    return base0(url);
+  };
+  const published = {}; for (const t of TRACKS) published[`overall_${t.id}`] = PLAYS * 2;
+  const entry = {
+    ...entryWith([lfm('fan'), { ...sfm('fan'), since: Date.now() - 30 * 86400000 }]),
+    scores: published,
+  };
+  const baseCache = {};
+  await mod.refreshUser(entry, null, null, null, {}, 'example.test', baseCache);
+  check(Object.keys(baseCache).length === 0,
+        'nothing is recorded, so the baseline waits for a clean run',
+        `baseCache=${JSON.stringify(baseCache)}`);
+  globalThis.fetch = base0;
 }
 
 console.log('');

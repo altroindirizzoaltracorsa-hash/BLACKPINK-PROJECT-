@@ -186,7 +186,11 @@ export default async function handler(request) {
   // for the week, and the weekly board would read 0 for that fan for 20
   // minutes at a time with nothing to show for it.
   const weekTag = searchParams.get('weekFrom') || '0';
-  const cacheKey = `sfmcache:v3:${username.toLowerCase()}:${win.dayKey || 'today'}:w${weekTag}`;
+  // ?since= IS PART OF THE CACHE KEY. Without it a request for "plays since
+  // this fan linked us" would be served a copy cached for a different window
+  // — silently, and looking exactly like a real answer.
+  const sinceTag = searchParams.get('since') || '0';
+  const cacheKey = `sfmcache:v3:${username.toLowerCase()}:${win.dayKey || 'today'}:w${weekTag}:s${sinceTag}`;
   const cached = debug ? null : await cacheGet(cacheKey);
   // A finished day is final — serve it from cache for as long as we hold it.
   // Today is still moving, so it keeps the 20-minute freshness.
@@ -244,12 +248,35 @@ export default async function handler(request) {
     const weekFromMs = Number.isFinite(weekFromParam) && weekFromParam > 0
       ? weekFromParam * 1000
       : null;
-    const [tr, ar, ttr, wkr] = await Promise.all([
+    // ── ?since=<unix ms>: plays since this fan CONNECTED Stats.fm ───────────
+    //
+    // For the all-time figure, replacing `range=lifetime`. Last.fm's all-time
+    // is frozen and anything connected afterwards is summed on top from the
+    // moment it was connected, so a second scrobbler cannot re-count plays
+    // Last.fm already holds (measured: one fan, both sources reporting 1,000
+    // plays, board showed 2,000).
+    //
+    // Milliseconds, not seconds like weekFrom — it is handed straight to the
+    // same after/before the other windows use, and the anchor it comes from
+    // (linked_accounts.created_at) is already in ms. Mixing the two units
+    // would put the window in 1970 and sweep the fan's whole history, which is
+    // precisely the double count this exists to prevent, so it is range
+    // -checked rather than trusted: anything before 2015 or in the future is
+    // refused outright.
+    const sinceParam = parseInt(searchParams.get('since') || '', 10);
+    const SFM_EPOCH = Date.UTC(2015, 0, 1);   // Stats.fm did not exist before this
+    const sinceMs = Number.isFinite(sinceParam) && sinceParam > SFM_EPOCH && sinceParam < Date.now()
+      ? sinceParam
+      : null;
+    const [tr, ar, ttr, wkr, snr] = await Promise.all([
       fetch(`${SFM}/users/${encodeURIComponent(customId)}/top/tracks?range=lifetime&limit=100`, { headers: SFM_H }),
       fetch(`${SFM}/users/${encodeURIComponent(customId)}/top/artists?range=lifetime&limit=50`, { headers: SFM_H }),
       fetch(`${SFM}/users/${encodeURIComponent(customId)}/top/tracks?after=${afterMs}&before=${nowMs}&limit=100`, { headers: SFM_H }),
       weekFromMs
         ? fetch(`${SFM}/users/${encodeURIComponent(customId)}/top/tracks?after=${weekFromMs}&before=${Date.now()}&limit=100`, { headers: SFM_H })
+        : Promise.resolve(null),
+      sinceMs
+        ? fetch(`${SFM}/users/${encodeURIComponent(customId)}/top/tracks?after=${sinceMs}&before=${Date.now()}&limit=100`, { headers: SFM_H })
         : Promise.resolve(null),
     ]);
 
@@ -267,6 +294,10 @@ export default async function handler(request) {
     // because writing a confident 0 over a real number is how this provider
     // silently erased people in the first place.
     const weekItems = wkr && wkr.ok ? ((await wkr.json()).items ?? []) : null;
+    // null, never {} — the caller must be able to tell "Stats.fm did not
+    // answer" from "no plays since they connected". Writing 0 for the first
+    // case is how this provider erased people before.
+    const sinceItems = snr && snr.ok ? ((await snr.json()).items ?? []) : null;
 
     const items = td.items ?? [];
     const adItems = ad.items ?? [];
@@ -370,6 +401,12 @@ export default async function handler(request) {
       // null unless ?weekFrom= was given, and null if Stats.fm throttled that
       // one call. Never {} — see the note where weekItems is read.
       week: weekItems ? countTracks(weekItems) : null,
+      // Per-track plays since ?since=. null unless asked for, and null if that
+      // one call was throttled — same contract as `week`. `sinceFrom` echoes
+      // the window actually used, so a caller can check it got the window it
+      // asked for rather than assuming, the way `day` works above.
+      since: sinceItems ? countTracks(sinceItems) : null,
+      sinceFrom: sinceMs ? new Date(sinceMs).toISOString() : null,
     };
     if (!debug) await cacheSet(cacheKey, { payload, at: Date.now() });
     return json(payload);
