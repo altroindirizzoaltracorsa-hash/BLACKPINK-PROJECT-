@@ -7518,6 +7518,7 @@
           </div>
           <div id="admin-visitors-summary" class="admin-song-note" style="margin-top:0.7rem;"></div>
           <div id="admin-visitors-chart" style="margin-top:0.6rem;"></div>
+          <div id="admin-visitors-breakdowns" style="margin-top:1rem;"></div>
           <!-- WHAT THE NUMBER IS NOT, on the panel rather than in a comment.
                A figure with no caveat attached gets quoted as a census, and
                this one is a floor: ad blockers eat the ping and a browser
@@ -7526,7 +7527,10 @@
             Unique <b>browsers</b> per UTC day, not people — a phone and a laptop are two.
             An estimate (~0.81% error), and a <b>floor</b>: ad blockers and storage-less
             browsers are not in it. Counting began 3 Dec 2026; earlier days read 0 because
-            there is nothing to backfill.
+            there is nothing to backfill.<br>
+            The breakdowns count a browser once per day per value, so they will not add up
+            to the visitor total — somebody here on three days is three. Referrer and
+            country are recorded once per visit, pages once per page opened.
           </div>
         </div>
       </section>
@@ -9993,6 +9997,13 @@ function showPage(page, { replace = false } = {}) {
     if (replace) history.replaceState({ page }, '', path);
     else history.pushState({ page }, '', path);
   }
+  // Count the route. showPage is the one choke point every navigation goes
+  // through, so hooking it here catches the whole site; counting on page load
+  // alone would have recorded only the landing page, because this is an SPA
+  // and fifteen pushState calls never reload anything. Guarded per path per
+  // day inside countVisitOnce, so a reader moving back and forth costs
+  // nothing after the first visit to each section.
+  try { countVisitOnce(path); } catch (e) {}
 }
 
 // Browser back/forward — switch pages without re-pushing history
@@ -19145,6 +19156,8 @@ async function loadAdminVisitors() {
 
   if (!peak) {
     sum.textContent = 'No visits recorded yet in this window.';
+    const bd0 = document.getElementById('admin-visitors-breakdowns');
+    if (bd0) bd0.innerHTML = '';
     return;
   }
   const mean = Math.round(nz.reduce((a, b) => a + b, 0) / nz.length);
@@ -19153,6 +19166,35 @@ async function loadAdminVisitors() {
     `<b>${mean.toLocaleString()}</b> average · ` +
     `<b>${peak.toLocaleString()}</b> best · ` +
     `${d.total.toLocaleString()} over ${rows.length} days`;
+
+  // ── TOP PAGES / REFERRERS / COUNTRIES ───────────────────────────────────
+  // Counted once per browser per day per value, so they read in the same unit
+  // as the headline figure rather than as raw hits. A visitor who comes back
+  // on three days counts three times here, which is why these do not sum to
+  // the unique-visitor total and should not be expected to.
+  const bd = document.getElementById('admin-visitors-breakdowns');
+  if (bd) {
+    const CC = (c) => { try { return new Intl.DisplayNames([navigator.language || 'en'], { type: 'region' }).of(c) || c; } catch (e) { return c; } };
+    const section = (title, items, fmt) => {
+      if (!items || !items.length) return '';
+      const top = Math.max(...items.map(i => i.count));
+      return `<div style="margin-bottom:0.9rem;">
+        <div style="font-size:0.62rem;letter-spacing:0.12em;opacity:0.75;margin-bottom:0.35rem;">${title}</div>
+        ${items.slice(0, 10).map(i => `<div style="display:flex;align-items:center;gap:0.5rem;margin-bottom:2px;font-size:0.62rem;letter-spacing:0.05em;">
+          <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${fmt(i.name)}</span>
+          <span style="flex:0 0 32%;background:rgba(255,255,255,0.06);border-radius:2px;overflow:hidden;">
+            <span style="display:block;height:9px;width:${Math.max(2, Math.round(100 * i.count / top))}%;background:rgba(255,63,142,0.45);"></span>
+          </span>
+          <span style="flex:0 0 3.6em;text-align:right;">${i.count.toLocaleString()}</span>
+        </div>`).join('')}
+      </div>`;
+    };
+    const esc = (t) => String(t).replace(/[&<>"]/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
+    bd.innerHTML =
+      section('📄 TOP PAGES', d.pages, esc) +
+      section('↗ TOP REFERRERS', d.referrers, esc) +
+      section('🌍 TOP COUNTRIES', d.countries, c => esc(c === 'ZZ' ? 'Unknown' : CC(c)));
+  }
 
   // A plain div-width bar chart: no library, nothing to load, and it reads
   // fine on a phone where the admin panel is usually opened.
@@ -20452,21 +20494,36 @@ const ADDICTED_COUNTED_LS = 'bu_jisoo_addicted_counted';
 // the site: nothing here is awaited, nothing blocks render, and a failure is
 // swallowed. With no localStorage the ping still goes, guarded in memory, so
 // a private session counts once rather than once per navigation.
-let _visitPinged = false;
-function countVisitOnce() {
+// Which paths this browser has already been counted for today. The guard is
+// per PATH, not a single flag, so opening five sections counts five pages and
+// re-reading one of them counts nothing more. That keeps the Redis cost at
+// people x pages rather than raw page views, and makes every breakdown read
+// in the same unit as the headline number: browsers, not hits.
+const _visitSent = new Set();
+let _visitFirstDone = false;
+function countVisitOnce(pathOverride) {
   try {
-    if (_visitPinged) return;
-    _visitPinged = true;
     const today = new Date().toISOString().slice(0, 10);
+    // Known routes only. An unrecognised path is bucketed server-side; this
+    // just avoids sending query strings and ids that would never be counted.
+    const path = String(pathOverride || location.pathname || '/').split('?')[0].split('#')[0] || '/';
+    if (_visitSent.has(path)) return;
     let vid = null;
+    let first = false;
     try {
-      if (localStorage.getItem('bu_visit_day') === today) return;  // counted already
+      // The day's path list, reset when the UTC day turns over.
+      let seen = {};
+      try { seen = JSON.parse(localStorage.getItem('bu_visit_paths') || '{}'); } catch (e0) {}
+      if (seen.day !== today) seen = { day: today, paths: [] };
+      if (seen.paths.indexOf(path) !== -1) { _visitSent.add(path); return; }
+      first = seen.paths.length === 0;   // day's first ping: carries ref + country
+      seen.paths.push(path);
+      localStorage.setItem('bu_visit_paths', JSON.stringify(seen));
       vid = localStorage.getItem('bu_vid');
       if (!vid) {
         vid = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now());
         localStorage.setItem('bu_vid', vid);
       }
-      localStorage.setItem('bu_visit_day', today);
     } catch (e) {
       // ── NO localStorage: FALL BACK TO sessionStorage, AND IF THAT IS ALSO
       // GONE, DO NOT COUNT AT ALL. ──────────────────────────────────────────
@@ -20485,23 +20542,42 @@ function countVisitOnce() {
       // with storage switched off entirely goes uncounted — an undercount of
       // a population we cannot measure, which is the side to err on.
       try {
-        if (sessionStorage.getItem('bu_visit_day') === today) return;
+        let seen = {};
+        try { seen = JSON.parse(sessionStorage.getItem('bu_visit_paths') || '{}'); } catch (e1) {}
+        if (seen.day !== today) seen = { day: today, paths: [] };
+        if (seen.paths.indexOf(path) !== -1) { _visitSent.add(path); return; }
+        first = seen.paths.length === 0;
+        seen.paths.push(path);
+        sessionStorage.setItem('bu_visit_paths', JSON.stringify(seen));
         vid = sessionStorage.getItem('bu_vid');
         if (!vid) {
           vid = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now());
           sessionStorage.setItem('bu_vid', vid);
         }
-        sessionStorage.setItem('bu_visit_day', today);
       } catch (e2) { return; }
     }
+    _visitSent.add(path);
+    // document.referrer only on the day's first ping — where they came from is
+    // a property of the visit, not of every page they then open.
+    if (first && !_visitFirstDone) { _visitFirstDone = true; } else { first = false; }
     // keepalive so it survives the reader navigating away immediately.
-    fetch('/api/proxy-image?visit=ping&vid=' + encodeURIComponent(vid),
-          { keepalive: true, cache: 'no-store' }).catch(() => {});
+    let q = '/api/proxy-image?visit=ping&vid=' + encodeURIComponent(vid)
+          + '&path=' + encodeURIComponent(path);
+    if (first) {
+      q += '&first=1';
+      try {
+        if (document.referrer) q += '&ref=' + encodeURIComponent(document.referrer.slice(0, 200));
+      } catch (e3) {}
+    }
+    fetch(q, { keepalive: true, cache: 'no-store' }).catch(() => {});
   } catch (e) {}
 }
 try {
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', countVisitOnce, { once: true });
+    // Wrapped, NOT passed directly: a listener is called with the Event, which
+    // became the `pathOverride` argument and sent path=[object Event] — so the
+    // LANDING page, the one most worth knowing, was bucketed as /other.
+    document.addEventListener('DOMContentLoaded', () => countVisitOnce(), { once: true });
   } else {
     countVisitOnce();
   }

@@ -867,11 +867,63 @@ export default async function handler(req, res) {
         const vid = String(req.query.vid || '').slice(0, 64);
         if (!vid) return res.status(200).json({ ok: false, reason: 'no vid' });
         const day = dayKeyUTC(Date.now());
+        const TTL = '34560000';   // ~400 days
         // EXPIRE rides along in the same pipeline so the keys clean themselves
-        // up after ~400 days without a second round trip. Re-setting it on
-        // every ping is harmless and avoids a read to find out whether it is
-        // already set — which would cost the command it saves.
-        await pipeline([['PFADD', KEY(day), vid], ['EXPIRE', KEY(day), '34560000']]);
+        // up without a second round trip. Re-setting it on every ping is
+        // harmless and avoids a read to find out whether it is already set —
+        // which would cost the command it saves.
+        const cmds = [['PFADD', KEY(day), vid], ['EXPIRE', KEY(day), TTL]];
+
+        // ── THE BREAKDOWNS ────────────────────────────────────────────────
+        //
+        // Counted in the SAME pipeline as the visit, so they add commands but
+        // not round trips, and they are counted once per browser per day per
+        // value — the client will not ping the same page twice in a day. So
+        // these are unique browsers, the same unit as the headline figure,
+        // rather than raw views. A page read twenty times by one person is
+        // one, which is the honest answer to "how many people look at this".
+        //
+        // CARDINALITY IS CAPPED ON PURPOSE. A hash field per arbitrary string
+        // is how a counter turns into an unbounded key: the path must be one
+        // of the site's known routes (the client sends nothing else) and the
+        // referrer is reduced to a bare host, length-limited, with anything
+        // unparseable dropped. Unknown values are bucketed, never stored raw.
+        const PAGES = new Set(['/', '/countdowns', '/badges', '/leaderboard', '/voting',
+          '/feedback', '/account', '/streams', '/youtube', '/spotify-charts',
+          '/youtube-charts', '/apple-charts', '/itunes-charts', '/kcharts', '/charts']);
+        const rawPath = String(req.query.path || '');
+        if (rawPath) {
+          // A countdown slug is its own page worth knowing about, but the
+          // slug set is open-ended, so they collapse to one bucket.
+          const path = PAGES.has(rawPath) ? rawPath
+                     : /^\/countdowns\//.test(rawPath) ? '/countdowns/:slug'
+                     : '/other';
+          cmds.push(['HINCRBY', `bu_visit_pages_v1:${day}`, path, '1'],
+                    ['EXPIRE', `bu_visit_pages_v1:${day}`, TTL]);
+        }
+        // `first` marks the day's first ping from this browser, so the
+        // referrer and country are counted once per visitor rather than once
+        // per page they happen to open.
+        if (req.query.first === '1') {
+          let host = '(direct)';
+          const ref = String(req.query.ref || '');
+          if (ref) {
+            try {
+              const h = new URL(ref).hostname.replace(/^www\./, '').toLowerCase();
+              // Our own pages are not a referrer, they are navigation.
+              host = (!h || /blinksunited/.test(h)) ? '(direct)' : h.slice(0, 60);
+            } catch { host = '(other)'; }
+          }
+          cmds.push(['HINCRBY', `bu_visit_refs_v1:${day}`, host, '1'],
+                    ['EXPIRE', `bu_visit_refs_v1:${day}`, TTL]);
+          // Vercel puts the country on the request itself, so this costs no
+          // lookup and no third party. Two letters, nothing finer: a country
+          // is not a location.
+          const cc = String(req.headers['x-vercel-ip-country'] || '').toUpperCase().slice(0, 2) || 'ZZ';
+          cmds.push(['HINCRBY', `bu_visit_geo_v1:${day}`, /^[A-Z]{2}$/.test(cc) ? cc : 'ZZ', '1'],
+                    ['EXPIRE', `bu_visit_geo_v1:${day}`, TTL]);
+        }
+        await pipeline(cmds);
         // no-store: a cached ping is a ping that never arrives.
         res.setHeader('Cache-Control', 'no-store');
         return res.status(200).json({ ok: true });
@@ -894,6 +946,26 @@ export default async function handler(req, res) {
       for (let i = 0; i < days; i++) keys.push(dayKeyUTC(Date.now() - i * 86400000));
       const out = await pipeline(keys.map(d => ['PFCOUNT', KEY(d)]));
       const rows = keys.map((d, i) => ({ day: d, visitors: Number(out?.[i]?.result) || 0 }));
+
+      // The breakdowns, summed across the window. One HGETALL per day per
+      // dimension — a lot of commands for one read, which is affordable only
+      // because this is admin-only and pressed by hand. Do not put it on a
+      // public page.
+      const dims = ['bu_visit_pages_v1', 'bu_visit_refs_v1', 'bu_visit_geo_v1'];
+      const hres = await pipeline(dims.flatMap(pfx => keys.map(d => ['HGETALL', `${pfx}:${d}`])));
+      const roll = (offset) => {
+        const tot = {};
+        for (let i = 0; i < keys.length; i++) {
+          const flat = hres?.[offset + i]?.result;
+          // Upstash returns a flat [field, value, field, value, ...].
+          if (!Array.isArray(flat)) continue;
+          for (let j = 0; j < flat.length; j += 2) {
+            tot[flat[j]] = (tot[flat[j]] || 0) + (Number(flat[j + 1]) || 0);
+          }
+        }
+        return Object.entries(tot).sort((a, b) => b[1] - a[1])
+          .slice(0, 25).map(([name, count]) => ({ name, count }));
+      };
       // NO SHARED CACHE. It was s-maxage=600 while this was public, to stop
       // a page spending N commands per visitor to display the figure. Now it
       // is admin-only and read by hand, so a cache buys nothing and costs the
@@ -904,7 +976,12 @@ export default async function handler(req, res) {
       return res.status(200).json({
         ok: true, days: rows,
         total: rows.reduce((n, r) => n + r.visitors, 0),
-        note: 'unique browsers per UTC day, HyperLogLog estimate (~0.81% error)',
+        pages:     roll(0),
+        referrers: roll(keys.length),
+        countries: roll(keys.length * 2),
+        note: 'unique browsers per UTC day, HyperLogLog estimate (~0.81% error). '
+            + 'Breakdowns are exact counts of browsers per day, so a visitor on '
+            + 'three days counts three times in them.',
       });
     } catch (e) {
       return res.status(200).json({ ok: false, reason: String(e && e.message || e).slice(0, 120) });
