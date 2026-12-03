@@ -22,7 +22,7 @@
 
 import { readdirSync, readFileSync } from 'node:fs';
 
-const TOKEN = '02d3a114ed2646f78316e00aff1c2d6a';
+const TOKEN = 'c94b597554df4999a59e325a51c90831';   // the www site, not the apex
 const SRC   = 'static.cloudflareinsights.com/beacon.min.js';
 
 let fails = 0;

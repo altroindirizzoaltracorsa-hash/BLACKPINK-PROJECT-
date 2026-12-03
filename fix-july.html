@@ -402,12 +402,16 @@ document.getElementById('key-input').addEventListener('keydown', function(e){
 });
 document.getElementById('key-input').addEventListener('change', loadData);
 </script>
-<!-- Cloudflare Web Analytics. Chosen over counting visits ourselves because it is
-     free and gives referrers, countries, browser and device alongside the
-     visit count. It must be the JS-snippet install, not Cloudflare's
-     "automatically injected" option: that injects into responses CLOUDFLARE
-     serves, and this site is served by Vercel with the proxy off, so the
-     automatic setting reports nothing for ever and says nothing about it. -->
-<script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "02d3a114ed2646f78316e00aff1c2d6a"}'></script>
+<!-- Cloudflare Web Analytics. Free, and gives referrers, countries, browser
+     and device alongside the visit count.
+     THE www TOKEN, NOT THE APEX ONE. Two sites are configured in Cloudflare,
+     blinksunited.com and www.blinksunited.com, with a token each. Every page
+     view happens on www: the apex only answers a 308 redirect, which renders
+     nothing and runs no script, so the apex token would read zero for ever.
+     The JS-snippet install, NOT Cloudflare's "automatically injected" option:
+     that injects into responses CLOUDFLARE serves, and this site is served by
+     Vercel with the proxy off, so the automatic setting reports nothing for
+     ever and says nothing about it. -->
+<script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "c94b597554df4999a59e325a51c90831"}'></script>
 </body>
 </html>
