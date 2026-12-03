@@ -233,5 +233,12 @@ async function runFix() {
 document.getElementById('key-input').addEventListener('change', loadPreview);
 document.getElementById('key-input').addEventListener('keydown', function(e) { if (e.key === 'Enter') loadPreview(); });
 </script>
+<!-- Cloudflare Web Analytics. Chosen over counting visits ourselves because it is
+     free and gives referrers, countries, browser and device alongside the
+     visit count. It must be the JS-snippet install, not Cloudflare's
+     "automatically injected" option: that injects into responses CLOUDFLARE
+     serves, and this site is served by Vercel with the proxy off, so the
+     automatic setting reports nothing for ever and says nothing about it. -->
+<script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "02d3a114ed2646f78316e00aff1c2d6a"}'></script>
 </body>
 </html>
