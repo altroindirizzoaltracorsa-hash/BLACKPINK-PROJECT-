@@ -12,7 +12,7 @@ const LB_KEY = 'bu_leaderboard_v1';
 const ANALYTICS_KEY = 'bu_analytics_v1';
 const GOAL_HISTORY_KEY = 'bu_goal_history_v1';
 
-// Italy-aware day key, matching the client's italyDayKey(offsetDays).
+// Streaming-day key (00:00 UTC), matching the client's streamDayKey(offsetDays).
 // Day boundary = 2am CET/CEST; before 2am it's still the previous calendar day.
 function serverItalyDayKey(offsetDays = 0) {
   const now = Date.now();

@@ -5,7 +5,6 @@
 const LASTFM_KEY = '666b8ef2f3cc360fbc20df275fba2981';
 const LASTFM_BASE = 'https://ws.audioscrobbler.com/2.0/';
 
-// Replicate Italy 2am reset logic from index.html
 // Day boundary = 00:00 UTC — Spotify's own rollover, and the same boundary
 // index.html buckets scores against. It was computed as 2 AM Rome, which equals
 // 00:00 UTC only on summer time; when DST ended on 2026-10-25 it slid to 01:00

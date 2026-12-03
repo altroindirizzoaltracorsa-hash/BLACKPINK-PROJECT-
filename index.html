@@ -6404,7 +6404,7 @@
       </div>
 
       <p class="badge-footer-note" style="margin-top:2rem;">
-        Data from various scrobblers · <span id="badge-reset-note">Resets at 2am Italy time daily</span> ·
+        Data from various scrobblers · <span id="badge-reset-note">Resets daily</span> ·
         Fan-made by Blinks United · Not affiliated with YG Entertainment · Made with 💗
       </p>
     </div>
@@ -7545,7 +7545,7 @@
           <input id="admin-playlist-day" class="beta-input" type="number" min="1" placeholder="Day # (optional)" style="margin-top:0.5rem;max-width:140px;">
           <button class="beta-btn" onclick="savePlaylistLink()">Save Playlist</button>
           <label style="display:block;margin-top:0.5rem;font-size:0.75rem;color:var(--muted);cursor:pointer;">
-            <input id="admin-playlist-now" type="checkbox" style="margin-right:0.4rem;">Publish immediately instead of waiting for the 2am reset
+            <input id="admin-playlist-now" type="checkbox" style="margin-right:0.4rem;">Publish immediately instead of waiting for the daily reset
           </label>
           <div id="admin-playlist-msg" class="admin-err"></div>
         </div>
@@ -10230,7 +10230,7 @@ async function loadLtalBreakdown() {
     try { session = (await sb?.auth.getSession())?.data?.session || null; } catch {}
     const uid = session?.user?.id;
     if (!uid) { _ltalBdDays = {}; return; }
-    const from = italyDayKey(41); // ~6 weeks back — covers the week view
+    const from = streamDayKey(41); // ~6 weeks back — covers the week view
     const res = await fetch(`/api/user-week?appUserId=${encodeURIComponent(uid)}&from=${from}`, { cache: 'no-store' });
     const data = res.ok ? await res.json() : { days: {} };
     const map = {};
@@ -10288,7 +10288,7 @@ function renderLtalBreakdown() {
 // Pre-reset reminder popup: nudges fans to opt in before Less Than a Lover leaves
 // the campaign at the 2 AM cutoff. Shows once (until dismissed) and never after
 // the cutoff has passed.
-const LTAL_STOP_MS = Date.UTC(2026, 7, 17, 0, 0, 0); // 2026-08-17 00:00 UTC = 2 AM Rome
+const LTAL_STOP_MS = Date.UTC(2026, 7, 17, 0, 0, 0); // 2026-08-17 00:00 UTC
 // Before the cutoff, Less Than a Lover counts everywhere as usual. After it, LTAL
 // leaves the campaign: its challenge card, the personal goal, and the leaderboard
 // ranking all drop it. (Per-user profile tracking is handled separately.)
@@ -14765,9 +14765,12 @@ function getDayLabel(unixFrom) {
 }
 
 // ── Reset times, said in the viewer's own clock ───────────────────────────────
-// The boundaries themselves stay 2am Italy (DST-aware, via getDay/WeekBounds —
-// the same functions the scores are bucketed with, so a label can never disagree
-// with the reset it describes). What changes is how we SAY it: "2AM Rome" is a
+// The boundaries themselves are 00:00 UTC, via getDay/WeekBounds — the same
+// functions the scores are bucketed with, so a label can never disagree with
+// the reset it describes. (This used to read "the boundaries stay 2am Italy",
+// which was true before the DST fix and wrong after it: a comment in the very
+// section that explains the fix, telling the next reader the opposite.)
+// What changes is how we SAY it: naming an hour is a
 // conversion a Blink in Manila or São Paulo has to do in their head, and most
 // won't. Everything below formats the real reset instant in the local zone.
 function nextDailyResetAt()  { return new Date(getDayBounds().to * 1000); }
@@ -14866,7 +14869,7 @@ async function loadProfile(usernameOverride, silent = false) {
       const dayEnd = dayStart + 86400;
       if (dayStart * 1000 > Date.now()) return null;
       const dayKey = new Date(dayStart * 1000).toISOString().slice(0, 10);
-      const isToday = dayKey === italyDayKey(0);
+      const isToday = dayKey === streamDayKey(0);
       const isPast  = !isToday && dayEnd <= Math.floor(Date.now() / 1000);
       const cachedDay = weekCache[dayKey];
       if (isPast && weekCacheUsable(cachedDay)) return { dayKey, label: getDayLabel(dayStart), counts: cachedDay, cached: true };
@@ -17001,16 +17004,19 @@ function isoDate(d) {
   return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 }
 
-// Returns the ISO date key for the Italy-aware day, offset by N days back.
-// Uses getDayBounds() so it respects the 2am Italy reset — avoids midnight-to-2am
-// misattribution where isoDate(new Date()) flips to the next calendar date early.
-function italyDayKey(offsetDays = 0) {
+// Returns the ISO date key for the streaming day, offset by N days back.
+// Uses getDayBounds() so it respects the 00:00 UTC boundary — avoids the
+// misattribution where isoDate(new Date()) flips to the next calendar date at
+// the reader's own midnight rather than at the day the numbers come from.
+// Named streamDayKey until 2026-12-03, which is the "or a variable name" half of
+// the rule in CLAUDE.md: the boundary has not been Rome's for over a month.
+function streamDayKey(offsetDays = 0) {
   const { from: dayFrom } = getDayBounds();
   const d = new Date((dayFrom - offsetDays * 86400) * 1000);
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth()+1).padStart(2,'0')}-${String(d.getUTCDate()).padStart(2,'0')}`;
 }
 
-// DD/MM label for the current Italy-aware day (used for daily_date in scores)
+// DD/MM label for the current streaming day (00:00 UTC; used for daily_date in scores)
 function italyDateLabel() {
   const { from: dayFrom } = getDayBounds();
   const d = new Date(dayFrom * 1000);
@@ -17021,13 +17027,13 @@ function italyDateLabel() {
 // regardless of silent mode, so streams earn their stamp even without opening My Badges.
 function persistTodayStamp(username, todayCounts) {
   saveTodayStamps(todayCounts);
-  const todayKey = italyDayKey();
+  const todayKey = streamDayKey();
   const archive = JSON.parse(localStorage.getItem(STAMP_KEY) || '{}');
   if (archive[todayKey]) pushStampToServer(username, todayKey, archive[todayKey]);
 }
 
 function saveTodayStamps(todayCounts) {
-  const today = italyDayKey();
+  const today = streamDayKey();
   const stamps = {};
   for (const t of TRACKS) {
     const count = todayCounts[t.id] || 0;
@@ -17047,11 +17053,11 @@ function saveTodayStamps(todayCounts) {
 
 function calcStreak() {
   const archive = JSON.parse(localStorage.getItem(STAMP_KEY) || '{}');
-  const todayKey = italyDayKey(0);
+  const todayKey = streamDayKey(0);
   const hasToday = archive[todayKey] && Object.keys(archive[todayKey]).length > 0;
   let streak = 0;
   for (let i = hasToday ? 0 : 1; i < 365; i++) {
-    const key = italyDayKey(i);
+    const key = streamDayKey(i);
     if (!archive[key] || !Object.keys(archive[key]).length) break;
     streak++;
   }
@@ -17168,7 +17174,7 @@ function renderStampCalendar() {
   if (!el) return;
   const archive  = JSON.parse(localStorage.getItem(STAMP_KEY) || '{}');
   const streak   = calcStreak();
-  const todayStr = italyDayKey();
+  const todayStr = streamDayKey();
 
   const firstDay = new Date(calYear, calMonth, 1);
   const lastDay  = new Date(calYear, calMonth + 1, 0);
@@ -17489,7 +17495,7 @@ function accountsFingerprint(list) {
 }
 function applyTodayFloor(todayCounts, fingerprint) {
   const TIDS = ['jump', 'shutdown', 'ddududu', 'ltal', 'go'];
-  const dayKey = italyDayKey();
+  const dayKey = streamDayKey();
   let stored = null;
   try { stored = JSON.parse(localStorage.getItem(TODAY_FLOOR_KEY) || 'null'); } catch {}
   if (stored && stored.dayKey === dayKey && stored.fingerprint === fingerprint) {
@@ -23267,7 +23273,9 @@ function showQueueStatus(queue) {
   if (queue && queue.length) {
     el.innerHTML = queue.map((q, i) => {
       const when = new Date(q.etaPublishAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
-      return `⏳ #${i + 1} queued: ${q.day ? `[Day ${q.day}] ` : ''}${q.url} — goes live ~${when} (Italy time)`;
+      // NOT "(Italy time)" — `when` is toLocaleString([]), i.e. already the
+      // reader's own clock, so that label contradicted the value beside it.
+      return `⏳ #${i + 1} queued: ${q.day ? `[Day ${q.day}] ` : ''}${q.url} — goes live ~${when}`;
     }).join('<br>');
     el.style.display = 'block';
   } else {
@@ -23292,7 +23300,13 @@ async function savePlaylistLink() {
     if (r.status === 401) { msgEl.textContent = 'Wrong key.'; return; }
     const d = await r.json();
     if (!r.ok) { msgEl.textContent = d.error || `Server error (${r.status}).`; return; }
-    msgEl.textContent = d.live ? 'Saved — live now ✓' : `Queued ✓ — #${(d.queue || []).length} in line, goes live one 2am reset at a time (Italy time)`;
+    // "one 2am reset at a time (Italy time)" — the exact sentence CLAUDE.md
+    // says never to write, and it was wrong on the day it was found: the
+    // boundary is 00:00 UTC, which is 2 AM in Rome only in summer and 1 AM the
+    // rest of the year. Told in the reader's own clock by localResetLabel(),
+    // like every other reset the site mentions, so it is right in Rome, Manila
+    // and São Paulo without naming an hour anywhere.
+    msgEl.textContent = d.live ? 'Saved — live now ✓' : `Queued ✓ — #${(d.queue || []).length} in line, one goes live per daily reset (next at ${localResetLabel(nextDailyResetAt(), false)})`;
     document.getElementById('admin-playlist-input').value = '';
     document.getElementById('admin-playlist-day').value = '';
     document.getElementById('admin-playlist-now').checked = false;
@@ -24700,7 +24714,7 @@ let _msActive = false;
 let _msRenderGen = 0;
 
 // When was a stored milestone reached? Prefer the exact detection timestamp; fall
-// back to the streaming-day start (00:00 UTC = 2am Rome) parsed from its DD/MM date.
+// back to the streaming-day start (00:00 UTC) parsed from its DD/MM date.
 function _msReachedMs(data) {
   if (data && Number.isFinite(Number(data.ts))) return Number(data.ts);
   if (data && data.date) {

@@ -276,10 +276,10 @@ const TRACKS = [
 // Less Than a Lover leaves the campaign at the reset cutoff. Per-track ltal values
 // are still stored (each fan's profile keeps them), but the *_all ranking sums drop
 // ltal from that moment so it no longer affects leaderboard placement.
-const LTAL_STOP_MS = Date.UTC(2026, 7, 17, 0, 0, 0); // 2026-08-17 00:00 UTC = 2 AM Rome
+const LTAL_STOP_MS = Date.UTC(2026, 7, 17, 0, 0, 0); // 2026-08-17 00:00 UTC
 const ltalInRank = () => Date.now() < LTAL_STOP_MS;
 
-// ── Italy 2am reset (same logic as client) ────────────────────
+// ── Day boundary: 00:00 UTC (same logic as client) ────────────
 // Day boundary = 00:00 UTC — Spotify's own rollover, and the same boundary
 // index.html buckets scores against. It was computed as 2 AM Rome, which equals
 // 00:00 UTC only on summer time; when DST ended on 2026-10-25 it slid to 01:00
@@ -1028,7 +1028,7 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
   let lastScrobbleAt = entry.lastScrobbleAt || null;
   // Per-scrobbler split of TODAY's counts, for the personal history calendar. Each
   // key is a human label ("Last.fm · Alice9629", "BU Extension", "Musicat / Stats.fm")
-  // → {jump,shutdown,ddududu,ltal,go}. Frozen into the day's row at the 2am reset.
+  // → {jump,shutdown,ddududu,ltal,go}. Frozen into the day's row at the 00:00 UTC reset.
   const todayBySource = {};
   const srcZero = () => ({ jump: 0, shutdown: 0, ddududu: 0, ltal: 0, go: 0 });
   // Stats.fm handles this run actually fetched and counted server-side, with
