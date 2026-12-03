@@ -75,15 +75,34 @@ const Redis = { fromEnv: () => ({
 // is the problem: a test whose output is full of real errors it has decided to
 // ignore trains the reader to ignore the next one.
 const createClient = () => {
-  const q = (table) => {
+  // THE MOCK HONOURS THE SELECT LIST, and it has to. While it returned every
+  // field regardless, narrowing the handler's query back to
+  // .select('source_username') still passed — so the one change that would
+  // silently kill the created_at anchor in production (every fan quietly
+  // re-anchored to "now", no error anywhere) was invisible here. A mock more
+  // generous than the real client tests a database we do not have.
+  const cols = (c) => String(c || '').split(',').map(x => x.trim()).filter(Boolean);
+  const pick = (row, c) => {
+    const want = cols(c);
+    if (!want.length || want.includes('*')) return row;
+    const out = {};
+    for (const k of want) if (k in row) out[k] = row[k];
+    return out;
+  };
+  const q = (table, selected) => {
     const o = {
-      select: () => q(table), eq: () => q(table), in: () => q(table),
-      order: () => q(table), limit: () => q(table), maybeSingle: () => q(table),
-      single: () => q(table), upsert: () => q(table), insert: () => q(table),
-      delete: () => q(table),
+      select: (c) => q(table, c), eq: () => q(table, selected), in: () => q(table, selected),
+      order: () => q(table, selected), limit: () => q(table, selected),
+      maybeSingle: () => q(table, selected), single: () => q(table, selected),
+      upsert: () => q(table, selected), insert: () => q(table, selected),
+      delete: () => q(table, selected),
       then: (resolve) => resolve({
         data: table === 'linked_accounts'
-          ? (globalThis.__linked || []).map(u => ({ source_username: u }))
+          ? (globalThis.__linked || [])
+              .map(u => (typeof u === 'string'
+                ? { source_username: u }
+                : { source_username: u.username, source: u.source, created_at: u.created_at }))
+              .map(row => pick(row, selected))
           : [],
         error: null,
       }),
@@ -92,7 +111,7 @@ const createClient = () => {
   };
   return {
     auth: { getUser: async () => ({ data: { user: { id: 'u1' } }, error: null }) },
-    from: q,
+    from: (t) => q(t, null),
     rpc: async () => ({ data: [], error: null }),
   };
 };
@@ -289,6 +308,53 @@ console.log('--- a null/0/string anchor is replaced, not carried');
           `a stored since of ${JSON.stringify(junk)} is replaced with now`,
           `since=${s}`);
   }
+}
+
+// ── 7. THE REAL LINK DATE WINS OVER "NOW" ───────────────────────────────────
+//
+// linked_accounts.created_at has recorded the actual moment a fan linked a
+// scrobbler since that table existed, and nothing was using it. It is what
+// makes the anchor right for accounts linked BEFORE any of this shipped --
+// the case that matters, because a fan who connected a scrobbler yesterday
+// should get their Last.fm all-time plus what they streamed since yesterday,
+// not since whenever their next submit happened to land.
+console.log('--- the link date Supabase already holds beats "now"');
+{
+  reset();
+  const yesterday = Date.now() - 24 * 3600 * 1000;
+  globalThis.__linked = [
+    { source: 'statsfm', username: 'fan', created_at: new Date(yesterday).toISOString() },
+  ];
+  const before = Date.now();
+  await submit([{ type: 'statsfm', username: 'fan' }]);
+  const s = sinceOf(stored(), 'statsfm', 'fan');
+  check(Math.abs(s - yesterday) < 2000,
+        'a first stamp uses the recorded link date, not the clock',
+        `since=${s}, created_at=${yesterday}, now=${before}`);
+  check(s < before - 3600 * 1000,
+        'and it really is back-dated, so the window reaches yesterday',
+        `${before - s}ms earlier`);
+}
+
+// 7b. BUT AN EXISTING ANCHOR IS NEVER REVISED. The figures have been summed
+// against it; moving it earlier would widen the window while the row's
+// baseline stays put, which inflates. Stability beats a truer date arriving
+// afterwards, and this is the direction that silently flatters.
+console.log('--- a stored anchor is not revised by a truer date arriving later');
+{
+  reset();
+  globalThis.__linked = ['fan'];                 // no created_at on the first pass
+  await submit([{ type: 'statsfm', username: 'fan' }]);
+  const first = sinceOf(stored(), 'statsfm', 'fan');
+  globalThis.__linked = [                        // now a much earlier date appears
+    { source: 'statsfm', username: 'fan', created_at: new Date(Date.now() - 90 * 86400000).toISOString() },
+  ];
+  await submit([{ type: 'statsfm', username: 'fan' }]);
+  const second = sinceOf(stored(), 'statsfm', 'fan');
+  check(second === first,
+        'the anchor stays where it was set, even against an earlier created_at',
+        `${first} kept, not moved to ${new Date(Date.now() - 90 * 86400000).getTime()}`);
+  globalThis.__linked = ['overlapfan', 'fan', 'one', 'two', 'fresh'];
 }
 
 console.log('');

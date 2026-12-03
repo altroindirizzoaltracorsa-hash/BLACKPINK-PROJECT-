@@ -847,7 +847,19 @@ async function handlerInner(req, res) {
     if (authErr || !user) { await logSubmitReject(username, 401, 'getUser failed: ' + (authErr?.message || 'no user')); return res.status(401).json({ error: 'Session expired — please sign in again' }); }
 
     // Verify at least one submitted username is linked to this Supabase account.
-    const { data: linked } = await sb.from('linked_accounts').select('source_username').eq('app_user_id', user.id);
+    // `source` and `created_at` come along for the connect-date anchor below.
+    // THE REAL LINK MOMENT WAS ALREADY BEING RECORDED and nobody had used it:
+    // linked_accounts.created_at is `timestamptz not null default now()`
+    // (supabase/linked_accounts.sql), written the moment a fan links a
+    // scrobbler through the signed-in flow. So the anchor does not have to be
+    // guessed for accounts that were linked before any of this shipped —
+    // which is the case that matters, because a fan who connected a scrobbler
+    // yesterday should get their Last.fm all-time plus what they have
+    // streamed since yesterday, not since whenever we happened to notice.
+    // Widening this existing SELECT rather than adding a query: it is already
+    // fetched here for the verification two lines down, so this costs nothing.
+    const { data: linked } = await sb.from('linked_accounts')
+      .select('source_username, source, created_at').eq('app_user_id', user.id);
     const linkedSet = new Set((linked || []).map(a => a.source_username.toLowerCase()));
     const submitted = [username, ...(Array.isArray(linkedAccounts) ? linkedAccounts.map(a => a.username || '') : [])].map(u => u.toLowerCase());
     if (!submitted.some(u => linkedSet.has(u))) {
@@ -964,18 +976,47 @@ async function handlerInner(req, res) {
     //
     // Keyed on type AND username: a fan can hold two handles on one service,
     // and two services can use the same handle.
+    // IT HAS TO READ BOTH FIELD NAMINGS, and getting this wrong is silent.
+    // A board account is { type, username }; a linked_accounts row is
+    // { source, source_username }. Reading only `username` built the key
+    // `statsfm/` for every Supabase row, so the created_at lookup below matched
+    // nothing and every anchor quietly fell through to `Date.now()` — the
+    // improvement would have been a no-op that looked like it worked, with no
+    // error anywhere. Caught by test_link_since §7 rather than by reading it.
     const linkKeyOf = a =>
-      `${String(a?.type || a?.source || 'lastfm').toLowerCase()}/${String(a?.username || '').toLowerCase()}`;
+      `${String(a?.type || a?.source || 'lastfm').toLowerCase()}` +
+      `/${String(a?.username || a?.source_username || '').toLowerCase()}`;
     const priorSince = new Map();
     for (const a of (Array.isArray(existingEntry?.linkedAccounts) ? existingEntry.linkedAccounts : [])) {
       // Only a positive number counts. A null, a string or a 0 from some older
       // write must not be preserved as though it were a real timestamp.
       if (a && Number.isFinite(a.since) && a.since > 0) priorSince.set(linkKeyOf(a), a.since);
     }
+    // The link dates Supabase already holds, keyed the same way.
+    const linkedSince = new Map();
+    for (const a of (linked || [])) {
+      const t = Date.parse(a?.created_at || '');
+      if (Number.isFinite(t) && t > 0) linkedSince.set(linkKeyOf(a), t);
+    }
+
+    // PRECEDENCE, and the order is load bearing in both directions:
+    //
+    //   1. a `since` already stored   — STABILITY. Once an anchor is set, the
+    //      figures have been summed against it. Moving it later changes how
+    //      much history the window sweeps while the row's baseline stays put,
+    //      which would inflate (anchor moved earlier) or strand plays (moved
+    //      later). So an existing anchor is never revised, even by a truer
+    //      date arriving afterwards.
+    //   2. linked_accounts.created_at — THE TRUTH, where we have it. Used for
+    //      the first stamp, including every account linked before this
+    //      shipped, which is what makes "since yesterday" actually mean
+    //      yesterday rather than whenever the next submit happened to land.
+    //   3. now                        — last resort, for a handle submitted
+    //      without a linked_accounts row behind it.
     const stampNow = Date.now();
     const stampedAccounts = (linkedAccounts || [{ type: 'lastfm', username }]).map(a => {
-      const prior = priorSince.get(linkKeyOf(a));
-      return { ...a, since: prior || stampNow };
+      const k = linkKeyOf(a);
+      return { ...a, since: priorSince.get(k) || linkedSince.get(k) || stampNow };
     });
 
     data.users[username.toLowerCase()] = {
