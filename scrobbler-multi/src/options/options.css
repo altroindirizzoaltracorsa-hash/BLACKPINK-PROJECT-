@@ -171,3 +171,25 @@ button:hover { filter: brightness(1.1); }
   border: 1px solid #ff0066; border-radius: 6px; padding: 4px 10px;
 }
 #update-link:hover { background: #ff0066; color: #fff; }
+
+/* Live "blinks streaming now" pulse — see options.js renderLive() + update-check.js. */
+.live-pill {
+  display: flex; align-items: center; gap: 8px;
+  margin: 0 0 14px; padding: 9px 12px;
+  background: rgba(29, 185, 84, 0.10);
+  border: 1px solid rgba(29, 185, 84, 0.45);
+  border-radius: 8px; font-size: 13px;
+}
+.live-pill[hidden] { display: none; }
+.live-pill #live-blinks-num { font-size: 15px; color: #1DB954; }
+.live-dot {
+  width: 8px; height: 8px; border-radius: 50%;
+  background: #1DB954; flex: 0 0 auto;
+  box-shadow: 0 0 0 0 rgba(29, 185, 84, 0.6);
+  animation: live-pulse 2s infinite;
+}
+@keyframes live-pulse {
+  0%   { box-shadow: 0 0 0 0 rgba(29, 185, 84, 0.6); }
+  70%  { box-shadow: 0 0 0 7px rgba(29, 185, 84, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(29, 185, 84, 0); }
+}

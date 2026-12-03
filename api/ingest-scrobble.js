@@ -239,9 +239,35 @@ async function debugRead(n = 80) {
 // failure of the one thing this exists to do — so
 // .github/scripts/test_extension_version.mjs pins the two together along
 // with the published zip and the download link on the guide page.
-const EXT_LATEST = '1.5.6';
+const EXT_LATEST = '1.5.7';
 const EXT_URL = 'https://www.blinksunited.com/extension';
 const extInfo = () => ({ latest: EXT_LATEST, url: EXT_URL });
+
+// ── Live "blinks streaming now" pulse ─────────────────────────────────────
+// Distinct blinksunited profiles (app_user_id) with a scrobble in the last
+// LIVE_WINDOW. Deliberately counts PROFILES, not Spotify accounts — "how many
+// blinks", one fan = one, however many tabs they run. Cached in-process per
+// warm instance so embedding it in every ingest response (for the toolbar
+// badge) and answering GET ?live=1 (for the popup) costs at most one Supabase
+// read per instance per LIVE_TTL, never one per play. Approximate by design.
+const LIVE_WINDOW_MS = Number(process.env.LIVE_WINDOW_SEC || 300) * 1000;
+const LIVE_TTL_MS = 30 * 1000;
+let liveCache = { n: 0, at: 0 };
+async function liveBlinks(sb) {
+  if (liveCache.at && Date.now() - liveCache.at < LIVE_TTL_MS) return liveCache.n;
+  try {
+    const cutoff = new Date(Date.now() - LIVE_WINDOW_MS).toISOString();
+    const { data, error } = await sb
+      .from('extension_scrobbles')
+      .select('app_user_id')
+      .gte('listened_at', cutoff)
+      .limit(20000);
+    if (error) return liveCache.n;                 // keep last-known on a blip
+    const n = data ? new Set(data.map((r) => r.app_user_id)).size : 0;
+    liveCache = { n, at: Date.now() };
+    return n;
+  } catch (e) { return liveCache.n; }
+}
 
 async function resolveToken(sb, token) {
   if (!token) return null;
@@ -257,11 +283,18 @@ async function resolveToken(sb, token) {
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   if (req.method === 'OPTIONS') return res.status(204).end();
 
   const sb = supabase();
   if (!sb) return res.status(500).json({ ok: false, error: 'server not configured' });
+
+  // ── GET ?live=1 — "N blinks streaming now" for the popup. No token, aggregate
+  // count only. The extension also gets this on every scrobble response (below),
+  // so the popup only needs it when opened without a fresh scrobble in hand. ──
+  if (req.method === 'GET' && req.query.live) {
+    return res.status(200).json({ liveBlinks: await liveBlinks(sb) });
+  }
 
   // ── Admin: reclassify mis-bucketed plays (POST ?reclass=1&key=ADMIN[&dry=1]) ──
   // A campaign track added AFTER plays already accumulated leaves those earlier
@@ -379,7 +412,7 @@ export default async function handler(req, res) {
     // error. Logged so a campaign play arriving under an unrecognized artist string
     // (which would otherwise vanish here) is still visible in the peek.
     await debugLog({ t: Date.now(), a: body.artist, ti: body.title, ts: body.timestamp ?? null, r: 'no-match' });
-    return res.status(200).json({ ok: true, counted: false, reason: 'not a tracked artist', ext: extInfo() });
+    return res.status(200).json({ ok: true, counted: false, reason: 'not a tracked artist', ext: extInfo(), live: { blinks: await liveBlinks(sb) } });
   }
 
   const listenedAt = body.timestamp
@@ -426,7 +459,7 @@ export default async function handler(req, res) {
     await debugLog({ t: Date.now(), id: trackId, a: row.artist, ti: row.title, acct: row.spotify_account, la: listenedAt, r: inserted ? 'insert' : 'dup' });
   }
 
-  return res.status(200).json({ ok: true, counted: true, trackId, deduped: !inserted, ext: extInfo() });
+  return res.status(200).json({ ok: true, counted: true, trackId, deduped: !inserted, ext: extInfo(), live: { blinks: await liveBlinks(sb) } });
 }
 
 // NOTE — leaderboard wiring (do this deliberately, it touches production):
