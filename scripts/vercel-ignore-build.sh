@@ -7,6 +7,21 @@
 #
 # Vercel convention: exit 0 = SKIP the deploy, exit 1 (any non-zero) = BUILD.
 #
+# ── "REDEPLOY" CAN NEVER PICK UP A NEW ENVIRONMENT VARIABLE ON THIS PROJECT ──
+# A redeploy runs against the SAME commit, so VERCEL_GIT_PREVIOUS_SHA equals
+# HEAD, the diff below is empty by construction, and this always exits 0. The
+# build is skipped and Vercel reports "canceled because the Ignored Build Step
+# command returned exit code 0" — which reads like a fault and is this script
+# working exactly as written.
+#
+# Environment variables are only read by a BUILD, so after adding one in the
+# Vercel dashboard you need a new commit that touches something outside data/.
+# Pressing Redeploy will not do it, however many times. (Cost 2026-12-03: two
+# cancelled redeploys and a round of "are the variables even saved?" while
+# CF_ANALYTICS_TOKEN sat correctly configured and unread.)
+# The alternative, if there is genuinely nothing to commit: clear the Ignored
+# Build Step in Settings → Git, redeploy, put it back.
+#
 # The site's chart/data files under data/ (K-Charts, iTunes/Apple/YouTube chart
 # positions, girl-group streams, pre-releases) are auto-committed ~20×/day and are
 # read by the frontend straight from raw.githubusercontent.com/.../main/data/*.json
