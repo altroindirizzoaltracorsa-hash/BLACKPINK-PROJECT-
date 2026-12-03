@@ -61,7 +61,12 @@ jobs:
           # chart below.
           if [ "${SELFTEST:-0}" = "1" ]; then
             echo "== WRITE-PATH SELF TEST =="
-            before=$(curl -sS -L --location-trusted "${BASE}/api/proxy-image?visit=stats&days=1" \
+            # CACHE-BUSTED. The stats response carries s-maxage=600, so reading
+            # it twice inside the same test returns Vercel's EDGE COPY both
+            # times and the count cannot move — which is exactly what the
+            # first run of this reported as a broken write path. s-maxage keys
+            # on the full URL, so a unique query makes each read reach origin.
+            before=$(curl -sS -L --location-trusted "${BASE}/api/proxy-image?visit=stats&days=1&nocache=$(date +%s%N)" \
                      | python3 -c "import json,sys; d=json.load(sys.stdin); print((d.get('days') or [{}])[0].get('visitors',0))")
             echo "  today before: $before"
             for i in 1 2 3; do
@@ -70,20 +75,20 @@ jobs:
               echo "  ping $i -> HTTP $code $(cat /tmp/ping.json)"
             done
             sleep 2
-            after=$(curl -sS -L --location-trusted "${BASE}/api/proxy-image?visit=stats&days=1" \
+            after=$(curl -sS -L --location-trusted "${BASE}/api/proxy-image?visit=stats&days=1&nocache=$(date +%s%N)" \
                     | python3 -c "import json,sys; d=json.load(sys.stdin); print((d.get('days') or [{}])[0].get('visitors',0))")
             echo "  today after:  $after"
             if [ "$after" -ge "$((before + 3))" ]; then
               echo "  WRITE PATH OK — the count rose by $((after - before)) for 3 pings."
             else
-              echo "::error title=Visitor counter write path is broken::3 pings moved the count from $before to $after. The read side answering is not enough: the ping is not landing in Redis."
+              echo "::error title=Visitor counter write path is broken::3 pings moved the count from $before to $after. Both reads were cache-busted, so this is not the edge cache: the ping is not landing in Redis."
               exit 1
             fi
             echo ""
           fi
           curl -sS -L --location-trusted -o visits.json \
                -w "visitors endpoint: HTTP %{http_code}\n" \
-               "${BASE}/api/proxy-image?visit=stats&days=${D}"
+               "${BASE}/api/proxy-image?visit=stats&days=${D}&nocache=$(date +%s%N)"
 
           python3 - <<'PY'
           import json
