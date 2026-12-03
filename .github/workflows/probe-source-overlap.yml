@@ -124,16 +124,24 @@ jobs:
                             if (a.get('type') or '').lower() == 'statsfm' and a.get('username')), None)
               # Last.fm's own cached per-track figure, which is what the cron is
               # contributing while the key is refused. redis-report exposes it.
+              # LAST.FM'S PER-TRACK FIGURE IS NOT AVAILABLE FROM PRODUCTION, and
+              # that is deliberate rather than a gap to close. ?account= returns
+              # only timestamps (present / tFull / ts), so prising the split out of
+              # a live endpoint would mean widening a diagnostic to print fans'
+              # play counts into a public log. The behaviour is deterministic, so
+              # it is settled exactly, and privately, by
+              # .github/scripts/test_source_overlap.mjs, which feeds one fan two
+              # sources reporting the same plays and reads what comes out:
+              # ANSWERED 2026-12-03 -- 1000 + 1000 = 2000, they are ADDED.
+              # What is left for this probe is the thing a test cannot know: how
+              # many real rows carry both, which is the count printed above.
               lfm_v = None
-              rr = get(f"{base}/api/redis-report?account={urllib.parse.quote(lfm_h or '')}")
-              if isinstance(rr, dict):
-                  for k in ('tracks', 't'):
-                      if isinstance(rr.get(k), dict) and track in rr[k]:
-                          lfm_v = rr[k][track]; break
-                  if lfm_v is None and isinstance(rr.get('account'), dict):
-                      t = rr['account'].get('tracks') or rr['account'].get('t') or {}
-                      lfm_v = t.get(track)
-              sfm = get(f"{base}/api/statsfm?username={urllib.parse.quote(sfm_h or '')}")
+              # ?user=, NOT ?username= — api/statsfm.js reads searchParams.get('user').
+              # The first run of this probe used the wrong name and every Stats.fm
+              # figure came back as '?', which read as "undecidable" rather than as
+              # "the probe asked wrongly". A missing figure must never be reported
+              # as an inconclusive measurement.
+              sfm = get(f"{base}/api/statsfm?user={urllib.parse.quote(sfm_h or '')}")
               sfm_v = (sfm.get('tracks') or {}).get(track) if isinstance(sfm, dict) else None
 
               def f(v): return f"{v:,}" if isinstance(v, int) else ('?' if v is None else str(v)[:10])
