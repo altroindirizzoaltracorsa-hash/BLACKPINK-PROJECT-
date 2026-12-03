@@ -1,0 +1,48 @@
+name: Stats.fm response shape (read-only)
+# Does range=lifetime return the SAME FIELDS as an after/before window?
+# probe-statsfm-history.yml summed `streams` and added zero for items that
+# carried only `playedMs`, so a lifetime response in a different shape would
+# have read as "lifetime = 0" -- a fact about the probe, not about Stats.fm.
+# Three of five free accounts came back 0 that way. Before any of that is
+# written down, print the raw first item of each response and compare keys.
+on: { workflow_dispatch: { inputs: { handle: { description: 'Stats.fm handle', required: true } } } }
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Shape
+        env: { H: '${{ github.event.inputs.handle }}' }
+        run: |
+          set -uo pipefail
+          python3 - <<'PY'
+          import json, os, time, urllib.request, urllib.parse, urllib.error
+          SFM='https://api.stats.fm/api/v1'; UA={'User-Agent':'blinks-united-probe','Accept':'application/json'}
+          h=os.environ['H'].strip().lstrip('@')
+          def get(u):
+              try:
+                  with urllib.request.urlopen(urllib.request.Request(u,headers=UA),timeout=40) as r:
+                      return r.status, json.loads(r.read().decode())
+              except urllib.error.HTTPError as e: return e.code, {'__body': e.read().decode()[:200]}
+              except Exception as e: return 0, {'__err': str(e)[:120]}
+          st,ud=get(f"{SFM}/users/{urllib.parse.quote(h)}")
+          print(f"user lookup HTTP {st}")
+          u=(ud.get('item') or ud) if isinstance(ud,dict) else {}
+          cid=u.get('customId') or u.get('id') or h
+          print(f"customId={cid}  isPlus={u.get('isPlus')}  plan={u.get('plan')}")
+          print(f"user keys: {sorted(u.keys())[:28]}\n")
+          now=int(time.time()*1000)
+          for label,q in [('range=lifetime','range=lifetime&limit=100'),
+                          ('after=0..now', f'after=0&before={now}&limit=100'),
+                          ('range=weeks','range=weeks&limit=100')]:
+              s,d=get(f"{SFM}/users/{urllib.parse.quote(str(cid))}/top/tracks?{q}")
+              items=d.get('items') if isinstance(d,dict) else None
+              print(f"== {label}: HTTP {s}  items={len(items) if isinstance(items,list) else type(items).__name__}")
+              if isinstance(d,dict) and not isinstance(items,list):
+                  print(f"   top-level keys: {sorted(d.keys())[:12]}")
+                  print(f"   raw: {json.dumps(d)[:300]}")
+              if isinstance(items,list) and items:
+                  it=items[0]
+                  print(f"   first item keys: {sorted(it.keys()) if isinstance(it,dict) else type(it).__name__}")
+                  print(f"   first item: {json.dumps(it)[:340]}")
+              print()
+          PY
