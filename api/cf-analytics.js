@@ -126,8 +126,31 @@ async function resolveSiteTag(token, accountTag, hint) {
   const r = await fetch(`${REST}/accounts/${accountTag}/rum/site_info/list?per_page=50`,
                         { headers: { Authorization: `Bearer ${token}` } });
   const j = await r.json().catch(() => null);
+
+  // REFUSED IS NOT ABSENT, and the first version of this said "no Web
+  // Analytics sites on this account" for a 403 — a conclusion the code had
+  // not checked, which is the same mistake as "Last.fm has no such account"
+  // and the Libre.fm block, both recorded in CLAUDE.md. A refusal says
+  // nothing about whether the sites exist.
+  //
+  // Cloudflare's body names the missing permission; dropping it leaves an
+  // admin with a status code and a guess. This listing needs a DIFFERENT
+  // permission from the GraphQL read (their own docs disagree on which),
+  // so it is the one failure most likely to be a permission and most
+  // cheaply fixed by being told so.
+  if (!r.ok) {
+    const msg = (j?.errors || []).map(e => `${e?.code}: ${e?.message}`).join('; ');
+    return {
+      error: `Cloudflare refused the site listing (HTTP ${r.status})${msg ? ' — ' + msg : ''}`,
+      hint: r.status === 403
+        ? 'The token reached Cloudflare but may not carry the permission this listing needs. '
+          + 'Either add the permission it names above to the token, or skip the listing '
+          + 'entirely by setting CF_SITE_TAG in Vercel.'
+        : undefined,
+    };
+  }
   const sites = j?.result || [];
-  if (!sites.length) return { error: `no Web Analytics sites on this account (HTTP ${r.status})` };
+  if (!sites.length) return { error: 'the account has no Web Analytics sites (the listing succeeded and was empty)' };
   const want = String(hint || '').toLowerCase();
   const hit = want ? sites.find(s => String(s?.ruleset?.zone_name || s?.host || '').toLowerCase().includes(want)) : null;
   const pick = hit || sites[0];
@@ -187,7 +210,7 @@ export default async function handler(req, res) {
     let picked = null;
     if (!siteTag) {
       const found = await resolveSiteTag(token, account, 'blinksunited');
-      if (found.error) return res.status(200).json({ ok: false, reason: found.error });
+      if (found.error) return res.status(200).json({ ok: false, reason: found.error, hint: found.hint });
       siteTag = found.siteTag;
       picked = found;
     }
