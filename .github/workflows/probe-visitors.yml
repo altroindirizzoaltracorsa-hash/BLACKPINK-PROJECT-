@@ -1,0 +1,77 @@
+name: How many visitors a day? (read-only)
+
+# The site's own visitor count, read back. There is no analytics dashboard to
+# open: this is the whole reporting surface, which is why it prints a chart
+# rather than a blob of JSON.
+#
+# WHAT THE NUMBER IS. Unique BROWSERS per UTC day, as a HyperLogLog estimate
+# (~0.81% standard error at this size). Not people — one person on a phone and
+# a laptop is two, and a shared computer is one. Not page views either: the
+# client pings once per browser per day, which is what keeps the Upstash bill
+# at pennies.
+#
+# WHAT IT MISSES, so the figure is not over-read:
+#   · anyone with an ad blocker that eats the ping
+#   · anyone with browser storage switched off entirely (counted as 0 rather
+#     than as a fresh visitor per navigation, which is the deliberate choice —
+#     see the note in index.html)
+#   · everything before this shipped, 2026-12-03
+# So it is a floor and a trend, not a census. Day-on-day movement is the part
+# worth reading.
+#
+# READ-ONLY: one GET to our own endpoint, which does PFCOUNT and nothing else.
+on:
+  workflow_dispatch:
+    inputs:
+      days:
+        description: 'How many days back (1-90, default 30)'
+        required: false
+        default: '30'
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Read the counter
+        env:
+          BASE: ${{ secrets.VERCEL_URL }}
+          DAYS: ${{ github.event.inputs.days }}
+        run: |
+          set -euo pipefail
+          if [ -z "${BASE:-}" ]; then echo "::error::VERCEL_URL is not set"; exit 1; fi
+          D="${DAYS:-30}"
+          curl -sS -L --location-trusted -o visits.json \
+               -w "visitors endpoint: HTTP %{http_code}\n" \
+               "${BASE}/api/proxy-image?visit=stats&days=${D}"
+
+          python3 - <<'PY'
+          import json
+          d = json.load(open('visits.json'))
+          if not d.get('ok'):
+              print(f"endpoint answered not-ok: {d.get('reason')!r}")
+              print("If this says 'no store', UPSTASH_REDIS_REST_URL is unset for the deployment.")
+              raise SystemExit(0)
+          rows = d.get('days') or []
+          # Oldest first reads better as a chart.
+          rows = list(reversed(rows))
+          peak = max((r['visitors'] for r in rows), default=0)
+          print(f"\n== UNIQUE BROWSERS PER UTC DAY ==   total over the window: {d.get('total', 0):,}\n")
+          if peak == 0:
+              print("  Every day reads 0.")
+              print("  Expected until the first visitor after this shipped — the counter")
+              print("  starts empty and does not backfill. If it is still 0 a day later,")
+              print("  check that the page is sending the ping at all (DevTools, Network,")
+              print("  filter 'visit=ping') before assuming the store is broken.")
+              raise SystemExit(0)
+          for r in rows:
+              n = r['visitors']
+              bar = '#' * max(1, round(40 * n / peak)) if n else ''
+              print(f"  {r['day']}  {n:>7,}  {bar}")
+          nz = [r['visitors'] for r in rows if r['visitors']]
+          if nz:
+              print(f"\n  days with any traffic: {len(nz)} of {len(rows)}")
+              print(f"  busiest: {max(nz):,}   quietest (non-zero): {min(nz):,}   mean: {round(sum(nz)/len(nz)):,}")
+          print(f"\n  {d.get('note','')}")
+          print("  A floor, not a census: ad blockers and storage-less browsers are not in it.")
+          PY

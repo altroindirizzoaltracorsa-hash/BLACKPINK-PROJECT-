@@ -20328,6 +20328,82 @@ const LISA_COUNTED_LS     = 'bu_lisa_sawadika_counted';
 const JISOO_COUNTED_LS    = 'bu_jisoo_click_counted';
 const NEWTRICK_COUNTED_LS = 'bu_rose_newtrick_counted';
 const ADDICTED_COUNTED_LS = 'bu_jisoo_addicted_counted';
+// ── DAILY VISITOR COUNT ─────────────────────────────────────────────────────
+//
+// One ping per browser per UTC DAY, not per page view, and that is the whole
+// cost control: the Upstash bill is commands, so counting views would scale
+// the bill with traffic while counting visitors scales it with people. At
+// 1,000 visitors a day this is about 12 cents a month.
+//
+// The day key is the UTC date, matching the server and the rest of the site.
+// toISOString().slice(0,10) IS the UTC day — if you ever find yourself
+// reaching for toLocaleDateString here, that is the bug CLAUDE.md documents
+// seven instances of, arriving in a new place.
+//
+// `bu_vid` is a random id this browser makes for itself. It is not derived
+// from anything about the reader, it is never sent anywhere else, and the
+// server folds it into a HyperLogLog that can be counted but not read back.
+//
+// EVERY PART IS BEST-EFFORT. localStorage throws in a private window and in
+// some embedded browsers, and a reader who cannot be counted must still get
+// the site: nothing here is awaited, nothing blocks render, and a failure is
+// swallowed. With no localStorage the ping still goes, guarded in memory, so
+// a private session counts once rather than once per navigation.
+let _visitPinged = false;
+function countVisitOnce() {
+  try {
+    if (_visitPinged) return;
+    _visitPinged = true;
+    const today = new Date().toISOString().slice(0, 10);
+    let vid = null;
+    try {
+      if (localStorage.getItem('bu_visit_day') === today) return;  // counted already
+      vid = localStorage.getItem('bu_vid');
+      if (!vid) {
+        vid = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now());
+        localStorage.setItem('bu_vid', vid);
+      }
+      localStorage.setItem('bu_visit_day', today);
+    } catch (e) {
+      // ── NO localStorage: FALL BACK TO sessionStorage, AND IF THAT IS ALSO
+      // GONE, DO NOT COUNT AT ALL. ──────────────────────────────────────────
+      //
+      // The first version used a throwaway id and an in-memory guard, on the
+      // reasoning that one page load is one ping. It is not: measured, this
+      // site makes FOUR main-frame navigations on a cold load (/index.html ->
+      // / and the rewrites), and an in-memory guard dies with the document.
+      // So a storage-less reader was pinging four times with four different
+      // random ids and arriving as four unique visitors.
+      //
+      // That is the worst possible failure for this number, because it
+      // INFLATES and nobody reports a figure that is too high. A private
+      // window still has sessionStorage, so it is counted once per tab
+      // session, which is the honest reading of "a visitor". Only a browser
+      // with storage switched off entirely goes uncounted — an undercount of
+      // a population we cannot measure, which is the side to err on.
+      try {
+        if (sessionStorage.getItem('bu_visit_day') === today) return;
+        vid = sessionStorage.getItem('bu_vid');
+        if (!vid) {
+          vid = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now());
+          sessionStorage.setItem('bu_vid', vid);
+        }
+        sessionStorage.setItem('bu_visit_day', today);
+      } catch (e2) { return; }
+    }
+    // keepalive so it survives the reader navigating away immediately.
+    fetch('/api/proxy-image?visit=ping&vid=' + encodeURIComponent(vid),
+          { keepalive: true, cache: 'no-store' }).catch(() => {});
+  } catch (e) {}
+}
+try {
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', countVisitOnce, { once: true });
+  } else {
+    countVisitOnce();
+  }
+} catch (e) {}
+
 function countPresaveOnce(countedKey, endpoint, onCount) {
   try {
     if (localStorage.getItem(countedKey)) return;   // already counted in this browser

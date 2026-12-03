@@ -818,6 +818,83 @@ export default async function handler(req, res) {
     } catch { return res.status(200).json({ count: 0 }); }
   }
 
+  // ── GET ?visit=ping|stats — DAILY VISITOR COUNT ───────────────────────────
+  //
+  // The site had no analytics of any kind: no Vercel Analytics, no Plausible,
+  // no counter anywhere in Redis. This is the whole of it.
+  //
+  // WHY NOT VERCEL WEB ANALYTICS. Its API exists, but on the Hobby plan it
+  // keeps one month of data and pauses collection once the event limit is
+  // passed — which would go dark on exactly the release days worth measuring.
+  // Importing it would mean a Vercel token, a scheduled pull and somewhere to
+  // store the history, i.e. building this anyway and adding a dependency and
+  // a bill. Counted here instead, where the history is ours and permanent.
+  //
+  // A HYPERLOGLOG PER DAY, which is what makes this cost nothing. PFADD keeps
+  // a fixed ~12 KB sketch however many visitors it sees, so a day is one small
+  // key and a year is ~4 MB against a 100 GB allowance. The figure is an
+  // ESTIMATE with ~0.81% standard error — right for "how many blinks today",
+  // wrong for anything that needs an exact number, and it cannot be un-counted
+  // or enumerated afterwards.
+  //
+  // COST, since the point was not to add one: the bill is COMMANDS (~$0.20 per
+  // 100K, per CLAUDE.md). The client pings ONCE PER BROWSER PER DAY, not per
+  // page view, so a day costs 2 commands per visitor — PFADD and EXPIRE,
+  // pipelined into one round trip. At 1,000 visitors a day that is ~60K
+  // commands a month, about 12 cents. At 100 a day it rounds to nothing.
+  //
+  // PRIVACY: `vid` is a random id the browser generates for itself. It is not
+  // derived from an IP, a user agent or an account, nothing here reads or
+  // stores an IP, and a HyperLogLog cannot be read back to a list of ids —
+  // only counted. Capped at 64 chars so a caller cannot stuff the sketch.
+  if (req.query.visit === 'ping' || req.query.visit === 'stats') {
+    if (!storeUrl()) return res.status(200).json({ ok: false, reason: 'no store' });
+    // 00:00 UTC, the boundary the whole site uses. toISOString() IS the UTC
+    // day — do not "fix" this into a local date, which is the bug CLAUDE.md
+    // documents seven instances of.
+    const dayKeyUTC = (d) => new Date(d).toISOString().slice(0, 10);
+    const KEY = (day) => `bu_visits_v1:${day}`;
+    const pipeline = async (cmds) => {
+      const r = await fetch(`${storeUrl()}/pipeline`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${storeToken()}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(cmds),
+      });
+      return r.json();
+    };
+    try {
+      if (req.query.visit === 'ping') {
+        const vid = String(req.query.vid || '').slice(0, 64);
+        if (!vid) return res.status(200).json({ ok: false, reason: 'no vid' });
+        const day = dayKeyUTC(Date.now());
+        // EXPIRE rides along in the same pipeline so the keys clean themselves
+        // up after ~400 days without a second round trip. Re-setting it on
+        // every ping is harmless and avoids a read to find out whether it is
+        // already set — which would cost the command it saves.
+        await pipeline([['PFADD', KEY(day), vid], ['EXPIRE', KEY(day), '34560000']]);
+        // no-store: a cached ping is a ping that never arrives.
+        res.setHeader('Cache-Control', 'no-store');
+        return res.status(200).json({ ok: true });
+      }
+      // ?visit=stats&days=N — the last N days, newest first.
+      const days = Math.min(Math.max(parseInt(req.query.days || '30', 10) || 30, 1), 90);
+      const keys = [];
+      for (let i = 0; i < days; i++) keys.push(dayKeyUTC(Date.now() - i * 86400000));
+      const out = await pipeline(keys.map(d => ['PFCOUNT', KEY(d)]));
+      const rows = keys.map((d, i) => ({ day: d, visitors: Number(out?.[i]?.result) || 0 }));
+      // Cached hard: this is a dashboard read, and without it a page that
+      // showed the figure would spend N commands per visitor to display it.
+      res.setHeader('Cache-Control', 's-maxage=600, stale-while-revalidate=3600');
+      return res.status(200).json({
+        ok: true, days: rows,
+        total: rows.reduce((n, r) => n + r.visitors, 0),
+        note: 'unique browsers per UTC day, HyperLogLog estimate (~0.81% error)',
+      });
+    } catch (e) {
+      return res.status(200).json({ ok: false, reason: String(e && e.message || e).slice(0, 120) });
+    }
+  }
+
   // ── POST: global stream backfill (admin only) ──────────────────────────────
   if (req.method === 'POST') {
     const adminSecret = process.env.ADMIN_SECRET;
