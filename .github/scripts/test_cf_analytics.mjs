@@ -16,7 +16,7 @@
 // verbatim). Asserting those names here would only pin my own guess.
 
 import { readFileSync } from 'node:fs';
-import { buildQuery, mapResponse, DATASET } from '../../api/cf-analytics.js';
+import { buildQuery, buildSiteTagQuery, mapResponse, DATASET } from '../../api/cf-analytics.js';
 
 let fails = 0;
 const check = (cond, label, detail = '') => {
@@ -72,7 +72,7 @@ check(direct && direct.name === '(direct)', 'empty refererHost becomes (direct)'
 check(m.referrers.every(r => r.name), 'no nameless rows survive');
 
 console.log('--- the query asks for what the mapper reads');
-const q = buildQuery();
+const q = buildQuery({ siteTag: 'abc123', start: '2026-12-01T00:00:00.000Z', end: '2026-12-03T12:00:00.000Z' });
 check(q.includes(DATASET), 'queries the RUM dataset', DATASET);
 for (const dim of ['requestPath', 'refererHost', 'countryName', 'date']) {
   check(q.includes(dim), `asks for ${dim}`, 'the mapper reads this dimension');
@@ -85,6 +85,31 @@ check(q.includes('sum { visits }'), 'asks for visits', 'the headline figure');
 check((q.match(new RegExp(DATASET + '\\(', 'g')) || []).length === 4,
       'all four aggregations are in one request',
       `${(q.match(new RegExp(DATASET + '\\(', 'g')) || []).length} call sites`);
+
+console.log('--- the query names no GraphQL type');
+// A `$filter: <name>!` declaration has to name the input type exactly, and
+// the name is not the dataset's: the types carry an `Account` prefix
+// (`AccountRumPageloadEventsAdaptiveGroupsDimensions`, read off the schema).
+// The first version declared the unprefixed name and Cloudflare would have
+// rejected the whole query. An inline filter names no type, so this fails if
+// anyone reintroduces a typed variable.
+check(!/Filter_InputObject/.test(q), 'no input-object type name to get wrong');
+check(!/\$filter/.test(q), 'the filter is inlined, not a typed variable');
+check(q.includes('siteTag: "abc123"'), 'the site tag reaches the filter');
+check(q.includes('datetime_geq: "2026-12-01T00:00:00.000Z"'), 'the window reaches the filter');
+// Inlining means the value is pasted into the query text, so it is validated.
+let threw = false;
+try { buildQuery({ siteTag: 'abc"} evil', start: 'x', end: 'y' }); } catch { threw = true; }
+check(threw, 'a site tag that is not a plain token is refused');
+
+console.log('--- the site tag is found without the REST site listing');
+// That listing answered 403 under a token carrying Account Analytics: Read,
+// and Cloudflare's docs disagree about which permission it needs. siteTag is
+// a dimension of the dataset itself, so the analytics permission we already
+// have can answer it.
+const sq = buildSiteTagQuery({ start: 'A', end: 'B' });
+check(sq.includes('siteTag') && sq.includes('requestHost'), 'it groups by site tag and host');
+check(!api.includes('rum/site_info'), 'the REST site listing is gone');
 
 console.log('--- no named timezone anywhere in the handler');
 // Every instance of the day-boundary bug on this site reached a local hour by

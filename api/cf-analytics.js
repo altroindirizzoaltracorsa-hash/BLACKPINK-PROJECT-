@@ -48,21 +48,30 @@
 // and no named timezone appears anywhere in this file, deliberately.
 
 const GRAPHQL = 'https://api.cloudflare.com/client/v4/graphql';
-const REST    = 'https://api.cloudflare.com/client/v4';
 const DATASET = 'rumPageloadEventsAdaptiveGroups';
 
 const dayKeyUTC = (ms) => new Date(ms).toISOString().slice(0, 10);
 
 // One query, four aggregations. Separate round trips would be four times the
 // latency for no benefit — the API takes aliases over the same dataset.
-function buildQuery({ limit = 25 } = {}) {
-  const f = 'filter: $filter';
-  const grp = (alias, dim, extra = '') => `
+// THE FILTER IS INLINED, NOT A TYPED VARIABLE, AND THAT IS DELIBERATE.
+// A `$filter: <name>!` declaration has to name the input type exactly, and
+// the name is not what it looks like: the dataset is
+// `rumPageloadEventsAdaptiveGroups` but its types carry an `Account` prefix
+// (`AccountRumPageloadEventsAdaptiveGroupsDimensions`, confirmed by walking
+// the schema). The first version declared the unprefixed name and would
+// have been rejected outright. An inline literal names no type at all, so
+// there is nothing left to get wrong — and the values are ours (a hex site
+// tag and two ISO timestamps), never user input.
+function buildQuery({ siteTag, start, end, limit = 25 } = {}) {
+  if (siteTag && !/^[A-Za-z0-9_-]{1,64}$/.test(siteTag)) throw new Error('bad siteTag');
+  const f = `filter: { siteTag: "${siteTag}", datetime_geq: "${start}", datetime_leq: "${end}" }`;
+  const grp = (alias, dim) => `
       ${alias}: ${DATASET}(${f}, limit: ${limit}, orderBy: [count_DESC]) {
         count
-        dimensions { ${dim} }${extra}
+        dimensions { ${dim} }
       }`;
-  return `query BUVisitors($accountTag: String!, $filter: ${DATASET}Filter_InputObject!) {
+  return `query BUVisitors($accountTag: String!) {
   viewer {
     accounts(filter: { accountTag: $accountTag }) {
       daily: ${DATASET}(${f}, limit: 1000, orderBy: [date_ASC]) {
@@ -70,6 +79,25 @@ function buildQuery({ limit = 25 } = {}) {
         sum { visits }
         dimensions { date }
       }${grp('pages', 'requestPath')}${grp('referrers', 'refererHost')}${grp('countries', 'countryName')}
+    }
+  }
+}`;
+}
+
+// Which site are we? `siteTag` is itself a dimension of the dataset, so the
+// question can be asked of the analytics API we already have permission for,
+// instead of the REST site listing — which answered 403 (Cloudflare error
+// 10000) under a token carrying Account Analytics: Read, and needs a
+// permission their own docs do not agree on. Asking the data rather than the
+// directory removes that dependency entirely.
+function buildSiteTagQuery({ start, end }) {
+  return `query BUSites($accountTag: String!) {
+  viewer {
+    accounts(filter: { accountTag: $accountTag }) {
+      ${DATASET}(filter: { datetime_geq: "${start}", datetime_leq: "${end}" }, limit: 50, orderBy: [count_DESC]) {
+        count
+        dimensions { siteTag requestHost }
+      }
     }
   }
 }`;
@@ -122,42 +150,53 @@ function mapResponse(json, { days }) {
 // is not configured we ask Cloudflare which sites the account has rather than
 // guess, and say which one was picked — a silently wrong site would report
 // real-looking numbers for somebody else's traffic.
-async function resolveSiteTag(token, accountTag, hint) {
-  const r = await fetch(`${REST}/accounts/${accountTag}/rum/site_info/list?per_page=50`,
-                        { headers: { Authorization: `Bearer ${token}` } });
+async function resolveSiteTag(token, accountTag, hint, { start, end }) {
+  const r = await fetch(GRAPHQL, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query: buildSiteTagQuery({ start, end }), variables: { accountTag } }),
+  });
   const j = await r.json().catch(() => null);
 
-  // REFUSED IS NOT ABSENT, and the first version of this said "no Web
-  // Analytics sites on this account" for a 403 — a conclusion the code had
-  // not checked, which is the same mistake as "Last.fm has no such account"
-  // and the Libre.fm block, both recorded in CLAUDE.md. A refusal says
-  // nothing about whether the sites exist.
-  //
-  // Cloudflare's body names the missing permission; dropping it leaves an
-  // admin with a status code and a guess. This listing needs a DIFFERENT
-  // permission from the GraphQL read (their own docs disagree on which),
-  // so it is the one failure most likely to be a permission and most
-  // cheaply fixed by being told so.
-  if (!r.ok) {
-    const msg = (j?.errors || []).map(e => `${e?.code}: ${e?.message}`).join('; ');
-    return {
-      error: `Cloudflare refused the site listing (HTTP ${r.status})${msg ? ' — ' + msg : ''}`,
-      hint: r.status === 403
-        ? 'The token reached Cloudflare but may not carry the permission this listing needs. '
-          + 'Either add the permission it names above to the token, or skip the listing '
-          + 'entirely by setting CF_SITE_TAG in Vercel.'
-        : undefined,
-    };
+  // REFUSED IS NOT ABSENT. The first version of this called the REST site
+  // listing and reported a 403 as "no Web Analytics sites on this account" —
+  // a conclusion the code had not checked, the same mistake as "Last.fm has
+  // no such account" and the Libre.fm block, both already in CLAUDE.md.
+  if (j?.errors?.length) {
+    return { error: `Cloudflare refused the site lookup — ${j.errors.map(e => e?.message).join('; ')}` };
   }
-  const sites = j?.result || [];
-  if (!sites.length) return { error: 'the account has no Web Analytics sites (the listing succeeded and was empty)' };
+  const rows = j?.data?.viewer?.accounts?.[0]?.[DATASET] || [];
+  if (!rows.length) {
+    return { error: `no page views recorded for this account in the last window, so the site tag cannot be identified from the data (set CF_SITE_TAG to skip this)` };
+  }
+
+  // Several site tags can carry the same host: this site's pages briefly
+  // reported under the apex token before the www one, so both tags hold
+  // traffic from www.blinksunited.com. Pick the busiest matching tag — the
+  // live one by definition, since only the current token receives new views
+  // — and report every candidate so a wrong pick is visible rather than
+  // quietly showing someone else's numbers.
   const want = String(hint || '').toLowerCase();
-  const hit = want ? sites.find(s => String(s?.ruleset?.zone_name || s?.host || '').toLowerCase().includes(want)) : null;
-  const pick = hit || sites[0];
+  const byTag = new Map();
+  for (const row of rows) {
+    const tag = row?.dimensions?.siteTag;
+    if (!tag) continue;
+    const host = String(row?.dimensions?.requestHost || '');
+    const cur = byTag.get(tag) || { siteTag: tag, count: 0, hosts: new Set() };
+    cur.count += Number(row?.count) || 0;
+    if (host) cur.hosts.add(host);
+    byTag.set(tag, cur);
+  }
+  const all = [...byTag.values()]
+    .map(c => ({ siteTag: c.siteTag, count: c.count, hosts: [...c.hosts] }))
+    .sort((a, b) => b.count - a.count);
+  const match = want ? all.filter(c => c.hosts.some(h => h.toLowerCase().includes(want))) : all;
+  const pick = (match.length ? match : all)[0];
   return {
-    siteTag: pick?.site_tag || pick?.siteTag,
-    pickedHost: pick?.ruleset?.zone_name || pick?.host || '(unnamed)',
-    choices: sites.length,
+    siteTag: pick.siteTag,
+    pickedHost: pick.hosts.join(', ') || '(no host recorded)',
+    choices: all.length,
+    candidates: all.map(c => ({ siteTag: c.siteTag, hosts: c.hosts, pageViews: c.count })),
   };
 }
 
@@ -256,10 +295,18 @@ export default async function handler(req, res) {
       });
     }
 
+    // Inclusive of today, back `days-1` whole days. datetime_geq/leq rather
+    // than date_geq so the window is explicit about where it starts. Computed
+    // before the site lookup because that lookup reads the same window.
+    const end   = new Date();
+    const start = new Date(Date.UTC(
+      end.getUTCFullYear(), end.getUTCMonth(), end.getUTCDate() - (days - 1), 0, 0, 0));
+    const win = { start: start.toISOString(), end: end.toISOString() };
+
     let siteTag = process.env.CF_SITE_TAG;
     let picked = null;
     if (!siteTag) {
-      const found = await resolveSiteTag(token, account, 'blinksunited');
+      const found = await resolveSiteTag(token, account, 'blinksunited', win);
       if (found.error) return res.status(200).json({ ok: false, reason: found.error, hint: found.hint });
       siteTag = found.siteTag;
       picked = found;
@@ -271,25 +318,12 @@ export default async function handler(req, res) {
       return res.status(200).json({ ...memo.body, memo: true });
     }
 
-    // Inclusive of today, back `days-1` whole days. datetime_geq/leq rather
-    // than date_geq so the window is explicit about where it starts.
-    const end   = new Date();
-    const start = new Date(Date.UTC(
-      end.getUTCFullYear(), end.getUTCMonth(), end.getUTCDate() - (days - 1), 0, 0, 0));
-
     const r = await fetch(GRAPHQL, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        query: buildQuery(),
-        variables: {
-          accountTag: account,
-          filter: {
-            siteTag,
-            datetime_geq: start.toISOString(),
-            datetime_leq: end.toISOString(),
-          },
-        },
+        query: buildQuery({ siteTag, ...win }),
+        variables: { accountTag: account },
       }),
     });
     const j = await r.json().catch(() => null);
@@ -316,7 +350,9 @@ export default async function handler(req, res) {
 
     const body = {
       ok: true, source: 'cloudflare', siteTag,
-      ...(picked ? { resolvedSite: picked.pickedHost, siteChoices: picked.choices } : {}),
+      // Which site was picked and what else was on offer, so a wrong pick
+      // shows itself instead of quietly reporting someone else's traffic.
+      ...(picked ? { resolvedSite: picked.pickedHost, siteChoices: picked.choices, candidates: picked.candidates } : {}),
       ...mapped,
       note: 'Cloudflare Web Analytics. "visitors" is Cloudflare VISITS (arrivals '
           + 'from off-site), not unique browsers — the same person returning later '
@@ -330,4 +366,4 @@ export default async function handler(req, res) {
   }
 }
 
-export { buildQuery, mapResponse, dayKeyUTC, DATASET };
+export { buildQuery, buildSiteTagQuery, mapResponse, dayKeyUTC, DATASET };
