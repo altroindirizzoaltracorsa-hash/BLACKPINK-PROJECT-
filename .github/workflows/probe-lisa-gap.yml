@@ -1,0 +1,101 @@
+name: Who lost LISA plays to the LiSA casing bug? (read-only)
+
+# api/statsfm.js matched the artist with an exact `===` until 2026-12-04.
+# Stats.fm spells her **LiSA**; every entry said 'LISA'. So EIGHT tracks —
+# sawadika, v12, cobra, tarantino, cutuoff, sweat, lwm, ccety — read zero on
+# the Stats.fm path for every fan with a Stats.fm account, however much they
+# played them.
+#
+# "How many people?" cannot be answered by reading code: it depends on who
+# linked Stats.fm and what they listen to. So this asks. For every board row
+# carrying a Stats.fm account it reads our own (now fixed) /api/statsfm and
+# reports what those eight tracks come back as — which is exactly what that
+# fan was missing, because the board holds 0 for all of them.
+#
+# READ-ONLY: GETs /api/leaderboard and /api/statsfm. Writes nothing.
+# It is slow by nature (one endpoint call per fan, each fanning out to
+# Stats.fm), so it is manual and not scheduled.
+on:
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: 'Max accounts to check (default 60)'
+        required: false
+        default: '60'
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Measure the gap
+        env:
+          BASE: ${{ secrets.VERCEL_URL }}
+          LIMIT: ${{ github.event.inputs.limit }}
+        run: |
+          set -uo pipefail
+          if [ -z "${BASE:-}" ]; then echo "::error::VERCEL_URL is not set"; exit 1; fi
+          curl -sS -L --location-trusted -o board.json "${BASE}/api/leaderboard"
+          python3 - <<'PY'
+          import json, os, urllib.request, urllib.parse, urllib.error
+
+          BASE=os.environ['BASE'].rstrip('/')
+          LIMIT=int(os.environ.get('LIMIT') or 60)
+          # The eight LISA tracks. Everything else on the board was unaffected,
+          # because the other four artists are spelled as we spell them.
+          LISA=['sawadika','v12','cobra','tarantino','cutuoff','sweat','lwm','ccety']
+
+          board=json.load(open('board.json'))
+          users=board.get('users') or {}
+          rows=list(users.values()) if isinstance(users,dict) else list(users)
+          print(f"board rows: {len(rows)}")
+
+          # Which rows can be affected at all: a Stats.fm account is the only
+          # way into this matcher.
+          targets=[]
+          for e in rows:
+              for a in (e.get('linkedAccounts') or []):
+                  if str(a.get('type','')).lower()=='statsfm':
+                      targets.append((e.get('username'), str(a.get('username','')).lstrip('@')))
+          print(f"rows carrying a Stats.fm account: {len({t[0] for t in targets})}"
+                f"  ({len(targets)} accounts)\n")
+
+          def get(u):
+              try:
+                  with urllib.request.urlopen(
+                          urllib.request.Request(u,headers={'Accept':'application/json'}),timeout=60) as r:
+                      return r.status, json.loads(r.read().decode())
+              except urllib.error.HTTPError as e: return e.code, None
+              except Exception: return 0, None
+
+          affected=[]; checked=0; unreadable=0
+          for row, handle in targets[:LIMIT]:
+              if not handle: continue
+              checked+=1
+              st,d=get(f"{BASE}/api/statsfm?user={urllib.parse.quote(handle)}")
+              if st!=200 or not isinstance(d,dict) or not d.get('tracks'):
+                  unreadable+=1
+                  print(f"  ? {row} / {handle}: HTTP {st} — not read")
+                  continue
+              # `tracks` is the lifetime figure, which CLAUDE.md records as
+              # unreliable for non-Plus accounts, so the day/week windows are
+              # reported alongside rather than instead: a fan can be short on
+              # one and not the other.
+              per={k:(d.get('tracks') or {}).get(k,0) or 0 for k in LISA}
+              today={k:(d.get('today') or {}).get(k,0) or 0 for k in LISA}
+              tot=sum(per.values()); tod=sum(today.values())
+              if tot or tod:
+                  affected.append((row,handle,tot,tod,per))
+                  parts=', '.join(f"{k} {v}" for k,v in per.items() if v)
+                  print(f"  ! {row} / {handle}: {tot} LISA plays now visible"
+                        f"{f' (+{tod} today)' if tod else ''}  [{parts or 'today only'}]")
+
+          print(f"\nchecked {checked} account(s), {unreadable} unreadable")
+          print(f"FANS WHO WERE MISSING LISA PLAYS: {len({a[0] for a in affected})}")
+          print(f"TOTAL LISA PLAYS RESTORED: {sum(a[2] for a in affected):,}"
+                f"  (of which today: {sum(a[3] for a in affected):,})")
+          if affected:
+              print("\nbiggest:")
+              for row,h,tot,tod,_ in sorted(affected,key=lambda x:-x[2])[:10]:
+                  print(f"  {tot:>8,}  {row} / {h}")
+          PY
