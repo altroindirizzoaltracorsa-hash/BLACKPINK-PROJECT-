@@ -379,8 +379,33 @@ export default async function handler(request) {
             // three title-EQUALITY matchers only ever counted the bracketed
             // form. Checked before the prefix, not after, so a different
             // recording never reaches the artist compare.
+            // ARTIST CASE-INSENSITIVELY, AND THIS WAS AN EXACT `===` UNTIL
+            // 2026-12-04. Stats.fm spells her **LiSA** — capital L, lowercase
+            // i — and every entry here says 'LISA', so `'LiSA' === 'LISA'`
+            // was false and EVERY LISA TRACK READ ZERO on this path, for
+            // every fan: Leave With Me, SaWaDiKa, all five PRESS PLAY tracks,
+            // and Christmas Came Early on release day. Reported as "cce has 0
+            // scrobbles from anyone"; measured with probe-statsfm-title.yml,
+            // which printed `artists=['LiSA']` against 219 all-time streams.
+            //
+            // Nothing else was wrong: the same account's JUMP, Shut Down,
+            // DDU-DU, GO, new trick, Power Trip and Sun Showers all matched
+            // Stats.fm's own figures exactly, because BLACKPINK, JENNIE,
+            // JISOO and ROSÉ happen to be spelled as we spell them. One
+            // artist's casing differing is not a thing to notice by eye.
+            //
+            // The other three matchers all lowercase already (cron-scrobbles,
+            // ingest-scrobble, index.html) — this was the only `===`, which
+            // is exactly why only Stats.fm was affected.
+            //
+            // The title prefix still has to match, which is what keeps this
+            // safe: there IS an unrelated Japanese artist spelled LiSA, and a
+            // case-insensitive compare alone would reach her. She would also
+            // have to have released a song whose title starts with one of
+            // ours for a single play to be miscounted.
+            const same = (x, y) => String(x || '').trim().toLowerCase() === String(y || '').trim().toLowerCase();
             return !isDifferentRecording(name)
-              && name.startsWith(t.prefix) && artists.some(a => a.name === t.artist);
+              && name.startsWith(t.prefix) && artists.some(a => same(a?.name, t.artist));
           })
           .reduce((sum, i) => sum + (i.streams ?? i.count ?? Math.round((i.playedMs ?? 0) / 180000)), 0);
       }

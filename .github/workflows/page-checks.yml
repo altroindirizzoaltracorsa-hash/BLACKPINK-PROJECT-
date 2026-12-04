@@ -352,6 +352,13 @@ jobs:
         if: always()
         run: node .github/scripts/test_cf_analytics.mjs
 
+      # Stats.fm spells LISA 'LiSA', and an exact === zeroed her whole
+      # catalogue on that path for every fan. A zero there is indistinguishable
+      # from "never played it", so nothing reported it.
+      - name: The Stats.fm matcher ignores artist casing
+        if: always()
+        run: node .github/scripts/test_statsfm_artist_case.mjs
+
       # The canary hands its refresh to the chunked sweep. Every way that
       # handover breaks is quiet — above all a refused dispatch passing as
       # success, which looks just like a canary that found nothing to do.
