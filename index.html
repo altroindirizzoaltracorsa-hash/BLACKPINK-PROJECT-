@@ -4588,6 +4588,7 @@
                 <a class="cd-pl-pill" href="https://open.spotify.com/playlist/6075B0Ic2cuJmiLQyWuKot" target="_blank" rel="noopener"><svg width="15" height="15" viewBox="0 0 24 24" fill="#1DB954" aria-hidden="true"><path d="M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.5 17.32c-.22.36-.68.47-1.03.26-2.82-1.72-6.37-2.11-10.55-1.16-.4.09-.8-.16-.9-.56-.09-.4.16-.8.56-.9 4.57-1.04 8.5-.6 11.66 1.33.36.22.47.68.26 1.03zm1.47-3.27c-.27.44-.85.58-1.29.31-3.23-1.98-8.15-2.56-11.97-1.4-.5.15-1.02-.13-1.17-.62-.15-.5.13-1.02.62-1.17 4.36-1.32 9.78-.68 13.49 1.6.44.27.58.85.31 1.29zm.13-3.41C16.7 8.87 10.75 8.65 7.17 9.74c-.59.18-1.22-.15-1.4-.75-.18-.59.15-1.22.75-1.4 4.11-1.25 10.68-1 14.9 1.5.53.31.7 1 .39 1.53-.31.53-1 .7-1.53.39z"/></svg>XMAS CAME EARLY x PINKS</a>
                 <a class="cd-pl-pill" href="https://open.spotify.com/playlist/5XFuRcDHCyWnbaONfCfo9O" target="_blank" rel="noopener"><svg width="15" height="15" viewBox="0 0 24 24" fill="#1DB954" aria-hidden="true"><path d="M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.5 17.32c-.22.36-.68.47-1.03.26-2.82-1.72-6.37-2.11-10.55-1.16-.4.09-.8-.16-.9-.56-.09-.4.16-.8.56-.9 4.57-1.04 8.5-.6 11.66 1.33.36.22.47.68.26 1.03zm1.47-3.27c-.27.44-.85.58-1.29.31-3.23-1.98-8.15-2.56-11.97-1.4-.5.15-1.02-.13-1.17-.62-.15-.5.13-1.02.62-1.17 4.36-1.32 9.78-.68 13.49 1.6.44.27.58.85.31 1.29zm.13-3.41C16.7 8.87 10.75 8.65 7.17 9.74c-.59.18-1.22-.15-1.4-.75-.18-.59.15-1.22.75-1.4 4.11-1.25 10.68-1 14.9 1.5.53.31.7 1 .39 1.53-.31.53-1 .7-1.53.39z"/></svg>XMAS CAME EARLY x BP</a>
               </div>
+              <button class="cd-pl-share" onclick="shareCcetyPlaylists()">🎧 Share these playlists</button>
             </div>
             </div>
           </div>
@@ -21138,6 +21139,35 @@ function _ssPlaylistPost() {
     : 'JISOO’s “Sun Showers” lands 2PM KST on Nov 20. Pre-save it and these fill up the moment it does.';
   return 'BLINKs — our “Sun Showers” playlists 🎧\n' + lead + '\n\n'
        + rows + '\n\n' + PRESAVE_CARD_LINKS.sunshowers;
+}
+
+// Read off the card, not from a second list here — same reason as the others:
+// the copy that gets forgotten is the post, which is the half that travels.
+// Adding a fourth playlist to the markup puts it in the post automatically.
+function _ccetyPlaylistPost() {
+  const links = [...document.querySelectorAll('.cd-card-ccety .cd-pl-pill')];
+  if (!links.length) return null;
+  const rows = links.map(a => `▶ ${a.textContent.trim()}\n${a.href}`).join('\n\n');
+  // CCETY_OUT_CONFIRMED, never a clock — the same switch the button and the
+  // note read. A lead that says "it's out" is an availability claim, and this
+  // card spent a morning proving how wrong a clock can be about that.
+  const lead = CCETY_OUT_CONFIRMED
+    ? 'LISA’s “Christmas Came Early” is out. Put one on and let it run. 🎄'
+    : 'LISA’s “Christmas Came Early” lands 4PM PT on Dec 3. Pre-save it and these fill up the moment it does. 🎄';
+  return 'BLINKs — our “Christmas Came Early” playlists 🎧\n' + lead + '\n\n'
+       + rows + '\n\n' + PRESAVE_CARD_LINKS.ccety;
+}
+
+async function shareCcetyPlaylists() {
+  const post = _ccetyPlaylistPost();
+  if (!post) { _showShareToast('Playlists not loaded — try again'); return; }
+  // Clipboard FIRST, inside the tap gesture: a write attempted after the share
+  // sheet opens has lost the gesture that permits it, so copying here means the
+  // post is always pasteable whatever the target does with `text`.
+  let copied = false;
+  try { await navigator.clipboard?.writeText(post); copied = true; } catch {}
+  if (navigator.share) navigator.share({ title: 'LISA — Christmas Came Early playlists', text: post }).catch(() => {});
+  else _showShareToast(copied ? 'Playlists copied — paste them anywhere ✨' : 'Copy failed — try again');
 }
 
 async function shareSunShowersPlaylists() {
