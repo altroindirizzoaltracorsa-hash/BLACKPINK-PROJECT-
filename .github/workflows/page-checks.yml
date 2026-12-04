@@ -676,6 +676,15 @@ jobs:
         if: always()
         run: node .github/scripts/test_girlgroup_cards.mjs
 
+      # The catch-up chart's hover readout and its "passed here" rings. Run in
+      # America/Sao_Paulo on purpose: every point on that chart is a UTC
+      # midnight, so a local-clock format shows the previous day to anyone
+      # behind UTC and reads as correct in a UTC runner. Same family as the
+      # day-boundary bug — a date is a label, not a moment in the reader's day.
+      - name: The catch-up chart reads out and marks crossings
+        if: always()
+        run: node .github/scripts/test_catchup_graph.mjs
+
       # The step above proves every path knows every track ID. One path does
       # not match on an ID or a normalised key though — track.getInfo takes
       # the RAW title string, with no normalisation, from TRACKS. Both

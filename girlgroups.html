@@ -132,11 +132,27 @@
   .cu-eta span{color:var(--pink);}
   .cu-note{font-size:10.5px;line-height:1.5;color:var(--dim);margin-top:8px;}
   .cu-win{color:var(--gold);}
-  .cu-graph{margin-top:12px;}
+  .cu-graph{margin-top:12px;position:relative;}
+  /* touch-action:pan-y so reading the line with a finger does not trap the
+     page scroll — the handler never calls preventDefault for the same reason. */
+  .cu-tip{position:absolute;z-index:5;pointer-events:none;opacity:0;transition:opacity .09s;
+    background:#1c0a12f2;border:1px solid var(--line);border-radius:9px;padding:7px 9px;
+    font-size:10.5px;line-height:1.5;color:var(--text);min-width:132px;
+    box-shadow:0 6px 18px #00000066;}
+  .cu-tip.on{opacity:1;}
+  .cu-tip-d{color:var(--muted);font-size:9.5px;letter-spacing:.05em;text-transform:uppercase;margin-bottom:4px;}
+  .cu-tip-r{display:flex;align-items:center;gap:7px;}
+  .cu-tip-r i{width:8px;height:8px;border-radius:2px;flex:0 0 auto;}
+  .cu-tip-r b{margin-left:auto;font-variant-numeric:tabular-nums;font-weight:700;}
+  .cu-tip-g{margin-top:4px;padding-top:4px;border-top:1px solid var(--line);color:var(--muted);}
+  .cu-tip-x{margin-top:4px;padding-top:4px;border-top:1px solid var(--line);color:var(--gold);font-weight:700;}
+  .cu-xover{font-size:10.5px;color:var(--muted);margin-top:6px;line-height:1.5;}
+  .cu-xover b{color:var(--text);}
+  .cu-xover i{font-style:normal;color:var(--gold);}
   .cu-leg{display:flex;flex-wrap:wrap;gap:14px;margin-bottom:6px;font-size:11px;color:var(--muted);}
   .cu-lg{display:inline-flex;align-items:center;gap:6px;}
   .cu-lg i{width:12px;height:3px;border-radius:2px;display:inline-block;}
-  .cu-spark2{display:block;width:100%;height:auto;}
+  .cu-spark2{display:block;width:100%;height:auto;touch-action:pan-y;}
   .cu-graph-cap{font-size:10.5px;color:var(--dim);margin-top:6px;letter-spacing:.02em;}
   .cu-graph-cap span{font-weight:700;}
   .cu-graph-sub{font-size:10px;color:var(--dim);margin-top:3px;line-height:1.4;}
@@ -434,7 +450,61 @@
     return out.sort((a, b) => a.d < b.d ? -1 : 1);
   }
 
-  const _cuDate = ms => new Date(ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  // BOTH FORMATTERS PIN timeZone:'UTC', and the short one did not until
+  // 2026-12-04. Every point here is parsed as `Date.parse(d + 'T00:00:00Z')`,
+  // i.e. UTC midnight, so formatting it in the reader's own clock renders the
+  // PREVIOUS day for anyone behind UTC — the axis read "Nov 6" in São Paulo
+  // for a point that is Nov 7 everywhere the numbers come from. Same family as
+  // the day-boundary bug CLAUDE.md records: a UTC instant shown on a local
+  // clock. A streaming date is a label, not a moment in the reader's day.
+  const _cuDate = ms => new Date(ms).toLocaleDateString('en-US',
+    { month: 'short', day: 'numeric', timeZone: 'UTC' });
+  const _cuDateLong = ms => new Date(ms).toLocaleDateString('en-US',
+    { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+
+  // WHERE THE LINES ACTUALLY CROSS, interpolated rather than snapped to a day.
+  // Both groups' points share the same x for a given date, so the two segments
+  // between consecutive common dates cross where (target − chaser) changes
+  // sign: f = d1/(d1−d2) along that step. Snapping to the later day instead
+  // would put the marker up to a day off the visible intersection, which on a
+  // chart is simply wrong in a way the reader can see.
+  //
+  // Only dates BOTH groups have a point for are considered — the same basis as
+  // `_cuGapSeries` and the "Gap now" figure, so the marker cannot disagree
+  // with the number printed above it. A gap of exactly 0 is not a crossing
+  // (nobody passed anybody), so a step is a crossing only when both ends are
+  // non-zero and their signs differ.
+  function _cuCrossings(c, t, yearMode) {
+    const val = p => (yearMode ? p.ytd : p.v);
+    const cm = new Map((c.series || []).map(p => [p.d, val(p)]));
+    const pts = [];
+    for (const p of (t.series || [])) {
+      const cv = cm.get(p.d), tv = val(p);
+      if (cv == null || tv == null) continue;
+      pts.push({ t: Date.parse(p.d + 'T00:00:00Z'), cv, tv });
+    }
+    pts.sort((a, b) => a.t - b.t);
+    const out = [];
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i];
+      const d1 = a.tv - a.cv, d2 = b.tv - b.cv;
+      if (!d1 || !d2 || (d1 > 0) === (d2 > 0)) continue;
+      const f = d1 / (d1 - d2);
+      out.push({
+        t: a.t + f * (b.t - a.t),
+        y: a.cv + f * (b.cv - a.cv),
+        // d1 > 0 means the target led going in, so the CHASER is the one that
+        // passed. Naming who passed whom is the whole point of the marker.
+        passer: d1 > 0 ? 'chaser' : 'target',
+      });
+    }
+    return out;
+  }
+
+  // Set by _cuGraphHtml, read by _cuWireGraph after the HTML is in the DOM.
+  // One catch-up graph exists at a time, and drawCatchup rebuilds it wholesale,
+  // so a single module-scope slot is the whole state it needs.
+  let _cuGS = null;
 
   // Two labelled lines — each group's own trajectory over time (2026 streams
   // gained in year mode, all-time total otherwise) — in the same style as the
@@ -471,8 +541,35 @@
     };
     const xlab = `<text x="${PL}" y="${H - 6}" fill="#8a5c6c" font-size="8">${_cuDate(tMin)}</text>`
                + `<text x="${W - PR}" y="${H - 6}" text-anchor="end" fill="#8a5c6c" font-size="8">${_cuDate(tMax)}</text>`;
+
+    // ── Where one group passed the other ────────────────────────────────────
+    const xo = _cuCrossings(c, t, yearMode);
+    const xoSvg = xo.map(k => {
+      const x = X(k.t).toFixed(1), y = Y(k.y).toFixed(1);
+      return `<line x1="${x}" x2="${x}" y1="${PT}" y2="${H - PB}" stroke="#ffffff2e" stroke-dasharray="2 3"/>`
+           + `<circle cx="${x}" cy="${y}" r="4.6" fill="none" stroke="#fff2f6" stroke-width="1.6"/>`
+           + `<circle cx="${x}" cy="${y}" r="1.6" fill="#fff2f6"/>`;
+    }).join('');
+
+    // ── The hover layer ─────────────────────────────────────────────────────
+    // The guide sits ABOVE the lines and the hit area ABOVE everything, or the
+    // lines themselves swallow the pointer and the readout dies on the stroke
+    // the reader is aiming at. `pointer-events:all` on a transparent rect is
+    // what makes an invisible area hittable at all.
+    const hov = `<g class="cu-hov" opacity="0">`
+      + `<line class="cu-hov-l" y1="${PT}" y2="${H - PB}" stroke="#ffffff40" stroke-dasharray="3 3"/>`
+      + `<circle class="cu-hov-t" r="3.8" fill="${COL_T}" stroke="#15070c" stroke-width="1.4"/>`
+      + `<circle class="cu-hov-c" r="3.8" fill="${COL_C}" stroke="#15070c" stroke-width="1.4"/></g>`
+      + `<rect class="cu-hit" x="${PL}" y="${PT}" width="${W - PL - PR}" height="${H - PT - PB}"`
+      + ` fill="transparent" pointer-events="all"/>`;
+
     const svg = `<svg viewBox="0 0 ${W} ${H}" class="cu-spark2" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Streams over time">`
-      + `${grid}${lineFor(ts, COL_T)}${lineFor(cs, COL_C)}${xlab}</svg>`;
+      + `${grid}${lineFor(ts, COL_T)}${lineFor(cs, COL_C)}${xoSvg}${hov}${xlab}</svg>`;
+
+    // Everything the pointer handler needs, so it never re-derives a scale and
+    // cannot drift from the one the path was drawn with.
+    _cuGS = { W, H, PL, PR, PT, PB, tMin, tMax, yLo, yHi, cs, ts, xo,
+              cName: c.name, tName: t.name, COL_C, COL_T };
     const legend = `<div class="cu-leg">`
       + `<span class="cu-lg"><i style="background:${COL_C}"></i>${esc(c.name)}</span>`
       + `<span class="cu-lg"><i style="background:${COL_T}"></i>${esc(t.name)}</span></div>`;
@@ -495,8 +592,98 @@
       else { trend = 'roughly flat lately'; cls = 'cu-tr-warn'; }
       cap = `<div class="cu-graph-cap"><span class="${cls}">${trend}</span> · gap ${movedTxt}</div>`;
     }
-    const sub = `<div class="cu-graph-sub">Each line is that group's ${yearMode ? '2026 streams gained' : 'all-time total'} so far — the closer the lines, the more the chase is working.</div>`;
-    return `<div class="cu-graph">${legend}${svg}${cap}${sub}</div>`;
+    // Named in plain words under the chart as well as ringed on it: a ring is
+    // only legible once you know what it means, and newest-first because the
+    // most recent pass is the one that describes the standing now.
+    let xoTxt = '';
+    if (xo.length) {
+      const who = k => k.passer === 'chaser'
+        ? `<b>${esc(c.name)}</b> passed ${esc(t.name)}`
+        : `<b>${esc(t.name)}</b> passed ${esc(c.name)}`;
+      const list = xo.slice().reverse().slice(0, 3)
+        .map(k => `${who(k)} · ${_cuDate(k.t)}`).join('<br>');
+      xoTxt = `<div class="cu-xover"><i>⇄</i> ${list}`
+        + (xo.length > 3 ? `<br>+${xo.length - 3} earlier` : '') + `</div>`;
+    }
+
+    const sub = `<div class="cu-graph-sub">Each line is that group's ${yearMode ? '2026 streams gained' : 'all-time total'} so far — the closer the lines, the more the chase is working.`
+      + ` Hover or tap the chart for a day's exact figures.</div>`;
+    return `<div class="cu-graph">${legend}${svg}<div class="cu-tip" id="cu-tip"></div>${xoTxt}${cap}${sub}</div>`;
+  }
+
+  // Pointer readout. Wired after drawCatchup writes the HTML, because the
+  // graph is rebuilt wholesale on every redraw and nothing survives innerHTML.
+  function _cuWireGraph() {
+    const g = _cuGS; if (!g) return;
+    const svg = document.querySelector('#cu-out .cu-spark2');
+    const tip = document.getElementById('cu-tip');
+    const hov = svg && svg.querySelector('.cu-hov');
+    if (!svg || !tip || !hov) return;
+    const line = hov.querySelector('.cu-hov-l');
+    const dotC = hov.querySelector('.cu-hov-c'), dotT = hov.querySelector('.cu-hov-t');
+    const X = ms => g.PL + (g.tMax === g.tMin ? 0.5 : (ms - g.tMin) / (g.tMax - g.tMin)) * (g.W - g.PL - g.PR);
+    const Y = v => g.H - g.PB - (g.yHi === g.yLo ? 0.5 : (v - g.yLo) / (g.yHi - g.yLo)) * (g.H - g.PT - g.PB);
+
+    // Every date EITHER line has, so a day only one group recorded still reads
+    // out (as "—" for the other) instead of snapping to a neighbour and
+    // quietly showing the wrong day's number.
+    const days = [...new Set([...g.cs, ...g.ts].map(p => p.t))].sort((a, b) => a - b);
+    if (!days.length) return;
+    const at = (s, t) => { const p = s.find(q => q.t === t); return p ? p.y : null; };
+
+    const show = (clientX) => {
+      const r = svg.getBoundingClientRect();
+      if (!r.width) return;
+      // Pixels → viewBox units. The SVG is width:100% with the aspect ratio
+      // preserved, so one scale covers both axes.
+      const vx = (clientX - r.left) * (g.W / r.width);
+      const frac = (vx - g.PL) / (g.W - g.PL - g.PR);
+      const want = g.tMin + Math.min(1, Math.max(0, frac)) * (g.tMax - g.tMin);
+      let d = days[0];
+      for (const t of days) if (Math.abs(t - want) < Math.abs(d - want)) d = t;
+      const cv = at(g.cs, d), tv = at(g.ts, d);
+      const x = X(d);
+      line.setAttribute('x1', x.toFixed(1)); line.setAttribute('x2', x.toFixed(1));
+      const place = (dot, v) => {
+        if (v == null) { dot.setAttribute('opacity', '0'); return; }
+        dot.setAttribute('opacity', '1');
+        dot.setAttribute('cx', x.toFixed(1)); dot.setAttribute('cy', Y(v).toFixed(1));
+      };
+      place(dotC, cv); place(dotT, tv);
+      hov.setAttribute('opacity', '1');
+
+      const row = (col, name, v) => `<div class="cu-tip-r"><i style="background:${col}"></i>`
+        + `${esc(name)}<b>${v == null ? '—' : big(v)}</b></div>`;
+      let html = `<div class="cu-tip-d">${_cuDateLong(d)}</div>`
+        + row(g.COL_C, g.cName, cv) + row(g.COL_T, g.tName, tv);
+      if (cv != null && tv != null) {
+        const gap = tv - cv;
+        html += `<div class="cu-tip-g">${gap === 0 ? 'level'
+          : `${esc(gap > 0 ? g.tName : g.cName)} ahead by ${big(Math.abs(gap))}`}</div>`;
+      }
+      // A crossing inside half a step of this day is the one the ring marks.
+      const step = days.length > 1 ? (g.tMax - g.tMin) / (days.length - 1) : 864e5;
+      const near = g.xo.find(k => Math.abs(k.t - d) <= step / 2);
+      if (near) html += `<div class="cu-tip-x">⇄ ${esc(near.passer === 'chaser' ? g.cName : g.tName)} passed here</div>`;
+      tip.innerHTML = html;
+
+      // Clamp inside the chart box so the readout never hangs off the card.
+      tip.classList.add('on');
+      const wrap = tip.parentElement.getBoundingClientRect();
+      const px = (x / g.W) * r.width + (r.left - wrap.left);
+      const tw = tip.offsetWidth || 140;
+      tip.style.left = Math.round(Math.min(Math.max(0, px - tw / 2), Math.max(0, wrap.width - tw))) + 'px';
+      tip.style.top = '0px';
+    };
+    const hide = () => { tip.classList.remove('on'); hov.setAttribute('opacity', '0'); };
+
+    // No preventDefault anywhere: with touch-action:pan-y the page still
+    // scrolls under a finger, and a chart that eats the scroll on a phone is a
+    // worse bug than having no readout at all.
+    svg.addEventListener('pointermove', e => show(e.clientX));
+    svg.addEventListener('pointerdown', e => show(e.clientX));
+    svg.addEventListener('pointerleave', hide);
+    svg.addEventListener('pointercancel', hide);
   }
 
   function drawCatchup(asOf) {
@@ -544,7 +731,9 @@
       }
     }
     const scopeTag = `<div class="cu-note">Comparing <b>${yearMode ? year + ' streams gained' : 'all-time totals'}</b>.</div>`;
+    _cuGS = null;   // cleared first, so a draw that yields no graph cannot wire a stale one
     out.innerHTML = scopeTag + `<div>${rateLine}</div>` + verdict + _cuGraphHtml(c, t, yearMode);
+    _cuWireGraph();
     // Hidden for the two states that have no projection to post: the same
     // group picked twice, and not enough history for a rate. Those return
     // early above, so reaching here means there IS a verdict.
