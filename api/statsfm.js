@@ -359,6 +359,10 @@ export default async function handler(request) {
       // film attribution Spotify hangs off the end is matched without this
       // list carrying it.
       { id: 'sunshowers',  prefix: 'sun showers',       artist: 'JISOO' },
+      // LISA (2026-12-04). A PREFIX match, so a listing that appends "This
+      // Year" or a soundtrack attribution is caught without this list
+      // carrying it — the broadest of the four matchers, deliberately.
+      { id: 'ccety',       prefix: 'christmas came early', artist: 'LISA' },
     ];
 
     function countTracks(list) {

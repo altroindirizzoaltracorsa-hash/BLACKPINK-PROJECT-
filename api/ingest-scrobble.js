@@ -65,6 +65,9 @@ const TRACKS = [
   // its neighbours: keyName() norm()s first, stripping (...) and [...], so
   // whatever soundtrack suffix the scrobbler sends collapses to this key.
   { id: 'sunshowers',  artist: 'jisoo',     track: 'sun showers' },
+  // LISA (2026-12-04). Lowercase and bare like its neighbours. Spotify's
+  // title carries no "This Year" even though the artwork does.
+  { id: 'ccety',       artist: 'lisa',      track: 'christmas came early' },
 ];
 
 function norm(s) {

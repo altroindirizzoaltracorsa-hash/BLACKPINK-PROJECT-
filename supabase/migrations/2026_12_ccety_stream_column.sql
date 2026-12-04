@@ -1,0 +1,57 @@
+-- 2026-12-04 — make LISA's "Christmas Came Early" count per-user, like the
+-- other solo singles.
+--
+-- Adds the `ccety` column to user_daily_counts. Until this runs, the cron
+-- (api/cron-scrobbles.js) and the live submit (api/leaderboard.js) both no-op
+-- on it through their own isolated guarded upserts — each track gets its OWN
+-- try/catch so one unmigrated column cannot discard another track's counts —
+-- so nothing breaks before it is applied, but the badges "Today's Challenge"
+-- grid has no Christmas Came Early row and the per-day history has nowhere to
+-- put the count. Same shape as the `newtrick`, `addicted`, `sth`, `lwm`,
+-- `powertrip` and `sunshowers` migrations.
+--
+-- WRITTEN WITHIN THE HOUR, which is the point. Sun Showers' column was five
+-- and a half hours late and, worse, no list in api/cron-scrobbles.js,
+-- api/ingest-scrobble.js, api/statsfm.js, api/leaderboard.js or index.html
+-- named the track at all, so nothing was computing a count to store. All five
+-- lists carry this one from the start; this column is the only part that
+-- needs a human to apply it.
+--
+-- THE TITLE IS SPOTIFY'S, AND THREE STRINGS WERE IN CIRCULATION. The artwork
+-- lettering and the lnk.to landing title both say "Christmas Came Early This
+-- Year"; the official meta tags say "Christmas COME Early This Year" (their
+-- typo); Spotify shipped "Christmas Came Early". Only the last is what a
+-- Spotify listener scrobbles, and it was read off Spotify's own discography
+-- by the discovery probe rather than off the artwork.
+--   NOT YET AUDITED FOR LAST.FM VARIANTS. audit-track-spellings.yml is the
+--   tool and it cannot run while the Last.fm key is Pro-gated (error 33).
+--   Re-run it when the key works. "This Year" is the variant to look for, and
+--   unlike a parenthetical suffix trackKey() will NOT collapse it — so if
+--   fans scrobble that form it needs its own `also` entry, and until then
+--   those plays are invisible to the Last.fm path. The Stats.fm matcher is a
+--   PREFIX match and catches both forms already.
+--
+-- THE RELEASE INSTANT IS EXACTLY 00:00 UTC (4PM PT on 3 Dec), so unlike the
+-- midnight-local releases CLAUDE.md warns about this one does NOT split
+-- across two Spotify days: every market is inside Spotify's 4 December from
+-- the first second, and the first row really is a full first day worldwide.
+--
+-- Then re-applies vma_vote_board() so the new column is inside the voting
+-- board's streamed-ever rank gate and its per-row "streams today". Without
+-- that, a blink whose streaming is mostly this single would read as having
+-- streamed less than they have, which is the gate deciding eligibility.
+--
+-- NOT ADDED HERE: the five PRESS PLAY EP tracks (v12, cobra, tarantino,
+-- cutuoff, sweat) still have no columns, so they remain missing from this
+-- grid and from that gate. Still a deliberate open scope decision, not
+-- something to smuggle in beside a single.
+--
+-- Idempotent; safe to re-run. Apply via the "Apply SQL" workflow with
+--   file: supabase/migrations/2026_12_ccety_stream_column.sql
+-- or paste into the Supabase SQL editor.
+
+alter table public.user_daily_counts add column if not exists ccety integer not null default 0;
+
+-- Re-apply the function definitions now that the column exists. Relative to
+-- this file's directory (supabase/migrations/), so ../ points at supabase/.
+\ir ../vma_user_votes.sql

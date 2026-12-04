@@ -6499,6 +6499,7 @@
         <button class="lb-subtab" id="lb-subtab-lwm" style="display:none" onclick="switchLbSong('lwm', this)">LEAVE WITH ME</button>
         <button class="lb-subtab" id="lb-subtab-powertrip" style="display:none" onclick="switchLbSong('powertrip', this)">POWER TRIP</button>
         <button class="lb-subtab" id="lb-subtab-sunshowers" style="display:none" onclick="switchLbSong('sunshowers', this)">SUN SHOWERS</button>
+        <button class="lb-subtab" id="lb-subtab-ccety" style="display:none" onclick="switchLbSong('ccety', this)">CHRISTMAS CAME EARLY</button>
       </div>
       <!-- Nested per-track row for PRESS PLAY — shown only when that tab is open.
            SaWaDiKa is track 1 and leads it; it kept the `sawadika` id it had as a
@@ -8345,6 +8346,10 @@ window.addEventListener('DOMContentLoaded', () => {
   // Same gate, same reason, off Sun Showers' own release instant: a tab for a
   // song nobody can have streamed yet would sit at every row zero.
   if (ssLive()) { const _ss = document.getElementById('lb-subtab-sunshowers'); if (_ss) _ss.style.display = ''; }
+  // Same gate again, off this single's own instant. CCETY_OUT_CONFIRMED is
+  // the availability flag and is already true; the tab is what makes the
+  // per-track board reachable.
+  if (ccetyOutAt() <= Date.now()) { const _cc = document.getElementById('lb-subtab-ccety'); if (_cc) _cc.style.display = ''; }
   loadLisaSaveCount();
   loadJisooSaveCount();
   loadNewTrickSaveCount();
@@ -11093,6 +11098,8 @@ const TRACKS = [
   // the matching entry in api/cron-scrobbles.js; the two must stay
   // byte-identical.
   { id: 'sunshowers',  title: 'SUN SHOWERS',       artist: 'JISOO',  track: 'Sun Showers (From "The Angry Birds Movie 3”)', year: '2026', era: 'THE ANGRY BIRDS MOVIE 3', spotify: 'https://open.spotify.com/track/43LLlCRgC6fYYqIaXGLmpd' },
+  // `track` MUST stay byte-identical to api/cron-scrobbles.js's entry.
+  { id: 'ccety',       title: 'CHRISTMAS CAME EARLY', artist: 'LISA', track: 'Christmas Came Early', year: '2026', era: 'CHRISTMAS CAME EARLY', spotify: 'https://open.spotify.com/track/391cyQGBom3dN2oCqE5r62' },
 ];
 
 // Display name for a leaderboard sub-tab, taken from TRACKS rather than typed
@@ -11152,7 +11159,7 @@ const EP_TRACK_IDS = ['ltal', 'fallenangel', 'heaven'];
 // STAMP stays campaign-only — see CAMPAIGN_TRACK_IDS above).
 // PRESS PLAY's other five join SaWaDiKa here: the EP counts toward the
 // community goal, the way the Fallen Angel EP does.
-const CAMPAIGN_TOTAL_IDS = ['jump', 'shutdown', 'ddududu', 'ltal', 'go', 'fallenangel', 'heaven', 'sawadika', 'click', 'newtrick', 'v12', 'cobra', 'tarantino', 'cutuoff', 'sweat', 'addicted', 'sth', 'lwm', 'powertrip', 'sunshowers'];
+const CAMPAIGN_TOTAL_IDS = ['jump', 'shutdown', 'ddududu', 'ltal', 'go', 'fallenangel', 'heaven', 'sawadika', 'click', 'newtrick', 'v12', 'cobra', 'tarantino', 'cutuoff', 'sweat', 'addicted', 'sth', 'lwm', 'powertrip', 'sunshowers', 'ccety'];
 function campaignTotalOf(tp) { return CAMPAIGN_TOTAL_IDS.reduce((s, id) => s + (tp?.[id] || 0), 0); }
 
 // ── The 1k-a-day / 10k-a-week prestige totals ────────────────
@@ -14318,6 +14325,9 @@ const DAILY_TIERS = {
   // 'Someone to Hold' and 'Power Trip' take: an original song released as a
   // single off a film soundtrack, not an EP track, so not the EP tracks' 30.
   sunshowers:  makeTiers(40, 'SUN SHOWERS'),
+  // LISA's Christmas single — 40, the singles' bar, same as the rest of
+  // the standalone singles above and not the EP tracks' 30.
+  ccety:       makeTiers(40, 'CHRISTMAS CAME EARLY'),
 };
 
 const WEEKLY_TIERS = {
@@ -14346,6 +14356,7 @@ const WEEKLY_TIERS = {
   lwm:         makeTiers(40 * 7, 'LEAVE WITH ME', '/wk'),
   powertrip:   makeTiers(40 * 7, 'POWER TRIP', '/wk'),
   sunshowers:  makeTiers(40 * 7, 'SUN SHOWERS', '/wk'),
+  ccety:       makeTiers(40 * 7, 'CHRISTMAS CAME EARLY', '/wk'),
 };
 
 function getDailyBadge(trackId, count) {
@@ -14738,6 +14749,13 @@ function countLbByTrack(listens) {
       // and [...] first, so the documentary suffix collapses to the bare
       // title, exactly as the Steps suffix does above.
       else if (k === 'leavewithme') counts.lwm++;
+      // Spotify ships it WITHOUT the "This Year" the artwork carries, so
+      // 'christmascameearly' is the key a Spotify-sourced scrobble reduces
+      // to. _trackKey strips (...) and [...] but NOT trailing words, so a
+      // scrobble naming "This Year" would miss — see the note in
+      // api/cron-scrobbles.js; audit-track-spellings.yml settles it once
+      // the Last.fm key is off its Pro gate.
+      else if (k === 'christmascameearly') counts.ccety++;
     } else if (_lbMemberKey(l.track_metadata?.artist_name) === 'jisoo') {
       if (k === 'click') counts.click++;
       else if (k === 'addicted') counts.addicted++;
@@ -17558,7 +17576,7 @@ function computeDailyCommunityTotal(users) {
     // Heaven) and PRESS PLAY (SaWaDiKa + the five new tracks) — so a
     // release lifts the community goal — mirrors CAMPAIGN_TOTAL_IDS / daily_all.
     return sum + (s.daily_jump || 0) + (s.daily_shutdown || 0) + (s.daily_ddududu || 0) + (s.daily_go || 0)
-      + (s.daily_ltal || 0) + (s.daily_fallenangel || 0) + (s.daily_heaven || 0) + (s.daily_sawadika || 0) + (s.daily_click || 0) + (s.daily_v12 || 0) + (s.daily_cobra || 0) + (s.daily_tarantino || 0) + (s.daily_cutuoff || 0) + (s.daily_sweat || 0) + (s.daily_newtrick || 0) + (s.daily_addicted || 0) + (s.daily_sth || 0) + (s.daily_lwm || 0) + (s.daily_powertrip || 0) + (s.daily_sunshowers || 0);
+      + (s.daily_ltal || 0) + (s.daily_fallenangel || 0) + (s.daily_heaven || 0) + (s.daily_sawadika || 0) + (s.daily_click || 0) + (s.daily_v12 || 0) + (s.daily_cobra || 0) + (s.daily_tarantino || 0) + (s.daily_cutuoff || 0) + (s.daily_sweat || 0) + (s.daily_newtrick || 0) + (s.daily_addicted || 0) + (s.daily_sth || 0) + (s.daily_lwm || 0) + (s.daily_powertrip || 0) + (s.daily_sunshowers || 0) + (s.daily_ccety || 0);
   }, 0);
 }
 
@@ -17668,6 +17686,7 @@ async function submitToLeaderboard(userInfo, totalPlays, todayCounts, weekCounts
       overall_lwm:      totalPlays.lwm      || 0,
       overall_powertrip: totalPlays.powertrip || 0,
       overall_sunshowers: totalPlays.sunshowers || 0,
+      overall_ccety:    totalPlays.ccety    || 0,
       // Fallen Angel EP tracks — submitted so the per-track boards fill live from
       // badges visits (the daily cron only recomputes them once at 01:15 UTC). Kept
       // out of overall_all/daily_all/weekly_all so they never inflate campaign totals.
@@ -17705,6 +17724,7 @@ async function submitToLeaderboard(userInfo, totalPlays, todayCounts, weekCounts
       daily_lwm:        todayCounts.lwm      || 0,
       daily_powertrip:  todayCounts.powertrip || 0,
       daily_sunshowers: todayCounts.sunshowers || 0,
+      daily_ccety:      todayCounts.ccety   || 0,
       daily_fallenangel: todayCounts.fallenangel || 0,
       daily_heaven:      todayCounts.heaven      || 0,
       daily_newtrick:    todayCounts.newtrick    || 0,
@@ -17723,6 +17743,7 @@ async function submitToLeaderboard(userInfo, totalPlays, todayCounts, weekCounts
       weekly_lwm:       weekCounts.lwm      || 0,
       weekly_powertrip: weekCounts.powertrip || 0,
       weekly_sunshowers: weekCounts.sunshowers || 0,
+      weekly_ccety:      weekCounts.ccety   || 0,
       weekly_fallenangel: weekCounts.fallenangel || 0,
       weekly_heaven:      weekCounts.heaven      || 0,
       weekly_newtrick:    weekCounts.newtrick    || 0,

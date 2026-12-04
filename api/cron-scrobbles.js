@@ -90,7 +90,7 @@ function communityGoalTotal(users, todayDDMM) {
     // Whole campaign incl. the Fallen Angel EP — matches computeDailyCommunityTotal
     // (client) and the record-goal path in leaderboard.js so all three agree.
     return sum + (s.daily_jump || 0) + (s.daily_shutdown || 0) + (s.daily_ddududu || 0) + (s.daily_go || 0)
-      + (s.daily_ltal || 0) + (s.daily_fallenangel || 0) + (s.daily_heaven || 0) + (s.daily_sawadika || 0) + (s.daily_click || 0) + (s.daily_newtrick || 0) + (s.daily_v12 || 0) + (s.daily_cobra || 0) + (s.daily_tarantino || 0) + (s.daily_cutuoff || 0) + (s.daily_sweat || 0) + (s.daily_addicted || 0) + (s.daily_sth || 0) + (s.daily_lwm || 0) + (s.daily_powertrip || 0) + (s.daily_sunshowers || 0);
+      + (s.daily_ltal || 0) + (s.daily_fallenangel || 0) + (s.daily_heaven || 0) + (s.daily_sawadika || 0) + (s.daily_click || 0) + (s.daily_newtrick || 0) + (s.daily_v12 || 0) + (s.daily_cobra || 0) + (s.daily_tarantino || 0) + (s.daily_cutuoff || 0) + (s.daily_sweat || 0) + (s.daily_addicted || 0) + (s.daily_sth || 0) + (s.daily_lwm || 0) + (s.daily_powertrip || 0) + (s.daily_sunshowers || 0) + (s.daily_ccety || 0);
   }, 0);
 }
 
@@ -283,6 +283,18 @@ const TRACKS = [
   // MUST STAY BYTE-IDENTICAL to index.html's entry; test_track_titles_match
   // fails if they drift. Do not let an editor normalise the curly quote.
   { id: 'sunshowers', artist: 'JISOO',  track: 'Sun Showers (From "The Angry Birds Movie 3”)' },
+  // LISA, out 2026-12-04T00:00:00Z. SPOTIFY'S TITLE, which is 'Christmas Came
+  // Early' with NO "This Year" — the artwork lettering and the lnk.to landing
+  // title both carry "This Year" and the official meta tags say "Christmas
+  // COME Early This Year", so three plausible strings were in circulation and
+  // only one of them is what a Spotify listener scrobbles. Taken from the
+  // discovery probe reading Spotify's own discography, not from the artwork.
+  // NOT YET AUDITED FOR LAST.FM VARIANTS: audit-track-spellings.yml is the
+  // tool for that and it cannot run while the Last.fm key is Pro-gated
+  // (error 33). Re-run it the day the key works; "This Year" is the variant
+  // to look for, and unlike a parenthetical suffix trackKey() will NOT
+  // collapse it, so if fans scrobble that form it needs its own `also` entry.
+  { id: 'ccety',      artist: 'LISA',   track: 'Christmas Came Early' },
 ];
 
 // Less Than a Lover leaves the campaign at the reset cutoff. Per-track ltal values
@@ -917,7 +929,7 @@ async function extensionCountsForUsers(sb, appUserIds, dayFrom, dayTo, weekFrom,
   // Includes the Fallen Angel EP ids so the extension's per-song plays fold into
   // overall_fallenangel / overall_heaven (the EP boards). They're excluded from
   // campaignTotal / *_all above, so this never inflates the campaign totals.
-  const empty = () => ({ jump: 0, shutdown: 0, ddududu: 0, ltal: 0, go: 0, sawadika: 0, click: 0, fallenangel: 0, heaven: 0, newtrick: 0, v12: 0, cobra: 0, tarantino: 0, cutuoff: 0, sweat: 0, addicted: 0, sth: 0, lwm: 0, powertrip: 0, sunshowers: 0 });
+  const empty = () => ({ jump: 0, shutdown: 0, ddududu: 0, ltal: 0, go: 0, sawadika: 0, click: 0, fallenangel: 0, heaven: 0, newtrick: 0, v12: 0, cobra: 0, tarantino: 0, cutuoff: 0, sweat: 0, addicted: 0, sth: 0, lwm: 0, powertrip: 0, sunshowers: 0, ccety: 0 });
   const out = { total: empty(), week: empty(), today: empty() };
   if (!sb || !appUserIds || !appUserIds.length) return out;
   // Counted in the database (see supabase/extension_counts_fn.sql) so it scales
@@ -1102,10 +1114,10 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
   const dayWindowKey  = dayKey(dayFrom);
   const weekWindowKey = dayKey(weekFrom);
 
-  const totalPlays  = { jump: 0, shutdown: 0, ddududu: 0, ltal: 0, go: 0, sawadika: 0, click: 0, fallenangel: 0, heaven: 0, newtrick: 0, v12: 0, cobra: 0, tarantino: 0, cutuoff: 0, sweat: 0, addicted: 0, sth: 0, lwm: 0, powertrip: 0, sunshowers: 0 };
+  const totalPlays  = { jump: 0, shutdown: 0, ddududu: 0, ltal: 0, go: 0, sawadika: 0, click: 0, fallenangel: 0, heaven: 0, newtrick: 0, v12: 0, cobra: 0, tarantino: 0, cutuoff: 0, sweat: 0, addicted: 0, sth: 0, lwm: 0, powertrip: 0, sunshowers: 0, ccety: 0 };
   let artistPlays   = 0;
-  const todayCounts = { jump: 0, shutdown: 0, ddududu: 0, ltal: 0, go: 0, sawadika: 0, click: 0, fallenangel: 0, heaven: 0, newtrick: 0, v12: 0, cobra: 0, tarantino: 0, cutuoff: 0, sweat: 0, addicted: 0, sth: 0, lwm: 0, powertrip: 0, sunshowers: 0 };
-  const weekCounts  = { jump: 0, shutdown: 0, ddududu: 0, ltal: 0, go: 0, sawadika: 0, click: 0, fallenangel: 0, heaven: 0, newtrick: 0, v12: 0, cobra: 0, tarantino: 0, cutuoff: 0, sweat: 0, addicted: 0, sth: 0, lwm: 0, powertrip: 0, sunshowers: 0 };
+  const todayCounts = { jump: 0, shutdown: 0, ddududu: 0, ltal: 0, go: 0, sawadika: 0, click: 0, fallenangel: 0, heaven: 0, newtrick: 0, v12: 0, cobra: 0, tarantino: 0, cutuoff: 0, sweat: 0, addicted: 0, sth: 0, lwm: 0, powertrip: 0, sunshowers: 0, ccety: 0 };
+  const weekCounts  = { jump: 0, shutdown: 0, ddududu: 0, ltal: 0, go: 0, sawadika: 0, click: 0, fallenangel: 0, heaven: 0, newtrick: 0, v12: 0, cobra: 0, tarantino: 0, cutuoff: 0, sweat: 0, addicted: 0, sth: 0, lwm: 0, powertrip: 0, sunshowers: 0, ccety: 0 };
   let lastScrobbleAt = entry.lastScrobbleAt || null;
   // Per-scrobbler split of TODAY's counts, for the personal history calendar. Each
   // key is a human label ("Last.fm · Alice9629", "BU Extension", "Musicat / Stats.fm")
@@ -1907,6 +1919,7 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
       overall_lwm:      totalPlays.lwm,
       overall_powertrip: totalPlays.powertrip,
       overall_sunshowers: totalPlays.sunshowers,
+      overall_ccety:    totalPlays.ccety,
       overall_artist:   artistPlays,
       daily_all:        sumTracks(todayCounts),
       daily_jump:       todayCounts.jump     || 0,
@@ -1929,6 +1942,7 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
       daily_lwm:      todayCounts.lwm      || 0,
       daily_powertrip: todayCounts.powertrip || 0,
       daily_sunshowers: todayCounts.sunshowers || 0,
+      daily_ccety:    todayCounts.ccety    || 0,
       daily_date:       todayLabel,
       weekly_all:       sumTracks(weekCounts),
       weekly_jump:      weekCounts.jump     || 0,
@@ -1951,6 +1965,7 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
       weekly_lwm:      weekCounts.lwm      || 0,
       weekly_powertrip: weekCounts.powertrip || 0,
       weekly_sunshowers: weekCounts.sunshowers || 0,
+      weekly_ccety:    weekCounts.ccety    || 0,
       weekly_start:     weekStartLabel,
     },
   };
@@ -2406,6 +2421,7 @@ export default async function handler(req, res) {
             lwm:      s.daily_lwm      || 0,
             powertrip: s.daily_powertrip || 0,
             sunshowers: s.daily_sunshowers || 0,
+            ccety:    s.daily_ccety    || 0,
             by_source: Object.keys(bySrc).length ? bySrc : null,
           });
         }
@@ -2872,6 +2888,31 @@ export default async function handler(req, res) {
         }
       } catch (eSs) {
         console.error('user_daily_counts sunshowers upsert skipped (column migrated yet?):', eSs.message || eSs);
+      }
+      // LISA's Christmas Came Early (2026-12-04), its own isolated try/catch
+      // for the same reason: until the migration runs this column does not
+      // exist, and sharing a block with sunshowers would mean one missing
+      // column discarding the other's counts too.
+      //   ALTER TABLE user_daily_counts ADD COLUMN IF NOT EXISTS ccety integer NOT NULL DEFAULT 0;
+      try {
+        const { data: ccEx } = await sb
+          .from('user_daily_counts')
+          .select('app_user_id,ccety')
+          .eq('day_key', todayKey)
+          .in('app_user_id', ids);
+        const ccMap = new Map((ccEx || []).map(r => [r.app_user_id, r]));
+        const ccRows = ids.map(id => ({
+          app_user_id: id, day_key: todayKey,
+          ccety: Math.max(dailyByUser.get(id).ccety || 0, ccMap.get(id)?.ccety || 0),
+        }));
+        if (ccRows.length) {
+          const { error: ccErr } = await sb
+            .from('user_daily_counts')
+            .upsert(ccRows, { onConflict: 'app_user_id,day_key' });
+          if (ccErr) throw ccErr;
+        }
+      } catch (eCc) {
+        console.error('user_daily_counts ccety upsert skipped (column migrated yet?):', eCc.message || eCc);
       }
     } catch (e) {
       console.error('user_daily_counts upsert failed:', e.message || e);
