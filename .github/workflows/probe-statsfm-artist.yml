@@ -181,6 +181,7 @@ jobs:
           # rule built on the all-time list would be right about the past and
           # wrong about every new release.
           print("\n== artist IDS on her own tracks (not the names)")
+          DAY=86400000
           OUR_TITLES=['sawadika','v12','cobra','tarantino','cut u off','sweat',
                       'leave with me','christmas came early','lalisa','money','rockstar']
           for label,qs in [('last 24h', f'after={now-DAY}&before={now}'),
