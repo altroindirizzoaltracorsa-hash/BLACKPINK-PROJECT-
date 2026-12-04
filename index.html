@@ -2093,6 +2093,12 @@
   .cd-card-ccety .cd-eyebrow { color: var(--cc-foil); }
   .cd-card-ccety .cd-sub { color: var(--cc-warm); opacity: 0.9; }
   .cd-card-ccety .cd-timer, .cd-card-ccety .cd-links { justify-content: center; }
+  /* Listen, Watch MV and Share as full pills, the same 99px Steps,
+     Sun Showers and Power Trip take. The base .cd-btn has no radius
+     at all, so a card that wants round corners has to say so. One
+     rule covers all three because each is a .cd-btn inside the card
+     — including the ghost MV button, which keeps its outline. */
+  .cd-card-ccety .cd-btn { border-radius: 99px; }
   .cd-card-ccety .cd-out { color: var(--cc-foil); }
   .cd-card-ccety .cd-badge-chip { color: var(--cc-warm); border-color: rgba(230,220,200,0.55);
                                   background: rgba(74,7,16,0.45); }
