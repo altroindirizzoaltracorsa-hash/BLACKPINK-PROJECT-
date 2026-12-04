@@ -308,13 +308,34 @@ export default async function handler(request) {
       samples: todayItems.slice(0, 10).map(i => ({ name: i.track?.name, artists: (i.track?.artists || []).map(a => a.name), streams: i.streams })),
     });
 
-    const MEMBER_MAP = { 'JISOO': 'jisoo', 'LISA': 'lisa', 'ROSÉ': 'rose', 'JENNIE': 'jennie' };
+    // THE ARTIST-LEVEL MAP HAD THE SAME CASING BUG AS countTracks BELOW, and
+    // it survived the first fix because it is a different mechanism for the
+    // same mistake: `MEMBER_MAP[n]` is an exact keyed lookup, so Stats.fm's
+    // **LiSA** missed `'LISA'` and her plays fell out of `memberPlays.lisa`
+    // AND out of `artistPlays`, which is the fan's whole BP playcount on this
+    // path. Searching for `===` found the track matcher and not this.
+    //
+    // `artistKey` is the one normalisation both now share: lowercase, trimmed
+    // **and NFC**, because `ROSÉ` can arrive with the accent as one codepoint
+    // or as `E` + a combining acute, which no amount of lowercasing equates.
+    const artistKey = (x) => String(x || '').normalize('NFC').trim().toLowerCase();
+    // THE KEYS ARE BUILT THROUGH `artistKey`, NOT WRITTEN OUT. An NFC é and
+    // an NFD e+combining-acute are indistinguishable in an editor, so a
+    // hand-written 'rosé' key is unreviewable: the wrong form is a key that
+    // can never match, with nothing to see in the diff. Running the display
+    // names through the same normaliser makes the literal's form irrelevant,
+    // which is better than pinning it with an escape — and `artistKey` is
+    // also what the lookup below normalises with, so the two cannot disagree.
+    const MEMBER_MAP = {};
+    for (const [display, id] of [['JISOO', 'jisoo'], ['LISA', 'lisa'], ['ROSÉ', 'rose'], ['JENNIE', 'jennie']]) {
+      MEMBER_MAP[artistKey(display)] = id;
+    }
     let bpGroupPlays = 0;
     const memberPlays = { jisoo: 0, lisa: 0, rose: 0, jennie: 0 };
     for (const item of adItems) {
-      const n = item.artist?.name;
+      const n = artistKey(item.artist?.name);
       const streams = item.streams ?? item.count ?? item.playCount ?? Math.round((item.playedMs ?? item.durationMs ?? 0) / 180000);
-      if (n === 'BLACKPINK') bpGroupPlays += streams;
+      if (n === 'blackpink') bpGroupPlays += streams;
       else if (MEMBER_MAP[n]) memberPlays[MEMBER_MAP[n]] += streams;
     }
     const artistPlays = bpGroupPlays + Object.values(memberPlays).reduce((s, v) => s + v, 0);
@@ -403,7 +424,10 @@ export default async function handler(request) {
             // case-insensitive compare alone would reach her. She would also
             // have to have released a song whose title starts with one of
             // ours for a single play to be miscounted.
-            const same = (x, y) => String(x || '').trim().toLowerCase() === String(y || '').trim().toLowerCase();
+            // ONE normalisation, shared with MEMBER_MAP above via `artistKey`,
+            // so the two cannot drift: a fix applied to one and not the other
+            // is exactly how this bug outlived its own fix for an hour.
+            const same = (x, y) => artistKey(x) === artistKey(y);
             return !isDifferentRecording(name)
               && name.startsWith(t.prefix) && artists.some(a => same(a?.name, t.artist));
           })

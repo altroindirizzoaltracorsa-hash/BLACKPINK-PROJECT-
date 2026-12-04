@@ -44,13 +44,54 @@ check(!/artists\.some\(\s*a\s*=>\s*a\.name === t\.artist\s*\)/.test(src),
       'the bare `a.name === t.artist` compare is gone');
 check(/artists\.some\(\s*a\s*=>\s*same\(/.test(src),
       'the filter calls the case-insensitive helper');
-check(/const same = \([^)]*\) =>[^;]*toLowerCase\(\)[^;]*===[^;]*toLowerCase\(\)/.test(src),
-      'and that helper lowercases BOTH sides');
+check(/const same = \([^)]*\) => artistKey\([^)]*\) === artistKey\([^)]*\)/.test(src),
+      'and that helper delegates to the shared `artistKey`');
+check(/const artistKey = \([^)]*\) =>[^;]*normalize\('NFC'\)[^;]*toLowerCase\(\)/.test(src),
+      '`artistKey` lowercases AND normalises to NFC');
+
+console.log('--- the artist-level map had the SAME bug and must share that key');
+// THE SECOND INSTANCE. `MEMBER_MAP[n]` is an exact keyed lookup, a different
+// mechanism for the same mistake, so it survived a search for `===` and the
+// first fix. With Stats.fm's 'LiSA' it missed, and her plays fell out of
+// `memberPlays.lisa` and out of `artistPlays` — the fan's whole BP playcount
+// on this path.
+check(/const n = artistKey\(item\.artist\?\.name\)/.test(src),
+      'the artist-level loop normalises through artistKey');
+check(/if \(n === 'blackpink'\)/.test(src),
+      "and compares against a LOWERCASE 'blackpink'");
+// The keys are BUILT through artistKey rather than written out, so no literal
+// in this file has to be in the right Unicode form to work. A hand-written
+// 'rosé' key would be unreviewable — NFC and NFD look identical in an editor
+// and the wrong one is a key that can never match, with nothing in the diff.
+check(/MEMBER_MAP\[artistKey\(display\)\] = id/.test(src),
+      'MEMBER_MAP keys are built through artistKey, not hand-written');
+check(!/const MEMBER_MAP = \{\s*'/.test(src),
+      'and no literal key is spelled out in the object',
+      'so the literal’s Unicode form cannot matter');
 
 console.log('--- the rule itself');
 // Mirrored from the source above. Kept tiny on purpose: the assertions
 // above are what stop this drifting away from what the handler runs.
-const same = (x, y) => String(x || '').trim().toLowerCase() === String(y || '').trim().toLowerCase();
+const artistKey = (x) => String(x || '').normalize('NFC').trim().toLowerCase();
+const same = (x, y) => artistKey(x) === artistKey(y);
+
+// An NFC é and an NFD e+combining-acute look identical and are different
+// strings. Lowercasing alone does not equate them, so without the NFC step
+// a decomposed 'ROSÉ' from Stats.fm would miss exactly as 'LiSA' did.
+check(same('ROSÉ', 'ROSÉ'), 'a decomposed ROSÉ matches a composed one',
+      'NFC, not just case');
+check(artistKey('ROSÉ') === 'rosé', "artistKey('ROSÉ') is the map's key");
+
+// Drive the map construction itself, so the artist-level half is tested
+// behaviourally and not only asserted in source.
+const MEMBER_MAP = {};
+for (const [display, id] of [['JISOO', 'jisoo'], ['LISA', 'lisa'], ['ROSÉ', 'rose'], ['JENNIE', 'jennie']]) {
+  MEMBER_MAP[artistKey(display)] = id;
+}
+check(MEMBER_MAP[artistKey('LiSA')] === 'lisa', "Stats.fm's 'LiSA' reaches memberPlays.lisa", 'the second instance');
+check(MEMBER_MAP[artistKey('ROSÉ')] === 'rose', 'a decomposed ROSÉ reaches memberPlays.rose');
+check(MEMBER_MAP[artistKey('BLACKPINK')] === undefined, 'the group is not a member', 'it is counted separately');
+check(Object.keys(MEMBER_MAP).length === 4, 'all four members have a key');
 
 check(same('LiSA', 'LISA'), "Stats.fm's 'LiSA' matches our 'LISA'", 'the whole bug');
 check(same('BLACKPINK', 'BLACKPINK'), 'an exact spelling still matches');
