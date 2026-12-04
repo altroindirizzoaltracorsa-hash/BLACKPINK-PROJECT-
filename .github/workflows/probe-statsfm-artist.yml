@@ -164,6 +164,55 @@ jobs:
               for s in dict.fromkeys(seen_ids):
                   print(f"   {s} -> {spotify_artist_name(s)}")
 
+          # ── 3b. WHICH ARTIST **ID** DO HER OWN TRACKS CREDIT? ─────────────
+          # THE DECISIVE QUESTION, and the one the name cannot answer. Her
+          # tracks display the artist as 'LiSA', but a display name is a label:
+          # if those credits carry id 164843 then 'LiSA' is only a mis-rendered
+          # name on HER record and 93565 is purely the Japanese singer, so
+          # setting 93565 aside is exactly right. If they carry 93565, then her
+          # plays FLOW INTO the merged record and setting it aside drops them.
+          #
+          # 164843 is the puzzle that forces this: it reports 14.5M followers
+          # and spotifyPopularity 74 — figures that can only come FROM Spotify
+          # — while `externalIds.spotify` is [] and /artists/164843/tracks
+          # returns 0 tracks. A record with Spotify stats, no ids and no tracks
+          # looks like one Stats.fm merged away, leaving a shell that still
+          # holds historical attributions. If so the split is TEMPORAL, and a
+          # rule built on the all-time list would be right about the past and
+          # wrong about every new release.
+          print("\n== artist IDS on her own tracks (not the names)")
+          OUR_TITLES=['sawadika','v12','cobra','tarantino','cut u off','sweat',
+                      'leave with me','christmas came early','lalisa','money','rockstar']
+          for label,qs in [('last 24h', f'after={now-DAY}&before={now}'),
+                           ('last 7d',  f'after={now-7*DAY}&before={now}'),
+                           ('all time', f'after=0&before={now}')]:
+              s,d=get(f"{SFM}/users/{urllib.parse.quote(str(cid))}/top/tracks?{qs}&limit=100")
+              tl=(d.get('items') or []) if isinstance(d,dict) else []
+              rows=[]
+              for i in tl:
+                  t=i.get('track') or i
+                  nm=str(t.get('name') or '')
+                  if any(nm.lower().startswith(p) for p in OUR_TITLES):
+                      arts=[(x.get('id'), x.get('name')) for x in (t.get('artists') or [])]
+                      rows.append((nm, arts, i.get('streams')))
+              print(f"   -- {label}: {len(rows)} of our titles in {len(tl)} items")
+              for nm,arts,st_ in rows[:12]:
+                  print(f"      {nm!r}  streams={st_!r}  artists={arts!r}")
+
+          # ── 3c. WHICH RECORD CARRIES **RECENT** PLAYS? ────────────────────
+          # The temporal half, asked directly. If 93565 appears in a recent
+          # window and 164843 does not, her new plays are landing on the
+          # merged record and the exclusion costs her current numbers.
+          print("\n== top/artists over RECENT windows (is the split temporal?)")
+          for label,qs in [('last 24h', f'after={now-DAY}&before={now}'),
+                           ('last 7d',  f'after={now-7*DAY}&before={now}'),
+                           ('last 30d', f'after={now-30*DAY}&before={now}')]:
+              s,d=get(f"{SFM}/users/{urllib.parse.quote(str(cid))}/top/artists?{qs}&limit=100")
+              al=(d.get('items') or []) if isinstance(d,dict) else []
+              hits=[(a.get('artist',{}).get('id'), a.get('artist',{}).get('name'), a.get('streams'))
+                    for a in al if 'lisa' in str(a.get('artist',{}).get('name','')).lower()]
+              print(f"   -- {label}: {hits!r}")
+
           # ── 4. THE EXACT CALL api/statsfm.js MAKES ────────────────────────
           # Section 3 asks `after=0&before=now&limit=200`; the handler asks
           # `range=lifetime&limit=50`. Those are different requests and
