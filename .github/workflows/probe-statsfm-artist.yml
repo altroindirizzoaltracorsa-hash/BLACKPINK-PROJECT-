@@ -112,9 +112,19 @@ jobs:
           # what make a record identifiable: a Stats.fm id is their internal
           # key and a display name is a label, but a Spotify id is the thing
           # both sides agree on.
+          # MUST MATCH api/statsfm.js's MEMBER_BY_SPOTIFY, duplicates included.
+          # While this held only the five primary ids, the verdict column below
+          # labelled BLACKPINK, JENNIE and ROSÉ "MERGED -> set aside" — which
+          # is false, and reads as the handler misbehaving when it is the probe
+          # that is wrong. Same error this repo keeps hitting: a report
+          # asserting a cause nobody checked. The duplicates are resolved in
+          # section 4's own output, so the probe must carry them too.
           OURS={'41MozSoPIsD1dJM0CLPjZF':'BLACKPINK','6UZ0ba50XreR4TM8u322gs':'JISOO',
                 '250b0Wlc5Vk0CoUsaCY84M':'JENNIE','3eVa5w3URK5duf6eyVDbu9':'ROSÉ',
-                '5L1lO4eRHmJ7a0Q6csE5cT':'LISA'}
+                '5L1lO4eRHmJ7a0Q6csE5cT':'LISA',
+                '2CRHmeDQ6WBHh49Q13wLgu':'BLACKPINK',   # verified duplicate
+                '24f9YAxoloZseZHLz4iwrz':'JENNIE',      # verified duplicate
+                '5w3DbhjT2puejcmZa2Eejn':'ROSÉ'}        # verified duplicate
 
           def spotify_artist_name(sid):
               # No token needed: the public artist page carries the name in its
