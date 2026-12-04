@@ -75,7 +75,7 @@ console.log('--- THE ARTIST LEVEL IS CASE-SENSITIVE ON PURPOSE (tripwire)');
 // appending `.toLowerCase()` at the call site — which IS the wrong fix being
 // re-applied, the one mutation that matters most here — passed every check.
 // Caught by mutation-testing the tripwire itself.
-check(/const n = artistExact\(item\.artist\?\.name\);/.test(src),
+check(/const n = artistExact\(a\.name\);/.test(src),
       'the artist-level loop uses artistExact and nothing further',
       'anchored to the semicolon, or a trailing .toLowerCase() slips through');
 check(/if \(n === 'BLACKPINK'\)/.test(src),
@@ -127,6 +127,87 @@ check(MEMBER_MAP[artistExact('ROSÉ')] === 'rose',
       'which is why normalising is safe where lowercasing is not');
 check(MEMBER_MAP[artistExact('BLACKPINK')] === undefined, 'the group is not a member', 'it is counted separately');
 check(Object.keys(MEMBER_MAP).length === 4, 'all four members have a key');
+
+console.log('--- identity comes from the SPOTIFY ID where there is one');
+// The name is a label the vendor can get wrong, and did. The Spotify id is
+// the key both sides agree on, so it decides first and the name is only a
+// fallback for a record carrying no id at all.
+check(/MEMBER_BY_SPOTIFY/.test(src), 'the handler maps Spotify artist ids to members');
+check(/5L1lO4eRHmJ7a0Q6csE5cT'\]?: 'lisa'|'5L1lO4eRHmJ7a0Q6csE5cT': 'lisa'/.test(src),
+      "LISA_ID is in it");
+// Anchored INSIDE the FOREIGN_SPOTIFY literal. A bare search for the id
+// passed against a mutation that emptied that map, because the id also
+// appears in the explanatory comment above it — the prose kept the test green.
+check(/FOREIGN_SPOTIFY = \{\s*'0blbVefuxOGltDBa00dspv'/.test(src),
+      'and the Japanese LiSA id is NAMED in FOREIGN_SPOTIFY as deliberately not ours',
+      'absent would read as not-yet-looked-up');
+// THE GUARD ITSELF. The behavioural checks below mirror the rule rather than
+// importing it (countTracks and this loop are both inside the handler), so
+// they cannot see this branch disappear: neutering it to `if (false)` sent
+// the merged record straight down the trusted path and failed nothing.
+check(/if \(mine\.length && alien\.length\) \{/.test(src),
+      'a record holding one of ours AND a foreign id is set aside',
+      'this branch IS the fix — mirrored tests cannot detect its removal');
+check(/mergedRecords\.push\(/.test(src) && /continue;/.test(src),
+      'and it is recorded and skipped, not fallen through');
+// THE THREE VERIFIED DUPLICATES. BLACKPINK, JENNIE and ROSÉ each carry a
+// second Spotify id that resolves to the SAME artist, so "has an id I don't
+// recognise" would have condemned the group and two members next to the one
+// real merge. Each must be present or they fall off the trusted path.
+for (const [id, who] of [['2CRHmeDQ6WBHh49Q13wLgu', 'BLACKPINK'],
+                         ['24f9YAxoloZseZHLz4iwrz', 'JENNIE'],
+                         ['5w3DbhjT2puejcmZa2Eejn', 'ROSÉ']]) {
+  check(src.includes(id), `${who}'s verified duplicate id is in the map`,
+        'without it, that record reads as merged and stops counting');
+}
+
+// Drive the rule itself against the records the probe actually measured.
+const BY_SPOTIFY = Object.fromEntries([
+  ['41MozSoPIsD1dJM0CLPjZF', 'blackpink'], ['2CRHmeDQ6WBHh49Q13wLgu', 'blackpink'],
+  ['6UZ0ba50XreR4TM8u322gs', 'jisoo'],
+  ['250b0Wlc5Vk0CoUsaCY84M', 'jennie'], ['24f9YAxoloZseZHLz4iwrz', 'jennie'],
+  ['3eVa5w3URK5duf6eyVDbu9', 'rose'], ['5w3DbhjT2puejcmZa2Eejn', 'rose'],
+  ['5L1lO4eRHmJ7a0Q6csE5cT', 'lisa'],
+]);
+function attribute(records) {
+  const out = { blackpink: 0, jisoo: 0, jennie: 0, rose: 0, lisa: 0 }, merged = [];
+  for (const r of records) {
+    const sids = r.sids || [];
+    const mine = [...new Set(sids.map(s => BY_SPOTIFY[s]).filter(Boolean))];
+    const alien = sids.filter(s => !BY_SPOTIFY[s]);
+    if (mine.length && alien.length) { merged.push(r); continue; }
+    if (mine.length === 1) { out[mine[0]] += r.streams; continue; }
+    if (!sids.length) {
+      const n = artistExact(r.name);
+      if (n === 'BLACKPINK') out.blackpink += r.streams;
+      else if (MEMBER_MAP[n]) out[MEMBER_MAP[n]] += r.streams;
+    }
+  }
+  return { out, merged };
+}
+// Exactly the sampled fan's records, from probe-statsfm-artist.yml run 47296482898.
+const { out, merged } = attribute([
+  { name: 'BLACKPINK', streams: 198465, sids: ['41MozSoPIsD1dJM0CLPjZF', '2CRHmeDQ6WBHh49Q13wLgu'] },
+  { name: 'JISOO',     streams: 23792,  sids: ['6UZ0ba50XreR4TM8u322gs'] },
+  { name: 'JENNIE',    streams: 16232,  sids: ['24f9YAxoloZseZHLz4iwrz', '250b0Wlc5Vk0CoUsaCY84M'] },
+  { name: 'LISA',      streams: 15986,  sids: [] },
+  { name: 'ROSÉ', streams: 13245,  sids: ['3eVa5w3URK5duf6eyVDbu9', '5w3DbhjT2puejcmZa2Eejn'] },
+  { name: 'LiSA',      streams: 3253,   sids: ['5L1lO4eRHmJ7a0Q6csE5cT', '0blbVefuxOGltDBa00dspv'] },
+  { name: 'Rosé', streams: 809,    sids: [] },
+  { name: 'Annalisa',  streams: 216,    sids: ['0EqkKYDK9EkKY5N7zU3FPv'] },
+]);
+check(out.blackpink === 198465, 'the group keeps its full aggregate', 'two ids, both verified ours');
+check(out.jennie === 16232, 'JENNIE keeps hers despite a duplicate id');
+check(out.rose === 13245, 'ROSÉ keeps hers despite a duplicate id');
+check(out.jisoo === 23792, 'JISOO, one clean id');
+check(out.lisa === 15986, 'LISA comes from the id-less record, by name');
+check(merged.length === 1 && merged[0].name === 'LiSA',
+      'the MERGED record is the only one set aside', `${merged[0]?.streams} streams, reported not counted`);
+check(out.lisa !== 15986 + 3253, "and its 3,253 are NOT added to hers");
+check(/Annalisa/.test(JSON.stringify(out)) === false && out.lisa === 15986,
+      'an unrelated artist with a known-to-us-unknown id contributes nothing');
+check(/mergedArtistRecords/.test(src), 'the response reports the set-aside record',
+      'a short figure must say why');
 
 check(same('LiSA', 'LISA'), "Stats.fm's 'LiSA' matches our 'LISA'", 'the whole bug');
 check(same('BLACKPINK', 'BLACKPINK'), 'an exact spelling still matches');

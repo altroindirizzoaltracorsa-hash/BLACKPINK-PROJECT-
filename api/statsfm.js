@@ -349,13 +349,81 @@ export default async function handler(request) {
     for (const [display, id] of [['JISOO', 'jisoo'], ['LISA', 'lisa'], ['ROSÉ', 'rose'], ['JENNIE', 'jennie']]) {
       MEMBER_MAP[artistExact(display)] = id;
     }
+
+    // ── IDENTIFY BY SPOTIFY ID, NOT BY NAME, WHERE THERE IS ONE ─────────────
+    // Each `top/artists` record carries `externalIds.spotify`. A Spotify id is
+    // the one key both sides agree on: Stats.fm's own id is their internal
+    // key and the display name is a label they can get wrong (and did).
+    //
+    // THREE OF THESE RECORDS CARRY TWO SPOTIFY IDS AND ONLY ONE IS A MERGE.
+    // Resolved against Spotify's own artist pages, probe-statsfm-artist.yml
+    // run `47296482898` — the extra id on BLACKPINK resolves to *blackpink*,
+    // on JENNIE to *JENNIE*, on ROSÉ to *Rosé*: Spotify's own duplicate
+    // artist pages, i.e. the same person twice. Only `93565`'s extra id
+    // resolves to a DIFFERENT artist (the Japanese LiSA). Without resolving
+    // them, "carries an id I don't recognise" would have condemned the group
+    // and two members along with the one real merge.
+    const MEMBER_BY_SPOTIFY = {
+      '41MozSoPIsD1dJM0CLPjZF': 'blackpink',   // BLACKPINK_ID
+      '2CRHmeDQ6WBHh49Q13wLgu': 'blackpink',   // verified duplicate -> 'blackpink'
+      '6UZ0ba50XreR4TM8u322gs': 'jisoo',       // JISOO_ID
+      '250b0Wlc5Vk0CoUsaCY84M': 'jennie',      // JENNIE_ID
+      '24f9YAxoloZseZHLz4iwrz': 'jennie',      // verified duplicate -> 'JENNIE'
+      '3eVa5w3URK5duf6eyVDbu9': 'rose',        // ROSE_ID
+      '5w3DbhjT2puejcmZa2Eejn': 'rose',        // verified duplicate -> 'Rosé'
+      '5L1lO4eRHmJ7a0Q6csE5cT': 'lisa',        // LISA_ID
+    };
+    // Named rather than merely absent, so the next reader knows this id was
+    // looked up and is deliberately not ours.
+    const FOREIGN_SPOTIFY = { '0blbVefuxOGltDBa00dspv': 'LiSA (the Japanese singer)' };
+
     let bpGroupPlays = 0;
     const memberPlays = { jisoo: 0, lisa: 0, rose: 0, jennie: 0 };
+    // Not attributed to anyone, and REPORTED rather than silently dropped: a
+    // figure we can see and cannot assign is worth surfacing, because the
+    // alternative is a member split that is quietly short with nothing saying so.
+    const mergedRecords = [];
     for (const item of adItems) {
-      const n = artistExact(item.artist?.name);
+      const a = item.artist || {};
+      const n = artistExact(a.name);
       const streams = item.streams ?? item.count ?? item.playCount ?? Math.round((item.playedMs ?? item.durationMs ?? 0) / 180000);
-      if (n === 'BLACKPINK') bpGroupPlays += streams;
-      else if (MEMBER_MAP[n]) memberPlays[MEMBER_MAP[n]] += streams;
+      const sids = (a.externalIds?.spotify) || [];
+      const mine = [...new Set(sids.map(s => MEMBER_BY_SPOTIFY[s]).filter(Boolean))];
+      const alien = sids.filter(s => !MEMBER_BY_SPOTIFY[s]);
+
+      // A record holding one of ours AND an id that is not ours is merged
+      // across artists. Its total cannot be split from outside — there is no
+      // per-id breakdown in the response — so it is attributed to nobody.
+      // The fan's plays of OUR titles are not lost by this: countTracks reads
+      // the track list, where title AND artist both have to match, so every
+      // tracked song is counted there whichever artist record it hangs off.
+      if (mine.length && alien.length) {
+        mergedRecords.push({
+          name: a.name, statsfmId: a.id, streams,
+          wouldBe: mine, with: alien.map(s => FOREIGN_SPOTIFY[s] || s),
+        });
+        continue;
+      }
+      // Exactly one of ours and nothing foreign: trust the aggregate. This is
+      // the full-coverage path — it counts Pink Venom, LALISA, MONEY and every
+      // other untracked song, which is what makes this figure "all their
+      // plays" rather than "the campaign tracks again".
+      if (mine.length === 1) {
+        if (mine[0] === 'blackpink') bpGroupPlays += streams;
+        else memberPlays[mine[0]] += streams;
+        continue;
+      }
+      // No Spotify id at all (Stats.fm record `164843` 'LISA' is like this —
+      // no ids, no tracks, and 15,986 of the sampled fan's streams). Nothing
+      // but the name is on offer, so the name decides, case-sensitively per
+      // the note above. This path cannot tell her from another artist of the
+      // same name: the fan also carries `29679207` 'LISA', 281 streams, which
+      // this counts as hers on the strength of the string alone. Unavoidable
+      // without an id, and small; do not mistake it for exactness.
+      if (!sids.length) {
+        if (n === 'BLACKPINK') bpGroupPlays += streams;
+        else if (MEMBER_MAP[n]) memberPlays[MEMBER_MAP[n]] += streams;
+      }
     }
     const artistPlays = bpGroupPlays + Object.values(memberPlays).reduce((s, v) => s + v, 0);
 
@@ -464,6 +532,12 @@ export default async function handler(request) {
       customId, displayName,
       playcount: artistPlays || Object.values(tracks).reduce((s, v) => s + v, 0),
       artistPlays, bpGroupPlays, memberPlays, tracks,
+      // Present only when Stats.fm handed us a record merged across artists
+      // (see MEMBER_BY_SPOTIFY above). Omitted entirely when there are none,
+      // so its presence is the signal; a caller that ignores it is unaffected.
+      // This is what keeps `memberPlays` from being quietly short: the plays
+      // are named and the reason is named, rather than vanishing.
+      ...(mergedRecords.length ? { mergedArtistRecords: mergedRecords } : {}),
       // `today` keeps its name whatever window was asked for, so every existing
       // caller reads the same field. `day` says which window it actually is:
       // null for today, the YYYY-MM-DD asked for otherwise. A backfill that
