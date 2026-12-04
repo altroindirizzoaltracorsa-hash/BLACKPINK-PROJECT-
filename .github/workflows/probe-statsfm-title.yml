@@ -1,0 +1,110 @@
+name: What does Stats.fm call this track? (read-only)
+
+# WHY THIS EXISTS. api/statsfm.js counts a track when, for one of the items
+# Stats.fm returns:
+#
+#     !isDifferentRecording(name) && name.startsWith(prefix)
+#                                 && artists.some(a => a.name === t.artist)
+#
+# Three conditions, and when the count comes back 0 the response says only
+# "0" — it cannot say WHICH of the three refused, or whether Stats.fm simply
+# has no such play. Those have completely different fixes: a prefix we spelled
+# wrong, an artist string that differs by a character or by case, a title the
+# different-recording rule excluded, or nothing to count at all.
+#
+# So this prints what Stats.fm ACTUALLY returns — the exact `name`, the exact
+# `artists[].name`, and the stream count — for every item matching a
+# substring, across several windows. No guessing at spellings: the same rule
+# audit-track-spellings.yml follows on the Last.fm side.
+#
+# READ-ONLY: GETs against api.stats.fm. Writes nothing, touches no key.
+on:
+  workflow_dispatch:
+    inputs:
+      handle:
+        description: 'Stats.fm handle (no @)'
+        required: true
+      q:
+        description: 'Substring to look for in the track title, lowercased (e.g. christmas)'
+        required: true
+      artist_q:
+        description: 'Optional: also list every item by this artist, to see how Stats.fm spells them'
+        required: false
+        default: ''
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Ask Stats.fm
+        env:
+          H: '${{ github.event.inputs.handle }}'
+          Q: '${{ github.event.inputs.q }}'
+          AQ: '${{ github.event.inputs.artist_q }}'
+        run: |
+          set -uo pipefail
+          python3 - <<'PY'
+          import json, os, time, urllib.request, urllib.parse, urllib.error
+          SFM='https://api.stats.fm/api/v1'
+          UA={'User-Agent':'blinks-united-probe','Accept':'application/json'}
+          h=os.environ['H'].strip().lstrip('@')
+          q=os.environ['Q'].strip().lower()
+          aq=os.environ.get('AQ','').strip().lower()
+
+          def get(u):
+              try:
+                  with urllib.request.urlopen(urllib.request.Request(u,headers=UA),timeout=40) as r:
+                      return r.status, json.loads(r.read().decode())
+              except urllib.error.HTTPError as e: return e.code, {'__body': e.read().decode()[:200]}
+              except Exception as e: return 0, {'__err': str(e)[:160]}
+
+          st,ud=get(f"{SFM}/users/{urllib.parse.quote(h)}")
+          if st != 200:
+              print(f"user lookup HTTP {st}: {json.dumps(ud)[:200]}")
+              raise SystemExit(1)
+          u=(ud.get('item') or ud) if isinstance(ud,dict) else {}
+          cid=u.get('customId') or u.get('id') or h
+          print(f"handle={h}  customId={cid}  isPlus={u.get('isPlus')}\n")
+
+          now=int(time.time()*1000)
+          DAY=86400000
+          windows=[('last 24h',  f'after={now-DAY}&before={now}'),
+                   ('last 7d',   f'after={now-7*DAY}&before={now}'),
+                   ('all time',  f'after=0&before={now}')]
+
+          for label,qs in windows:
+              # Page, because a brand-new track sits low in a lifetime ranking
+              # and a single limit=100 page would miss it entirely — which
+              # would read exactly like "Stats.fm has no such play".
+              items=[]
+              for off in range(0, 1000, 100):
+                  s,d=get(f"{SFM}/users/{urllib.parse.quote(str(cid))}/top/tracks?{qs}&limit=100&offset={off}")
+                  page=d.get('items') if isinstance(d,dict) else None
+                  if s!=200 or not isinstance(page,list) or not page: break
+                  items+=page
+                  if len(page)<100: break
+              print(f"== {label}: {len(items)} items scanned")
+              hits=[i for i in items
+                    if q in str((i.get('track') or {}).get('name') or i.get('name') or '').lower()]
+              if not hits:
+                  print(f"   no item whose title contains {q!r}")
+              for i in hits:
+                  t=i.get('track') or i
+                  arts=[a.get('name') for a in (t.get('artists') or i.get('artists') or [])]
+                  print(f"   name={t.get('name')!r}")
+                  print(f"     artists={arts!r}")
+                  print(f"     streams={i.get('streams')!r}  playedMs={i.get('playedMs')!r}")
+              if aq:
+                  byart=[i for i in items
+                         if any(aq in str(a.get('name','')).lower()
+                                for a in ((i.get('track') or i).get('artists') or i.get('artists') or []))]
+                  names=sorted({str((i.get('track') or i).get('name')) for i in byart})
+                  spell=sorted({a.get('name') for i in byart
+                                for a in ((i.get('track') or i).get('artists') or [])
+                                if aq in str(a.get('name','')).lower()})
+                  print(f"   -- items credited to ~{aq!r}: {len(byart)}")
+                  print(f"      artist spelled: {spell!r}")
+                  for n in names[:40]: print(f"      · {n}")
+              print()
+          PY
