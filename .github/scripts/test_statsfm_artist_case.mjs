@@ -44,35 +44,61 @@ check(!/artists\.some\(\s*a\s*=>\s*a\.name === t\.artist\s*\)/.test(src),
       'the bare `a.name === t.artist` compare is gone');
 check(/artists\.some\(\s*a\s*=>\s*same\(/.test(src),
       'the filter calls the case-insensitive helper');
-check(/const same = \([^)]*\) => artistKey\([^)]*\) === artistKey\([^)]*\)/.test(src),
-      'and that helper delegates to the shared `artistKey`');
-check(/const artistKey = \([^)]*\) =>[^;]*normalize\('NFC'\)[^;]*toLowerCase\(\)/.test(src),
-      '`artistKey` lowercases AND normalises to NFC');
+check(/const same = \([^)]*\) => artistExact\([^)]*\)\.toLowerCase\(\) === artistExact\([^)]*\)\.toLowerCase\(\)/.test(src),
+      'and that helper lowercases BOTH sides, over NFC');
+check(/const artistExact = \([^)]*\) =>[^;]*normalize\('NFC'\)\.trim\(\)/.test(src),
+      '`artistExact` normalises to NFC and trims');
+check(!/const artistExact = [^;]*toLowerCase/.test(src),
+      'and does NOT lowercase — the artist level depends on that');
 
-console.log('--- the artist-level map had the SAME bug and must share that key');
-// THE SECOND INSTANCE. `MEMBER_MAP[n]` is an exact keyed lookup, a different
-// mechanism for the same mistake, so it survived a search for `===` and the
-// first fix. With Stats.fm's 'LiSA' it missed, and her plays fell out of
-// `memberPlays.lisa` and out of `artistPlays` — the fan's whole BP playcount
-// on this path.
-check(/const n = artistKey\(item\.artist\?\.name\)/.test(src),
-      'the artist-level loop normalises through artistKey');
-check(/if \(n === 'blackpink'\)/.test(src),
-      "and compares against a LOWERCASE 'blackpink'");
-// The keys are BUILT through artistKey rather than written out, so no literal
-// in this file has to be in the right Unicode form to work. A hand-written
-// 'rosé' key would be unreviewable — NFC and NFD look identical in an editor
-// and the wrong one is a key that can never match, with nothing in the diff.
-check(/MEMBER_MAP\[artistKey\(display\)\] = id/.test(src),
-      'MEMBER_MAP keys are built through artistKey, not hand-written');
+console.log('--- THE ARTIST LEVEL IS CASE-SENSITIVE ON PURPOSE (tripwire)');
+// THIS IS THE OPPOSITE OF THE BUG ABOVE AND IT COST A WRONG COMMIT.
+// MEMBER_MAP looked like the same mistake — an exact keyed lookup that misses
+// Stats.fm's 'LiSA' — so it was "fixed" case-insensitively. Measured after
+// the fact (probe-statsfm-artist.yml, run 47294346312), Stats.fm holds TWO
+// records differing only by case and they are DIFFERENT ARTISTS:
+//
+//   164843 'LISA'  k-pop, no Spotify id, 15,986 of the sampled fan's streams
+//    93565 'LiSA'  anime/j-rock + k-pop, and externalIds.spotify carries
+//                  BLACKPINK LISA's id AND a second one — her record MERGED
+//                  with the unrelated Japanese singer LiSA. 3,251 streams.
+//
+// So 'LISA' matched her all along; nothing was dropped, and folding 'LiSA' in
+// ADDS a stranger's plays to memberPlays.lisa. A merged record cannot be
+// split from outside, so no care makes that figure hers.
+//
+// The per-track matcher is case-insensitive because a TITLE PREFIX has to
+// match there as well. Here the name is the only condition, so case is the
+// only thing separating two artists. If these checks fail, somebody has made
+// the two rules agree — read this before deciding that is an improvement.
+// ANCHORED TO THE SEMICOLON. Without the `;` this matched as a prefix, so
+// appending `.toLowerCase()` at the call site — which IS the wrong fix being
+// re-applied, the one mutation that matters most here — passed every check.
+// Caught by mutation-testing the tripwire itself.
+check(/const n = artistExact\(item\.artist\?\.name\);/.test(src),
+      'the artist-level loop uses artistExact and nothing further',
+      'anchored to the semicolon, or a trailing .toLowerCase() slips through');
+check(/if \(n === 'BLACKPINK'\)/.test(src),
+      "and compares against 'BLACKPINK' with its real casing");
+check(/MEMBER_MAP\[artistExact\(display\)\] = id/.test(src),
+      'MEMBER_MAP keys are built through artistExact, not hand-written',
+      'so no literal in this file has to be in the right Unicode form');
 check(!/const MEMBER_MAP = \{\s*'/.test(src),
-      'and no literal key is spelled out in the object',
-      'so the literal’s Unicode form cannot matter');
+      'and no literal key is spelled out in the object');
+// Requires the EVIDENCE, not the warning. A note saying "on purpose" invites
+// the next reader to disagree with it; the two record ids and the probe run
+// are what let them check instead, and they are the part worth pinning.
+check(/164843/.test(src) && /93565/.test(src),
+      'the source names BOTH Stats.fm record ids');
+check(/probe-statsfm-artist\.yml/.test(src),
+      'and the probe that can re-measure it',
+      'a reading of a third party can go stale — name how to retake it');
 
 console.log('--- the rule itself');
 // Mirrored from the source above. Kept tiny on purpose: the assertions
 // above are what stop this drifting away from what the handler runs.
-const artistKey = (x) => String(x || '').normalize('NFC').trim().toLowerCase();
+const artistExact = (x) => String(x || '').normalize('NFC').trim();
+const artistKey = (x) => artistExact(x).toLowerCase();
 const same = (x, y) => artistKey(x) === artistKey(y);
 
 // An NFC é and an NFD e+combining-acute look identical and are different
@@ -86,11 +112,20 @@ check(artistKey('ROSÉ') === 'rosé', "artistKey('ROSÉ') is the map's key");
 // behaviourally and not only asserted in source.
 const MEMBER_MAP = {};
 for (const [display, id] of [['JISOO', 'jisoo'], ['LISA', 'lisa'], ['ROSÉ', 'rose'], ['JENNIE', 'jennie']]) {
-  MEMBER_MAP[artistKey(display)] = id;
+  MEMBER_MAP[artistExact(display)] = id;
 }
-check(MEMBER_MAP[artistKey('LiSA')] === 'lisa', "Stats.fm's 'LiSA' reaches memberPlays.lisa", 'the second instance');
-check(MEMBER_MAP[artistKey('ROSÉ')] === 'rose', 'a decomposed ROSÉ reaches memberPlays.rose');
-check(MEMBER_MAP[artistKey('BLACKPINK')] === undefined, 'the group is not a member', 'it is counted separately');
+check(MEMBER_MAP[artistExact('LISA')] === 'lisa',
+      "Stats.fm's own 'LISA' record (164843) still reaches memberPlays.lisa");
+check(MEMBER_MAP[artistExact('LiSA')] === undefined,
+      "the MERGED 'LiSA' record (93565) does NOT",
+      'it holds the Japanese singer too, and cannot be split');
+check(MEMBER_MAP[artistExact('Rosé')] === undefined,
+      "and 'Rosé' (6327319) does not reach memberPlays.rose either",
+      'same shape, different member');
+check(MEMBER_MAP[artistExact('ROSÉ')] === 'rose',
+      'but a DECOMPOSED ROSÉ does — NFC equates two spellings of one name',
+      'which is why normalising is safe where lowercasing is not');
+check(MEMBER_MAP[artistExact('BLACKPINK')] === undefined, 'the group is not a member', 'it is counted separately');
 check(Object.keys(MEMBER_MAP).length === 4, 'all four members have a key');
 
 check(same('LiSA', 'LISA'), "Stats.fm's 'LiSA' matches our 'LISA'", 'the whole bug');

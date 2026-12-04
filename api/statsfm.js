@@ -308,34 +308,53 @@ export default async function handler(request) {
       samples: todayItems.slice(0, 10).map(i => ({ name: i.track?.name, artists: (i.track?.artists || []).map(a => a.name), streams: i.streams })),
     });
 
-    // THE ARTIST-LEVEL MAP HAD THE SAME CASING BUG AS countTracks BELOW, and
-    // it survived the first fix because it is a different mechanism for the
-    // same mistake: `MEMBER_MAP[n]` is an exact keyed lookup, so Stats.fm's
-    // **LiSA** missed `'LISA'` and her plays fell out of `memberPlays.lisa`
-    // AND out of `artistPlays`, which is the fan's whole BP playcount on this
-    // path. Searching for `===` found the track matcher and not this.
+    // ── THE ARTIST LEVEL IS CASE-SENSITIVE ON PURPOSE. DO NOT "FIX" IT. ─────
+    // This looked like the same bug as countTracks below and is the opposite
+    // one, which cost a wrong commit before it was measured
+    // (probe-statsfm-artist.yml, run `47294346312`). Stats.fm holds SEVERAL
+    // artist records whose names differ only by case, and they are different
+    // artists:
     //
-    // `artistKey` is the one normalisation both now share: lowercase, trimmed
-    // **and NFC**, because `ROSÉ` can arrive with the accent as one codepoint
-    // or as `E` + a combining acute, which no amount of lowercasing equates.
-    const artistKey = (x) => String(x || '').normalize('NFC').trim().toLowerCase();
-    // THE KEYS ARE BUILT THROUGH `artistKey`, NOT WRITTEN OUT. An NFC é and
-    // an NFD e+combining-acute are indistinguishable in an editor, so a
-    // hand-written 'rosé' key is unreviewable: the wrong form is a key that
-    // can never match, with nothing to see in the diff. Running the display
-    // names through the same normaliser makes the literal's form irrelevant,
-    // which is better than pinning it with an escape — and `artistKey` is
-    // also what the lookup below normalises with, so the two cannot disagree.
+    //   id 164843  'LISA'  k-pop/pop, 14.5M followers, NO Spotify id,
+    //                      0 tracks — and 15,986 of this fan's streams. HERS.
+    //   id  93565  'LiSA'  anime/j-pop/j-rock + k-pop, and
+    //                      externalIds.spotify = [5L1lO4eRHmJ7a0Q6csE5cT,
+    //                      0blbVefuxOGltDBa00dspv] — BLACKPINK's LISA (that
+    //                      first id is LISA_ID in fetch_artist_streams.py)
+    //                      MERGED WITH THE UNRELATED JAPANESE SINGER LiSA,
+    //                      under her spelling. 3,251 of this fan's streams.
+    //
+    // So `MEMBER_MAP['LISA']` was matching her record all along and nothing
+    // was being dropped here. Folding `'LiSA'` in does not recover her plays,
+    // it ADDS a stranger's — and a merged record cannot be split from
+    // outside, so there is no amount of care that makes that figure hers.
+    // `Rosé` (id 6327319) sits next to `ROSÉ` (164844) the same way.
+    //
+    // Spotify itself credits **LISA** (probe-track-playcount.yml on
+    // 391cyQGBom3dN2oCqE5r62: `credited to LISA`), so the lowercase-i is
+    // Stats.fm's own tagging error, not a naming choice we have to follow.
+    //
+    // countTracks below IS case-insensitive, and the asymmetry is the point:
+    // there a TITLE PREFIX has to match too, so the Japanese LiSA would need
+    // a song called e.g. 'Christmas Came Early…' before one play could land
+    // on ours. Here there is no second condition — the name is the whole
+    // match — so case is the only thing keeping two artists apart.
+    //
+    // NFC without case folding: an NFC é and an NFD e+combining-acute render
+    // identically and are different strings, so normalising them is a pure
+    // win (it equates two spellings of ONE name), where lowercasing merges
+    // names that belong to different people.
+    const artistExact = (x) => String(x || '').normalize('NFC').trim();
     const MEMBER_MAP = {};
     for (const [display, id] of [['JISOO', 'jisoo'], ['LISA', 'lisa'], ['ROSÉ', 'rose'], ['JENNIE', 'jennie']]) {
-      MEMBER_MAP[artistKey(display)] = id;
+      MEMBER_MAP[artistExact(display)] = id;
     }
     let bpGroupPlays = 0;
     const memberPlays = { jisoo: 0, lisa: 0, rose: 0, jennie: 0 };
     for (const item of adItems) {
-      const n = artistKey(item.artist?.name);
+      const n = artistExact(item.artist?.name);
       const streams = item.streams ?? item.count ?? item.playCount ?? Math.round((item.playedMs ?? item.durationMs ?? 0) / 180000);
-      if (n === 'blackpink') bpGroupPlays += streams;
+      if (n === 'BLACKPINK') bpGroupPlays += streams;
       else if (MEMBER_MAP[n]) memberPlays[MEMBER_MAP[n]] += streams;
     }
     const artistPlays = bpGroupPlays + Object.values(memberPlays).reduce((s, v) => s + v, 0);
@@ -424,10 +443,12 @@ export default async function handler(request) {
             // case-insensitive compare alone would reach her. She would also
             // have to have released a song whose title starts with one of
             // ours for a single play to be miscounted.
-            // ONE normalisation, shared with MEMBER_MAP above via `artistKey`,
-            // so the two cannot drift: a fix applied to one and not the other
-            // is exactly how this bug outlived its own fix for an hour.
-            const same = (x, y) => artistKey(x) === artistKey(y);
+            // Case-INSENSITIVE here, and deliberately NOT the same rule as
+            // MEMBER_MAP above, which is case-sensitive because the name is
+            // its only condition. Here the title prefix has already matched,
+            // which is what makes folding 'LiSA' onto 'LISA' safe: see the
+            // long note at MEMBER_MAP for the two Stats.fm records involved.
+            const same = (x, y) => artistExact(x).toLowerCase() === artistExact(y).toLowerCase();
             return !isDifferentRecording(name)
               && name.startsWith(t.prefix) && artists.some(a => same(a?.name, t.artist));
           })
