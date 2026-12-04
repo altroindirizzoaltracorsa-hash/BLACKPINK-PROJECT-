@@ -110,8 +110,14 @@ is(/ILLIT passed TWICE/.test(xoTxt), 'and it names ILLIT as the one that passed'
 // Direction is the assertion that matters: reversed, this reads the same shape
 // and is simply false.
 is(!/TWICE passed ILLIT/.test(xoTxt), 'and not the other way round');
-// Nov 5 → Nov 6 is where the sign flips, so the ring lands on one of those.
-is(/Nov [56]/.test(xoTxt), 'dated to the step where the lines actually cross', xoTxt);
+// THE DATE IS THE DAY THE LEAD CHANGED, NOT THE INTERPOLATED INSTANT.
+// TWICE still leads on Nov 5 (10.2B vs 10.15B); ILLIT is ahead from Nov 6.
+// The crossing interpolates to somewhere inside that night, which formats as
+// "Nov 5" — a day the claim is false on. Reported as confusing by the user,
+// who was right: the chart said "ILLIT passed here" above a readout showing
+// the other group in front.
+is(/Nov 6/.test(xoTxt), 'dated to the first day the new leader is actually ahead', xoTxt);
+is(!/Nov 5/.test(xoTxt), 'and NOT to the day the old leader still led', xoTxt);
 
 console.log('--- hovering reads out that day, in UTC');
 // SCROLLED INTO VIEW FIRST. On a 430×950 viewport this chart sits at y≈970,
@@ -147,6 +153,20 @@ is(/11\.1B|11,100,000,000/.test(last), 'ILLIT\'s last-day total is in the readou
 is(/10\.4B|10,400,000,000/.test(last), 'TWICE\'s last-day total is too', last);
 is(/ahead by/.test(last), 'and the gap is spelled out', last);
 is(/ILLIT ahead by/.test(last), 'naming the group that is in front on that day');
+
+console.log('--- "passed here" lands on exactly one day, the right one');
+// Day i sits at viewBox x = 46 + i/4 * 262 across the five-day plot area.
+const dayX = i => 46 + (i / 4) * 262;
+const nov5 = await atFrac(dayX(2));
+const nov6 = await atFrac(dayX(3));
+is(/Nov 5/.test(nov5) && /Nov 6/.test(nov6), 'the two days either side of the crossing are reachable',
+   `${nov5} || ${nov6}`);
+// The exact pairing that was wrong: the note sat on BOTH days, so one tooltip
+// read "TWICE ahead by …" and "ILLIT passed here" at the same time.
+is(/TWICE ahead by/.test(nov5), 'Nov 5 still shows TWICE in front', nov5);
+is(!/passed here/.test(nov5), 'and does NOT claim a pass happened', nov5);
+is(/ILLIT ahead by/.test(nov6), 'Nov 6 shows ILLIT in front', nov6);
+is(/ILLIT passed here/.test(nov6), 'and that is the day the pass is announced', nov6);
 
 console.log('--- a pair that never crosses claims no crossing');
 await pick('aespa', 'TWICE', 'overall');

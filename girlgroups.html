@@ -491,8 +491,23 @@
       if (!d1 || !d2 || (d1 > 0) === (d2 > 0)) continue;
       const f = d1 / (d1 - d2);
       out.push({
+        // WHERE THE LINES MEET, for the ring: an instant between two days.
         t: a.t + f * (b.t - a.t),
         y: a.cv + f * (b.cv - a.cv),
+        // WHICH DAY THE PASS HAPPENED ON, for every word we print: `b`, the
+        // first recorded day the new leader is actually ahead.
+        //
+        // These are NOT the same date and using `t` for the label was wrong.
+        // A crossing that interpolates to the middle of the night between
+        // Nov 11 and Nov 12 formats as "Nov 11" — a day on which the OLD
+        // leader is still ahead, by 1.88M in the case that was reported. The
+        // chart had it both ways at once: two adjacent days each captioned
+        // "ILLIT passed here", one of them showing BLACKPINK in front.
+        //
+        // Daily data cannot say when in the night it happened, so the honest
+        // unit is the day, and the only day the claim is true on is the first
+        // one where the lead has actually changed hands.
+        dayT: b.t,
         // d1 > 0 means the target led going in, so the CHASER is the one that
         // passed. Naming who passed whom is the whole point of the marker.
         passer: d1 > 0 ? 'chaser' : 'target',
@@ -601,7 +616,7 @@
         ? `<b>${esc(c.name)}</b> passed ${esc(t.name)}`
         : `<b>${esc(t.name)}</b> passed ${esc(c.name)}`;
       const list = xo.slice().reverse().slice(0, 3)
-        .map(k => `${who(k)} · ${_cuDate(k.t)}`).join('<br>');
+        .map(k => `${who(k)} · ${_cuDate(k.dayT)}`).join('<br>');
       xoTxt = `<div class="cu-xover"><i>⇄</i> ${list}`
         + (xo.length > 3 ? `<br>+${xo.length - 3} earlier` : '') + `</div>`;
     }
@@ -661,9 +676,11 @@
         html += `<div class="cu-tip-g">${gap === 0 ? 'level'
           : `${esc(gap > 0 ? g.tName : g.cName)} ahead by ${big(Math.abs(gap))}`}</div>`;
       }
-      // A crossing inside half a step of this day is the one the ring marks.
-      const step = days.length > 1 ? (g.tMax - g.tMin) / (days.length - 1) : 864e5;
-      const near = g.xo.find(k => Math.abs(k.t - d) <= step / 2);
+      // EXACTLY the day the lead changed, never "near" it. A half-step window
+      // put the note on BOTH days either side of the crossing — including the
+      // one where the old leader was still ahead, which the tooltip was
+      // printing directly above it.
+      const near = g.xo.find(k => k.dayT === d);
       if (near) html += `<div class="cu-tip-x">⇄ ${esc(near.passer === 'chaser' ? g.cName : g.tName)} passed here</div>`;
       tip.innerHTML = html;
 
