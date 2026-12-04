@@ -1,0 +1,498 @@
+{
+  "generatedAt": "2026-12-04T16:35:05.381Z",
+  "date": "2026-12-04",
+  "regions": {
+    "us": {
+      "region": "United States",
+      "cc": "us",
+      "totalEntries": 199,
+      "hits": []
+    },
+    "kr": {
+      "region": "South Korea",
+      "cc": "kr",
+      "totalEntries": 199,
+      "hits": [
+        {
+          "position": 61,
+          "name": "toxic till the end",
+          "artists": "로제",
+          "member": "ROSÉ"
+        },
+        {
+          "position": 137,
+          "name": "Less than a Lover",
+          "artists": "제니",
+          "member": "JENNIE"
+        },
+        {
+          "position": 175,
+          "name": "마지막처럼",
+          "artists": "BLACKPINK",
+          "member": "BLACKPINK"
+        }
+      ]
+    },
+    "jp": {
+      "region": "Japan",
+      "cc": "jp",
+      "totalEntries": 199,
+      "hits": []
+    },
+    "au": {
+      "region": "Australia",
+      "cc": "au",
+      "totalEntries": 199,
+      "hits": [
+        {
+          "position": 58,
+          "name": "Dracula (with JENNIE)",
+          "artists": "Tame Impala",
+          "member": "JENNIE"
+        },
+        {
+          "position": 140,
+          "name": "APT.",
+          "artists": "ROSÉ & Bruno Mars",
+          "member": "ROSÉ"
+        }
+      ]
+    },
+    "ca": {
+      "region": "Canada",
+      "cc": "ca",
+      "totalEntries": 199,
+      "hits": []
+    },
+    "de": {
+      "region": "Germany",
+      "cc": "de",
+      "totalEntries": 199,
+      "hits": []
+    },
+    "fr": {
+      "region": "France",
+      "cc": "fr",
+      "totalEntries": 198,
+      "hits": []
+    },
+    "it": {
+      "region": "Italy",
+      "cc": "it",
+      "totalEntries": 199,
+      "hits": []
+    },
+    "es": {
+      "region": "Spain",
+      "cc": "es",
+      "totalEntries": 199,
+      "hits": []
+    },
+    "br": {
+      "region": "Brazil",
+      "cc": "br",
+      "totalEntries": 199,
+      "hits": []
+    },
+    "mx": {
+      "region": "Mexico",
+      "cc": "mx",
+      "totalEntries": 199,
+      "hits": []
+    },
+    "tw": {
+      "region": "Taiwan",
+      "cc": "tw",
+      "totalEntries": 199,
+      "hits": [
+        {
+          "position": 64,
+          "name": "Less than a Lover",
+          "artists": "JENNIE",
+          "member": "JENNIE"
+        },
+        {
+          "position": 75,
+          "name": "APT.",
+          "artists": "ROSÉ & Bruno Mars",
+          "member": "ROSÉ"
+        },
+        {
+          "position": 94,
+          "name": "toxic till the end",
+          "artists": "ROSÉ",
+          "member": "ROSÉ"
+        },
+        {
+          "position": 116,
+          "name": "JUMP",
+          "artists": "BLACKPINK",
+          "member": "BLACKPINK"
+        },
+        {
+          "position": 127,
+          "name": "like JENNIE",
+          "artists": "JENNIE",
+          "member": "JENNIE"
+        }
+      ]
+    },
+    "hk": {
+      "region": "Hong Kong",
+      "cc": "hk",
+      "totalEntries": 199,
+      "hits": [
+        {
+          "position": 100,
+          "name": "APT.",
+          "artists": "ROSÉ & Bruno Mars",
+          "member": "ROSÉ"
+        },
+        {
+          "position": 163,
+          "name": "Less than a Lover",
+          "artists": "JENNIE",
+          "member": "JENNIE"
+        },
+        {
+          "position": 172,
+          "name": "toxic till the end",
+          "artists": "ROSÉ",
+          "member": "ROSÉ"
+        }
+      ]
+    },
+    "sg": {
+      "region": "Singapore",
+      "cc": "sg",
+      "totalEntries": 199,
+      "hits": [
+        {
+          "position": 24,
+          "name": "APT.",
+          "artists": "ROSÉ & Bruno Mars",
+          "member": "ROSÉ"
+        },
+        {
+          "position": 70,
+          "name": "One Of The Girls",
+          "artists": "The Weeknd, JENNIE & Lily Rose Depp",
+          "member": "JENNIE"
+        },
+        {
+          "position": 80,
+          "name": "like JENNIE",
+          "artists": "JENNIE",
+          "member": "JENNIE"
+        },
+        {
+          "position": 81,
+          "name": "Less than a Lover",
+          "artists": "JENNIE",
+          "member": "JENNIE"
+        },
+        {
+          "position": 87,
+          "name": "JUMP",
+          "artists": "BLACKPINK",
+          "member": "BLACKPINK"
+        },
+        {
+          "position": 89,
+          "name": "SaWaDiKa",
+          "artists": "LISA",
+          "member": "LISA"
+        },
+        {
+          "position": 171,
+          "name": "Dracula (with JENNIE)",
+          "artists": "Tame Impala",
+          "member": "JENNIE"
+        },
+        {
+          "position": 172,
+          "name": "toxic till the end",
+          "artists": "ROSÉ",
+          "member": "ROSÉ"
+        }
+      ]
+    },
+    "ph": {
+      "region": "Philippines",
+      "cc": "ph",
+      "totalEntries": 199,
+      "hits": []
+    },
+    "th": {
+      "region": "Thailand",
+      "cc": "th",
+      "totalEntries": 199,
+      "hits": [
+        {
+          "position": 102,
+          "name": "Tarantino",
+          "artists": "LISA",
+          "member": "LISA"
+        },
+        {
+          "position": 105,
+          "name": "SaWaDiKa",
+          "artists": "LISA",
+          "member": "LISA"
+        },
+        {
+          "position": 115,
+          "name": "One Of The Girls",
+          "artists": "The Weeknd, JENNIE & Lily Rose Depp",
+          "member": "JENNIE"
+        },
+        {
+          "position": 184,
+          "name": "Leave With Me",
+          "artists": "LISA",
+          "member": "LISA"
+        }
+      ]
+    },
+    "id": {
+      "region": "Indonesia",
+      "cc": "id",
+      "totalEntries": 199,
+      "hits": [
+        {
+          "position": 95,
+          "name": "One Of The Girls",
+          "artists": "The Weeknd, JENNIE & Lily Rose Depp",
+          "member": "JENNIE"
+        }
+      ]
+    },
+    "my": {
+      "region": "Malaysia",
+      "cc": "my",
+      "totalEntries": 199,
+      "hits": [
+        {
+          "position": 43,
+          "name": "One Of The Girls",
+          "artists": "The Weeknd, JENNIE & Lily Rose Depp",
+          "member": "JENNIE"
+        },
+        {
+          "position": 78,
+          "name": "APT.",
+          "artists": "ROSÉ & Bruno Mars",
+          "member": "ROSÉ"
+        },
+        {
+          "position": 145,
+          "name": "like JENNIE",
+          "artists": "JENNIE",
+          "member": "JENNIE"
+        },
+        {
+          "position": 157,
+          "name": "SaWaDiKa",
+          "artists": "LISA",
+          "member": "LISA"
+        },
+        {
+          "position": 178,
+          "name": "number one girl",
+          "artists": "ROSÉ",
+          "member": "ROSÉ"
+        }
+      ]
+    },
+    "vn": {
+      "region": "Vietnam",
+      "cc": "vn",
+      "totalEntries": 199,
+      "hits": [
+        {
+          "position": 58,
+          "name": "One Of The Girls",
+          "artists": "The Weeknd, JENNIE & Lily Rose Depp",
+          "member": "JENNIE"
+        },
+        {
+          "position": 168,
+          "name": "Dracula (with JENNIE)",
+          "artists": "Tame Impala",
+          "member": "JENNIE"
+        }
+      ]
+    },
+    "in": {
+      "region": "India",
+      "cc": "in",
+      "totalEntries": 199,
+      "hits": [
+        {
+          "position": 190,
+          "name": "One Of The Girls",
+          "artists": "The Weeknd, JENNIE & Lily Rose Depp",
+          "member": "JENNIE"
+        }
+      ]
+    },
+    "nz": {
+      "region": "New Zealand",
+      "cc": "nz",
+      "totalEntries": 199,
+      "hits": [
+        {
+          "position": 104,
+          "name": "Dracula (with JENNIE)",
+          "artists": "Tame Impala",
+          "member": "JENNIE"
+        },
+        {
+          "position": 187,
+          "name": "APT.",
+          "artists": "ROSÉ & Bruno Mars",
+          "member": "ROSÉ"
+        }
+      ]
+    },
+    "nl": {
+      "region": "Netherlands",
+      "cc": "nl",
+      "totalEntries": 199,
+      "hits": []
+    },
+    "se": {
+      "region": "Sweden",
+      "cc": "se",
+      "totalEntries": 199,
+      "hits": []
+    },
+    "no": {
+      "region": "Norway",
+      "cc": "no",
+      "totalEntries": 199,
+      "hits": []
+    },
+    "pl": {
+      "region": "Poland",
+      "cc": "pl",
+      "totalEntries": 199,
+      "hits": []
+    },
+    "tr": {
+      "region": "Turkey",
+      "cc": "tr",
+      "totalEntries": 199,
+      "hits": []
+    },
+    "ar": {
+      "region": "Argentina",
+      "cc": "ar",
+      "totalEntries": 199,
+      "hits": []
+    },
+    "cl": {
+      "region": "Chile",
+      "cc": "cl",
+      "totalEntries": 199,
+      "hits": []
+    },
+    "co": {
+      "region": "Colombia",
+      "cc": "co",
+      "totalEntries": 199,
+      "hits": []
+    },
+    "pe": {
+      "region": "Peru",
+      "cc": "pe",
+      "totalEntries": 199,
+      "hits": []
+    },
+    "sa": {
+      "region": "Saudi Arabia",
+      "cc": "sa",
+      "totalEntries": 199,
+      "hits": []
+    },
+    "za": {
+      "region": "South Africa",
+      "cc": "za",
+      "totalEntries": 199,
+      "hits": []
+    },
+    "be": {
+      "region": "Belgium",
+      "cc": "be",
+      "totalEntries": 199,
+      "hits": []
+    },
+    "at": {
+      "region": "Austria",
+      "cc": "at",
+      "totalEntries": 199,
+      "hits": [
+        {
+          "position": 185,
+          "name": "Dracula (with JENNIE)",
+          "artists": "Tame Impala",
+          "member": "JENNIE"
+        }
+      ]
+    },
+    "ch": {
+      "region": "Switzerland",
+      "cc": "ch",
+      "totalEntries": 199,
+      "hits": [
+        {
+          "position": 155,
+          "name": "Dracula (with JENNIE)",
+          "artists": "Tame Impala",
+          "member": "JENNIE"
+        }
+      ]
+    },
+    "pt": {
+      "region": "Portugal",
+      "cc": "pt",
+      "totalEntries": 199,
+      "hits": []
+    },
+    "fi": {
+      "region": "Finland",
+      "cc": "fi",
+      "totalEntries": 199,
+      "hits": []
+    },
+    "dk": {
+      "region": "Denmark",
+      "cc": "dk",
+      "totalEntries": 199,
+      "hits": []
+    },
+    "ie": {
+      "region": "Ireland",
+      "cc": "ie",
+      "totalEntries": 199,
+      "hits": []
+    },
+    "cn": {
+      "region": "China",
+      "cc": "cn",
+      "totalEntries": 199,
+      "hits": [
+        {
+          "position": 177,
+          "name": "One Of The Girls",
+          "artists": "The Weeknd, JENNIE & Lily Rose Depp",
+          "member": "JENNIE"
+        }
+      ]
+    }
+  },
+  "summary": {
+    "totalHits": 39,
+    "regionsChecked": 40
+  }
+}
