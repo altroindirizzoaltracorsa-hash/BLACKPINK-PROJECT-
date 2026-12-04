@@ -1,0 +1,117 @@
+name: Which artist record does Stats.fm file these plays under? (read-only)
+
+# WHY THIS EXISTS. api/statsfm.js reads Stats.fm's artist NAME and nothing
+# else — `MEMBER_MAP[artistKey(item.artist.name)]` for the per-member split,
+# and an artist-name compare for the per-track counts. A name is a label, not
+# an identity, so two very different situations produce the same string:
+#
+#   (a) Stats.fm holds ONE artist record for BLACKPINK's LISA, written 'LiSA'.
+#       Then a case-insensitive compare is exactly right and complete.
+#   (b) Stats.fm holds ONE record that MERGES her with the unrelated Japanese
+#       singer LiSA. Then the name is right about neither, and matching on it
+#       pulls a stranger's plays into memberPlays.lisa — an over-count our
+#       case fix would have introduced rather than removed.
+#
+# Reading `'LiSA'` off a response cannot tell those apart. The artist ID can:
+# two records mean two IDs, and the tracks hanging off each one say whose
+# plays they are. So this prints IDs alongside names, and the raw first item,
+# because a summary built from the fields I expect would hide a field I did
+# not (the lesson of probe-statsfm-shape.yml).
+#
+# READ-ONLY: GETs against api.stats.fm. Writes nothing, touches no key.
+on:
+  workflow_dispatch:
+    inputs:
+      handle:
+        description: 'Stats.fm handle (no @) — whose top artists to inspect'
+        required: true
+      query:
+        description: 'Artist name to search Stats.fm for'
+        required: false
+        default: 'lisa'
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Ask Stats.fm who she is
+        env:
+          H: '${{ github.event.inputs.handle }}'
+          Q: '${{ github.event.inputs.query }}'
+        run: |
+          set -uo pipefail
+          python3 -I - <<'PY'
+          import json, os, time, urllib.request, urllib.parse, urllib.error
+          SFM='https://api.stats.fm/api/v1'
+          UA={'User-Agent':'blinks-united-probe','Accept':'application/json'}
+          h=os.environ['H'].strip().lstrip('@')
+          q=os.environ.get('Q','lisa').strip()
+
+          def get(u):
+              try:
+                  with urllib.request.urlopen(urllib.request.Request(u,headers=UA),timeout=40) as r:
+                      return r.status, json.loads(r.read().decode())
+              except urllib.error.HTTPError as e: return e.code, {'__body': e.read().decode()[:300]}
+              except Exception as e: return 0, {'__err': str(e)[:200]}
+
+          def codepoints(s):
+              return ' '.join(f"U+{ord(c):04X}" for c in str(s))
+
+          # ── 1. What artist records exist under this name? ──────────────────
+          # Two records for one spelling is case (a); one record carrying both
+          # discographies is case (b). The ID count is the answer, not the
+          # name, which is identical either way.
+          print(f"== Stats.fm artist search for {q!r}")
+          st,d=get(f"{SFM}/search?query={urllib.parse.quote(q)}&type=artist&limit=20")
+          arts=(d.get('items') or {}).get('artists') if isinstance(d,dict) else None
+          if st!=200 or not isinstance(arts,list):
+              print(f"   search HTTP {st}: {json.dumps(d)[:300]}")
+              arts=[]
+          for a in arts:
+              nm=a.get('name')
+              print(f"   id={a.get('id')}  name={nm!r}")
+              if str(nm).strip().lower()==q.strip().lower():
+                  print(f"      codepoints: {codepoints(nm)}")
+          print()
+
+          # ── 2. Whose plays sit under it? ───────────────────────────────────
+          # A merged record shows BOTH discographies in its top tracks. One
+          # artist's own songs and nothing else is case (a).
+          for a in arts:
+              if 'lisa' not in str(a.get('name','')).lower(): continue
+              aid=a.get('id')
+              s,ad=get(f"{SFM}/artists/{aid}")
+              item=(ad.get('item') or ad) if isinstance(ad,dict) else {}
+              print(f"== artist {aid} = {item.get('name')!r}")
+              print(f"   RAW: {json.dumps(item)[:600]}")
+              s,td=get(f"{SFM}/artists/{aid}/tracks?limit=20")
+              tl=(td.get('items') or []) if isinstance(td,dict) else []
+              print(f"   top tracks ({len(tl)}):")
+              for t in tl[:20]:
+                  tt=t.get('track') or t
+                  print(f"      · {tt.get('name')!r}  by {[x.get('name') for x in (tt.get('artists') or [])]!r}")
+              print()
+
+          # ── 3. Which record do THIS fan's plays actually land on? ──────────
+          # The decisive one for us: api/statsfm.js reads this exact list, so
+          # whatever ID appears here is what memberPlays.lisa is summing.
+          st,ud=get(f"{SFM}/users/{urllib.parse.quote(h)}")
+          if st!=200:
+              print(f"user lookup HTTP {st}: {json.dumps(ud)[:200]}")
+              raise SystemExit(0)
+          u=(ud.get('item') or ud) if isinstance(ud,dict) else {}
+          cid=u.get('customId') or u.get('id') or h
+          now=int(time.time()*1000)
+          print(f"== {h}'s top artists (the list api/statsfm.js reads)")
+          s,td=get(f"{SFM}/users/{urllib.parse.quote(str(cid))}/top/artists?after=0&before={now}&limit=200")
+          items=(td.get('items') or []) if isinstance(td,dict) else []
+          if items:
+              print(f"   RAW first item: {json.dumps(items[0])[:500]}\n")
+          for i in items:
+              a=i.get('artist') or {}
+              nm=str(a.get('name') or '')
+              if nm.lower() in ('blackpink','lisa','jisoo','jennie','rose','rosé') or 'lisa' in nm.lower():
+                  print(f"   id={a.get('id')}  name={nm!r}  streams={i.get('streams')!r}")
+                  print(f"      codepoints: {codepoints(nm)}")
+          PY
