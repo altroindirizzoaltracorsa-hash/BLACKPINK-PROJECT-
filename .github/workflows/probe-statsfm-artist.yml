@@ -153,4 +153,28 @@ jobs:
               print("\n== resolving the unrecognised Spotify artist ids")
               for s in dict.fromkeys(seen_ids):
                   print(f"   {s} -> {spotify_artist_name(s)}")
+
+          # ── 4. THE EXACT CALL api/statsfm.js MAKES ────────────────────────
+          # Section 3 asks `after=0&before=now&limit=200`; the handler asks
+          # `range=lifetime&limit=50`. Those are different requests and
+          # CLAUDE.md already records range= and windowed calls disagreeing on
+          # this API, so a record present in one is NOT evidence it is in the
+          # other. The handler reported no merged record against a fan whose
+          # windowed list plainly contains one, and "the deploy had not landed"
+          # and "the record is not in this list" look identical from outside.
+          print("\n== top/artists?range=lifetime&limit=50 — the handler's own call")
+          s,ld=get(f"{SFM}/users/{urllib.parse.quote(str(cid))}/top/artists?range=lifetime&limit=50")
+          litems=(ld.get('items') or []) if isinstance(ld,dict) else []
+          print(f"   HTTP {s}, {len(litems)} items")
+          for i in litems:
+              a=i.get('artist') or {}
+              nm=str(a.get('name') or '')
+              if nm.lower() in ('blackpink','lisa','jisoo','jennie','rose','rosé') or 'lisa' in nm.lower():
+                  sids=((a.get('externalIds') or {}).get('spotify') or [])
+                  mine=[OURS[x] for x in sids if x in OURS]
+                  alien=[x for x in sids if x not in OURS]
+                  verdict=('MERGED -> set aside' if mine and alien
+                           else 'trusted' if len(set(mine))==1
+                           else 'no id -> name fallback' if not sids else 'not ours')
+                  print(f"   id={a.get('id')}  name={nm!r}  streams={i.get('streams')!r}  {verdict}")
           PY
