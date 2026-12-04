@@ -21519,7 +21519,13 @@ const ADDICTED_RELEASE_AT = '2026-10-29T23:00:00Z'; // Oct 30, 2026 · 8AM KST /
 // availability is gated on this flag. Flip it to true the
 // moment the single is actually streaming -- that one edit switches the card
 // text to "OUT NOW" and the button to "Listen", together.
-const CCETY_OUT_CONFIRMED = false;
+// FLIPPED 2026-12-04T00:09Z, on evidence and not on the clock: the discovery
+// probe found the track on Spotify — LISA, 'Christmas Came Early',
+// 391cyQGBom3dN2oCqE5r62, released 2026-12-03, the first new LISA entry after
+// three earlier checks that all read "already tracking 38, no releases in
+// window". The countdown reaching zero was never the evidence, and neither
+// was the lnk.to page, which is client-rendered and carries no timestamp.
+const CCETY_OUT_CONFIRMED = true;
 const CCETY_SAVE_LS    = 'bu_lisa_ccety_saved';
 const CCETY_COUNTED_LS = 'bu_lisa_ccety_counted';
 // ONE INSTANT, WORLDWIDE, READ OFF THE CARD.
