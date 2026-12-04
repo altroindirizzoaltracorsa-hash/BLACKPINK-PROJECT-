@@ -108,10 +108,49 @@ jobs:
           items=(td.get('items') or []) if isinstance(td,dict) else []
           if items:
               print(f"   RAW first item: {json.dumps(items[0])[:500]}\n")
+          # OUR OWN Spotify artist ids, from fetch_artist_streams.py. These are
+          # what make a record identifiable: a Stats.fm id is their internal
+          # key and a display name is a label, but a Spotify id is the thing
+          # both sides agree on.
+          OURS={'41MozSoPIsD1dJM0CLPjZF':'BLACKPINK','6UZ0ba50XreR4TM8u322gs':'JISOO',
+                '250b0Wlc5Vk0CoUsaCY84M':'JENNIE','3eVa5w3URK5duf6eyVDbu9':'ROSÉ',
+                '5L1lO4eRHmJ7a0Q6csE5cT':'LISA'}
+
+          def spotify_artist_name(sid):
+              # No token needed: the public artist page carries the name in its
+              # <title>. Resolving an UNKNOWN id is the whole point — a record
+              # holding one of ours plus a stranger's is merged, and a record
+              # holding two of the same artist's is just a Spotify duplicate.
+              # Those two look identical until the extra id is resolved.
+              try:
+                  req=urllib.request.Request(f"https://open.spotify.com/artist/{sid}",
+                      headers={'User-Agent':'Mozilla/5.0','Accept':'text/html'})
+                  with urllib.request.urlopen(req,timeout=25) as r:
+                      html=r.read(200000).decode('utf-8','replace')
+                  import re
+                  m=re.search(r'<title>(.*?)</title>',html,re.S)
+                  return (m.group(1).strip() if m else '(no title)')[:120]
+              except Exception as e:
+                  return f"(lookup failed: {str(e)[:60]})"
+
+          seen_ids=[]
           for i in items:
               a=i.get('artist') or {}
               nm=str(a.get('name') or '')
               if nm.lower() in ('blackpink','lisa','jisoo','jennie','rose','rosé') or 'lisa' in nm.lower():
+                  sids=((a.get('externalIds') or {}).get('spotify') or [])
                   print(f"   id={a.get('id')}  name={nm!r}  streams={i.get('streams')!r}")
                   print(f"      codepoints: {codepoints(nm)}")
+                  print(f"      spotify ids: {sids!r}")
+                  known=[s for s in sids if s in OURS]
+                  unknown=[s for s in sids if s not in OURS]
+                  print(f"      ours: {[OURS[s] for s in known]!r}   unrecognised: {unknown!r}")
+                  for s in unknown: seen_ids.append(s)
+
+          # Resolve every unrecognised id ONCE, at the end, so one id shared by
+          # two records is not fetched twice.
+          if seen_ids:
+              print("\n== resolving the unrecognised Spotify artist ids")
+              for s in dict.fromkeys(seen_ids):
+                  print(f"   {s} -> {spotify_artist_name(s)}")
           PY
