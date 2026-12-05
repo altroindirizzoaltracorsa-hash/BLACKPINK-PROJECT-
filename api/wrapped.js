@@ -43,39 +43,6 @@ const COMMUNITY_TTL_S = 6 * 60 * 60;
 
 export const WINDOW_FROM = '2026-06-30';
 
-// ── PREVIEW GATE ──────────────────────────────────────────────────────────
-// While the Wrapped is being built it is visible to the owner only. The gate
-// is HERE, on the data, because that is the only place it means anything: a
-// hidden nav link and a locked-looking page stop nobody who types the URL or
-// opens the network tab.
-//
-// Default-closed, and launched by setting WRAPPED_PUBLIC=1 in Vercel — an env
-// var rather than a constant so going live costs no deploy, and unset means
-// locked so a fresh environment can never serve it by accident.
-const isWrappedPublic = () => process.env.WRAPPED_PUBLIC === '1';
-
-// Two doors, deliberately, because they are for different things.
-//
-// ADMIN_SECRET is the site's real key — it can delete leaderboard entries —
-// so it travels in a header only and never in a URL.
-//
-// WRAPPED_PREVIEW_TOKEN is a throwaway that unlocks nothing but this page, and
-// it IS allowed in a URL, because the whole point is a link the owner can open
-// on any device with nothing to type. That trade is only acceptable because
-// the token is worthless: the worst a leak does is show someone an unfinished
-// page. Never reuse ADMIN_SECRET for it.
-//
-// Both unset means nobody gets in, which is the right failure.
-const isOwner = (req) => {
-  const secret = process.env.ADMIN_SECRET;
-  const given  = req.headers['x-admin-secret'] || req.query.key;
-  if (secret && given === secret) return true;
-
-  const token = process.env.WRAPPED_PREVIEW_TOKEN;
-  const shown = req.headers['x-wrapped-preview'] || req.query.preview;
-  return !!token && shown === token;
-};
-
 function supabase() {
   if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_KEY) return null;
   return createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY);
@@ -271,22 +238,6 @@ export default async function handler(req, res) {
   const fresh     = req.query.fresh === '1';
   const windowTo  = wrappedDayKey(0);
 
-  // THE GATE, BEFORE ANYTHING IS READ OR CACHED.
-  //
-  // no-store is set FIRST and unconditionally for a gated response. The public
-  // branch below sets a long s-maxage, and if a refusal — or an owner's copy —
-  // ever went out under that header, Vercel's edge would hold it and serve it
-  // to everyone. This exact trap is already in CLAUDE.md: "the s-maxage I had
-  // put on the stats response served both reads from Vercel's edge."
-  const gated = !isWrappedPublic();
-  if (gated) res.setHeader('Cache-Control', 'no-store');
-  if (gated && !isOwner(req)) {
-    return res.status(403).json({
-      error: 'preview',
-      message: 'The Wrapped is not public yet. Unlock it with the admin key, or set WRAPPED_PUBLIC=1 in Vercel to launch it.',
-    });
-  }
-
   const sb = supabase();
   if (!sb) return res.status(503).json({ error: 'Server not configured' });
 
@@ -310,11 +261,7 @@ export default async function handler(req, res) {
       // A finished community figure is the same for everyone and changes slowly,
       // so let the edge hold it. No fan data is in this response.
       //
-      // ONLY ONCE PUBLIC. While gated, the owner's copy must not be left in a
-      // shared edge cache where the gate no longer applies to it.
-      if (!gated) {
-        res.setHeader('Cache-Control', `public, s-maxage=${COMMUNITY_TTL_S}, stale-while-revalidate=600`);
-      }
+      res.setHeader('Cache-Control', `public, s-maxage=${COMMUNITY_TTL_S}, stale-while-revalidate=600`);
       return res.status(200).json(community);
     }
 

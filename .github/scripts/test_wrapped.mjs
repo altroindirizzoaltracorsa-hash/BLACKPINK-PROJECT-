@@ -314,12 +314,14 @@ console.log('\n--- 9. the window starts where the project did');
         'and the file says why, so the next reader does not "fix" it to January');
 }
 
-// ── 10. the preview gate ────────────────────────────────────────────────
-console.log('\n--- 10. while in preview, only the owner can read it');
+// ── 10. it answers without a key ────────────────────────────────────────
+console.log('\n--- 10. the endpoint is open; the page is simply not advertised');
 {
-  // THE GATE IS ON THE DATA, and this is the test that says so. A hidden nav
-  // link and a locked-looking page stop nobody who types the URL or opens the
-  // network tab, so what matters is that /api/wrapped itself refuses.
+  // There is no gate. "Not published yet" here means nothing links to the
+  // page — no nav entry, no sitemap, and a noindex on the route — not that
+  // the data is protected. Pinned so the distinction stays deliberate: if
+  // this page is ever meant to hold something private, THIS is the test that
+  // has to change first.
   const mkRes = () => {
     const h = {};
     const r = {
@@ -331,95 +333,16 @@ console.log('\n--- 10. while in preview, only the owner can read it');
     };
     return r;
   };
-  const call = async (query = {}, headers = {}) => {
-    const res = mkRes();
-    await m.default({ method: 'GET', query, headers }, res);
-    return res;
-  };
-
-  const SECRET = 'test-secret-value';
   const env0 = { ...process.env };
-  process.env.ADMIN_SECRET = SECRET;
-  delete process.env.WRAPPED_PUBLIC;
-  // Supabase IS configured here, pointing at the stub in the prelude, so a
-  // request that passes the gate runs to a real 200 and sets the headers it
-  // would set in production. With it unconfigured the owner's call ended at a
-  // 503 before the cache header was ever assigned, and the mutation that puts
-  // a public s-maxage on a gated response passed against broken code.
   process.env.SUPABASE_URL = 'https://stub.invalid';
   process.env.SUPABASE_SERVICE_KEY = 'stub';
 
-  const anon = await call();
-  check(anon.statusCode === 403, 'a stranger is refused', `HTTP ${anon.statusCode}`);
-  check(anon.body?.error === 'preview', 'and told it is a preview, not an error', JSON.stringify(anon.body).slice(0, 60));
-
-  // THE CACHE HEADER IS THE REAL RISK HERE. A gated response that goes out
-  // with a public s-maxage is held by Vercel's edge and then served to
-  // everyone, gate or no gate — CLAUDE.md already records that exact trap on
-  // the visitor counter. So no gated response may carry one, refusal included.
-  check(/no-store/.test(anon.headers['cache-control'] || ''),
-        'a refusal is never edge-cacheable', anon.headers['cache-control'] || '(unset)');
-  check(!/public|s-maxage/.test(anon.headers['cache-control'] || ''),
-        'and carries no public s-maxage');
-
-  const wrong = await call({}, { 'x-admin-secret': 'not-the-key' });
-  check(wrong.statusCode === 403, 'a wrong key is refused', `HTTP ${wrong.statusCode}`);
-
-  const owner = await call({}, { 'x-admin-secret': SECRET });
-  check(owner.statusCode === 200, 'the owner gets the real thing', `HTTP ${owner.statusCode}`);
-  check(owner.body?.scope === 'community', 'and it is the community payload', owner.body?.scope);
-  check(!/public|s-maxage/.test(owner.headers['cache-control'] || ''),
-        'and the OWNER\'S copy is not left in a shared edge cache either',
-        owner.headers['cache-control'] || '(unset)');
-
-  // The query fallback exists because the rest of the site accepts it, but the
-  // page must not use it — a key in a URL lands in referrers and logs.
-  const viaQuery = await call({ key: SECRET });
-  check(viaQuery.statusCode === 200, 'the query fallback works, as elsewhere on the site',
-        `HTTP ${viaQuery.statusCode}`);
-  const src = readFileSync(SRC, 'utf8');
-  check(!/wrapped\?[^'"`]*key=/.test(readFileSync('.github/../index.html', 'utf8')),
-        'but the page never puts the key in the URL');
-
-  // ── the private link ───────────────────────────────────────────────
-  // A second door that unlocks nothing but this page, so that the owner can
-  // open a link on any device with nothing to type.
-  process.env.WRAPPED_PREVIEW_TOKEN = 'preview-token-value';
-  const badTok = await call({ preview: 'nope' });
-  check(badTok.statusCode === 403, 'a wrong preview token is refused', `HTTP ${badTok.statusCode}`);
-  const viaLink = await call({ preview: 'preview-token-value' });
-  check(viaLink.statusCode === 200, 'the private link opens it', `HTTP ${viaLink.statusCode}`);
-  const viaHdr = await call({}, { 'x-wrapped-preview': 'preview-token-value' });
-  check(viaHdr.statusCode === 200, 'and so does the header the page sends afterwards',
-        `HTTP ${viaHdr.statusCode}`);
-  check(!/public|s-maxage/.test(viaLink.headers['cache-control'] || ''),
-        'a link-opened copy is not edge-cached either', viaLink.headers['cache-control'] || '(unset)');
-
-  // THE TWO SECRETS MUST NOT BE THE SAME ONE. The preview token is allowed in
-  // a URL precisely because it is worthless; ADMIN_SECRET can delete
-  // leaderboard entries. If a later edit ever let ?preview= accept the admin
-  // key, the admin key would start travelling in URLs.
-  const adminAsPreview = await call({ preview: SECRET });
-  check(adminAsPreview.statusCode === 403,
-        'the admin secret is NOT accepted as a preview token', `HTTP ${adminAsPreview.statusCode}`);
-  delete process.env.WRAPPED_PREVIEW_TOKEN;
-  const noTok = await call({ preview: 'preview-token-value' });
-  check(noTok.statusCode === 403, 'an unset preview token refuses the link too', `HTTP ${noTok.statusCode}`);
-
-  // With no ADMIN_SECRET set at all, nobody is the owner — a missing secret
-  // must fail closed, not open.
-  delete process.env.ADMIN_SECRET;
-  const noSecret = await call({}, { 'x-admin-secret': SECRET });
-  check(noSecret.statusCode === 403, 'an unset ADMIN_SECRET refuses everyone', `HTTP ${noSecret.statusCode}`);
-
-  // And the launch switch opens it.
-  process.env.ADMIN_SECRET = SECRET;
-  process.env.WRAPPED_PUBLIC = '1';
-  const launched = await call();
-  check(launched.statusCode === 200, 'WRAPPED_PUBLIC=1 opens it to everyone', `HTTP ${launched.statusCode}`);
-  // And once public the edge may hold it, which is the point of launching.
-  check(/s-maxage/.test(launched.headers['cache-control'] || ''),
-        'and a public response IS edge-cacheable', launched.headers['cache-control'] || '(unset)');
+  const res = mkRes();
+  await m.default({ method: 'GET', query: {}, headers: {} }, res);
+  check(res.statusCode === 200, 'a plain GET answers 200', `HTTP ${res.statusCode}`);
+  check(res.body?.scope === 'community', 'with the community payload', res.body?.scope);
+  check(/s-maxage/.test(res.headers['cache-control'] || ''),
+        'and the edge may hold it', res.headers['cache-control'] || '(unset)');
 
   process.env = env0;
 }
