@@ -7483,8 +7483,8 @@
     </div>
 
     <div class="wr-scope" role="tablist">
-      <button class="wr-scope-btn active" id="wr-tab-community" role="tab" onclick="wrSetScope('community', this)">THE FANDOM</button>
-      <button class="wr-scope-btn" id="wr-tab-you" role="tab" onclick="wrSetScope('you', this)">YOU</button>
+      <button class="wr-scope-btn active" id="wr-tab-you" role="tab" onclick="wrSetScope('you', this)">YOU</button>
+      <button class="wr-scope-btn" id="wr-tab-community" role="tab" onclick="wrSetScope('community', this)">THE FANDOM</button>
     </div>
 
     <div class="wr-inner">
@@ -7531,6 +7531,15 @@
 
         <h3 class="wr-section-title">Most played member <span class="wr-scope-tag ours">this fandom</span></h3>
         <div class="wr-soon" id="wr-c-soon-members"></div>
+
+        <h3 class="wr-section-title">Who streamed the most <span class="wr-scope-tag ours">this fandom</span></h3>
+        <div class="wr-songs" id="wr-c-streamers"></div>
+
+        <h3 class="wr-section-title">Who voted the most <span class="wr-scope-tag ours">this fandom</span></h3>
+        <div class="wr-songs" id="wr-c-voters"></div>
+
+        <h3 class="wr-section-title">Badges earned <span class="wr-scope-tag ours">this fandom</span></h3>
+        <div class="wr-songs" id="wr-c-badges"></div>
 
         <h3 class="wr-section-title">What else we did</h3>
         <div class="wr-stat-row" id="wr-c-extras"></div>
@@ -7588,6 +7597,12 @@
           <h3 class="wr-section-title">What else you did</h3>
           <div class="wr-stat-row" id="wr-y-extras"></div>
           <p class="wr-sort-note" id="wr-y-extras-note"></p>
+
+          <h3 class="wr-section-title">The badges you earned</h3>
+          <div class="wr-songs" id="wr-y-badges"></div>
+
+          <h3 class="wr-section-title">Boards you topped</h3>
+          <div class="wr-songs" id="wr-y-boards"></div>
 
           <!-- THE SECOND SPLIT. Its own frame, its own label, its own
                explanation — because this block is the one place on the page
@@ -25183,7 +25198,7 @@ function renderLbCard(logo) {
 
 let _wrData      = null;   // the community payload
 let _wrYouData   = null;   // the signed-in fan's payload, once asked for
-let _wrScope     = 'community';
+let _wrScope     = 'you';   // a fan opens this to see THEIR year first
 let _wrSort      = 'total';
 let _wrLoading   = false;
 
@@ -25376,6 +25391,23 @@ function wrRankRows(rows, unit, ofWhat) {
   }).join('');
 }
 
+// "Which one, and how many times" — badges earned, boards topped, fans
+// ranked. One builder, because a count presented three different ways on one
+// page is three chances to read it as three different measures.
+function wrTimesRows(rows, noun, nameOf) {
+  if (!rows?.length) return '<p class="wr-chart-empty">None yet.</p>';
+  return rows.map((r, i) => `<div class="wr-song">
+      <span class="wr-song-rank">${String(i + 1).padStart(2, '0')}</span>
+      <span class="wr-song-main">
+        <span class="wr-song-title">${escapeHtml(nameOf(r))}</span>
+        ${r.sub ? `<span class="wr-song-artist">${escapeHtml(r.sub)}</span>` : ''}
+      </span>
+      <span class="wr-song-value">${_wrFmt(r.times)}<span class="wr-song-unit">${
+        r.times === 1 ? noun.replace(/s$/, '') : noun
+      }</span></span>
+    </div>`).join('');
+}
+
 function wrAlbumCards(albums) {
   if (!albums?.length) return '<p class="wr-chart-empty">No album figures yet.</p>';
   return albums.map(a => `<div class="wr-album">
@@ -25469,6 +25501,21 @@ function wrRender() {
   document.getElementById('wr-c-soon-members').innerHTML =
     wrSoon('Which of the five this fandom played the most.', WR_WAITING_MEMBERS);
 
+  // Fan rankings. These are the same people the public leaderboard already
+  // names, so nothing new is disclosed — but a fan with no profile row is
+  // dropped server-side rather than shown as a raw id.
+  document.getElementById('wr-c-streamers').innerHTML =
+    wrRankRows(d.topStreamers, 'plays', 'of the top 10');
+  document.getElementById('wr-c-voters').innerHTML =
+    wrRankRows(d.topVoters, 'votes', 'of the top 10');
+
+  // Which badges the fandom earned, ranked. The early-release badges are one
+  // each by design; these are the repeatable scrobble tiers, which is what
+  // makes a ranking mean anything.
+  document.getElementById('wr-c-badges').innerHTML =
+    wrTimesRows(d.badges?.byTrack || [], 'times',
+                (r) => _wrTrackMeta(r.id).title);
+
   document.getElementById('wr-c-extras').innerHTML = [
     wrTile('Votes cast', d.votes?.total ?? null,
            d.votes?.byAward?.length ? d.votes.byAward.map(a => a.award).join(' · ') : ''),
@@ -25526,6 +25573,19 @@ function wrRenderYou() {
     d.badges?.reason
       ? `Badges are counted from Last.fm scrobbles, and ${d.badges.reason} — so that figure is unknown rather than zero.`
       : '';
+
+  // WHICH badges, and how many times each. A single total cannot tell a fan
+  // they earned JUMP ×3 on forty-seven days; that is the fact worth having.
+  document.getElementById('wr-y-badges').innerHTML =
+    wrTimesRows((d.badges?.byTrack || []).map(r => ({
+      ...r, sub: r.bestMult > 1 ? `best tier reached: ×${r.bestMult}` : '',
+    })), 'times', (r) => _wrTrackMeta(r.id).title);
+
+  // WHICH board. Topping Fallen Angel forty times and the general board
+  // never is the interesting shape, and one number hides it completely.
+  document.getElementById('wr-y-boards').innerHTML =
+    wrTimesRows(d.leaderboard?.byBoard || [], 'times',
+                (r) => r.id === 'all' ? 'Overall' : _wrTrackMeta(r.id).title);
 
   // All-time, in its own block. Sorted by its own value and labelled 'all time'
   // on every row — never run through wrSortSongs, which would offer a per-day

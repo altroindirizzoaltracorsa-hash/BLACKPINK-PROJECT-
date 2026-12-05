@@ -67,8 +67,12 @@ const MOCK_COMMUNITY = {
   votes: { total: 2465927, byAward: [{ award: 'VMAs', votes: 2224890 }], mamaDays: 12 },
   // Deliberately null: a fan with no Last.fm handle has no badge row at all,
   // and the whole point is that this must not render as 0.
-  badges: { stamps: null, days: null, reason: 'no Last.fm account linked' },
-  leaderboard: { daily: 0, weekly: 0, periods: 188 },
+  badges: { stamps: null, days: null, reason: 'no Last.fm account linked',
+            byTrack: [{ id: 'jump', times: 47, bestMult: 3 },
+                      { id: 'ccety', times: 1, bestMult: 1 }] },
+  leaderboard: { daily: 0, weekly: 0, periods: 188, byBoard: [] },
+  topStreamers: [{ name: 'alice', streams: 9000 }, { name: 'bo', streams: 4000 }],
+  topVoters:    [{ name: 'cass', streams: 120000 }, { name: 'dee', streams: 80000 }],
   caveats: {
     noDailyHistory: ['v12', 'cobra', 'tarantino', 'cutuoff', 'sweat'],
     noDailyHistoryWhy: 'no column',
@@ -135,6 +139,15 @@ await page.waitForTimeout(3500);
 
 // ── 2. the page is actually showing ─────────────────────────────────────
 console.log('\n--- 2. the panel renders from the API');
+// YOU is the default panel now — a fan opens this to see their own year
+// first. Everything below tests the fandom panel, so switch to it.
+{
+  const defaultTab = await page.evaluate(() =>
+    document.querySelector('.wr-scope-btn.active')?.textContent?.trim());
+  check(defaultTab === 'YOU', 'the page opens on YOU, not the fandom', defaultTab);
+}
+await page.click('#wr-tab-community');
+await page.waitForTimeout(600);
 const R = await page.evaluate(() => {
   const t = id => document.getElementById(id)?.textContent?.trim() || '';
   const vis = id => {
@@ -568,6 +581,34 @@ console.log('\n--- 13. scrobble sections only, and the empty ones say so');
   // reachable only through Stats.fm or the extension has no row — and 0
   // would tell them they earned none, which the data does not say.
   check(badges?.value === '—', 'an unknown badge count shows a dash, NOT a zero', badges?.value);
+}
+
+// ── 13b. which badge, which board, which fan ───────────────────────────
+console.log('\n--- 13b. counts name the thing they counted');
+{
+  const R = await page.evaluate(() => {
+    const read = (id) => [...document.querySelectorAll(`#${id} .wr-song`)].map(el => ({
+      title: el.querySelector('.wr-song-title')?.textContent,
+      sub:   el.querySelector('.wr-song-artist')?.textContent || '',
+      value: el.querySelector('.wr-song-value')?.textContent,
+    }));
+    return { badges: read('wr-c-badges'), streamers: read('wr-c-streamers'), voters: read('wr-c-voters') };
+  });
+
+  // "Badges earned: 12,494" cannot tell a fan they got JUMP ×3 on 47 days.
+  // The breakdown is the fact worth having; the total is a headline.
+  check(R.badges[0]?.title === 'JUMP', 'the badge ranking names the track', R.badges[0]?.title);
+  check(/47/.test(R.badges[0]?.value || ''), 'and how many times', R.badges[0]?.value);
+  // Singular when it happened once — "1 times" reads as a bug and makes a
+  // reader distrust the rest of the number.
+  const once = R.badges.find(r => /^1\D/.test(r.value || ''));
+  check(once && /time(?!s)/.test(once.value), 'and says "time" not "times" for one', once?.value);
+
+  check(R.streamers[0]?.title === 'alice', 'the streamer ranking names fans', R.streamers[0]?.title);
+  check(R.voters[0]?.title === 'cass', 'and so does the voter ranking', R.voters[0]?.title);
+  // These lists are fans, not Spotify — the denominator must not say otherwise.
+  check(!/spotify/i.test(R.streamers[0]?.sub || ''),
+        'and neither is labelled as Spotify data', R.streamers[0]?.sub);
 }
 
 // ── 14. a zero is never dressed up as an achievement ────────────────────

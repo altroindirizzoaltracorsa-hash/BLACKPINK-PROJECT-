@@ -49,7 +49,7 @@ const GOAL_HISTORY_KEY = 'bu_goal_history_v1';
 // v2 = + artists, albums, votes, badges, leaderboard.
 // v3 = the album span fixed; v2's album figures were inflated and must not
 // be served from cache for six hours after the fix lands.
-const CACHE_SHAPE      = 'v8';
+const CACHE_SHAPE      = 'v9';
 const CACHE_KEY        = `bu_wrapped_community_${CACHE_SHAPE}`;
 
 // The community aggregate walks the whole user_daily_counts table (~15.5k rows,
@@ -313,21 +313,39 @@ async function badgesFor(sb, from, appUserId = null) {
     const { data } = await sb.from('linked_accounts')
       .select('source_username').eq('app_user_id', appUserId).eq('source', 'lastfm');
     handles = (data || []).map(r => String(r.source_username || '').toLowerCase());
-    if (!handles.length) return { stamps: null, days: null, reason: 'no Last.fm account linked' };
+    if (!handles.length) return { stamps: null, days: null, byTrack: [], reason: 'no Last.fm account linked' };
   }
-  let q = sb.from('user_stamps').select('lfm_username,day_key,stamps').gte('day_key', from).limit(20000);
-  const { data, error } = await q;
-  if (error) return { stamps: null, days: null, reason: 'unavailable' };
+  const { data, error } = await sb.from('user_stamps')
+    .select('lfm_username,day_key,stamps').gte('day_key', from).limit(20000);
+  if (error) return { stamps: null, days: null, byTrack: [], reason: 'unavailable' };
   const rows = handles
     ? (data || []).filter(r => handles.includes(String(r.lfm_username || '').toLowerCase()))
     : (data || []);
+
+  // WHICH badges, not just how many. A stamp is { mult, icon, label, count }
+  // per track per day, so a track can be earned many times and at different
+  // tiers — which is the whole point: the early release badges are one each,
+  // the scrobble ones repeat daily.
   let stamps = 0;
   const days = new Set();
+  const byTrack = new Map();
   for (const r of rows) {
-    const n = Object.keys(r.stamps || {}).length;
-    if (n) { stamps += n; days.add(r.day_key); }
+    for (const [id, st] of Object.entries(r.stamps || {})) {
+      stamps++;
+      days.add(r.day_key);
+      const e = byTrack.get(id) || { id, times: 0, bestMult: 0, label: null };
+      e.times++;
+      const m = num(st?.mult);
+      // The best tier reached, kept with the label it came with so the page
+      // does not have to rebuild "JUMP ×3" from parts and get it wrong.
+      if (m > e.bestMult) { e.bestMult = m; e.label = st?.label || null; }
+      byTrack.set(id, e);
+    }
   }
-  return { stamps, days: days.size, reason: null };
+  return {
+    stamps, days: days.size, reason: null,
+    byTrack: [...byTrack.values()].sort((x, y) => y.times - x.times),
+  };
 }
 
 // Times this fan finished first on a stored leaderboard.
@@ -340,23 +358,107 @@ async function leaderboardWins(sb, from, appUserId = null) {
   const { data, error } = await sb.from('leaderboard_archive')
     .select('period,period_key,users').in('period', ['daily', 'weekly'])
     .gte('period_key', from).limit(500);
-  if (error || !data) return { daily: 0, weekly: 0, periods: 0 };
+  if (error || !data) return { daily: 0, weekly: 0, periods: 0, byBoard: [] };
+
+  // WHICH BOARD, not just how many. The site runs a sub-board per track
+  // alongside the overall one, and a fan can top Fallen Angel forty times
+  // and the general board never — which is the interesting fact and the one
+  // a single number hides.
+  //
+  // The board list is DERIVED from the score keys present in the standing,
+  // not hardcoded: a release that gains a board gains a line here with
+  // nothing to remember, and this repo's hand-kept track lists have drifted
+  // five times.
+  const winsAll = new Map();   // boardId -> times this fan was first
   let daily = 0, weekly = 0, periods = 0;
+
   for (const row of data) {
-    const users = row.users || {};
-    const entries = Object.values(users);
+    const entries = Object.values(row.users || {});
     if (!entries.length) continue;
     periods++;
     if (!appUserId) continue;
-    // #1 by the same all-time campaign total the board ranks on.
-    let topId = null, topScore = -1;
+    const prefix = row.period === 'daily' ? 'daily_' : 'weekly_';
+
+    // Every board this standing carries, overall_all included as 'all'.
+    const boards = new Set();
     for (const u of entries) {
-      const sc = num(u?.scores?.overall_all);
-      if (sc > topScore) { topScore = sc; topId = u?.appUserId || u?.app_user_id || null; }
+      for (const k of Object.keys(u?.scores || {})) {
+        if (k.startsWith(prefix)) boards.add(k.slice(prefix.length));
+      }
     }
-    if (topScore > 0 && topId === appUserId) (row.period === 'daily' ? daily++ : weekly++);
+    for (const b of boards) {
+      if (b === 'date') continue;              // daily_date is a label, not a score
+      let topId = null, topScore = 0;
+      for (const u of entries) {
+        const sc = num(u?.scores?.[prefix + b]);
+        if (sc > topScore) { topScore = sc; topId = u?.appUserId || u?.app_user_id || null; }
+      }
+      // topScore > 0 matters: on a quiet board everyone is on nil and the
+      // first entry walked would otherwise be crowned.
+      if (topScore > 0 && topId === appUserId) {
+        winsAll.set(b, (winsAll.get(b) || 0) + 1);
+        if (row.period === 'daily') daily++; else weekly++;
+      }
+    }
   }
-  return { daily, weekly, periods };
+  return {
+    daily, weekly, periods,
+    byBoard: [...winsAll.entries()].map(([id, times]) => ({ id, times }))
+      .sort((x, y) => y.times - x.times),
+  };
+}
+
+// Display names for a ranking of fans.
+//
+// profiles.id IS the app_user_id. A fan with no profile row is skipped
+// rather than shown as a raw uuid — a leaderboard is a thing people read,
+// and an id is both meaningless and more identifying than a chosen name.
+async function namesFor(sb, ids) {
+  const out = new Map();
+  if (!ids.length) return out;
+  const CHUNK = 200;
+  for (let i = 0; i < ids.length; i += CHUNK) {
+    const { data } = await sb.from('profiles')
+      .select('id,username,avatar_url').in('id', ids.slice(i, i + CHUNK));
+    for (const r of (data || [])) out.set(r.id, { name: r.username, avatar: r.avatar_url || null });
+  }
+  return out;
+}
+
+// Who streamed the most in the window. Built from the SAME per-day rows the
+// rest of the community panel is built from, so the ranking and the total it
+// sits under cannot disagree about who counted.
+async function topStreamers(sb, rows, limit = 10) {
+  const byFan = new Map();
+  for (const row of rows) {
+    let n = 0;
+    for (const id of trackIdsOf(row)) n += row[id] || 0;
+    if (n > 0) byFan.set(row.app_user_id, (byFan.get(row.app_user_id) || 0) + n);
+  }
+  const top = [...byFan.entries()].sort((a, b) => b[1] - a[1]).slice(0, limit * 2);
+  const names = await namesFor(sb, top.map(([id]) => id));
+  return top.filter(([id]) => names.has(id)).slice(0, limit)
+    .map(([id, streams]) => ({ name: names.get(id).name, avatar: names.get(id).avatar, streams }));
+}
+
+// Who voted the most in the window, across every award that records a count.
+async function topVoters(sb, from, limit = 10) {
+  const byFan = new Map();
+  for (const { table } of VOTE_TABLES) {
+    try {
+      const { data, error } = await sb.from(table)
+        .select('app_user_id,votes').gte('day', from).limit(20000);
+      if (error) continue;
+      for (const r of (data || [])) {
+        const v = num(r.votes);
+        if (v > 0) byFan.set(r.app_user_id, (byFan.get(r.app_user_id) || 0) + v);
+      }
+    } catch { /* one award missing must not cost the others */ }
+  }
+  const top = [...byFan.entries()].sort((a, b) => b[1] - a[1]).slice(0, limit * 2);
+  const names = await namesFor(sb, top.map(([id]) => id));
+  return top.filter(([id]) => names.has(id)).slice(0, limit)
+    .map(([id, votes]) => ({ name: names.get(id).name, avatar: names.get(id).avatar, streams: votes }));
 }
 
 async function communityWrapped(sb, windowTo) {
@@ -377,10 +479,12 @@ async function communityWrapped(sb, windowTo) {
 
   // Fetched together: five independent reads, and the whole response is
   // cached for six hours, so the cost is five commands twice a day.
-  const [votes, badges, wins] = await Promise.all([
+  const [votes, badges, wins, streamers, voters] = await Promise.all([
     votesFor(sb, WINDOW_FROM).catch(() => null),
     badgesFor(sb, WINDOW_FROM).catch(() => null),
     leaderboardWins(sb, WINDOW_FROM).catch(() => null),
+    topStreamers(sb, rows).catch(() => []),
+    topVoters(sb, WINDOW_FROM).catch(() => []),
   ]);
 
   return {
@@ -389,6 +493,8 @@ async function communityWrapped(sb, windowTo) {
     votes,
     badges,
     leaderboard: wins,
+    topStreamers: streamers,
+    topVoters: voters,
     totalPlays: agg.totalPlays,
     fans: agg.fans.size,
     daily: agg.daily,
