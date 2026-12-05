@@ -120,6 +120,25 @@ jobs:
                  from public.artist_tracks group by 1 order by 1;"
 
           echo
+          echo
+          echo "=== 6. THE ACTUAL SERIES for one inflated track ==============="
+          echo "   If the baseline row EXISTS but holds a small number, the"
+          echo "   problem is not a missing baseline — it is that the recorded"
+          echo "   value itself jumped, and a span cannot tell a correction"
+          echo "   from a month of listening."
+          try "select t.name, d.date::text, d.streams, d.daily_delta
+                 from public.track_daily_stats d
+                 join public.artist_tracks t on t.id = d.track_ref
+                where t.name = 'Kill This Love - Live'
+                order by d.date limit 30;"
+          echo
+          echo "-- and the biggest single-day jumps anywhere in the window:"
+          try "select t.name, d.date::text, d.streams, d.daily_delta
+                 from public.track_daily_stats d
+                 join public.artist_tracks t on t.id = d.track_ref
+                where d.date >= '$F' and d.daily_delta > 50000000
+                order by d.daily_delta desc limit 15;"
+
           echo "==============================================================="
           echo "Reading this: if section 1 shows many ids per song and section 4"
           echo "shows live albums holding unmarked studio titles, then the album"
