@@ -49,7 +49,7 @@ const GOAL_HISTORY_KEY = 'bu_goal_history_v1';
 // v2 = + artists, albums, votes, badges, leaderboard.
 // v3 = the album span fixed; v2's album figures were inflated and must not
 // be served from cache for six hours after the fix lands.
-const CACHE_SHAPE      = 'v9';
+const CACHE_SHAPE      = 'v10';
 const CACHE_KEY        = `bu_wrapped_community_${CACHE_SHAPE}`;
 
 // The community aggregate walks the whole user_daily_counts table (~15.5k rows,
@@ -410,18 +410,51 @@ async function leaderboardWins(sb, from, appUserId = null) {
 
 // Display names for a ranking of fans.
 //
-// profiles.id IS the app_user_id. A fan with no profile row is skipped
-// rather than shown as a raw uuid — a leaderboard is a thing people read,
-// and an id is both meaningless and more identifying than a chosen name.
-async function namesFor(sb, ids) {
-  const out = new Map();
-  if (!ids.length) return out;
-  const CHUNK = 200;
-  for (let i = 0; i < ids.length; i += CHUNK) {
-    const { data } = await sb.from('profiles')
-      .select('id,username,avatar_url').in('id', ids.slice(i, i + CHUNK));
-    for (const r of (data || [])) out.set(r.id, { name: r.username, avatar: r.avatar_url || null });
+// THE NAME COMES FROM THE BOARD, AND `profiles` IS THE WRONG TABLE.
+//
+// This read `profiles` on the strength of a comment of mine that said
+// "profiles.id IS the app_user_id". It is not. supabase/profiles.sql says so
+// in its own header: "It is not auth.users. The current account system is
+// Supabase auth, and this is the earlier one" — a LEGACY table, 479 rows,
+// `id` TEXT rather than uuid. Joining auth uuids against it resolved enough
+// ids to look like it was working and returned names from a retired account
+// system, so a fan saw a stranger's handle where their own should be. That
+// is how it was reported: "i am _demibandwout idk where you got the_aly_96
+// from."
+//
+// `bu_leaderboard_v1` is where every other name on this site comes from:
+// api/leaderboard.js reads `entry.displayName || entry.username` for the
+// board itself and again for chat authorship. Same expression here, so the
+// Wrapped cannot name somebody differently from the page they came from.
+//
+// A fan with no board entry is skipped rather than shown as a raw uuid — an
+// id is both meaningless and more identifying than a chosen name.
+let _nameMapPromise = null;
+async function boardNameMap() {
+  // One Redis read per invocation, shared by both rankings. The board is 235 KB
+  // and CLAUDE.md is explicit that every reader of it pays for its size.
+  if (!_nameMapPromise) {
+    _nameMapPromise = (async () => {
+      const out = new Map();
+      try {
+        const lb = redis ? await redis.get(LB_KEY) : null;
+        for (const u of Object.values((lb && lb.users) || {})) {
+          const id = u && (u.appUserId || u.app_user_id);
+          if (!id) continue;
+          const name = (u.displayName || u.username || '').trim();
+          if (name) out.set(id, { name, avatar: u.avatar || null });
+        }
+      } catch { /* a ranking with no names is dropped, not guessed at */ }
+      return out;
+    })();
   }
+  return _nameMapPromise;
+}
+
+async function namesFor(_sb, ids) {
+  const all = await boardNameMap();
+  const out = new Map();
+  for (const id of ids) if (all.has(id)) out.set(id, all.get(id));
   return out;
 }
 
@@ -435,10 +468,19 @@ async function topStreamers(sb, rows, limit = 10) {
     for (const id of trackIdsOf(row)) n += row[id] || 0;
     if (n > 0) byFan.set(row.app_user_id, (byFan.get(row.app_user_id) || 0) + n);
   }
+  // Twice the limit is fetched because fans without a board entry are dropped;
+  // if that ever eats more than the spare, the ranking silently gets shorter,
+  // so the shortfall is reported rather than left to be noticed.
   const top = [...byFan.entries()].sort((a, b) => b[1] - a[1]).slice(0, limit * 2);
   const names = await namesFor(sb, top.map(([id]) => id));
-  return top.filter(([id]) => names.has(id)).slice(0, limit)
-    .map(([id, streams]) => ({ name: names.get(id).name, avatar: names.get(id).avatar, streams }));
+  return {
+    // An OBJECT, not an array with a property hung off it: JSON.stringify drops
+    // non-index properties on arrays, which is how the per-track counts went
+    // missing from this same payload once already.
+    top: top.filter(([id]) => names.has(id)).slice(0, limit)
+      .map(([id, streams]) => ({ name: names.get(id).name, avatar: names.get(id).avatar, streams })),
+    unnamed: top.length - names.size,
+  };
 }
 
 // Who voted the most in the window, across every award that records a count.
@@ -457,8 +499,11 @@ async function topVoters(sb, from, limit = 10) {
   }
   const top = [...byFan.entries()].sort((a, b) => b[1] - a[1]).slice(0, limit * 2);
   const names = await namesFor(sb, top.map(([id]) => id));
-  return top.filter(([id]) => names.has(id)).slice(0, limit)
-    .map(([id, votes]) => ({ name: names.get(id).name, avatar: names.get(id).avatar, streams: votes }));
+  return {
+    top: top.filter(([id]) => names.has(id)).slice(0, limit)
+      .map(([id, votes]) => ({ name: names.get(id).name, avatar: names.get(id).avatar, streams: votes })),
+    unnamed: top.length - names.size,
+  };
 }
 
 async function communityWrapped(sb, windowTo) {
@@ -483,18 +528,26 @@ async function communityWrapped(sb, windowTo) {
     votesFor(sb, WINDOW_FROM).catch(() => null),
     badgesFor(sb, WINDOW_FROM).catch(() => null),
     leaderboardWins(sb, WINDOW_FROM).catch(() => null),
-    topStreamers(sb, rows).catch(() => []),
-    topVoters(sb, WINDOW_FROM).catch(() => []),
+    topStreamers(sb, rows).catch(() => ({ top: [], unnamed: 0 })),
+    topVoters(sb, WINDOW_FROM).catch(() => ({ top: [], unnamed: 0 })),
   ]);
 
   return {
     scope: 'community',
+    // Written into the payload so the cache guard above compares like with
+    // like. Bump CACHE_SHAPE whenever this object's shape changes.
+    shape: CACHE_SHAPE,
     window: { from: WINDOW_FROM, to: windowTo, daysWithPlays: agg.daily.length },
     votes,
     badges,
     leaderboard: wins,
-    topStreamers: streamers,
-    topVoters: voters,
+    topStreamers: streamers.top,
+    topVoters: voters.top,
+    // Counts only, no names: how many of the fans who ranked high enough had no
+    // board entry to be named from. A ranking that quietly shrinks because the
+    // name lookup missed is the failure that produced the legacy-table bug, and
+    // it is invisible from the rendered list.
+    namesMissing: { streamers: streamers.unnamed, voters: voters.unnamed },
     totalPlays: agg.totalPlays,
     fans: agg.fans.size,
     daily: agg.daily,
@@ -519,6 +572,10 @@ export default async function handler(req, res) {
 
   const appUserId = (req.query.appUserId || '').trim();
   const fresh     = req.query.fresh === '1';
+  // Per invocation, not per warm container: a module-level promise would pin
+  // the board's names for as long as the lambda lives, so a fan who renamed
+  // themselves would keep seeing the old one with nothing to explain it.
+  _nameMapPromise = null;
   const windowTo  = wrappedDayKey(0);
 
   const sb = supabase();
@@ -530,10 +587,20 @@ export default async function handler(req, res) {
     if (!fresh && redis) {
       try {
         const c = await redis.get(CACHE_KEY);
-        // The day must still match AND the payload must carry the fields this
-        // build expects. The key already changes with the shape; this is the
-        // belt to that braces, for a half-written or truncated cache entry.
-        if (c && c.window?.to === windowTo && 'artists' in c) community = c;
+        // THE SENTINEL IS THE SHAPE CONSTANT ITSELF, NOT A FIELD NAME.
+        //
+        // This used to require `'artists' in c`. The artists section was then
+        // removed in the scrobbles-only pivot, the payload stopped carrying
+        // that key, and the guard started rejecting EVERY entry — so the cache
+        // has been dead since, and each request recomputed the whole community
+        // aggregate. The personal path does that before its own work, which is
+        // what made the YOU panel sit on "loading".
+        //
+        // Nothing failed: a cache that never hits looks exactly like a cold
+        // one. A hand-named field drifts away from the payload the moment the
+        // payload changes, so the check is now a marker written BY this build
+        // and compared against the same constant that keys the entry.
+        if (c && c.shape === CACHE_SHAPE && c.window?.to === windowTo) community = c;
       } catch { /* a cold cache is not an error */ }
     }
     if (!community) {

@@ -345,16 +345,120 @@ console.log('\n--- 10. the endpoint is open; the page is simply not advertised')
   check(/s-maxage/.test(res.headers['cache-control'] || ''),
         'and the edge may hold it', res.headers['cache-control'] || '(unset)');
 
-  // ── the cache cannot outlive a shape change ────────────────────────
-  // A deploy that adds a field must not be masked by a six-hour-old payload
-  // that lacks it. This is pinned because the failure is silent and looks
-  // exactly like a deploy that did not land: same byte count, new keys just
-  // missing, nothing in any log.
+  // ── the cache is actually USED ─────────────────────────────────────
+  //
+  // THIS CHECK USED TO READ `check(/'artists' in c/.test(src), ...)`, and it
+  // is why the cache was dead for weeks. The guard required a field named in
+  // the source; the scrobbles-only pivot removed `artists` from the payload;
+  // the guard then rejected every entry it was handed, and this test went on
+  // passing because the STRING it looked for was still in the file. A source
+  // assertion on a hand-named field is exactly as fragile as the guard it is
+  // checking, and here it protected the bug instead of catching it.
+  //
+  // Nothing was visibly broken: a cache that never hits looks like a cold
+  // one. What it cost was 28 seconds per request — measured against the live
+  // endpoint for a fan with NO rows at all, the cheapest case there is — and
+  // the personal panel sat on "loading" because it waits for this first.
+  //
+  // So the check is behavioural: write, tamper with what was written, and see
+  // whether the tampered value comes back.
   check(/const CACHE_SHAPE\s*=/.test(src), 'the cache key carries a shape version');
   check(/bu_wrapped_community_\$\{CACHE_SHAPE\}/.test(src),
         'and the version is actually in the key, not just declared');
-  check(/'artists' in c/.test(src),
-        'and a cached payload missing the current fields is rejected');
+
+  const ckey = [...globalThis.__store.keys()].find(k => k.startsWith('bu_wrapped_community_'));
+  check(!!ckey, 'the community payload is written to the cache', ckey || '(nothing was cached)');
+  if (ckey) {
+    const SENTINEL = 123456789;
+    const held = globalThis.__store.get(ckey);
+    held.totalPlays = SENTINEL;
+    globalThis.__store.set(ckey, held);
+
+    const r2 = mkRes();
+    await m.default({ method: 'GET', query: {}, headers: {} }, r2);
+    check(r2.body?.totalPlays === SENTINEL,
+          'and the NEXT call is served out of it rather than recomputed',
+          `totalPlays ${_f(r2.body?.totalPlays)} (sentinel ${_f(SENTINEL)})`);
+
+    const r3 = mkRes();
+    await m.default({ method: 'GET', query: { fresh: '1' }, headers: {} }, r3);
+    check(r3.body?.totalPlays !== SENTINEL, 'while ?fresh=1 still bypasses it',
+          `totalPlays ${_f(r3.body?.totalPlays)}`);
+
+    // The marker has to be written BY the payload, so it cannot drift away
+    // from the shape the way a field name did.
+    check(/shape:\s*CACHE_SHAPE/.test(src),
+          'the payload carries the shape marker the guard compares against');
+    check(/c\.shape === CACHE_SHAPE/.test(src),
+          'and the guard compares that marker, not a field it hopes still exists');
+  }
+
+  process.env = env0;
+}
+
+// ── 10b. fans are named the way the rest of the site names them ─────────
+console.log('\n--- 10b. a ranking of fans uses their board name, not a legacy one');
+{
+  // REPORTED AS: "i am _demibandwout idk where you got the_aly_96 from."
+  //
+  // namesFor read `profiles`, on the strength of a comment of mine claiming
+  // profiles.id IS the app_user_id. supabase/profiles.sql says the opposite in
+  // its own header — it is the LEGACY account table, `id` is TEXT, and the
+  // current system is Supabase auth. Enough ids collided to return names, so
+  // it looked like it worked and showed fans a stranger's handle from a
+  // retired account system.
+  const mkRes = () => {
+    const h = {};
+    const r = {
+      statusCode: null, body: null, headers: h,
+      setHeader: (k, v) => { h[k.toLowerCase()] = v; },
+      status(c) { r.statusCode = c; return r; },
+      json(b) { r.body = b; return r; },
+      end() { return r; },
+    };
+    return r;
+  };
+  const env0 = { ...process.env };
+  process.env.SUPABASE_URL = 'https://stub.invalid';
+  process.env.SUPABASE_SERVICE_KEY = 'stub';
+
+  // The stub's single row belongs to u1. displayName and username differ on
+  // purpose: the site shows displayName everywhere, so a build that reached
+  // for username would pass a looser check.
+  globalThis.__store.set('bu_leaderboard_v1', { users: {
+    somekey: { appUserId: 'u1', username: 'board-key-not-shown', displayName: '_demibandwout' },
+  }});
+  const rn = mkRes();
+  await m.default({ method: 'GET', query: { fresh: '1' }, headers: {} }, rn);
+  check(rn.body?.topStreamers?.[0]?.name === '_demibandwout',
+        'the top streamer is named from the board entry',
+        rn.body?.topStreamers?.[0]?.name ?? '(nobody named)');
+
+  // A fan with no board entry is dropped, not shown as a uuid — and the drop
+  // is counted, because a ranking that quietly shrinks looks the same as a
+  // quiet week.
+  globalThis.__store.set('bu_leaderboard_v1', { users: {} });
+  const rg = mkRes();
+  await m.default({ method: 'GET', query: { fresh: '1' }, headers: {} }, rg);
+  check((rg.body?.topStreamers || []).length === 0,
+        'a fan with no board entry is left out rather than shown as an id');
+  check(rg.body?.totalPlays > 0,
+        'and the totals are unaffected by that', _f(rg.body?.totalPlays));
+  check(rg.body?.namesMissing?.streamers === 1,
+        'the shortfall is reported as a count',
+        String(rg.body?.namesMissing?.streamers));
+  check(!JSON.stringify(rg.body).includes('u1'),
+        'and no raw app_user_id reaches the response');
+
+  // The legacy table must stay unread, and the name expression must be the
+  // same one api/leaderboard.js uses, or the Wrapped can name somebody
+  // differently from the page they arrived from.
+  check(!/from\('profiles'\)/.test(src), 'the legacy profiles table is not read');
+  check(/displayName \|\| u\.username/.test(src),
+        'and the name is displayName || username, as on the board itself');
+  const lb = readFileSync('.github/../api/leaderboard.js', 'utf8');
+  check(/displayName \|\| entry\.username/.test(lb) || /displayName \|\| u\.username/.test(lb),
+        'which is still what api/leaderboard.js does');
 
   process.env = env0;
 }
