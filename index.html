@@ -7483,8 +7483,8 @@
     </div>
 
     <div class="wr-scope" role="tablist">
-      <button class="wr-scope-btn active" id="wr-tab-you" role="tab" onclick="wrSetScope('you', this)">YOU</button>
-      <button class="wr-scope-btn" id="wr-tab-community" role="tab" onclick="wrSetScope('community', this)">THE FANDOM</button>
+      <button class="wr-scope-btn active" id="wr-tab-you" role="tab" onclick="wrSetScope('you')">YOU</button>
+      <button class="wr-scope-btn" id="wr-tab-community" role="tab" onclick="wrSetScope('community')">THE FANDOM</button>
     </div>
 
     <div class="wr-inner">
@@ -25223,7 +25223,7 @@ async function loadWrappedPage() {
   if (_wrLoading) return;
   const loading = document.getElementById('wr-loading');
   const err     = document.getElementById('wr-error');
-  if (_wrData) { wrRender(); return; }
+  if (_wrData) { wrApplyScope(_wrScope); return; }
   _wrLoading = true;
   loading.style.display = 'block';
   err.style.display = 'none';
@@ -25232,7 +25232,9 @@ async function loadWrappedPage() {
     if (!r.ok) throw new Error('HTTP ' + r.status);
     _wrData = await r.json();
     loading.style.display = 'none';
-    wrRender();
+    // Honour whichever scope is selected rather than assuming community —
+    // the blank-page bug above.
+    wrApplyScope(_wrScope);
   } catch (e) {
     loading.style.display = 'none';
     err.style.display = 'block';
@@ -25242,14 +25244,29 @@ async function loadWrappedPage() {
   }
 }
 
-function wrSetScope(scope, btn) {
+// ONE PLACE DECIDES WHICH PANEL IS UP AND FILLS IT.
+//
+// This used to be split: wrSetScope showed a panel and loaded it, while the
+// initial load called wrRender(), which set only the COMMUNITY panel's
+// display. That was invisible while community was the default — and the
+// moment YOU became the default the page rendered blank, because community
+// was hidden by scope and YOU was never shown by anything.
+//
+// Two code paths deciding the same thing is what let them disagree, so
+// there is now one. The active tab is derived from the scope rather than
+// from the element clicked, so a programmatic switch highlights correctly
+// too.
+function wrApplyScope(scope) {
   _wrScope = scope;
-  document.querySelectorAll('.wr-scope-btn').forEach(b => b.classList.toggle('active', b === btn));
+  document.querySelectorAll('.wr-scope-btn').forEach(b =>
+    b.classList.toggle('active', b.id === (scope === 'you' ? 'wr-tab-you' : 'wr-tab-community')));
   document.getElementById('wr-community').style.display = scope === 'community' ? 'block' : 'none';
   document.getElementById('wr-you').style.display       = scope === 'you' ? 'block' : 'none';
   if (scope === 'you') loadWrappedYou();
   else wrRender();
 }
+
+function wrSetScope(scope) { wrApplyScope(scope); }
 
 // The sort applies to whichever panel is open, and BOTH toggles are kept in
 // step so switching scope does not silently show a different ordering than the
@@ -25458,7 +25475,6 @@ const WR_WAITING_MEMBERS =
 function wrRender() {
   const d = _wrData;
   if (!d) return;
-  document.getElementById('wr-community').style.display = _wrScope === 'community' ? 'block' : 'none';
   document.getElementById('wr-eyebrow').textContent = `${_wrDate(d.window.from, true)} — ${_wrDate(d.window.to, true)}`;
 
   wrSetNum('wr-c-total', d.totalPlays);

@@ -139,15 +139,50 @@ await page.waitForTimeout(3500);
 
 // ── 2. the page is actually showing ─────────────────────────────────────
 console.log('\n--- 2. the panel renders from the API');
-// YOU is the default panel now — a fan opens this to see their own year
-// first. Everything below tests the fandom panel, so switch to it.
+// THE DEFAULT PANEL MUST ACTUALLY SHOW SOMETHING, and this is checked
+// BEFORE any tab is clicked.
+//
+// When YOU became the default the page rendered blank: wrRender() set only
+// the COMMUNITY panel's display, and showing YOU lived solely in the tab
+// handler, so nothing ever displayed it on load. Both panels were hidden.
+//
+// The first version of this check clicked straight through to the fandom
+// tab — which navigated away from the broken default before testing
+// anything, and made the suite pass over a blank page. A test that moves off
+// the thing it is meant to check is worse than no test.
 {
-  const defaultTab = await page.evaluate(() =>
-    document.querySelector('.wr-scope-btn.active')?.textContent?.trim());
-  check(defaultTab === 'YOU', 'the page opens on YOU, not the fandom', defaultTab);
+  const D = await page.evaluate(() => {
+    const vis = (id) => {
+      const el = document.getElementById(id);
+      return !!el && el.offsetParent !== null;
+    };
+    return {
+      tab: document.querySelector('.wr-scope-btn.active')?.textContent?.trim(),
+      you: vis('wr-you'), community: vis('wr-community'),
+      // Signed out, the honest content of YOU is the sign-in prompt.
+      gate: vis('wr-signin'),
+      text: (document.getElementById('wr-you')?.textContent || '').trim().length,
+    };
+  });
+  check(D.tab === 'YOU', 'the page opens on YOU, not the fandom', D.tab);
+  check(D.you, 'and the YOU panel is actually VISIBLE on load',
+        D.you ? '' : 'blank page: nothing displayed it');
+  check(!D.community, 'while the fandom panel is hidden');
+  check(D.gate || D.text > 40, 'and it has content, not an empty box',
+        D.gate ? 'sign-in prompt' : `${D.text} chars`);
 }
+
+// Everything below tests the fandom panel, so switch to it.
 await page.click('#wr-tab-community');
 await page.waitForTimeout(600);
+{
+  const after = await page.evaluate(() => ({
+    tab: document.querySelector('.wr-scope-btn.active')?.textContent?.trim(),
+    community: document.getElementById('wr-community')?.offsetParent !== null,
+  }));
+  check(after.tab === 'THE FANDOM', 'the tab switch highlights the right button', after.tab);
+  check(after.community, 'and shows the fandom panel');
+}
 const R = await page.evaluate(() => {
   const t = id => document.getElementById(id)?.textContent?.trim() || '';
   const vis = id => {
@@ -487,6 +522,13 @@ console.log('\n--- 11. with reduced motion, nothing moves and nothing is lost');
   await rm.addInitScript(() => { try { localStorage.setItem('bu_tutorial_seen', '1'); } catch (e) {} });
   await rm.goto(base + '/wrapped', { waitUntil: 'domcontentloaded' });
   await rm.waitForTimeout(3500);
+  // This section inspects the fandom panel, which is no longer the default.
+  // Without the switch the chart does not exist and getComputedStyle(null)
+  // throws — a crash, which the suite runner reports the same way as a
+  // failure only because it checks the exit code. It would be silent to any
+  // runner that greps for the word FAIL.
+  await rm.click('#wr-tab-community');
+  await rm.waitForTimeout(600);
 
   const vals = await rm.evaluate(() => ({
     total: document.getElementById('wr-c-total').textContent,
@@ -528,6 +570,11 @@ console.log('\n--- 12. anyone with the URL gets in; nothing points them at it');
   await vis.addInitScript(() => { try { localStorage.setItem('bu_tutorial_seen', '1'); } catch (e) {} });
   await vis.goto(base + '/wrapped', { waitUntil: 'domcontentloaded' });
   await vis.waitForTimeout(3000);
+  // The figure checked here lives on the fandom panel, which is no longer
+  // the default — switch first, or this reads the markup's placeholder dash
+  // and calls an open page gated.
+  await vis.click('#wr-tab-community');
+  await vis.waitForTimeout(600);
   const V = await vis.evaluate(() => ({
     total:   document.getElementById('wr-c-total')?.textContent,
     // Read the inline display the markup sets, NOT offsetParent: at 430px the
