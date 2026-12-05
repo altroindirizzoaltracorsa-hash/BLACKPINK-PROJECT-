@@ -1,0 +1,113 @@
+name: Can 30 Jun - 12 Aug be recovered from the sources? (read-only)
+
+# "WHY IS IT IMPOSSIBLE TO RECOVER?" — asked 2026-12-05, and the honest answer
+# is that it is NOT impossible, it is unmeasured. What is true is narrower:
+# the DATES are not in anything we stored. The plays themselves still sit at
+# the sources, and every one of those sources takes a time-bounded query.
+#
+# Two corrections to what I said before this probe:
+#   · "250 requests per fan" was the cost of pulling a fan's WHOLE history.
+#     user.getRecentTracks takes from/to UNIX bounds, so a backfill asks only
+#     for the six weeks, which is a far smaller job.
+#   · "Impossible" conflated Last.fm (blocked TODAY by the Pro gate, an
+#     external condition that can lift) with the other sources, which are not
+#     blocked at all and were never checked.
+#
+# So this asks the one source that can answer right now. Stats.fm windows are
+# already known to work for recent spans (8 of 8 accounts, Plus and free); the
+# open question is whether they work for a window five months old, and whether
+# anything returns PER-PLAY timestamps rather than a window total — a Wrapped
+# needs the daily shape, not one lump.
+#
+# READ-ONLY: GETs api.stats.fm. Writes nothing.
+# Prints counts, dates and shapes — never a fan's figures beyond what is
+# needed to show the window answered, and no handle that was not given as an
+# input by the person running it.
+on:
+  workflow_dispatch:
+    inputs:
+      handle:
+        description: 'Stats.fm handle to test with (no @)'
+        required: true
+      from:
+        description: 'Window start (YYYY-MM-DD)'
+        required: false
+        default: '2026-06-30'
+      to:
+        description: 'Window end (YYYY-MM-DD)'
+        required: false
+        default: '2026-08-12'
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Ask Stats.fm for a five-month-old window
+        env:
+          H: '${{ github.event.inputs.handle }}'
+          FROM: '${{ github.event.inputs.from }}'
+          TO: '${{ github.event.inputs.to }}'
+        run: |
+          set -uo pipefail
+          python3 -I - <<'PY'
+          import json, os, urllib.request, urllib.parse, urllib.error, datetime
+          SFM='https://api.stats.fm/api/v1'
+          UA={'User-Agent':'blinks-united-probe','Accept':'application/json'}
+          h=os.environ['H'].strip().lstrip('@')
+          d0=os.environ.get('FROM','2026-06-30'); d1=os.environ.get('TO','2026-08-12')
+          ms=lambda s: int(datetime.datetime.strptime(s,'%Y-%m-%d')
+                           .replace(tzinfo=datetime.timezone.utc).timestamp()*1000)
+          A,B=ms(d0),ms(d1)
+
+          def get(u):
+              try:
+                  with urllib.request.urlopen(urllib.request.Request(u,headers=UA),timeout=40) as r:
+                      return r.status, json.loads(r.read().decode())
+              except urllib.error.HTTPError as e:
+                  return e.code, {'__body': e.read().decode()[:200]}
+              except Exception as e:
+                  return 0, {'__err': str(e)[:160]}
+
+          st,ud=get(f"{SFM}/users/{urllib.parse.quote(h)}")
+          if st!=200:
+              print(f"user lookup HTTP {st}: {json.dumps(ud)[:200]}"); raise SystemExit(1)
+          u=(ud.get('item') or ud) if isinstance(ud,dict) else {}
+          cid=u.get('customId') or u.get('id') or h
+          print(f"handle={h}  isPlus={u.get('isPlus')}  window {d0} -> {d1}\n")
+
+          # 1. Does a FIVE-MONTH-OLD window answer at all? Windows are known to
+          #    work for recent spans; age is the untested variable.
+          print("== top/tracks over the historical window")
+          s,d=get(f"{SFM}/users/{urllib.parse.quote(str(cid))}/top/tracks?after={A}&before={B}&limit=100")
+          items=(d.get('items') or []) if isinstance(d,dict) else []
+          tot=sum((i.get('streams') or 0) for i in items)
+          print(f"   HTTP {s}  items={len(items)}  summed streams={tot}")
+          if items:
+              t0=items[0].get('track') or {}
+              print(f"   first item: {t0.get('name')!r} streams={items[0].get('streams')!r}")
+          print("   -> a window total. Useful, but it is ONE number for six weeks,")
+          print("      not the day-by-day shape a Wrapped draws.\n")
+
+          # 2. PER-PLAY timestamps. This is the one that decides whether the
+          #    daily shape is recoverable or only the totals are.
+          print("== streams endpoint (individual plays, with timestamps)")
+          for path in (f"/users/{urllib.parse.quote(str(cid))}/streams?after={A}&before={B}&limit=50",
+                       f"/users/{urllib.parse.quote(str(cid))}/streams/recent?limit=5"):
+              s,d=get(SFM+path)
+              got=(d.get('items') or []) if isinstance(d,dict) else []
+              print(f"   {path.split('?')[0].split('/')[-1]:8s} HTTP {s}  items={len(got)}")
+              if s!=200:
+                  print(f"      body: {json.dumps(d)[:200]}")
+              elif got:
+                  # Print the SHAPE and one date, not the fan's listening.
+                  print(f"      keys: {sorted(got[0].keys())}")
+                  dates=sorted({str(i.get('endTime') or i.get('date') or '')[:10] for i in got})
+                  print(f"      distinct dates in sample: {dates[:6]}{' …' if len(dates)>6 else ''}")
+          print()
+          print("Reading this: if the streams endpoint answers 200 with per-play")
+          print("timestamps for the old window, the June-to-August gap is")
+          print("RECOVERABLE for Stats.fm fans today, with no Last.fm key at all.")
+          print("If it 403s or returns nothing, the window total above is still")
+          print("recoverable and only the daily shape is lost.")
+          PY
