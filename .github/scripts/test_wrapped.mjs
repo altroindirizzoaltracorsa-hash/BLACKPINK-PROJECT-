@@ -490,18 +490,31 @@ console.log('\n--- 12. a Spotify merge is a level shift, not a month of plays');
   const albums = await m.albumSpans(fake, FROM, '2026-12-05');
   const byName = Object.fromEntries(albums.list.map(a => [a.album, a.streams]));
 
+  // A MERGE SUMS, IT DOES NOT DESTROY — so the group is counted ONCE, under
+  // the canonical recording, with the absorbed back catalogue netted out.
+  //
+  // Fixture: the live cut held 13,510,581 and the studio song 900,000,000;
+  // both now report 1,072,665,392. Between them they held 913,510,581, so
+  // the group really gained 159,154,811 — and that belongs to THE ALBUM,
+  // where the studio song lives, not to the live record.
+  //
+  // The first version of this dropped BOTH sides, which took the studio
+  // album off the chart with it. A reader noticed THE ALBUM was simply
+  // missing and asked where How You Like That and Lovesick Girls had gone.
   check(byName['LIVE ALBUM'] === undefined,
-        'the live album is dropped, not credited a billion',
-        byName['LIVE ALBUM'] === undefined ? 'dropped' : `LEAKED ${_f(byName['LIVE ALBUM'])}`);
-  // BOTH sides of a merge go, not just the suspicious-looking one: keeping
-  // either still carries the level shift, and keeping both counts one song
-  // twice.
-  check(byName['THE ALBUM'] === undefined,
-        'and so is the studio song it merged WITH',
-        byName['THE ALBUM'] === undefined ? 'dropped' : `LEAKED ${_f(byName['THE ALBUM'])}`);
+        'the live album is credited nothing — its plays are inside the studio song',
+        byName['LIVE ALBUM'] === undefined ? 'nothing' : `LEAKED ${_f(byName['LIVE ALBUM'])}`);
+  check(byName['THE ALBUM'] === 159_154_811,
+        'the studio album keeps the group, minus what both sides already held',
+        _f(byName['THE ALBUM']));
+  // The level shift is the whole point: a naive span would hand THE ALBUM
+  // 1,072,665,392 - 900,000,000 = 172,665,392, which is 13.5M of absorbed
+  // live-cut history it never earned in this window.
+  check(byName['THE ALBUM'] !== 172_665_392,
+        'and NOT the naive span, which would include the absorbed history');
   check(byName['BORN PINK'] === 100_000_000,
         'while an unmerged album is untouched', _f(byName['BORN PINK']));
-  check(albums.merged === 2, 'and the drop is reported', `merged=${albums.merged}`);
+  check(albums.merged === 1, 'one duplicate folded away, and reported', `merged=${albums.merged}`);
 
   // ── AND IT HAS TO SURVIVE THE WIRE ─────────────────────────────────
   // The counts were first hung off the returned ARRAY (out.excluded = n).

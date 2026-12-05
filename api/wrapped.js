@@ -49,7 +49,7 @@ const GOAL_HISTORY_KEY = 'bu_goal_history_v1';
 // v2 = + artists, albums, votes, badges, leaderboard.
 // v3 = the album span fixed; v2's album figures were inflated and must not
 // be served from cache for six hours after the fix lands.
-const CACHE_SHAPE      = 'v5';
+const CACHE_SHAPE      = 'v6';
 const CACHE_KEY        = `bu_wrapped_community_${CACHE_SHAPE}`;
 
 // The community aggregate walks the whole user_daily_counts table (~15.5k rows,
@@ -378,15 +378,63 @@ export async function albumSpans(sb, from, to) {
     if (!sharing.has(v)) sharing.set(v, []);
     sharing.get(v).push(ref);
   }
-  const merged = new Set();
-  for (const [, refs] of sharing) if (refs.length > 1) for (const r of refs) merged.add(r);
+
+  // DROPPING BOTH SIDES WAS WRONG, AND IT TOOK THE STUDIO ALBUM WITH IT.
+  //
+  // A merge does not destroy the streams, it SUMS them. On 2026-08-17:
+  //   DDU-DU DDU-DU - Japanese Version  81,173,637 ─┐
+  //   DDU-DU DDU-DU                    885,183,825 ─┴→ both now 966,568,879
+  //
+  // Those are real plays and they belong to the studio song, which is on THE
+  // ALBUM. The first fix dropped every member of a merged group, so THE ALBUM
+  // lost How You Like That, Lovesick Girls and Pretty Savage and fell off the
+  // chart entirely — a reader spotted that the album was simply missing.
+  //
+  // What is true of a merged group is only that its members must be counted
+  // ONCE, and that the merge day is a level shift rather than listening. Both
+  // fall out of one piece of arithmetic: the group gained
+  //
+  //     (what it reports now)  −  (what its members held between them before)
+  //
+  // which nets the absorbed back catalogue straight out. It is credited to
+  // the member that already had the most streams — the canonical recording,
+  // whose album is the one the song actually lives on.
+  const groupOf = new Map();   // ref -> the group it belongs to
+  for (const [endVal, refs] of sharing) {
+    if (refs.length < 2) continue;
+    const g = { refs, endVal };
+    for (const r of refs) groupOf.set(r, g);
+  }
+  const doneGroups = new Set();
 
   const byAlbum = new Map();
   let excluded = 0, mergedOut = 0;
   for (const [ref, end] of last) {
     const t = byTrack.get(ref);
     if (!t?.album) continue;
-    if (merged.has(ref)) { mergedOut++; continue; }
+    // A merged group is settled once, by whichever of its members comes up
+    // first; the rest are skipped so one song cannot be counted twice.
+    const g = groupOf.get(ref);
+    if (g) {
+      if (doneGroups.has(g)) continue;
+      doneGroups.add(g);
+      // Needs a baseline for EVERY member, or the sum of what they held
+      // before is unknown and the absorbed history cannot be netted out.
+      if (!g.refs.every(r => first.has(r))) { mergedOut += g.refs.length; continue; }
+      const before = g.refs.reduce((sum, r) => sum + first.get(r), 0);
+      const gainedGroup = Math.max(0, g.endVal - before);
+      // Credited to the member that already had the most streams: the
+      // canonical recording, and its album is where the song lives.
+      const owner = g.refs.reduce((best, r) => (first.get(r) > first.get(best) ? r : best), g.refs[0]);
+      const ot = byTrack.get(owner);
+      mergedOut += g.refs.length - 1;     // the duplicates folded away
+      if (!ot?.album || !gainedGroup) continue;
+      const ga = byAlbum.get(ot.album) || { album: ot.album, art: ot.album_art_url || null,
+                                            released: ot.album_release_date || null, streams: 0, tracks: 0 };
+      ga.streams += gainedGroup; ga.tracks += 1;
+      byAlbum.set(ot.album, ga);
+      continue;
+    }
 
     // NO BASELINE MEANS ONE OF TWO THINGS AND THEY ARE OPPOSITE.
     //
