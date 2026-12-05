@@ -1261,6 +1261,15 @@
      here rather than by changing the global, which other pages rely on. */
   .wr-panel { padding: 0; }
 
+  .wr-play {
+    display: block; width: 100%; margin: 0 0 0.7rem; padding: 1rem;
+    font-family: var(--mono); font-size: 0.72rem; letter-spacing: 0.24em;
+    background: linear-gradient(100deg, var(--pink), var(--hot-pink));
+    color: var(--white); border: none; cursor: crosshair;
+    transition: filter 0.2s, transform 0.2s;
+  }
+  .wr-play:hover { filter: brightness(1.12); transform: translateY(-1px); }
+
   .wr-hero { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 2rem 1rem; background: var(--card); border: 1px solid var(--border); }
   .wr-hero-label { font-family: var(--mono); font-size: 0.62rem; letter-spacing: 0.24em; text-transform: uppercase; color: var(--muted); }
   /* clamp()-sized so a seven-digit total cannot push the page sideways on a phone */
@@ -1328,6 +1337,103 @@
     .wr-stat { padding: 0.9rem 0.4rem; }
     .wr-stat-label { font-size: 0.5rem; letter-spacing: 0.1em; }
     .wr-section-title { font-size: 1.25rem; }
+  }
+
+  /* ── WRAPPED: motion on the scrolling page ────────────────────────────
+     Everything here is additive. An element's RESTING state is its visible
+     one and the animation only ever runs forward into it, so a browser that
+     never fires the observer, a reader who blocks the script, or a reduced
+     motion setting all leave a page that simply shows its numbers. A page
+     whose content starts at opacity 0 and waits to be animated in is one
+     failed observer away from being blank — which is the single most common
+     way a "dynamic" page ships broken. */
+  .wr-rise { opacity: 0; transform: translateY(14px); }
+  .wr-rise.wr-in { opacity: 1; transform: none; transition: opacity 0.5s ease, transform 0.5s cubic-bezier(.2,.7,.3,1); }
+
+  /* Chart bars grow from the baseline. transform-box: fill-box is what makes
+     transform-origin mean "this rect's own bottom" rather than the SVG's. */
+  .wr-chart-wrap svg rect { transform-box: fill-box; transform-origin: 50% 100%; }
+  .wr-chart-wrap.wr-grow svg rect { transform: scaleY(0); }
+  .wr-chart-wrap.wr-grow.wr-in svg rect { transform: scaleY(1); transition: transform 0.6s cubic-bezier(.2,.8,.3,1); }
+
+  /* ── WRAPPED: story mode ──────────────────────────────────────────── */
+  .wr-story {
+    position: fixed; inset: 0; z-index: 9000;
+    background: radial-gradient(ellipse 90% 55% at 50% 12%, rgba(255,0,102,0.22) 0%, transparent 62%), #050505;
+    display: flex; flex-direction: column; align-items: center;
+    /* The player owns the screen while it is open; the page behind it is
+       scroll-locked by wrOpenStory so a swipe moves slides, not the page. */
+    overscroll-behavior: contain;
+    padding: calc(env(safe-area-inset-top, 0px) + 0.6rem) 0 calc(env(safe-area-inset-bottom, 0px) + 1rem);
+  }
+
+  .wr-story-bars { display: flex; gap: 4px; width: 100%; padding: 0 0.8rem; flex-shrink: 0; }
+  .wr-story-bar { flex: 1; height: 3px; background: rgba(245,240,240,0.2); overflow: hidden; }
+  .wr-story-bar i { display: block; height: 100%; width: 0; background: var(--pink); }
+  .wr-story-bar.done i { width: 100%; }
+  .wr-story-bar.live i { animation: wrBarFill var(--wr-dur, 5200ms) linear forwards; }
+  @keyframes wrBarFill { from { width: 0 } to { width: 100% } }
+
+  .wr-story-x {
+    position: absolute; top: calc(env(safe-area-inset-top, 0px) + 1.2rem); right: 1rem;
+    z-index: 3; background: transparent; border: none; color: var(--muted);
+    font-size: 1.3rem; cursor: crosshair; padding: 0.3rem 0.6rem;
+  }
+  .wr-story-x:hover { color: var(--white); }
+
+  .wr-story-stage {
+    position: relative; z-index: 2; flex: 1; width: 100%; max-width: 620px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; padding: 1.5rem max(1.5rem, env(safe-area-inset-left, 0px));
+    pointer-events: none;   /* the tap zones are underneath; buttons re-enable it */
+  }
+  .wr-story-stage button, .wr-story-stage a { pointer-events: auto; }
+
+  .wr-story-zone { position: absolute; top: 0; bottom: 0; z-index: 1; background: transparent; border: none; cursor: crosshair; }
+  .wr-story-prev { left: 0; width: 32%; }
+  .wr-story-next { left: 32%; right: 0; width: auto; }
+
+  .wr-story-foot { position: relative; z-index: 2; flex-shrink: 0; pointer-events: none; }
+  .wr-story-hint { font-family: var(--mono); font-size: 0.55rem; letter-spacing: 0.22em; text-transform: uppercase; color: rgba(245,240,240,0.28); }
+
+  .wr-s-kicker { font-family: var(--mono); font-size: 0.65rem; letter-spacing: 0.26em; text-transform: uppercase; color: var(--pink); margin-bottom: 1.2rem; }
+  .wr-s-big { font-family: var(--display); font-size: clamp(3.6rem, 19vw, 8rem); line-height: 0.92; color: var(--white); letter-spacing: 0.02em; }
+  .wr-s-big.pink { color: var(--pink); }
+  .wr-s-lede { font-family: var(--display); font-size: clamp(2rem, 9vw, 3.4rem); line-height: 1.02; letter-spacing: 0.03em; }
+  .wr-s-sub { font-family: var(--light-serif); font-style: italic; font-size: 1.05rem; color: var(--muted); margin-top: 1.1rem; max-width: 24rem; }
+  .wr-s-note { font-family: var(--mono); font-size: 0.62rem; letter-spacing: 0.1em; color: var(--muted); margin-top: 1.4rem; line-height: 1.8; max-width: 22rem; }
+  .wr-s-list { width: 100%; max-width: 24rem; margin-top: 1.4rem; display: flex; flex-direction: column; gap: 0.55rem; }
+  .wr-s-row { display: flex; align-items: baseline; gap: 0.8rem; text-align: left; }
+  .wr-s-row b { font-family: var(--display); font-size: 1.5rem; color: var(--pink); width: 1.6rem; flex-shrink: 0; font-weight: 400; }
+  .wr-s-row span { font-family: var(--mono); font-size: 0.82rem; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* Right-aligned in its own column so the figures line up however long the
+     titles are — ragged numbers read as a list of unrelated facts. */
+  .wr-s-row em { font-family: var(--display); font-size: 1.3rem; font-style: normal; color: var(--white); text-align: right; min-width: 5.2rem; flex-shrink: 0; }
+
+  /* Each slide fades up as it mounts. Keyed off a class added one frame after
+     insertion rather than an animation on mount, so re-entering a slide you
+     have already seen replays it. */
+  .wr-s-anim { opacity: 0; transform: translateY(18px) scale(0.985); }
+  .wr-s-anim.wr-s-on { opacity: 1; transform: none; transition: opacity 0.55s ease, transform 0.6s cubic-bezier(.2,.75,.3,1); }
+
+  .wr-story canvas { max-width: min(78vw, 300px); height: auto; border: 1px solid var(--border); }
+
+  /* Anything fixed to the viewport would otherwise float over the slides. */
+  body.wr-story-open #chat-fab,
+  body.wr-story-open #chat-panel,
+  body.wr-story-open .site-votebar { display: none !important; }
+
+  /* REDUCED MOTION. Not "slightly less" — off. Every value is still shown,
+     every slide still reachable; the count-up resolves instantly in JS and the
+     progress bar fills without animating. Auto-advance is also disabled there,
+     because a screen that changes under you on a timer is the same complaint
+     as a screen that moves. */
+  @media (prefers-reduced-motion: reduce) {
+    .wr-rise, .wr-rise.wr-in { opacity: 1; transform: none; transition: none; }
+    .wr-chart-wrap.wr-grow svg rect,
+    .wr-chart-wrap.wr-grow.wr-in svg rect { transform: none; transition: none; }
+    .wr-s-anim, .wr-s-anim.wr-s-on { opacity: 1; transform: none; transition: none; }
+    .wr-story-bar.live i { animation: none; width: 100%; }
   }
 
   /* Artist list — card grid */
@@ -7350,6 +7456,7 @@
 
       <!-- ── THE FANDOM ─────────────────────────────────────── -->
       <section id="wr-community" class="wr-panel" style="display:none;">
+        <button class="wr-play" onclick="wrOpenStory('community')">▶ PLAY THE YEAR</button>
         <div class="wr-hero">
           <span class="wr-hero-label">Streams logged by the fandom</span>
           <span class="wr-hero-value" id="wr-c-total">—</span>
@@ -7393,6 +7500,7 @@
         </div>
 
         <div id="wr-you-body" style="display:none;">
+          <button class="wr-play" onclick="wrOpenStory('you')">▶ PLAY MY YEAR</button>
           <div class="wr-hero">
             <span class="wr-hero-label">Your streams, counted here</span>
             <span class="wr-hero-value" id="wr-y-total">—</span>
@@ -7448,6 +7556,36 @@
     </div>
   </div>
 </div><!-- end wrapped page -->
+
+<!-- ══════════════════════════════════════
+     WRAPPED — STORY MODE
+     ──────────────────────────────────────
+     The slide player. Full-screen, tap/swipe/arrow to move, auto-advancing
+     with a progress bar, ending on the share card.
+
+     aria-modal with a live region: a slide player that only announces itself
+     visually is unusable with a screen reader, and this is the first thing a
+     fan sees. Every slide's text is real text in the DOM, not drawn, so it is
+     readable and selectable — only the canvas card at the end is pixels.
+════════════════════════════════════════ -->
+<div id="wr-story" class="wr-story" role="dialog" aria-modal="true"
+     aria-label="Wrapped story" style="display:none;">
+  <div class="wr-story-bars" id="wr-story-bars"></div>
+
+  <button class="wr-story-x" onclick="wrCloseStory()" aria-label="Close">✕</button>
+
+  <div class="wr-story-stage" id="wr-story-stage" aria-live="polite"></div>
+
+  <!-- Tap zones sit UNDER the stage content in z-order so a button on a slide
+       still works. Left third goes back, the rest goes forward — the phone
+       convention, and the only one a fan will not have to be told. -->
+  <button class="wr-story-zone wr-story-prev" onclick="wrStoryStep(-1)" aria-label="Previous"></button>
+  <button class="wr-story-zone wr-story-next" onclick="wrStoryStep(1)" aria-label="Next"></button>
+
+  <div class="wr-story-foot">
+    <span class="wr-story-hint" id="wr-story-hint">tap to continue</span>
+  </div>
+</div>
 
 <!-- ══════════════════════════════════════
      VOTE PAGE
@@ -25106,28 +25244,47 @@ function wrSortNote(songs) {
   return 'By plays per day since release — so a song that came out last week is judged on its own days, not against a year of someone else\'s.';
 }
 
+// Write a figure so it is CORRECT WITHOUT JAVASCRIPT MOTION and animated if
+// the observer gets to it. textContent is the final value immediately; the
+// data attribute only tells the observer what to count toward. Setting the
+// element to '0' and waiting for an animation would leave a zero on screen
+// wherever the observer never fires, which on a page of figures is not a
+// missing animation, it is a wrong number.
+function wrSetNum(id, value, suffix = '') {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.textContent = _wrFmt(value) + suffix;
+  if (Number.isFinite(value) && value > 0) {
+    el.dataset.wrTo = String(value);
+    if (suffix) el.dataset.wrSuffix = suffix;
+    el._wrDone = false;
+  }
+}
+
 function wrRender() {
   const d = _wrData;
   if (!d) return;
   document.getElementById('wr-community').style.display = _wrScope === 'community' ? 'block' : 'none';
   document.getElementById('wr-eyebrow').textContent = `${_wrDate(d.window.from, true)} — ${_wrDate(d.window.to, true)}`;
 
-  document.getElementById('wr-c-total').textContent  = _wrFmt(d.totalPlays);
+  wrSetNum('wr-c-total', d.totalPlays);
   document.getElementById('wr-c-window').textContent = `across ${_wrFmt(d.window.daysWithPlays)} days of listening`;
-  document.getElementById('wr-c-fans').textContent   = _wrFmt(d.fans);
-  document.getElementById('wr-c-days').textContent   = _wrFmt(d.window.daysWithPlays);
+  wrSetNum('wr-c-fans', d.fans);
+  wrSetNum('wr-c-days', d.window.daysWithPlays);
   // "N days" rather than a bare number: this counts days that CROSSED the bar,
   // and the payload is explicit that near-misses were never recorded, so it
   // must not be read as a score out of the days available.
-  document.getElementById('wr-c-goal').textContent   = `${_wrFmt(d.goal?.daysReached || 0)} days`;
+  wrSetNum('wr-c-goal', d.goal?.daysReached || 0, ' days');
 
   if (d.busiestDay) {
     document.getElementById('wr-c-bigday').style.display = 'flex';
     document.getElementById('wr-c-bigday-date').textContent  = _wrDate(d.busiestDay.day, true);
     document.getElementById('wr-c-bigday-value').textContent = `${_wrFmt(d.busiestDay.plays)} streams in one day`;
+    document.getElementById('wr-c-bigday').classList.add('wr-rise');
   }
 
   wrDrawChart('wr-c-chart', d.daily);
+  document.getElementById('wr-c-chart').classList.add('wr-grow');
   const songs = wrSortSongs(d.songs);
   document.getElementById('wr-c-songs').innerHTML   = wrSongRows(songs, _wrSort);
   document.getElementById('wr-c-sort-note').textContent = wrSortNote(d.songs);
@@ -25144,18 +25301,24 @@ function wrRender() {
       : '',
     d.goal?.note ? escapeHtml(d.goal.note) : '',
   ].filter(Boolean).join('<br>');
+
+  // Song rows rise as they come into view. Added after the innerHTML above,
+  // or the class would be wiped by it.
+  document.querySelectorAll('#wr-c-songs .wr-song').forEach(el => el.classList.add('wr-rise'));
+  wrObserveIn(document.getElementById('wr-community'));
 }
 
 function wrRenderYou() {
   const d = _wrYouData;
   if (!d?.you) return;
   const y = d.you;
-  document.getElementById('wr-y-total').textContent = _wrFmt(y.plays);
+  wrSetNum('wr-y-total', y.plays);
   document.getElementById('wr-y-share').textContent = y.shareOfCommunity != null
     ? `${(y.shareOfCommunity * 100).toFixed(2)}% of everything the fandom logged`
     : '';
-  document.getElementById('wr-y-days').textContent   = _wrFmt(y.daysActive);
-  document.getElementById('wr-y-streak').textContent = y.longestStreak ? `${y.longestStreak} days` : '—';
+  wrSetNum('wr-y-days', y.daysActive);
+  if (y.longestStreak) wrSetNum('wr-y-streak', y.longestStreak, ' days');
+  else document.getElementById('wr-y-streak').textContent = '—';
   document.getElementById('wr-y-first').textContent  = y.firstDay ? _wrDate(y.firstDay) : '—';
 
   if (y.bestDay) {
@@ -25165,6 +25328,7 @@ function wrRenderYou() {
   }
 
   wrDrawChart('wr-y-chart', y.daily);
+  document.getElementById('wr-y-chart').classList.add('wr-grow');
   document.getElementById('wr-y-songs').innerHTML = wrSongRows(wrSortSongs(y.songs), _wrSort);
   document.getElementById('wr-y-sort-note').textContent = wrSortNote(y.songs);
 
@@ -25183,6 +25347,9 @@ function wrRenderYou() {
       document.getElementById('wr-y-alltime-songs').innerHTML = wrSongRows(rows, 'alltime');
     }
   }
+
+  document.querySelectorAll('#wr-you .wr-song').forEach(el => el.classList.add('wr-rise'));
+  wrObserveIn(document.getElementById('wr-you'));
 }
 
 // ── the daily chart ───────────────────────────────────────────────────────
@@ -25254,6 +25421,276 @@ function wrDrawChart(elId, daily) {
   svg.addEventListener('touchmove',  e => show(e.touches[0].clientX), { passive: true });
   svg.addEventListener('touchend', hide, { passive: true });
 }
+
+// ── motion ────────────────────────────────────────────────────────────────
+// One place that asks, so a new animation cannot forget to. Read live rather
+// than cached: a reader can change the setting with the page open.
+const wrReduced = () => {
+  try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; }
+};
+
+// Count a number up into its element.
+//
+// IT ALWAYS LANDS ON THE EXACT VALUE. The final frame assigns the formatted
+// target rather than whatever the easing produced, because an animated counter
+// that stops one short is a WRONG FIGURE on a page whose entire job is figures
+// — and it would be wrong only sometimes, which is worse than always.
+function wrCountUp(el, to, { ms = 1100, suffix = '' } = {}) {
+  if (!el) return;
+  const land = () => { el.textContent = _wrFmt(to) + suffix; };
+  if (wrReduced() || !Number.isFinite(to) || to <= 0) return land();
+  const t0 = performance.now();
+  // Cancel any run still in flight on this element: re-entering a slide
+  // restarts the count, and two rAF loops writing the same node race to decide
+  // which one gets to write last.
+  if (el._wrRaf) cancelAnimationFrame(el._wrRaf);
+  const tick = (now) => {
+    const p = Math.min(1, (now - t0) / ms);
+    const e = 1 - Math.pow(1 - p, 3);          // easeOutCubic
+    if (p >= 1) { el._wrRaf = null; return land(); }
+    el.textContent = _wrFmt(Math.round(to * e)) + suffix;
+    el._wrRaf = requestAnimationFrame(tick);
+  };
+  el._wrRaf = requestAnimationFrame(tick);
+}
+
+// Reveal-on-scroll for the long page. Elements are visible by default and this
+// only ever adds the finished state, so nothing depends on the observer firing.
+let _wrObserver = null;
+function wrObserveIn(root) {
+  if (!root) return;
+  const targets = root.querySelectorAll('.wr-rise, .wr-grow');
+  if (!targets.length) return;
+  if (wrReduced() || !('IntersectionObserver' in window)) {
+    targets.forEach(el => el.classList.add('wr-in'));
+    return;
+  }
+  if (!_wrObserver) {
+    _wrObserver = new IntersectionObserver((entries) => {
+      for (const en of entries) {
+        if (!en.isIntersecting) continue;
+        const el = en.target;
+        el.classList.add('wr-in');
+        // Bars sweep left to right rather than all at once: 159 of them
+        // arriving together is a flash, not a reveal. The sweep is a fixed
+        // 600ms whatever the day count, so a longer window does not mean a
+        // longer wait.
+        if (el.classList.contains('wr-grow')) {
+          const rects = el.querySelectorAll('svg rect');
+          rects.forEach((r, i) => { r.style.transitionDelay = (i / rects.length * 600).toFixed(0) + 'ms'; });
+        }
+        // Count up any figure inside that declared a target.
+        el.querySelectorAll('[data-wr-to]').forEach(n => {
+          if (n._wrDone) return;
+          n._wrDone = true;
+          wrCountUp(n, Number(n.dataset.wrTo), { suffix: n.dataset.wrSuffix || '' });
+        });
+        _wrObserver.unobserve(el);
+      }
+    }, { rootMargin: '0px 0px -8% 0px', threshold: 0.12 });
+  }
+  targets.forEach(el => _wrObserver.observe(el));
+}
+
+// ── story mode ────────────────────────────────────────────────────────────
+// A slide is { kicker, lede, big, suffix, sub, note, list }. Everything is
+// optional, and a slide whose figure is missing is never built — an empty
+// "YOUR BIGGEST DAY" with a dash under it is worse than one slide fewer.
+let _wrSlides = [], _wrAt = 0, _wrTimer = null, _wrStoryScope = 'community';
+const WR_SLIDE_MS = 5200;
+
+function wrCommunitySlides(d) {
+  const s = [];
+  s.push({
+    kicker: `${_wrDate(d.window.from, true)} — ${_wrDate(d.window.to, true)}`,
+    lede: 'BLINKS UNITED<br><span style="color:var(--pink)">WRAPPED</span>',
+    sub: 'Everything this fandom has streamed since the first account was linked.',
+  });
+  s.push({ kicker: 'Together we streamed', big: d.totalPlays, pink: true,
+           sub: 'times, and every one of them was counted here.' });
+  if (d.fans) s.push({ kicker: 'It took', big: d.fans, sub: 'blinks showing up, day after day.' });
+  if (d.busiestDay) s.push({
+    kicker: 'The loudest day',
+    lede: _wrDate(d.busiestDay.day, true),
+    sub: `${_wrFmt(d.busiestDay.plays)} streams in a single day.`,
+  });
+  if (d.goal?.daysReached > 0) s.push({
+    kicker: 'We hit the daily goal', big: d.goal.daysReached, suffix: ' days',
+    // Said on the slide, not only in the small print: this counts days that
+    // crossed the bar, and the days that fell short were never recorded, so
+    // it is not a score out of the days available.
+    note: 'Only days that crossed the bar were ever recorded — so this is a count of the days we made it, not a mark out of ' + _wrFmt(d.window.daysWithPlays) + '.',
+  });
+  const top = wrSortSongs(d.songs);
+  if (top[0]) {
+    const m = _wrTrackMeta(top[0].id);
+    s.push({ kicker: 'Most played of all', lede: m.title,
+             sub: `${m.artist} · ${_wrFmt(_wrSort === 'perday' ? top[0].perDay : top[0].plays)} ${_wrSort === 'perday' ? 'a day' : 'plays'}` });
+  }
+  if (top.length > 1) s.push({ kicker: 'The top five', list: top.slice(0, 5) });
+  s.push({ kicker: 'That was our year', lede: 'SHARE IT', share: true });
+  return s;
+}
+
+function wrYouSlides(d) {
+  const y = d.you, s = [];
+  s.push({ kicker: `${_wrDate(d.window.from, true)} — ${_wrDate(d.window.to, true)}`,
+           lede: 'YOUR<br><span style="color:var(--pink)">WRAPPED</span>',
+           sub: 'Everything you have streamed since you joined us.' });
+  s.push({ kicker: 'You streamed', big: y.plays, pink: true, sub: 'times, and we counted every one.' });
+  if (y.daysActive) s.push({ kicker: 'You showed up on', big: y.daysActive, suffix: ' days',
+    sub: y.longestStreak > 1 ? `${y.longestStreak} of them in a row.` : '' });
+  if (y.bestDay) s.push({ kicker: 'Your biggest day', lede: _wrDate(y.bestDay.day, true),
+    sub: `${_wrFmt(y.bestDay.plays)} streams, just from you.` });
+  const top = wrSortSongs(y.songs);
+  if (top[0]) {
+    const m = _wrTrackMeta(top[0].id);
+    s.push({ kicker: 'Your song of the year', lede: m.title,
+             sub: `${m.artist} · ${_wrFmt(_wrSort === 'perday' ? top[0].perDay : top[0].plays)} ${_wrSort === 'perday' ? 'a day' : 'plays'}` });
+  }
+  if (top.length > 1) s.push({ kicker: 'Your top five', list: top.slice(0, 5) });
+  if (y.shareOfCommunity) s.push({
+    kicker: 'Which is', lede: (y.shareOfCommunity * 100).toFixed(2) + '%',
+    sub: 'of everything the whole fandom logged.' });
+  s.push({ kicker: 'That was your year', lede: 'SHARE IT', share: true });
+  return s;
+}
+
+function wrOpenStory(scope) {
+  const src = scope === 'you' ? _wrYouData : _wrData;
+  if (!src) return;
+  _wrStoryScope = scope;
+  _wrSlides = scope === 'you' ? wrYouSlides(src) : wrCommunitySlides(src);
+  if (!_wrSlides.length) return;
+
+  const st = document.getElementById('wr-story');
+  st.style.display = 'flex';
+  // Lock the page behind it. Without this a swipe on the slide scrolls the
+  // article underneath, and closing the story drops the reader somewhere else.
+  st._wrScrollY = window.scrollY;
+  document.body.style.overflow = 'hidden';
+  // The chat launcher is fixed-position and sat on top of the slides. Hidden
+  // by a body class rather than by touching the element, so the chat code
+  // stays the owner of its own display value and we only ever add a rule.
+  document.body.classList.add('wr-story-open');
+
+  document.getElementById('wr-story-bars').innerHTML =
+    _wrSlides.map(() => '<span class="wr-story-bar"><i></i></span>').join('');
+  document.addEventListener('keydown', wrStoryKey);
+  wrStoryShow(0);
+}
+
+function wrCloseStory() {
+  const st = document.getElementById('wr-story');
+  st.style.display = 'none';
+  clearTimeout(_wrTimer); _wrTimer = null;
+  document.body.style.overflow = '';
+  document.body.classList.remove('wr-story-open');
+  document.removeEventListener('keydown', wrStoryKey);
+}
+
+function wrStoryKey(e) {
+  if (e.key === 'Escape') return wrCloseStory();
+  if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); wrStoryStep(1); }
+  if (e.key === 'ArrowLeft') { e.preventDefault(); wrStoryStep(-1); }
+}
+
+function wrStoryStep(dir) {
+  const next = _wrAt + dir;
+  if (next < 0) return;
+  if (next >= _wrSlides.length) return wrCloseStory();
+  wrStoryShow(next);
+}
+
+function wrStoryShow(i) {
+  _wrAt = i;
+  const s = _wrSlides[i];
+  const stage = document.getElementById('wr-story-stage');
+
+  const bars = [...document.querySelectorAll('.wr-story-bar')];
+  bars.forEach((b, n) => {
+    b.classList.toggle('done', n < i);
+    b.classList.remove('live');
+    if (n === i) {
+      b.style.setProperty('--wr-dur', WR_SLIDE_MS + 'ms');
+      // Reflow between remove and add, or re-entering a slide leaves the
+      // animation in its finished state and the bar never refills.
+      void b.offsetWidth;
+      b.classList.add('live');
+    }
+  });
+
+  const parts = [];
+  if (s.kicker) parts.push(`<p class="wr-s-kicker">${escapeHtml(s.kicker)}</p>`);
+  if (s.lede)   parts.push(`<h2 class="wr-s-lede">${s.lede}</h2>`);
+  // The FINAL value is what goes into the DOM; wrCountUp then animates up to
+  // it and lands on the same string. Rendering a literal 0 and waiting for the
+  // animation is the same mistake wrSetNum exists to avoid on the scrolling
+  // page — a slide caught before its first frame, with rAF throttled, or with
+  // the count-up broken, would show a confident "0". Caught by the slide
+  // sweep in test_wrapped_page.mjs reading "We hit the daily goal / 0 days".
+  if (s.big != null) parts.push(
+    `<p class="wr-s-big${s.pink ? ' pink' : ''}" id="wr-s-num">${_wrFmt(s.big)}${s.suffix || ''}</p>`);
+  if (s.sub)    parts.push(`<p class="wr-s-sub">${escapeHtml(s.sub)}</p>`);
+  if (s.list) {
+    parts.push('<div class="wr-s-list">' + s.list.map((t, n) => {
+      const m = _wrTrackMeta(t.id);
+      const v = _wrSort === 'perday' ? (t.perDay ?? 0) : t.plays;
+      return `<div class="wr-s-row"><b>${n + 1}</b><span>${escapeHtml(m.title)}</span><em>${_wrFmt(v)}</em></div>`;
+    }).join('') + '</div>');
+  }
+  if (s.note)  parts.push(`<p class="wr-s-note">${escapeHtml(s.note)}</p>`);
+  if (s.share) parts.push(
+    `<button class="gen-card-btn" style="max-width:260px;margin-top:1.6rem;" onclick="wrShareFromStory()">⬡ Generate Share Card</button>`);
+
+  // `lede` is the one field allowed raw HTML, for the two-line titles with a
+  // coloured second line. It is never built from API data — only from the
+  // literals above and from _wrDate/_wrTrackMeta output, which is why the
+  // slide builders pass titles through `lede` only after escapeHtml elsewhere.
+  stage.innerHTML = `<div class="wr-s-anim">${parts.join('')}</div>`;
+  const box = stage.firstElementChild;
+  requestAnimationFrame(() => box.classList.add('wr-s-on'));
+
+  if (s.big != null) wrCountUp(document.getElementById('wr-s-num'), s.big, { suffix: s.suffix || '' });
+
+  document.getElementById('wr-story-hint').textContent =
+    i === _wrSlides.length - 1 ? 'tap to close' : 'tap to continue';
+
+  clearTimeout(_wrTimer);
+  // The last slide holds: it carries the share button, and auto-closing out
+  // from under someone reaching for it is the whole point missed. Auto-advance
+  // is also off under reduced motion, where a screen changing on a timer is
+  // the same complaint as a screen that moves.
+  if (i < _wrSlides.length - 1 && !wrReduced()) {
+    _wrTimer = setTimeout(() => wrStoryStep(1), WR_SLIDE_MS);
+  }
+}
+
+function wrShareFromStory() {
+  const scope = _wrStoryScope;
+  wrCloseStory();          // the card overlay sits below the story in z-order
+  openWrappedCard(scope);
+}
+
+// Swipe. Horizontal only, and only past a real threshold, so a vertical drag
+// or a tap with a shaky thumb is not a page turn. Never preventDefault: the
+// story is scroll-locked already and stealing the gesture breaks nothing but
+// could break accessibility tooling.
+(function wrWireSwipe() {
+  let x0 = null, y0 = null;
+  const st = () => document.getElementById('wr-story');
+  document.addEventListener('touchstart', (e) => {
+    if (!st() || st().style.display === 'none') return;
+    x0 = e.touches[0].clientX; y0 = e.touches[0].clientY;
+  }, { passive: true });
+  document.addEventListener('touchend', (e) => {
+    if (x0 == null) return;
+    const dx = e.changedTouches[0].clientX - x0;
+    const dy = e.changedTouches[0].clientY - y0;
+    x0 = null;
+    if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.5) wrStoryStep(dx < 0 ? 1 : -1);
+  }, { passive: true });
+})();
 
 // ── the share card ────────────────────────────────────────────────────────
 let _wrCardData = null;

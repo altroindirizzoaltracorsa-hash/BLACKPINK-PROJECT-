@@ -301,6 +301,190 @@ console.log('\n--- 8. no horizontal scroll at phone width');
 check(R.docW <= R.winW + 1, 'the page does not scroll sideways at 430px',
       `scrollWidth ${R.docW} vs ${R.winW}`);
 
+// ── 9. the motion never hides a figure ──────────────────────────────────
+console.log('\n--- 9. every number is right without waiting for an animation');
+{
+  // THE FAILURE THIS GUARDS. The easy way to build a count-up is to render 0
+  // and animate toward the value on scroll. Then a reader whose observer never
+  // fires — script blocked, an old browser, a print, a crawler, or simply a
+  // layout where the element never intersects — is shown a ZERO. On a page
+  // whose entire content is figures that is not a missing animation, it is a
+  // wrong number, and it is wrong silently.
+  //
+  // Read SYNCHRONOUSLY inside the same evaluate that calls wrRender, before a
+  // single animation frame can run. Whatever is in the node at that instant is
+  // what a reader with no motion at all would see.
+  const sync = await page.evaluate(() => {
+    window.wrRender();
+    return {
+      total: document.getElementById('wr-c-total').textContent,
+      fans:  document.getElementById('wr-c-fans').textContent,
+      goal:  document.getElementById('wr-c-goal').textContent,
+    };
+  });
+  check(sync.total === '2,345,678', 'the hero total is correct before any frame runs', sync.total);
+  check(sync.fans === '213', 'so is the fan count', sync.fans);
+  check(/^2 days$/.test(sync.goal), 'and a suffixed figure keeps its suffix', sync.goal);
+
+  // And it still lands exactly after the animation, rather than stopping a
+  // few short on the easing curve.
+  await page.waitForTimeout(1600);
+  const settled = await page.evaluate(() => document.getElementById('wr-c-total').textContent);
+  check(settled === '2,345,678', 'and it lands exactly when the count finishes', settled);
+}
+
+// ── 10. story mode ──────────────────────────────────────────────────────
+console.log('\n--- 10. the story plays, and gives the screen back');
+{
+  const S = await page.evaluate(async () => {
+    window.wrOpenStory('community');
+    await new Promise(r => setTimeout(r, 400));
+    const bars = document.querySelectorAll('.wr-story-bar').length;
+    const live = [...document.querySelectorAll('.wr-story-bar')].findIndex(b => b.classList.contains('live'));
+    return {
+      open: document.getElementById('wr-story').style.display === 'flex',
+      bars, live,
+      locked: document.body.style.overflow === 'hidden',
+      chatHidden: getComputedStyle(document.getElementById('chat-fab')).display === 'none',
+      text: document.getElementById('wr-story-stage').textContent,
+      modal: document.getElementById('wr-story').getAttribute('aria-modal'),
+    };
+  });
+  check(S.open, 'the story opens');
+  check(S.bars > 3, 'with one progress bar per slide', `${S.bars} bars`);
+  check(S.live === 0, 'and starts on the first', `live index ${S.live}`);
+  check(S.locked, 'the page behind it is scroll-locked');
+  check(S.chatHidden, 'and the floating chat button is out of the way');
+  check(S.modal === 'true', 'it announces itself as a modal to a screen reader');
+
+  // Every slide must say something. A slide built from a missing figure shows
+  // a kicker over a dash, which is worse than one slide fewer — so the
+  // builders skip those, and this checks they really did.
+  const slides = await page.evaluate(async () => {
+    const out = [];
+    const n = document.querySelectorAll('.wr-story-bar').length;
+    for (let i = 0; i < n; i++) {
+      window.wrStoryShow(i);
+      await new Promise(r => setTimeout(r, 60));
+      const t = document.getElementById('wr-story-stage').textContent.trim();
+      out.push(t);
+    }
+    return out;
+  });
+  check(slides.every(t => t.length > 8), 'no slide is empty',
+        slides.map((t, i) => t.length < 9 ? `#${i}` : '').filter(Boolean).join(',') || 'all have content');
+  // A placeholder dash is checked per ELEMENT, not as a substring of the
+  // slide: the intro slide legitimately contains an em dash between the two
+  // window dates, and matching that was the first version's own bug.
+  const dud = await page.evaluate(async () => {
+    const bad = [];
+    const n = document.querySelectorAll('.wr-story-bar').length;
+    for (let i = 0; i < n; i++) {
+      window.wrStoryShow(i);
+      await new Promise(r => setTimeout(r, 40));
+      for (const el of document.querySelectorAll('.wr-s-big, .wr-s-lede, .wr-s-row em')) {
+        const t = el.textContent.trim();
+        if (t === '—' || t === '' || /NaN|undefined|null/.test(t)) bad.push(`#${i} "${t}"`);
+      }
+    }
+    return bad;
+  });
+  check(dud.length === 0, 'no slide shows a placeholder, NaN, undefined or null',
+        dud.join(', ') || 'clean');
+
+  // And a figure is right the instant its slide mounts, before any frame runs
+  // — the same invariant as the scrolling page, which the slides broke first
+  // by rendering a literal 0 and animating up to the real number.
+  // The slide list is a module-level `let`, which is not a window property,
+  // so the goal slide is found by its text rather than by index.
+  const atMount = await page.evaluate(async () => {
+    const n = document.querySelectorAll('.wr-story-bar').length;
+    for (let i = 0; i < n; i++) {
+      window.wrStoryShow(i);
+      await new Promise(r => setTimeout(r, 30));
+      if (!/daily goal/i.test(document.getElementById('wr-story-stage').textContent)) continue;
+      // Re-mount it and read SYNCHRONOUSLY, before a frame can run.
+      window.wrStoryShow(i);
+      return document.getElementById('wr-s-num').textContent;
+    }
+    return null;
+  });
+  check(atMount === null || /^2 days$/.test(atMount),
+        'a slide figure is correct before its first animation frame', String(atMount));
+  check(slides[slides.length - 1].includes('Share'), 'the last slide offers the card',
+        slides[slides.length - 1].slice(0, 40));
+
+  // The goal slide must not read as a score out of the days available, since
+  // only the days that crossed were ever recorded.
+  const goalSlide = slides.find(t => /daily goal/i.test(t));
+  check(!goalSlide || /not a mark out of/.test(goalSlide),
+        'the goal slide says it counts crossings, not a score', (goalSlide || '').slice(0, 60));
+
+  // Esc gives the screen back. A story that leaves the body scroll-locked
+  // bricks the page behind it.
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(200);
+  const after = await page.evaluate(() => ({
+    open: document.getElementById('wr-story').style.display !== 'none',
+    overflow: document.body.style.overflow,
+    chat: getComputedStyle(document.getElementById('chat-fab')).display,
+  }));
+  check(!after.open, 'Escape closes it');
+  check(after.overflow === '', 'and the page can scroll again', `overflow="${after.overflow}"`);
+  check(after.chat !== 'none', 'and the chat button comes back', after.chat);
+}
+
+// ── 11. reduced motion ──────────────────────────────────────────────────
+console.log('\n--- 11. with reduced motion, nothing moves and nothing is lost');
+{
+  // The setting is a request from someone for whom motion is a problem, not a
+  // styling preference — so this checks the two things that actually matter:
+  // every figure is still there, and the slides do NOT advance on a timer. A
+  // screen that changes under you while you are reading it is the same
+  // complaint as a screen that slides, and it is the half that usually gets
+  // left in, because CSS handles the transitions and the timer is in JS.
+  const rm = await browser.newPage({
+    viewport: { width: 430, height: 950 },
+    timezoneId: 'America/Sao_Paulo',
+    reducedMotion: 'reduce',
+  });
+  await rm.addInitScript(() => { try { localStorage.setItem('bu_tutorial_seen', '1'); } catch (e) {} });
+  await rm.goto(base + '/wrapped', { waitUntil: 'domcontentloaded' });
+  await rm.waitForTimeout(3500);
+
+  const vals = await rm.evaluate(() => ({
+    total: document.getElementById('wr-c-total').textContent,
+    fans:  document.getElementById('wr-c-fans').textContent,
+    songs: document.querySelectorAll('#wr-c-songs .wr-song').length,
+    // Every reveal must be in its finished state, not waiting on a transition
+    // that will never play.
+    pending: [...document.querySelectorAll('.wr-rise')].filter(e => !e.classList.contains('wr-in')).length,
+    barOpacity: getComputedStyle(document.querySelector('#wr-c-chart rect')).opacity,
+  }));
+  check(vals.total === '2,345,678', 'the total is shown in full', vals.total);
+  check(vals.fans === '213', 'and the fan count', vals.fans);
+  check(vals.songs === 3, 'and every song row is present', `${vals.songs} rows`);
+  check(vals.pending === 0, 'nothing is left waiting on a transition', `${vals.pending} unrevealed`);
+
+  const adv = await rm.evaluate(async () => {
+    window.wrOpenStory('community');
+    await new Promise(r => setTimeout(r, 300));
+    const first = [...document.querySelectorAll('.wr-story-bar')].findIndex(b => b.classList.contains('live'));
+    // WR_SLIDE_MS is 5200; wait comfortably past it.
+    await new Promise(r => setTimeout(r, 6200));
+    const later = [...document.querySelectorAll('.wr-story-bar')].findIndex(b => b.classList.contains('live'));
+    const text = document.getElementById('wr-story-stage').textContent;
+    window.wrCloseStory();
+    return { first, later, text };
+  });
+  check(adv.first === 0 && adv.later === 0,
+        'the story does not advance on its own',
+        `slide ${adv.first} -> ${adv.later} after 6.2s`);
+  check(adv.text.length > 8, 'and the slide it is holding on still has its content');
+
+  await rm.close();
+}
+
 console.log('\n--- console errors');
 // A page that throws during render can still look populated, because the
 // earlier writes already landed.
