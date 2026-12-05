@@ -47,7 +47,9 @@ const GOAL_HISTORY_KEY = 'bu_goal_history_v1';
 // field cannot tell NOT DEPLOYED from NOTHING TO REPORT."
 //
 // v2 = + artists, albums, votes, badges, leaderboard.
-const CACHE_SHAPE      = 'v2';
+// v3 = the album span fixed; v2's album figures were inflated and must not
+// be served from cache for six hours after the fix lands.
+const CACHE_SHAPE      = 'v3';
 const CACHE_KEY        = `bu_wrapped_community_${CACHE_SHAPE}`;
 
 // The community aggregate walks the whole user_daily_counts table (~15.5k rows,
@@ -312,36 +314,73 @@ async function artistSpans(sb, from, to) {
 // numbers, not what our fans played: per-fan history exists for the 21 campaign
 // tracks alone, which are nearly all singles, so a personal album chart would
 // be three rows and a lie. Reported under the community scope only.
-async function albumSpans(sb, from, to) {
+export async function albumSpans(sb, from, to) {
   const { data: tracks } = await sb.from('artist_tracks')
     .select('id,album,album_art_url,album_release_date').limit(2000);
   if (!tracks?.length) return [];
   const byTrack = new Map(tracks.map(t => [t.id, t]));
 
-  // Two reads, not thirty. The window holds ~30k daily rows, which at the
-  // client's 1000-row ceiling is 31 round trips on a plan where the bill is
-  // the NUMBER of commands. A span needs only the two ends.
-  const edge = async (asc) => {
-    const { data } = await sb.from('track_daily_stats')
-      .select('track_ref,date,streams')
+  // TWO DATES, NOT TWO SLICES. The first version of this ordered by date and
+  // took 1000 rows from each end, which sounds like "the two ends of the
+  // window" and is not: with ~231 tracks, 1000 rows is about FOUR DATES. Any
+  // track whose recording began after those four days was missing from the
+  // baseline, and the code below then treated a missing baseline as zero and
+  // credited the track's ENTIRE LIFETIME TOTAL as gained in the window.
+  //
+  // It was caught by a reader asking whether BLACKPINK 2021 'THE SHOW' LIVE
+  // could really be the most streamed album at 3.1 billion. It could not:
+  // that was 94% of its lifetime total appearing in five months, while BORN
+  // PINK — whose tracks did fall inside the early slice — read a believable
+  // 3%. The suspicion was merges; the cause was this.
+  //
+  // So: pick one date at each end and read every track ON that date. Two
+  // lookups for the dates, two reads of ~231 rows. Still four commands.
+  const dateAt = async (asc) => {
+    const { data } = await sb.from('track_daily_stats').select('date')
       .gte('date', from).lte('date', to)
-      .order('date', { ascending: asc }).limit(1000);
+      .order('date', { ascending: asc }).limit(1);
+    return data?.[0]?.date || null;
+  };
+  const [d0, d1] = await Promise.all([dateAt(true), dateAt(false)]);
+  if (!d0 || !d1 || d0 === d1) return [];
+
+  const rowsOn = async (date) => {
+    const { data } = await sb.from('track_daily_stats')
+      .select('track_ref,streams').eq('date', date).limit(2000);
     return data || [];
   };
-  const [firstRows, lastRows] = await Promise.all([edge(true), edge(false)]);
-  const first = new Map(), last = new Map();
-  for (const r of firstRows) if (!first.has(r.track_ref)) first.set(r.track_ref, num(r.streams));
-  for (const r of lastRows)  if (!last.has(r.track_ref))  last.set(r.track_ref, num(r.streams));
+  const [firstRows, lastRows] = await Promise.all([rowsOn(d0), rowsOn(d1)]);
+  const first = new Map(firstRows.map(r => [r.track_ref, num(r.streams)]));
+  const last  = new Map(lastRows.map(r => [r.track_ref, num(r.streams)]));
 
   const byAlbum = new Map();
+  let excluded = 0;
   for (const [ref, end] of last) {
     const t = byTrack.get(ref);
     if (!t?.album) continue;
-    // A track with no row at the window start is one that did not exist then,
-    // so ALL of its streams were gained inside the window — its full total is
-    // the span, not a reason to skip it. Dropping these would quietly erase
-    // every new release from the album chart.
-    const start = first.has(ref) ? first.get(ref) : 0;
+
+    // NO BASELINE MEANS ONE OF TWO THINGS AND THEY ARE OPPOSITE.
+    //
+    // A track whose ALBUM came out inside the window is genuinely new, and
+    // every stream it has was gained here — counting its full total is right,
+    // and dropping it would erase each new release from the chart.
+    //
+    // A track whose album is older was simply not being recorded yet on the
+    // baseline date. Its back catalogue was not played in this window and
+    // must not be credited to it. We cannot know what it gained, so it is
+    // excluded and counted in `excluded` rather than guessed at — the same
+    // rule CLAUDE.md sets for a re-seeded group catalogue, where a track
+    // joining with 780k already on it lands in one day's delta as if played
+    // that day.
+    let start;
+    if (first.has(ref)) {
+      start = first.get(ref);
+    } else if (t.album_release_date && t.album_release_date >= from) {
+      start = 0;
+    } else {
+      excluded++;
+      continue;
+    }
     const gained = Math.max(0, end - start);
     if (!gained) continue;
     const a = byAlbum.get(t.album) || { album: t.album, art: t.album_art_url || null,
@@ -349,7 +388,12 @@ async function albumSpans(sb, from, to) {
     a.streams += gained; a.tracks += 1;
     byAlbum.set(t.album, a);
   }
-  return [...byAlbum.values()].sort((x, y) => y.streams - x.streams).slice(0, 10);
+  const out = [...byAlbum.values()].sort((x, y) => y.streams - x.streams).slice(0, 10);
+  // Carried so the page can say the chart is partial rather than implying it
+  // is the whole catalogue. An omission nobody is told about is the same
+  // shape of problem as the inflation this replaced.
+  if (excluded) out.excluded = excluded;
+  return out;
 }
 
 // Votes. Three tables carry a `votes` count; MAMA carries none — it is one row

@@ -33,6 +33,7 @@ const SRC = '.github/../api/wrapped.js';
 const src = readFileSync(SRC, 'utf8');
 
 let fails = 0;
+const _f = (n) => (n === undefined ? '(none)' : Number(n).toLocaleString());
 const check = (cond, label, detail = '') => {
   if (cond) console.log(`  ok   ${label}${detail ? ` (${detail})` : ''}`);
   else { fails++; console.log(`  FAIL ${label}${detail ? ` (${detail})` : ''}`); }
@@ -356,6 +357,80 @@ console.log('\n--- 10. the endpoint is open; the page is simply not advertised')
         'and a cached payload missing the current fields is rejected');
 
   process.env = env0;
+}
+
+// ── 11. the album chart does not invent streams ─────────────────────────
+console.log('\n--- 11. a newly TRACKED song is not a newly RELEASED one');
+{
+  // THE BUG THIS EXISTS FOR, in full, because it shipped.
+  //
+  // The first version read the window's two ends as "1000 rows ordered by
+  // date" from each side. With ~231 tracks that is about FOUR DATES, so any
+  // track whose recording began later was missing from the baseline — and a
+  // missing baseline was then treated as zero, crediting the track's entire
+  // lifetime total as gained inside the window.
+  //
+  // Live: BLACKPINK 2021 'THE SHOW' LIVE read 3,148,828,431 "gained" in five
+  // months against a lifetime total of 3,342,514,603 — 94% of everything it
+  // had ever done. BORN PINK, whose tracks did fall in the early slice, read
+  // a believable 3%. A reader spotted it and guessed Spotify merges; the
+  // cause was this arithmetic.
+  //
+  // The fixture is that exact shape: one old song tracked from the start, one
+  // old song that only starts appearing late, and one genuinely new release.
+  const FROM = '2026-06-30';
+  const TRACKS = [
+    { id: 1, album: 'BORN PINK',  album_release_date: '2022-09-16', album_art_url: null },
+    { id: 2, album: 'LIVE ALBUM', album_release_date: '2021-08-01', album_art_url: null },
+    { id: 3, album: 'NEW EP',     album_release_date: '2026-10-01', album_art_url: null },
+  ];
+  // Track 2 has NO row on the baseline date — it began being recorded later.
+  const ON = {
+    '2026-06-30': [{ track_ref: 1, streams: 1_000_000_000 }],
+    '2026-12-05': [
+      { track_ref: 1, streams: 1_100_000_000 },   // +100M, real
+      { track_ref: 2, streams: 3_300_000_000 },   // a 2021 live album
+      { track_ref: 3, streams: 50_000_000 },      // genuinely new
+    ],
+  };
+  const fake = {
+    from: (t) => {
+      if (t === 'artist_tracks') {
+        const q = { select: () => q, limit: () => Promise.resolve({ data: TRACKS, error: null }) };
+        return q;
+      }
+      let eqDate = null, ord = null;
+      const q = {
+        select: () => q,
+        gte: () => q, lte: () => q,
+        eq: (_c, v) => { eqDate = v; return q; },
+        order: (_c, o) => { ord = o.ascending; return q; },
+        limit: (n) => {
+          if (eqDate) return Promise.resolve({ data: ON[eqDate] || [], error: null });
+          const dates = Object.keys(ON).sort();
+          const d = ord ? dates[0] : dates[dates.length - 1];
+          return Promise.resolve({ data: [{ date: d }], error: null });
+        },
+      };
+      return q;
+    },
+  };
+
+  const albums = await m.albumSpans(fake, FROM, '2026-12-05');
+  const byName = Object.fromEntries(albums.map(a => [a.album, a.streams]));
+
+  check(byName['BORN PINK'] === 100_000_000,
+        'a song tracked all along counts only what it gained', _f(byName['BORN PINK']));
+  check(byName['NEW EP'] === 50_000_000,
+        'a song whose ALBUM came out inside the window counts in full', _f(byName['NEW EP']));
+  // The one that matters.
+  check(byName['LIVE ALBUM'] === undefined,
+        'a 2021 album that merely started being tracked late counts NOTHING',
+        byName['LIVE ALBUM'] === undefined ? 'excluded' : `LEAKED ${_f(byName['LIVE ALBUM'])}`);
+  check(albums.excluded === 1, 'and the omission is reported, not silent',
+        `excluded=${albums.excluded}`);
+  check(albums[0]?.album === 'BORN PINK',
+        'so the chart leads with the real answer', albums[0]?.album);
 }
 
 console.log(`\nFAILURES: ${fails}`);

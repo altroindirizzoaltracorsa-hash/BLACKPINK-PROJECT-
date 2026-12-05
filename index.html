@@ -25397,7 +25397,14 @@ function wrRender() {
   document.getElementById('wr-c-artists-note').textContent =
     d.caveats?.artistsAre || '';
   document.getElementById('wr-c-albums').innerHTML = wrAlbumCards(d.albums);
-  document.getElementById('wr-c-albums-note').textContent = d.caveats?.albumsAre || '';
+  // Albums left out are named, not quietly dropped. A song that only began
+  // being tracked part-way through has no baseline, so what it gained in this
+  // window is unknowable — counting its back catalogue is what put a 2021
+  // live album at the top of this chart with 3.1 billion.
+  const exc = d.albums?.excluded || 0;
+  document.getElementById('wr-c-albums-note').textContent =
+    (d.caveats?.albumsAre || '') +
+    (exc ? ` ${exc} song${exc === 1 ? '' : 's'} are left out: they started being tracked part-way through, so there is no honest starting point to measure them from.` : '');
 
   document.getElementById('wr-c-extras').innerHTML = [
     wrTile('Votes cast', d.votes?.total ?? null,
