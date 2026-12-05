@@ -1,0 +1,112 @@
+name: Can we have a most-scrobbled album? (read-only)
+
+# "So we can't have a most scrobbled album?"
+#
+# I said no twice, on the grounds that per-fan history covers the 21 campaign
+# tracks and those are nearly all singles. That is true of user_daily_counts
+# and it is NOT the only per-fan store.
+#
+#   extension_scrobbles holds app_user_id, track_id (a SPOTIFY track id),
+#   artist, title and listened_at — 246,359 rows since 2026-08-09.
+#
+#   artist_tracks holds source_track_ids (the Spotify ids merged into each
+#   canonical song) and album.
+#
+# If those join, a genuine per-fan album chart exists for extension users.
+# This measures whether they do, and how much of the scrobble log survives
+# the join — a chart built on 4% coverage is not a chart.
+#
+# AGGREGATES ONLY: counts, dates, percentages and public album names. No
+# fan, no handle, no individual's listening.
+#
+# READ-ONLY, server-enforced.
+on:
+  workflow_dispatch:
+    inputs:
+      from:
+        description: 'Window start'
+        required: false
+        default: '2026-06-30'
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Measure
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          FROM: ${{ github.event.inputs.from }}
+          PGOPTIONS: "-c default_transaction_read_only=on"
+        run: |
+          set -uo pipefail
+          [ -n "${SUPABASE_DB_URL:-}" ] || { echo "::error::SUPABASE_DB_URL not set"; exit 1; }
+          F="${FROM:-2026-06-30}"
+          try () { psql "$SUPABASE_DB_URL" -At -F ' | ' -c "$1" 2>&1 | head -30 || true; }
+
+          echo "WINDOW: $F -> today"
+          echo
+          echo "=== 1. how much is in the extension scrobble log? ============"
+          try "select count(*) rows, count(distinct app_user_id) fans,
+                      count(distinct track_id) tracks,
+                      min(listened_at)::date::text lo, max(listened_at)::date::text hi
+                 from public.extension_scrobbles where listened_at >= '$F';"
+
+          echo
+          echo "=== 2. does track_id join to an album? ======================="
+          echo "   artist_tracks.source_track_ids is a text[] of Spotify ids."
+          try "with s as (select track_id, count(*) n from public.extension_scrobbles
+                           where listened_at >= '$F' group by 1)
+               select count(*) distinct_tracks,
+                      count(*) filter (where t.id is not null) matched,
+                      sum(s.n) total_scrobbles,
+                      sum(s.n) filter (where t.id is not null) matched_scrobbles,
+                      sum(s.n) filter (where t.album is not null) with_album
+                 from s left join public.artist_tracks t
+                        on s.track_id = any(t.source_track_ids);"
+          echo "   (matched_scrobbles / total_scrobbles is the coverage. A"
+          echo "    chart built on a small fraction is not a chart.)"
+
+          echo
+          echo "=== 3. the chart it would produce ============================"
+          try "with s as (select track_id, count(*) n from public.extension_scrobbles
+                           where listened_at >= '$F' group by 1)
+               select t.album, sum(s.n) scrobbles, count(distinct t.id) songs
+                 from s join public.artist_tracks t
+                        on s.track_id = any(t.source_track_ids)
+                where t.album is not null
+                group by 1 order by 2 desc limit 12;"
+
+          echo
+          echo "=== 4. how many fans would it actually describe? ============="
+          echo "   The extension is one scrobbler among five. An album chart"
+          echo "   that silently describes a handful of people is worse than"
+          echo "   none, so this is the number that decides it."
+          try "select count(distinct e.app_user_id) extension_fans
+                 from public.extension_scrobbles e where e.listened_at >= '$F';"
+          try "select count(distinct app_user_id) fans_with_any_daily_row
+                 from public.user_daily_counts where day_key >= '$F';"
+          try "select source, count(distinct app_user_id) fans
+                 from public.linked_accounts group by 1 order by 2 desc;"
+
+          echo
+          echo "=== 5. the unmatched tracks — what are they? ================="
+          echo "   If most misses are non-BLACKPINK listening, the join is"
+          echo "   fine and the coverage figure above is simply measuring"
+          echo "   'how much of what fans play is BLACKPINK'."
+          try "with s as (select track_id, artist, title, count(*) n
+                            from public.extension_scrobbles
+                           where listened_at >= '$F' group by 1,2,3)
+               select coalesce(s.artist,'(none)') artist, sum(s.n) scrobbles
+                 from s left join public.artist_tracks t
+                        on s.track_id = any(t.source_track_ids)
+                where t.id is null
+                group by 1 order by 2 desc limit 15;"
+
+          echo
+          echo "=============================================================="
+          echo "Decision rule: build it only if (a) the join covers most"
+          echo "BLACKPINK scrobbles and (b) enough fans use the extension for"
+          echo "the chart to mean something. Otherwise say plainly that the"
+          echo "data does not support it, rather than shipping a chart that"
+          echo "describes a dozen people as if it described the fandom."
