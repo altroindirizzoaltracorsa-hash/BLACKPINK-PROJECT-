@@ -572,8 +572,42 @@ dates and never a username or one fan's figures, and pins
 `default_transaction_read_only=on` so a stray write is refused by Postgres
 rather than by good intentions).
 
-**THE PROJECT STARTED 2026-06-30. DATED PER-FAN DATA STARTS 2026-08-13.
-Nothing covers the six weeks between, and that is where most people joined.**
+**WE HOLD MORE HISTORY THAN THE FIRST TWO READINGS OF THIS SECTION SAID.**
+Asked *"we do have a history no?"* on 2026-12-05, and the answer needed the
+whole table list rather than the three tables that had been opened. Both
+earlier claims here were wrong:
+
+- **"The project started 2026-06-30"** was the earliest *linked account*.
+  `profiles` begins **2026-06-01** and `global_stream_snapshots` **2026-05-31**.
+- **"Nothing covers the six weeks between"** is false. **`user_stamps` is
+  per-fan, per-day, keyed by TRACK ID, and begins 2026-06-03** — 4,265 rows,
+  still written today. It records a *stamp* and its `mult`, not a play count,
+  so it answers *which fan touched which song on which day* (days active,
+  streaks, which songs) for the **whole project**, including the gap.
+  Per-song **play counts** are what starts 2026-08-13.
+
+Every history table we own, as measured:
+
+| table | date column | rows | from → to |
+|---|---|---|---|
+| `global_stream_snapshots` | date | 38 | 2026-05-31 → 07-08 |
+| `profiles` | created_at | 553 | 2026-06-01 → 12-04 |
+| **`user_stamps`** | **day_key** | **4,265** | **2026-06-03 → 12-05** |
+| `linked_accounts` | created_at | 434 | 2026-06-30 → 12-04 |
+| `artist_daily_stats` | date | 703 | 2026-07-14 → 12-03 |
+| `track_daily_stats` | date | 30,777 | 2026-07-16 → 12-03 |
+| `chart_positions` | created_at | 12,731 | 2026-07-23 → 12-05 |
+| `extension_scrobbles` | created_at | 246,359 | 2026-08-09 → 12-05 |
+| `user_daily_counts` | day_key | 15,495 | 2026-08-13 → 12-05 |
+| `group_track_daily_stats` | date | 79,452 | 2026-09-04 → 12-03 |
+| `youtube_video_daily_stats` | date | 9,176 | 2026-10-04 → 12-04 |
+
+**The lesson, which is the third time in this file:** a gap reported from the
+tables one happens to have open is a statement about one's own reading, not
+about the data. Enumerate before concluding absence.
+
+**PER-SONG PLAY COUNTS PER FAN START 2026-08-13**, and that is the only claim
+the earlier readings got right.
 
 | | |
 |---|---|
@@ -614,8 +648,9 @@ Nothing covers the six weeks between, and that is where most people joined.**
   - **ListenBrainz keeps full listen history with timestamps, free and
     ungated** — 4 of 213 rows, but not blocked either.
   - **Genuinely unrecoverable:** only a fan with no source that retains
-    history. The extension cannot help — `extension_scrobbles` begins 08-09
-    because the extension did not exist before it.
+    history, and even they have a `user_stamps` trail from 2026-06-03. The
+    extension cannot help — `extension_scrobbles` begins 08-09 because the
+    extension did not exist before it.
   - **STILL UNPROVEN, so do not quote it as done:** the sample came back
     newest-first and its 50 items all landed on 2026-08-11, the late end of
     the window. That the pagination reaches all the way back to 30 June is
