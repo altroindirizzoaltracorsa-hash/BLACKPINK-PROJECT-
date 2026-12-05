@@ -1,0 +1,129 @@
+name: Is the album chart inflated by merges? (read-only)
+
+# "BLACKPINK 2021 'THE SHOW' LIVE — 3,148,828,431. you're sure it's not just
+# because of the merges?"
+#
+# A live album gaining 3.1 BILLION streams in five months, against a catalogue
+# that is ~17.5B all-time, is not plausible. This measures whether the album
+# chart is counting studio songs under a live album's name.
+#
+# THE SUSPECTED MECHANISM, which the schema makes possible:
+#   artist_tracks is UNIQUE (artist_id, name) — one row per canonical SONG
+#   NAME — and source_track_ids holds every Spotify id merged into it: the
+#   single, the album cut, the explicit edition, and quite possibly the live
+#   re-recording, if its title normalises to the same string.
+#
+#   `album` is ONE column on that merged row. So whichever release the
+#   backfill happened to pick becomes the album for the whole merged total.
+#   Pick the live album and it inherits the studio song's entire count.
+#
+# What that predicts, and what this checks:
+#   1. the live album's tracks carry MANY source_track_ids, not one;
+#   2. their stream counts match the studio songs', not a live cut's;
+#   3. the same song name does not appear under a studio album too (it cannot
+#      — the unique constraint means there is only one row to claim it);
+#   4. so a handful of albums are each claiming whole hit songs.
+#
+# READ-ONLY, server-enforced. Album and song names are public catalogue data;
+# no fan appears anywhere in this.
+on:
+  workflow_dispatch:
+    inputs:
+      album:
+        description: 'Album to inspect'
+        required: false
+        default: "BLACKPINK 2021 'THE SHOW' LIVE"
+      from:
+        description: 'Window start'
+        required: false
+        default: '2026-06-30'
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Measure
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          ALBUM: ${{ github.event.inputs.album }}
+          FROM: ${{ github.event.inputs.from }}
+          PGOPTIONS: "-c default_transaction_read_only=on"
+        run: |
+          set -uo pipefail
+          [ -n "${SUPABASE_DB_URL:-}" ] || { echo "::error::SUPABASE_DB_URL not set"; exit 1; }
+          A="${ALBUM:-BLACKPINK 2021 'THE SHOW' LIVE}"
+          F="${FROM:-2026-06-30}"
+          # || true so one bad column cannot end the run before the later
+          # sections — the lesson from probe-wrapped-extras' first attempt.
+          try () { psql "$SUPABASE_DB_URL" -At -F ' | ' -c "$1" 2>&1 | head -40 || true; }
+
+          echo "ALBUM UNDER TEST: $A"
+          echo "WINDOW: $F -> today"
+          echo
+
+          echo "=== 1. how many Spotify ids are merged into each of its songs? =="
+          echo "   one id = a real distinct recording."
+          echo "   many ids = a merged row, and the album column is only ONE of"
+          echo "   the releases those ids came from."
+          try "select t.name,
+                      array_length(t.source_track_ids,1) ids,
+                      (select streams from public.track_daily_stats d
+                        where d.track_ref=t.id order by d.date desc limit 1) newest_streams
+                 from public.artist_tracks t
+                where t.album = '$A'
+                order by 3 desc nulls last;"
+
+          echo
+          echo "=== 2. the same, for a STUDIO album, to compare ================"
+          try "select t.name,
+                      array_length(t.source_track_ids,1) ids,
+                      (select streams from public.track_daily_stats d
+                        where d.track_ref=t.id order by d.date desc limit 1) newest_streams
+                 from public.artist_tracks t
+                where t.album = 'BORN PINK'
+                order by 3 desc nulls last;"
+
+          echo
+          echo "=== 3. the album chart as /api/wrapped builds it ==============="
+          echo "   span over the window, summed per album. If a live album"
+          echo "   outranks BORN PINK the chart is measuring the wrong thing."
+          try "with ends as (
+                 select d.track_ref,
+                        min(d.streams) filter (where d.date = (select min(date) from public.track_daily_stats where track_ref=d.track_ref and date >= '$F')) s0,
+                        max(d.streams) filter (where d.date = (select max(date) from public.track_daily_stats where track_ref=d.track_ref)) s1
+                   from public.track_daily_stats d
+                  where d.date >= '$F'
+                  group by d.track_ref)
+               select t.album,
+                      count(*) tracks,
+                      sum(coalesce(e.s1,0) - coalesce(e.s0,0)) gained,
+                      sum(coalesce(e.s1,0)) total_now
+                 from ends e join public.artist_tracks t on t.id = e.track_ref
+                where t.album is not null
+                group by 1 order by 3 desc limit 12;"
+
+          echo
+          echo "=== 4. do LIVE albums hold songs whose names are studio hits? =="
+          echo "   the giveaway: a 'live' album whose track names carry no live"
+          echo "   marker at all means the canonical row is the STUDIO song and"
+          echo "   the album column simply points at the wrong release."
+          try "select t.album, t.name,
+                      (t.name ilike '%live%' or t.name ilike '%(%ver%') marked_live
+                 from public.artist_tracks t
+                where t.album ilike '%live%' or t.album ilike '%tour%' or t.album ilike '%show%'
+                order by 1, 2 limit 40;"
+
+          echo
+          echo "=== 5. how much of the catalogue is merged at all? ============="
+          try "select array_length(source_track_ids,1) ids, count(*) songs
+                 from public.artist_tracks group by 1 order by 1;"
+
+          echo
+          echo "==============================================================="
+          echo "Reading this: if section 1 shows many ids per song and section 4"
+          echo "shows live albums holding unmarked studio titles, then the album"
+          echo "column is a LABEL ON A MERGED ROW and cannot carry a per-album"
+          echo "chart. The fix is not a filter — it is that per-album streams"
+          echo "are not derivable from this table, and the section has to go or"
+          echo "be rebuilt from per-release data we do not currently store."
