@@ -581,6 +581,14 @@ export default async function handler(req, res) {
   const sb = supabase();
   if (!sb) return res.status(503).json({ error: 'Server not configured' });
 
+  // Stage timings, in the response. Durations only - no fan data in them, and
+  // the same practice api/cron-scrobbles.js already follows with tookMs. A
+  // slow page is unfixable without knowing WHICH stage is slow, and guessing
+  // is how the cache spent weeks dead while looking merely cold.
+  const t0 = Date.now();
+  const timings = {};
+  const lap = (k, from) => { timings[k] = Date.now() - from; };
+
   try {
     // ── Community, cached ──────────────────────────────────────────
     let community = null;
@@ -603,12 +611,14 @@ export default async function handler(req, res) {
         if (c && c.shape === CACHE_SHAPE && c.window?.to === windowTo) community = c;
       } catch { /* a cold cache is not an error */ }
     }
+    timings.cacheHit = community ? 1 : 0;
     if (!community) {
       community = await communityWrapped(sb, windowTo);
       if (redis) {
         try { await redis.set(CACHE_KEY, community, { ex: COMMUNITY_TTL_S }); } catch {}
       }
     }
+    lap('community', t0);
 
     if (!appUserId) {
       // A finished community figure is the same for everyone and changes slowly,
@@ -621,9 +631,11 @@ export default async function handler(req, res) {
     // ── Personal ──────────────────────────────────────────────────
     // Never cached at the edge: it is one fan's listening.
     res.setHeader('Cache-Control', 'no-store');
+    const tRows = Date.now();
     const myRows = await allRows(sb, { appUserId });
     const mine = aggregate(myRows, windowTo);
     const myDays = mine.daily.map(d => d.day);
+    lap('rows', tRows);
 
     // All-time per song, from the board. STATED AS A DIFFERENT MEASUREMENT, not
     // folded into the window: these integers arrive from Last.fm/Stats.fm with no
@@ -632,6 +644,7 @@ export default async function handler(req, res) {
     // all-time here even though they have no daily history, which is exactly why
     // the two depths are reported side by side.
     let allTime = null;
+    const tBoard = Date.now();
     try {
       const lb = redis ? await redis.get(LB_KEY) : null;
       const entry = Object.values((lb && lb.users) || {})
@@ -644,15 +657,24 @@ export default async function handler(req, res) {
       }
     } catch { /* the window half stands on its own */ }
 
+    lap('board', tBoard);
+
+    // Timed separately rather than as one Promise.all figure: they run
+    // together, so a single number cannot say which of the three is the slow
+    // one, and leaderboardWins pulls every archived standing in full.
+    const tV = Date.now(); let tvMs, tbMs, twMs;
     const [myVotes, myBadges, myWins] = await Promise.all([
-      votesFor(sb, WINDOW_FROM, appUserId).catch(() => null),
-      badgesFor(sb, WINDOW_FROM, appUserId).catch(() => null),
-      leaderboardWins(sb, WINDOW_FROM, appUserId).catch(() => null),
+      votesFor(sb, WINDOW_FROM, appUserId).catch(() => null).then(r => { tvMs = Date.now() - tV; return r; }),
+      badgesFor(sb, WINDOW_FROM, appUserId).catch(() => null).then(r => { tbMs = Date.now() - tV; return r; }),
+      leaderboardWins(sb, WINDOW_FROM, appUserId).catch(() => null).then(r => { twMs = Date.now() - tV; return r; }),
     ]);
+    timings.votes = tvMs; timings.badges = tbMs; timings.wins = twMs;
+    lap('total', t0);
 
     return res.status(200).json({
       scope: 'personal',
       appUserId,
+      timings,
       window: { from: WINDOW_FROM, to: windowTo },
       votes: myVotes,
       badges: myBadges,
