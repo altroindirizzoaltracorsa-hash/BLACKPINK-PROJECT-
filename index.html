@@ -25402,9 +25402,12 @@ function wrRender() {
   // window is unknowable — counting its back catalogue is what put a 2021
   // live album at the top of this chart with 3.1 billion.
   const exc = d.albums?.excluded || 0;
-  document.getElementById('wr-c-albums-note').textContent =
-    (d.caveats?.albumsAre || '') +
-    (exc ? ` ${exc} song${exc === 1 ? '' : 's'} are left out: they started being tracked part-way through, so there is no honest starting point to measure them from.` : '');
+  const mrg = d.albums?.merged || 0;
+  document.getElementById('wr-c-albums-note').textContent = [
+    d.caveats?.albumsAre || '',
+    exc ? `${exc} song${exc === 1 ? '' : 's'} left out: they started being tracked part-way through, so there is no honest starting point to measure them from.` : '',
+    mrg ? `${mrg} left out because Spotify merged them with another version in August — every merged song reports the same count, so measuring them would credit one song's streams to several albums.` : '',
+  ].filter(Boolean).join(' ');
 
   document.getElementById('wr-c-extras').innerHTML = [
     wrTile('Votes cast', d.votes?.total ?? null,

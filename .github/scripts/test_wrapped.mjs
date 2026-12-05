@@ -433,5 +433,76 @@ console.log('\n--- 11. a newly TRACKED song is not a newly RELEASED one');
         'so the chart leads with the real answer', albums[0]?.album);
 }
 
+// ── 12. merged tracks are dropped, not counted ──────────────────────────
+console.log('\n--- 12. a Spotify merge is a level shift, not a month of plays');
+{
+  // WHAT HAPPENED, AND WHY THE RELEASE-DATE RULE ABOVE DID NOT CATCH IT.
+  //
+  // On 2026-08-17 Spotify merged BLACKPINK's live and Japanese versions into
+  // the studio songs. `Kill This Love - Live` went from 13,510,581, gaining
+  // ~2,900 a day, to 1,072,665,392 overnight. Those tracks DO have a baseline
+  // row — it is simply tiny — so nothing about a missing baseline applies.
+  //
+  // The signature is that every id in a merged group returns the IDENTICAL
+  // count, which is the same rule CLAUDE.md sets for the group tables.
+  // Independent recordings do not collide on nine digits.
+  const FROM = '2026-06-30';
+  const TRACKS = [
+    { id: 1, album: 'BORN PINK',  album_release_date: '2022-09-16', album_art_url: null },
+    { id: 2, album: 'LIVE ALBUM', album_release_date: '2021-08-01', album_art_url: null },
+    { id: 3, album: 'THE ALBUM',  album_release_date: '2020-10-02', album_art_url: null },
+  ];
+  // Tracks 2 and 3 end on the SAME figure — merged. Track 2's baseline is
+  // tiny and real, exactly like Kill This Love - Live.
+  const ON = {
+    '2026-06-30': [
+      { track_ref: 1, streams: 1_000_000_000 },
+      { track_ref: 2, streams: 13_510_581 },
+      { track_ref: 3, streams: 900_000_000 },
+    ],
+    '2026-12-05': [
+      { track_ref: 1, streams: 1_100_000_000 },
+      { track_ref: 2, streams: 1_072_665_392 },
+      { track_ref: 3, streams: 1_072_665_392 },
+    ],
+  };
+  const fake = {
+    from: (t) => {
+      if (t === 'artist_tracks') {
+        const q = { select: () => q, limit: () => Promise.resolve({ data: TRACKS, error: null }) };
+        return q;
+      }
+      let eqDate = null, ord = null;
+      const q = {
+        select: () => q, gte: () => q, lte: () => q,
+        eq: (_c, v) => { eqDate = v; return q; },
+        order: (_c, o) => { ord = o.ascending; return q; },
+        limit: () => {
+          if (eqDate) return Promise.resolve({ data: ON[eqDate] || [], error: null });
+          const dates = Object.keys(ON).sort();
+          return Promise.resolve({ data: [{ date: ord ? dates[0] : dates[dates.length - 1] }], error: null });
+        },
+      };
+      return q;
+    },
+  };
+
+  const albums = await m.albumSpans(fake, FROM, '2026-12-05');
+  const byName = Object.fromEntries(albums.map(a => [a.album, a.streams]));
+
+  check(byName['LIVE ALBUM'] === undefined,
+        'the live album is dropped, not credited a billion',
+        byName['LIVE ALBUM'] === undefined ? 'dropped' : `LEAKED ${_f(byName['LIVE ALBUM'])}`);
+  // BOTH sides of a merge go, not just the suspicious-looking one: keeping
+  // either still carries the level shift, and keeping both counts one song
+  // twice.
+  check(byName['THE ALBUM'] === undefined,
+        'and so is the studio song it merged WITH',
+        byName['THE ALBUM'] === undefined ? 'dropped' : `LEAKED ${_f(byName['THE ALBUM'])}`);
+  check(byName['BORN PINK'] === 100_000_000,
+        'while an unmerged album is untouched', _f(byName['BORN PINK']));
+  check(albums.merged === 2, 'and the drop is reported', `merged=${albums.merged}`);
+}
+
 console.log(`\nFAILURES: ${fails}`);
 process.exit(fails ? 1 : 0);

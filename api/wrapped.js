@@ -49,7 +49,7 @@ const GOAL_HISTORY_KEY = 'bu_goal_history_v1';
 // v2 = + artists, albums, votes, badges, leaderboard.
 // v3 = the album span fixed; v2's album figures were inflated and must not
 // be served from cache for six hours after the fix lands.
-const CACHE_SHAPE      = 'v3';
+const CACHE_SHAPE      = 'v4';
 const CACHE_KEY        = `bu_wrapped_community_${CACHE_SHAPE}`;
 
 // The community aggregate walks the whole user_daily_counts table (~15.5k rows,
@@ -353,11 +353,40 @@ export async function albumSpans(sb, from, to) {
   const first = new Map(firstRows.map(r => [r.track_ref, num(r.streams)]));
   const last  = new Map(lastRows.map(r => [r.track_ref, num(r.streams)]));
 
+  // ── MERGED TRACKS, WHICH IS WHAT ACTUALLY BROKE THIS CHART ──────────
+  //
+  // On 2026-08-17 Spotify merged BLACKPINK's live and Japanese versions into
+  // the studio songs. Every merged id then began returning the STUDIO total:
+  // `Kill This Love - Live` went from 13,510,581, gaining ~2,900 a day, to
+  // 1,072,665,392 overnight — a delta of 1.06 billion. That is a permanent
+  // level shift of streams nobody played in this window, and a span cannot
+  // tell it from listening.
+  //
+  // The signature is exact and is the one CLAUDE.md already defines for the
+  // group tables: when Spotify merges, EVERY id in the group returns the
+  // identical play_count. Lovesick Girls - Live and Lovesick Girls - JP Ver.
+  // both read 760,323,599; BOOMBAYAH and BOOMBAYAH - Japanese Version both
+  // read 822,017,955. Independent recordings do not collide on nine digits.
+  //
+  // So any value shared by two or more tracks on the latest date marks a
+  // merged group, and every track in it is dropped: summing them would count
+  // one song several times, and keeping even one of them would still carry
+  // the level shift through the span. The count is reported, never hidden.
+  const sharing = new Map();
+  for (const [ref, v] of last) {
+    if (!v) continue;
+    if (!sharing.has(v)) sharing.set(v, []);
+    sharing.get(v).push(ref);
+  }
+  const merged = new Set();
+  for (const [, refs] of sharing) if (refs.length > 1) for (const r of refs) merged.add(r);
+
   const byAlbum = new Map();
-  let excluded = 0;
+  let excluded = 0, mergedOut = 0;
   for (const [ref, end] of last) {
     const t = byTrack.get(ref);
     if (!t?.album) continue;
+    if (merged.has(ref)) { mergedOut++; continue; }
 
     // NO BASELINE MEANS ONE OF TWO THINGS AND THEY ARE OPPOSITE.
     //
@@ -393,6 +422,7 @@ export async function albumSpans(sb, from, to) {
   // is the whole catalogue. An omission nobody is told about is the same
   // shape of problem as the inflation this replaced.
   if (excluded) out.excluded = excluded;
+  if (mergedOut) out.merged = mergedOut;
   return out;
 }
 
