@@ -1,0 +1,107 @@
+name: Is album data in anything WE store? (read-only)
+
+# "But from the data we stored, we can't see the albums scrobbles?"
+#
+# The precise question, and it deserves an enumeration rather than a list of
+# the tables I happen to have opened. Getting that wrong is already twice in
+# CLAUDE.md, and I did it again in this same conversation: I reported the
+# daily leaderboard archive as 17 days deep when it holds 164 periods, because
+# I read from three tables instead of asking the schema.
+#
+# So this asks the database two questions and crosses them:
+#   1. every column in every table whose name looks like album data
+#   2. every table carrying a per-fan key (app_user_id or lfm_username)
+# An album chart of our own needs a table in BOTH lists.
+#
+# It also tests the one join I had not considered. extension_scrobbles has no
+# album column, but it does have `title`, and artist_tracks has name + album.
+# A TITLE join would derive albums from what we already store — the id join
+# failed only because extension track_id holds our own campaign keys
+# ('solo_lisa'), not Spotify ids.
+#
+# AGGREGATES ONLY: table names, column names, counts, public album names.
+# READ-ONLY, server-enforced.
+on:
+  workflow_dispatch:
+    inputs:
+      from:
+        description: 'Window start'
+        required: false
+        default: '2026-06-30'
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Measure
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          FROM: ${{ github.event.inputs.from }}
+          PGOPTIONS: "-c default_transaction_read_only=on"
+        run: |
+          set -uo pipefail
+          [ -n "${SUPABASE_DB_URL:-}" ] || { echo "::error::SUPABASE_DB_URL not set"; exit 1; }
+          F="${FROM:-2026-06-30}"
+          try () { psql "$SUPABASE_DB_URL" -At -F ' | ' -c "$1" 2>&1 | head -40 || true; }
+
+          echo "=== 1. EVERY album-ish column in the whole database ==========="
+          try "select table_name, column_name, data_type
+                 from information_schema.columns
+                where table_schema='public'
+                  and (column_name ilike '%album%' or column_name ilike '%release%')
+                order by table_name, column_name;"
+
+          echo
+          echo "=== 2. EVERY table with a per-fan key ========================="
+          try "select table_name, string_agg(column_name, ', ' order by column_name) keys
+                 from information_schema.columns
+                where table_schema='public'
+                  and column_name in ('app_user_id','lfm_username','username','user_id')
+                group by 1 order by 1;"
+
+          echo
+          echo "   Cross them: a per-fan album chart of our own needs a table"
+          echo "   in BOTH lists. If the intersection is empty, the answer to"
+          echo "   'can we see album scrobbles in what we stored' is no, and"
+          echo "   it is no by enumeration rather than by my memory."
+
+          echo
+          echo "=== 3. the TITLE join I had not tried ========================="
+          echo "   extension_scrobbles has no album column but does have"
+          echo "   title; artist_tracks has name + album. The id join failed"
+          echo "   because extension track_id holds OUR campaign keys."
+          try "select distinct track_id from public.extension_scrobbles
+                where listened_at >= '$F' order by 1 limit 30;"
+          echo
+          echo "   -- and the titles, which is what might actually join:"
+          try "with s as (select title, count(*) n from public.extension_scrobbles
+                           where listened_at >= '$F' and title is not null group by 1)
+               select count(*) distinct_titles,
+                      count(*) filter (where t.id is not null) matched_titles,
+                      sum(s.n) scrobbles,
+                      sum(s.n) filter (where t.album is not null) scrobbles_with_album
+                 from s left join public.artist_tracks t
+                        on lower(t.name) = lower(s.title);"
+          echo
+          echo "   -- the chart that join would give (8 fans, so indicative only):"
+          try "with s as (select title, count(*) n from public.extension_scrobbles
+                           where listened_at >= '$F' and title is not null group by 1)
+               select t.album, sum(s.n) scrobbles
+                 from s join public.artist_tracks t on lower(t.name) = lower(s.title)
+                where t.album is not null
+                group by 1 order by 2 desc limit 10;"
+          echo
+          echo "   -- titles that do NOT match, so the gap is visible:"
+          try "with s as (select title, count(*) n from public.extension_scrobbles
+                           where listened_at >= '$F' and title is not null group by 1)
+               select s.title, s.n from s
+                left join public.artist_tracks t on lower(t.name) = lower(s.title)
+                where t.id is null order by s.n desc limit 15;"
+
+          echo
+          echo "=============================================================="
+          echo "Reading this: section 3 decides whether the DATA SHAPE allows"
+          echo "an album chart from our own store. Coverage (8 extension fans"
+          echo "out of ~213) is a separate question and already answered - it"
+          echo "does not, on its own, make the chart worth shipping."
