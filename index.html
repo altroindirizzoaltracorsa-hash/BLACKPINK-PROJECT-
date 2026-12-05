@@ -1234,6 +1234,102 @@
   .as-back-link { display: inline-flex; align-items: center; gap: 0.4rem; color: var(--muted); font-size: 0.7rem; letter-spacing: 0.1em; text-transform: uppercase; text-decoration: none; margin: 1.8rem 0 0.5rem; transition: color 0.2s; }
   .as-back-link:hover { color: var(--pink); }
 
+  /* ── WRAPPED ──────────────────────────────────────────────────────────── */
+  .wr-page {
+    min-height: 100vh;
+    background: radial-gradient(ellipse 70% 40% at 50% 0%, rgba(255,0,102,0.12) 0%, transparent 60%), var(--black);
+    padding-top: 80px; padding-bottom: 4rem;
+  }
+  .wr-header { padding: 3.2rem 1.5rem 2rem; text-align: center; display: flex; flex-direction: column; align-items: center; overflow-x: hidden; }
+  .wr-eyebrow { font-size: 0.65rem; letter-spacing: 0.3em; text-transform: uppercase; color: var(--pink); margin-bottom: 0.8rem; }
+  .wr-title { font-family: var(--display); font-size: clamp(2.6rem, 11vw, 5.6rem); letter-spacing: 0.05em; line-height: 0.9; }
+  .wr-title span { color: var(--pink); }
+  .wr-sub { font-family: var(--light-serif); font-style: italic; font-size: 1rem; color: var(--muted); margin-top: 0.9rem; max-width: 30rem; }
+
+  .wr-scope { display: flex; justify-content: center; gap: 0.5rem; padding: 0 1.5rem; margin-bottom: 2rem; flex-wrap: wrap; }
+  .wr-scope-btn {
+    font-family: var(--mono); font-size: 0.7rem; letter-spacing: 0.18em;
+    padding: 0.7rem 1.6rem; background: transparent; color: var(--muted);
+    border: 1px solid var(--border); cursor: crosshair; transition: all 0.2s;
+  }
+  .wr-scope-btn:hover { color: var(--white); border-color: var(--pink); }
+  .wr-scope-btn.active { background: var(--pink); color: var(--white); border-color: var(--pink); }
+
+  .wr-inner { max-width: 900px; margin: 0 auto; padding: 0 1.5rem; }
+  /* <section> picks up a global 4rem of padding elsewhere in this file, which
+     measured as 64px of dead space between the scope tabs and the hero. Zeroed
+     here rather than by changing the global, which other pages rely on. */
+  .wr-panel { padding: 0; }
+
+  .wr-hero { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 2rem 1rem; background: var(--card); border: 1px solid var(--border); }
+  .wr-hero-label { font-family: var(--mono); font-size: 0.62rem; letter-spacing: 0.24em; text-transform: uppercase; color: var(--muted); }
+  /* clamp()-sized so a seven-digit total cannot push the page sideways on a phone */
+  .wr-hero-value { font-family: var(--display); font-size: clamp(3rem, 15vw, 6rem); line-height: 1; color: var(--pink); margin: 0.5rem 0 0.3rem; letter-spacing: 0.02em; }
+  .wr-hero-note { font-family: var(--mono); font-size: 0.68rem; color: var(--muted); letter-spacing: 0.08em; }
+
+  .wr-stat-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.7rem; margin-top: 0.7rem; }
+  .wr-stat { background: var(--card); border: 1px solid var(--border); padding: 1.1rem 0.8rem; text-align: center; min-width: 0; }
+  .wr-stat-label { display: block; font-family: var(--mono); font-size: 0.56rem; letter-spacing: 0.16em; text-transform: uppercase; color: var(--muted); margin-bottom: 0.45rem; }
+  .wr-stat-value { display: block; font-family: var(--display); font-size: clamp(1.3rem, 5.5vw, 2rem); color: var(--white); line-height: 1; }
+
+  .wr-bigday { margin-top: 0.7rem; padding: 1.3rem 1.2rem; background: linear-gradient(135deg, rgba(255,0,102,0.14), transparent 70%), var(--card); border: 1px solid var(--border); display: flex; flex-direction: column; align-items: center; text-align: center; }
+  .wr-bigday-label { font-family: var(--mono); font-size: 0.58rem; letter-spacing: 0.2em; text-transform: uppercase; color: var(--pink); }
+  .wr-bigday-date { font-family: var(--serif); font-size: clamp(1.2rem, 5vw, 1.7rem); margin: 0.4rem 0 0.2rem; }
+  .wr-bigday-value { font-family: var(--mono); font-size: 0.75rem; color: var(--muted); }
+
+  .wr-section-title { font-family: var(--display); font-size: 1.5rem; letter-spacing: 0.06em; margin: 2.2rem 0 0.9rem; display: flex; align-items: center; justify-content: space-between; gap: 0.8rem; flex-wrap: wrap; }
+  .wr-sort { display: inline-flex; gap: 0.3rem; }
+  .wr-sort-btn { font-family: var(--mono); font-size: 0.58rem; letter-spacing: 0.14em; padding: 0.38rem 0.7rem; background: transparent; color: var(--muted); border: 1px solid var(--border); cursor: crosshair; transition: all 0.2s; }
+  .wr-sort-btn.active { background: var(--pink); color: var(--white); border-color: var(--pink); }
+  .wr-sort-note { font-family: var(--mono); font-size: 0.6rem; color: var(--muted); line-height: 1.7; margin: -0.4rem 0 0.9rem; }
+
+  .wr-songs { display: flex; flex-direction: column; gap: 0.4rem; }
+  .wr-song { display: flex; align-items: center; gap: 0.9rem; background: var(--card); border: 1px solid var(--border); padding: 0.85rem 1rem; min-width: 0; }
+  .wr-song-rank { font-family: var(--display); font-size: 1.3rem; color: var(--muted); width: 1.9rem; flex-shrink: 0; }
+  .wr-song:first-child .wr-song-rank { color: var(--pink); }
+  .wr-song-main { flex: 1; min-width: 0; }
+  .wr-song-title { font-family: var(--mono); font-size: 0.78rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .wr-song-artist { font-family: var(--mono); font-size: 0.58rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); margin-top: 0.2rem; }
+  .wr-song-value { font-family: var(--display); font-size: 1.4rem; color: var(--white); flex-shrink: 0; text-align: right; }
+  .wr-song-unit { font-family: var(--mono); font-size: 0.55rem; color: var(--muted); display: block; letter-spacing: 0.1em; }
+
+  /* The all-time block is deliberately framed differently from everything
+     above it. Same data shape, different measurement — so it gets its own
+     border colour and its own explanation rather than blending in. */
+  .wr-alltime { margin-top: 2.6rem; padding: 1.4rem 1.2rem 1.6rem; border: 1px dashed rgba(245,240,240,0.22); background: rgba(255,255,255,0.015); }
+  .wr-alltime-title { margin-top: 0; color: var(--white); }
+  .wr-alltime-note { font-family: var(--mono); font-size: 0.62rem; line-height: 1.8; color: var(--muted); margin-bottom: 1.1rem; }
+
+  .wr-signin { text-align: center; padding: 3rem 1.5rem; background: var(--card); border: 1px solid var(--border); }
+  .wr-signin-title { font-family: var(--display); font-size: 1.8rem; letter-spacing: 0.05em; }
+  .wr-signin-sub { font-family: var(--mono); font-size: 0.7rem; color: var(--muted); margin-top: 0.5rem; }
+
+  .wr-caveat { font-family: var(--mono); font-size: 0.58rem; line-height: 1.9; color: rgba(245,240,240,0.3); margin-top: 2.4rem; border-top: 1px solid var(--border); padding-top: 1.2rem; }
+
+  /* The chart. touch-action: pan-y and no preventDefault, so reading the
+     numbers never traps a phone's scroll — the same rule the girl-groups
+     catch-up chart follows. */
+  .wr-chart-wrap { position: relative; touch-action: pan-y; }
+  .wr-chart-wrap svg { display: block; width: 100%; height: auto; overflow: visible; }
+  .wr-chart-tip {
+    position: absolute; pointer-events: none; opacity: 0; transition: opacity 0.12s;
+    background: var(--off-black); border: 1px solid var(--pink); padding: 0.45rem 0.6rem;
+    font-family: var(--mono); font-size: 0.6rem; white-space: nowrap; z-index: 5;
+    transform: translate(-50%, -115%);
+  }
+  .wr-chart-tip strong { color: var(--pink); font-weight: 600; }
+  .wr-chart-empty { font-family: var(--mono); font-size: 0.65rem; color: var(--muted); text-align: center; padding: 2rem 0; }
+
+  @media (max-width: 560px) {
+    /* Kept at three across: the values are short ("159", "2 DAYS") and
+       stacking them measured 262px of phone screen for three numbers, pushing
+       the chart below two scrolls. The labels wrap to two lines instead. */
+    .wr-stat-row { gap: 0.4rem; }
+    .wr-stat { padding: 0.9rem 0.4rem; }
+    .wr-stat-label { font-size: 0.5rem; letter-spacing: 0.1em; }
+    .wr-section-title { font-size: 1.25rem; }
+  }
+
   /* Artist list — card grid */
   .as-list-grid { display: flex; flex-direction: column; gap: 0.7rem; margin-top: 1.8rem; }
   .as-list-card {
@@ -4259,6 +4355,7 @@
     <li><a href="/countdowns" onclick="goCountdowns(); closeMobileNav(); return false;" id="nav-countdowns">Countdowns</a></li>
     <li><a href="#songs" onclick="showPage('home'); closeMobileNav(); setTimeout(()=>document.getElementById('songs').scrollIntoView({behavior:'smooth'}),100); return false;">Songs</a></li>
     <li><a href="/badges" onclick="goToMyBadges(); closeMobileNav(); return false;" id="nav-badges">My Badges</a></li>
+    <li><a href="/wrapped" onclick="showPage('wrapped'); closeMobileNav(); return false;" id="nav-wrapped">Wrapped</a></li>
     <li><a href="/leaderboard" onclick="showPage('leaderboard'); closeMobileNav(); return false;" id="nav-leaderboard">Leaderboard</a></li>
     <li class="nav-has-dropdown" id="nav-streams-dropdown">
       <a href="/streams" class="nav-dropdown-trigger" id="nav-streams"
@@ -7220,6 +7317,139 @@
 </div><!-- end itunes page -->
 
 <!-- ══════════════════════════════════════
+     WRAPPED PAGE
+     ──────────────────────────────────────
+     Two panels, and the split is the point. COMMUNITY is public and needs no
+     sign-in; YOU needs one and is never cached.
+
+     Inside the YOU panel there is a SECOND split that matters more: the
+     windowed figures (ours, per-day, from 30 June) sit above a separately
+     labelled ALL-TIME block (the scrobblers', one integer per song, no dates
+     inside it, covering a fan's whole listening life). They are different
+     measurements. The page never adds them, and says so on screen, because
+     adding them produces a bigger number that describes nothing — and bigger
+     is the direction nobody reports.
+════════════════════════════════════════ -->
+<div id="page-wrapped" class="page">
+  <div class="wr-page">
+
+    <div class="wr-header">
+      <p class="wr-eyebrow" id="wr-eyebrow">Since 30 June 2026</p>
+      <h1 class="wr-title">BLINKS UNITED<br><span>WRAPPED</span></h1>
+      <p class="wr-sub">Everything this fandom has streamed since the first account was linked</p>
+    </div>
+
+    <div class="wr-scope" role="tablist">
+      <button class="wr-scope-btn active" id="wr-tab-community" role="tab" onclick="wrSetScope('community', this)">THE FANDOM</button>
+      <button class="wr-scope-btn" id="wr-tab-you" role="tab" onclick="wrSetScope('you', this)">YOU</button>
+    </div>
+
+    <div class="wr-inner">
+      <div id="wr-loading" class="lb-loading">Loading…</div>
+      <div id="wr-error" class="as-error" style="display:none;"></div>
+
+      <!-- ── THE FANDOM ─────────────────────────────────────── -->
+      <section id="wr-community" class="wr-panel" style="display:none;">
+        <div class="wr-hero">
+          <span class="wr-hero-label">Streams logged by the fandom</span>
+          <span class="wr-hero-value" id="wr-c-total">—</span>
+          <span class="wr-hero-note" id="wr-c-window"></span>
+        </div>
+
+        <div class="wr-stat-row">
+          <div class="wr-stat"><span class="wr-stat-label">Blinks counted</span><span class="wr-stat-value" id="wr-c-fans">—</span></div>
+          <div class="wr-stat"><span class="wr-stat-label">Days with plays</span><span class="wr-stat-value" id="wr-c-days">—</span></div>
+          <div class="wr-stat"><span class="wr-stat-label">Goal reached</span><span class="wr-stat-value" id="wr-c-goal">—</span></div>
+        </div>
+
+        <div class="wr-bigday" id="wr-c-bigday" style="display:none;">
+          <span class="wr-bigday-label">The loudest day</span>
+          <span class="wr-bigday-date" id="wr-c-bigday-date"></span>
+          <span class="wr-bigday-value" id="wr-c-bigday-value"></span>
+        </div>
+
+        <h3 class="wr-section-title">Every day since the beginning</h3>
+        <div class="wr-chart-wrap" id="wr-c-chart"></div>
+
+        <h3 class="wr-section-title">
+          Most played
+          <span class="wr-sort" id="wr-c-sort">
+            <button class="wr-sort-btn active" onclick="wrSetSort('total', this)">TOTAL</button>
+            <button class="wr-sort-btn" onclick="wrSetSort('perday', this)">PER DAY</button>
+          </span>
+        </h3>
+        <p class="wr-sort-note" id="wr-c-sort-note"></p>
+        <div class="wr-songs" id="wr-c-songs"></div>
+
+        <button class="gen-card-btn" style="max-width:300px;margin:1.4rem auto 0;" onclick="openWrappedCard('community')">⬡ Generate Share Card</button>
+      </section>
+
+      <!-- ── YOU ────────────────────────────────────────────── -->
+      <section id="wr-you" class="wr-panel" style="display:none;">
+        <div id="wr-signin" class="wr-signin" style="display:none;">
+          <p class="wr-signin-title">Your Wrapped is waiting</p>
+          <p class="wr-signin-sub">Sign in and link a scrobbler to see your own year.</p>
+          <a href="/badges" class="gen-card-btn" style="max-width:220px;margin:0.9rem auto 0;display:block;text-align:center;text-decoration:none;" onclick="goToMyBadges(); return false;">Go to My Badges</a>
+        </div>
+
+        <div id="wr-you-body" style="display:none;">
+          <div class="wr-hero">
+            <span class="wr-hero-label">Your streams, counted here</span>
+            <span class="wr-hero-value" id="wr-y-total">—</span>
+            <span class="wr-hero-note" id="wr-y-share"></span>
+          </div>
+
+          <div class="wr-stat-row">
+            <div class="wr-stat"><span class="wr-stat-label">Days you showed up</span><span class="wr-stat-value" id="wr-y-days">—</span></div>
+            <div class="wr-stat"><span class="wr-stat-label">Longest streak</span><span class="wr-stat-value" id="wr-y-streak">—</span></div>
+            <div class="wr-stat"><span class="wr-stat-label">First day here</span><span class="wr-stat-value" id="wr-y-first">—</span></div>
+          </div>
+
+          <div class="wr-bigday" id="wr-y-bigday" style="display:none;">
+            <span class="wr-bigday-label">Your biggest day</span>
+            <span class="wr-bigday-date" id="wr-y-bigday-date"></span>
+            <span class="wr-bigday-value" id="wr-y-bigday-value"></span>
+          </div>
+
+          <h3 class="wr-section-title">Your days</h3>
+          <div class="wr-chart-wrap" id="wr-y-chart"></div>
+
+          <h3 class="wr-section-title">
+            Your most played
+            <span class="wr-sort" id="wr-y-sort">
+              <button class="wr-sort-btn active" onclick="wrSetSort('total', this)">TOTAL</button>
+              <button class="wr-sort-btn" onclick="wrSetSort('perday', this)">PER DAY</button>
+            </span>
+          </h3>
+          <p class="wr-sort-note" id="wr-y-sort-note"></p>
+          <div class="wr-songs" id="wr-y-songs"></div>
+
+          <!-- THE SECOND SPLIT. Its own frame, its own label, its own
+               explanation — because this block is the one place on the page
+               where a number means something different from the number above
+               it, and a reader who scrolls past the heading must still not be
+               able to mistake the two. -->
+          <div class="wr-alltime" id="wr-y-alltime" style="display:none;">
+            <h3 class="wr-section-title wr-alltime-title">All time — your whole listening history</h3>
+            <p class="wr-alltime-note">
+              These come straight from your scrobbler as single totals with no dates inside them,
+              so they reach back through everything you have ever played — years before this project
+              for most people. That is why they are bigger than the numbers above, and why the two
+              are never added together.
+            </p>
+            <div class="wr-songs" id="wr-y-alltime-songs"></div>
+          </div>
+
+          <button class="gen-card-btn" style="max-width:300px;margin:1.4rem auto 0;" onclick="openWrappedCard('you')">⬡ Generate Share Card</button>
+        </div>
+      </section>
+
+      <p class="wr-caveat" id="wr-caveat"></p>
+    </div>
+  </div>
+</div><!-- end wrapped page -->
+
+<!-- ══════════════════════════════════════
      VOTE PAGE
 ════════════════════════════════════════ -->
 <div id="page-vote" class="page">
@@ -8426,7 +8656,7 @@ function closeMobileNav() {
 // /spotify-charts, /apple-charts and /itunes-charts — it was the only one
 // without the suffix. /youtube now serves `ytviews`, the view-milestone board,
 // which is what a reader typing that URL is overwhelmingly looking for.
-const PAGE_PATHS = { home: '/', countdowns: '/countdowns', badges: '/badges', leaderboard: '/leaderboard', vote: '/voting', feedback: '/feedback', streams: '/streams', ytviews: '/youtube', 'spotify-charts': '/spotify-charts', youtube: '/youtube-charts', apple: '/apple-charts', itunes: '/itunes-charts', kcharts: '/kcharts', charts: '/charts' };
+const PAGE_PATHS = { home: '/', countdowns: '/countdowns', badges: '/badges', leaderboard: '/leaderboard', vote: '/voting', feedback: '/feedback', streams: '/streams', ytviews: '/youtube', 'spotify-charts': '/spotify-charts', youtube: '/youtube-charts', apple: '/apple-charts', itunes: '/itunes-charts', kcharts: '/kcharts', charts: '/charts', wrapped: '/wrapped' };
 
 // Mirrors the per-route <title> the Vercel edge middleware sets on first
 // load, so client-side navigation keeps the tab title in sync too.
@@ -8447,6 +8677,7 @@ const PAGE_TITLES = {
   itunes: 'iTunes Charts | BLINKS UNITED',
   kcharts: 'K-Charts | BLINKS UNITED',
   charts: 'Charts | BLINKS UNITED',
+  wrapped: 'Wrapped | BLINKS UNITED',
 };
 
 function pathToPage(pathname) {
@@ -9957,6 +10188,7 @@ function showPage(page, { replace = false } = {}) {
   if (page === 'apple') loadAppleCharts();
   if (page === 'itunes') loadItunesCharts();
   if (page === 'feedback') initFeedbackPage();
+  if (page === 'wrapped') loadWrappedPage();
   if (page === 'leaderboard') {
     const pending = parseLbHistoryParam();
     if (pending) {
@@ -23918,6 +24150,12 @@ function _showShareToast(msg) {
 function closeCard() {
   document.getElementById('card-overlay').style.display = 'none';
   _cardShareBlob = null;
+  // The Wrapped card is portrait-only and hides the square/landscape toggle.
+  // Restore it HERE rather than in each of the dozen other openers: the overlay
+  // is modal, so every card is opened after a close, and a toggle left hidden
+  // by one card type would silently disappear from all the others.
+  const fmt = document.getElementById('card-fmt-toggle');
+  if (fmt) fmt.style.display = 'flex';
 }
 
 async function downloadCard() {
@@ -24097,6 +24335,7 @@ function setCardFormat(fmt, btn) {
   else if (_cardType === 'pressplay' && _ppCardData) { drawPressPlayCard(canvas, _ppCardData); _markCardReady(canvas); }
   else if (_cardType === 'jisoo' && _jisooCardData) { drawJisooCard(canvas, _jisooCardData); _markCardReady(canvas); }
   else if (_cardType === 'newtrick' && _newtrickCardData) { drawNewTrickCard(canvas, _newtrickCardData); _markCardReady(canvas); }
+  else if (_cardType === 'wrapped' && _wrCardData) { drawWrappedCard(canvas, _wrCardData, _cardLogo); _markCardReady(canvas); }
   else if (_cardTrackId) renderSongCard(_cardTrackId, _cardArt, _cardLogo);
 }
 
@@ -24711,6 +24950,504 @@ function renderLbCard(logo) {
   ctx.fillText('blinksunited.com', W / 2, H - 20);
 
   _markCardReady(canvas);
+}
+
+// ══════════════════════════════════════════════════════════════════════════
+// WRAPPED
+// ══════════════════════════════════════════════════════════════════════════
+//
+// Reads /api/wrapped. Two scopes, and the fan's own numbers are fetched only
+// when they ask for them — the community panel is what loads by default, so a
+// visitor who never opens YOU costs one cached public read.
+//
+// EVERY DATE HERE IS FORMATTED IN UTC, EXPLICITLY. day_key IS the UTC day, and
+// toLocaleDateString() on a bare 'YYYY-MM-DD' parses as UTC midnight and then
+// renders in the reader's zone — so a reader in São Paulo would see every day
+// shifted back by one, and the "loudest day" would be named wrong for a third
+// of the world. The same mistake was live in the girl-groups chart until it was
+// pinned. _wrDate exists so no call site can forget.
+
+let _wrData      = null;   // the community payload
+let _wrYouData   = null;   // the signed-in fan's payload, once asked for
+let _wrScope     = 'community';
+let _wrSort      = 'total';
+let _wrLoading   = false;
+
+const _wrFmt = n => (n == null ? '—' : Number(n).toLocaleString());
+
+// 'YYYY-MM-DD' → '30 June 2026', in UTC. Never toLocaleDateString without the
+// timeZone, for the reason above.
+function _wrDate(key, long = false) {
+  if (!key) return '';
+  const d = new Date(key + 'T00:00:00Z');
+  return d.toLocaleDateString('en-GB', long
+    ? { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }
+    : { day: 'numeric', month: 'short', timeZone: 'UTC' });
+}
+
+function _wrTrackMeta(id) {
+  const t = TRACKS.find(x => x.id === id);
+  return { title: t?.title || id, artist: t?.artist || '' };
+}
+
+async function loadWrappedPage() {
+  if (_wrLoading) return;
+  const loading = document.getElementById('wr-loading');
+  const err     = document.getElementById('wr-error');
+  if (_wrData) { wrRender(); return; }
+  _wrLoading = true;
+  loading.style.display = 'block';
+  err.style.display = 'none';
+  try {
+    const r = await fetch('/api/wrapped');
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    _wrData = await r.json();
+    loading.style.display = 'none';
+    wrRender();
+  } catch (e) {
+    loading.style.display = 'none';
+    err.style.display = 'block';
+    err.textContent = 'Could not load the Wrapped right now. ' + (e.message || '');
+  } finally {
+    _wrLoading = false;
+  }
+}
+
+function wrSetScope(scope, btn) {
+  _wrScope = scope;
+  document.querySelectorAll('.wr-scope-btn').forEach(b => b.classList.toggle('active', b === btn));
+  document.getElementById('wr-community').style.display = scope === 'community' ? 'block' : 'none';
+  document.getElementById('wr-you').style.display       = scope === 'you' ? 'block' : 'none';
+  if (scope === 'you') loadWrappedYou();
+  else wrRender();
+}
+
+// The sort applies to whichever panel is open, and BOTH toggles are kept in
+// step so switching scope does not silently show a different ordering than the
+// buttons claim.
+function wrSetSort(sort, btn) {
+  _wrSort = sort;
+  const group = btn.parentElement;
+  group.querySelectorAll('.wr-sort-btn').forEach(b => b.classList.toggle('active', b === btn));
+  for (const other of document.querySelectorAll('.wr-sort')) {
+    if (other === group) continue;
+    other.querySelectorAll('.wr-sort-btn').forEach((b, i) =>
+      b.classList.toggle('active', (i === 0) === (sort === 'total')));
+  }
+  wrRender();
+  if (_wrYouData) wrRenderYou();
+}
+
+async function loadWrappedYou() {
+  const gate = document.getElementById('wr-signin');
+  const body = document.getElementById('wr-you-body');
+  let uid = null;
+  try { uid = (await sb.auth.getSession())?.data?.session?.user?.id || null; } catch {}
+  if (!uid) { gate.style.display = 'block'; body.style.display = 'none'; return; }
+  gate.style.display = 'none';
+  if (_wrYouData) { body.style.display = 'block'; wrRenderYou(); return; }
+
+  const loading = document.getElementById('wr-loading');
+  loading.style.display = 'block';
+  try {
+    const r = await fetch('/api/wrapped?appUserId=' + encodeURIComponent(uid), { cache: 'no-store' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    _wrYouData = await r.json();
+    body.style.display = 'block';
+    wrRenderYou();
+  } catch (e) {
+    document.getElementById('wr-error').style.display = 'block';
+    document.getElementById('wr-error').textContent = 'Could not load your Wrapped. ' + (e.message || '');
+  } finally {
+    loading.style.display = 'none';
+  }
+}
+
+// One song row builder for all three lists, so the windowed and all-time lists
+// cannot drift apart in how they present a number. `unit` is what makes the
+// difference visible on the row itself.
+function wrSongRows(songs, unit) {
+  if (!songs?.length) return '<p class="wr-chart-empty">Nothing counted yet.</p>';
+  return songs.map((s, i) => {
+    const { title, artist } = _wrTrackMeta(s.id);
+    const value = unit === 'perday' ? (s.perDay ?? 0) : s.plays;
+    return `<div class="wr-song">
+      <span class="wr-song-rank">${String(i + 1).padStart(2, '0')}</span>
+      <span class="wr-song-main">
+        <span class="wr-song-title">${escapeHtml(title)}</span>
+        <span class="wr-song-artist">${escapeHtml(artist)}</span>
+      </span>
+      <span class="wr-song-value">${_wrFmt(value)}<span class="wr-song-unit">${
+        unit === 'perday' ? 'per day' : unit === 'alltime' ? 'all time' : 'plays'
+      }</span></span>
+    </div>`;
+  }).join('');
+}
+
+function wrSortSongs(songs) {
+  const live = (songs || []).filter(s => s.plays > 0);
+  return _wrSort === 'perday'
+    ? [...live].sort((a, b) => (b.perDay ?? 0) - (a.perDay ?? 0))
+    : [...live].sort((a, b) => b.plays - a.plays);
+}
+
+// The note under the sort buttons. It says what the ordering MEANS, because
+// "most played" is ambiguous and the ambiguity is the whole reason both
+// orderings exist: a total measures what has been out longest, a rate measures
+// what people reached for.
+function wrSortNote(songs) {
+  if (_wrSort === 'total') {
+    const oldest = [...(songs || [])].filter(s => s.firstDay)
+      .sort((a, b) => a.firstDay < b.firstDay ? -1 : 1)[0];
+    return oldest
+      ? `By total plays — which favours whatever has been out longest (${escapeHtml(_wrTrackMeta(oldest.id).title)} has had ${_wrFmt(oldest.daysAvailable)} days to collect them).`
+      : 'By total plays.';
+  }
+  return 'By plays per day since release — so a song that came out last week is judged on its own days, not against a year of someone else\'s.';
+}
+
+function wrRender() {
+  const d = _wrData;
+  if (!d) return;
+  document.getElementById('wr-community').style.display = _wrScope === 'community' ? 'block' : 'none';
+  document.getElementById('wr-eyebrow').textContent = `${_wrDate(d.window.from, true)} — ${_wrDate(d.window.to, true)}`;
+
+  document.getElementById('wr-c-total').textContent  = _wrFmt(d.totalPlays);
+  document.getElementById('wr-c-window').textContent = `across ${_wrFmt(d.window.daysWithPlays)} days of listening`;
+  document.getElementById('wr-c-fans').textContent   = _wrFmt(d.fans);
+  document.getElementById('wr-c-days').textContent   = _wrFmt(d.window.daysWithPlays);
+  // "N days" rather than a bare number: this counts days that CROSSED the bar,
+  // and the payload is explicit that near-misses were never recorded, so it
+  // must not be read as a score out of the days available.
+  document.getElementById('wr-c-goal').textContent   = `${_wrFmt(d.goal?.daysReached || 0)} days`;
+
+  if (d.busiestDay) {
+    document.getElementById('wr-c-bigday').style.display = 'flex';
+    document.getElementById('wr-c-bigday-date').textContent  = _wrDate(d.busiestDay.day, true);
+    document.getElementById('wr-c-bigday-value').textContent = `${_wrFmt(d.busiestDay.plays)} streams in one day`;
+  }
+
+  wrDrawChart('wr-c-chart', d.daily);
+  const songs = wrSortSongs(d.songs);
+  document.getElementById('wr-c-songs').innerHTML   = wrSongRows(songs, _wrSort);
+  document.getElementById('wr-c-sort-note').textContent = wrSortNote(d.songs);
+
+  // The caveats come from the payload, not from a hardcoded sentence here, so
+  // the page stops apologising for the PRESS PLAY tracks the moment they get a
+  // column. A static note would outlive the thing it describes.
+  const cav = d.caveats || {};
+  const missing = (cav.noDailyHistory || []).map(id => _wrTrackMeta(id).title);
+  document.getElementById('wr-caveat').innerHTML = [
+    cav.windowWhy ? escapeHtml(cav.windowWhy) : '',
+    missing.length
+      ? `Day-by-day history is not available for ${escapeHtml(missing.join(', '))} — those songs have real all-time totals but were never given a per-day column, so they cannot appear in the daily chart or the per-day ranking.`
+      : '',
+    d.goal?.note ? escapeHtml(d.goal.note) : '',
+  ].filter(Boolean).join('<br>');
+}
+
+function wrRenderYou() {
+  const d = _wrYouData;
+  if (!d?.you) return;
+  const y = d.you;
+  document.getElementById('wr-y-total').textContent = _wrFmt(y.plays);
+  document.getElementById('wr-y-share').textContent = y.shareOfCommunity != null
+    ? `${(y.shareOfCommunity * 100).toFixed(2)}% of everything the fandom logged`
+    : '';
+  document.getElementById('wr-y-days').textContent   = _wrFmt(y.daysActive);
+  document.getElementById('wr-y-streak').textContent = y.longestStreak ? `${y.longestStreak} days` : '—';
+  document.getElementById('wr-y-first').textContent  = y.firstDay ? _wrDate(y.firstDay) : '—';
+
+  if (y.bestDay) {
+    document.getElementById('wr-y-bigday').style.display = 'flex';
+    document.getElementById('wr-y-bigday-date').textContent  = _wrDate(y.bestDay.day, true);
+    document.getElementById('wr-y-bigday-value').textContent = `${_wrFmt(y.bestDay.plays)} streams in one day`;
+  }
+
+  wrDrawChart('wr-y-chart', y.daily);
+  document.getElementById('wr-y-songs').innerHTML = wrSongRows(wrSortSongs(y.songs), _wrSort);
+  document.getElementById('wr-y-sort-note').textContent = wrSortNote(y.songs);
+
+  // All-time, in its own block. Sorted by its own value and labelled 'all time'
+  // on every row — never run through wrSortSongs, which would offer a per-day
+  // rate for a figure that has no days in it.
+  const at = d.allTime?.perSong;
+  if (at) {
+    const rows = Object.entries(at)
+      .filter(([k, v]) => v > 0 && TRACKS.some(t => t.id === k))
+      .map(([k, v]) => ({ id: k, plays: v }))
+      .sort((a, b) => b.plays - a.plays)
+      .slice(0, 10);
+    if (rows.length) {
+      document.getElementById('wr-y-alltime').style.display = 'block';
+      document.getElementById('wr-y-alltime-songs').innerHTML = wrSongRows(rows, 'alltime');
+    }
+  }
+}
+
+// ── the daily chart ───────────────────────────────────────────────────────
+// Inline SVG, no library. Bars rather than a line: the series is spiky (a
+// release day is many times a quiet one) and a line implies a continuity that
+// days with no row do not have.
+function wrDrawChart(elId, daily) {
+  const wrap = document.getElementById(elId);
+  if (!wrap) return;
+  const data = (daily || []).filter(d => d.plays > 0);
+  if (data.length < 2) {
+    wrap.innerHTML = '<p class="wr-chart-empty">Not enough days yet to draw a shape.</p>';
+    return;
+  }
+  const W = 900, H = 240, PAD_L = 8, PAD_R = 8, PAD_T = 14, PAD_B = 26;
+  const max = Math.max(...data.map(d => d.plays));
+  const plotW = W - PAD_L - PAD_R, plotH = H - PAD_T - PAD_B;
+  const bw = plotW / data.length;
+
+  const bars = data.map((d, i) => {
+    const h = Math.max(1, (d.plays / max) * plotH);
+    const x = PAD_L + i * bw;
+    return `<rect x="${x.toFixed(2)}" y="${(PAD_T + plotH - h).toFixed(2)}" width="${Math.max(0.6, bw - 0.6).toFixed(2)}" height="${h.toFixed(2)}" fill="#FF0066" opacity="${d.plays === max ? 1 : 0.55}" data-i="${i}"></rect>`;
+  }).join('');
+
+  // First and last day labels only. A tick per day is unreadable at 160+ days,
+  // and the hover readout is what answers "which day is that".
+  const firstLbl = _wrDate(data[0].day), lastLbl = _wrDate(data[data.length - 1].day);
+
+  wrap.innerHTML = `
+    <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img"
+         aria-label="Daily streams from ${escapeHtml(firstLbl)} to ${escapeHtml(lastLbl)}">
+      <line x1="${PAD_L}" y1="${PAD_T + plotH}" x2="${W - PAD_R}" y2="${PAD_T + plotH}" stroke="#FF0066" stroke-opacity="0.25" stroke-width="1"/>
+      ${bars}
+      <text x="${PAD_L}" y="${H - 8}" fill="#F5F0F0" fill-opacity="0.35" font-family="DM Mono, monospace" font-size="13">${escapeHtml(firstLbl)}</text>
+      <text x="${W - PAD_R}" y="${H - 8}" text-anchor="end" fill="#F5F0F0" fill-opacity="0.35" font-family="DM Mono, monospace" font-size="13">${escapeHtml(lastLbl)}</text>
+    </svg>
+    <div class="wr-chart-tip" id="${elId}-tip"></div>`;
+
+  // Hover/drag readout. Index is derived from the pointer's fraction across the
+  // box rather than from which <rect> was hit: at 160 bars each is ~2px wide on
+  // a phone and hit-testing them individually makes the readout unusable.
+  //
+  // No preventDefault on touchmove, and the wrapper carries touch-action:
+  // pan-y, so dragging to read the chart never traps the page scroll.
+  const svg = wrap.querySelector('svg');
+  const tip = wrap.querySelector('.wr-chart-tip');
+  const show = (clientX) => {
+    const r = svg.getBoundingClientRect();
+    const f = Math.min(0.9999, Math.max(0, (clientX - r.left) / r.width));
+    const i = Math.min(data.length - 1, Math.floor(f * data.length));
+    const d = data[i];
+    tip.innerHTML = `${escapeHtml(_wrDate(d.day, true))}<br><strong>${_wrFmt(d.plays)}</strong> streams`;
+    tip.style.left = (r.width * ((i + 0.5) / data.length)) + 'px';
+    tip.style.top  = (PAD_T / H) * r.height + 'px';
+    tip.style.opacity = '1';
+    svg.querySelectorAll('rect').forEach(el => {
+      el.setAttribute('opacity', Number(el.dataset.i) === i ? '1' : '0.35');
+    });
+  };
+  const hide = () => {
+    tip.style.opacity = '0';
+    svg.querySelectorAll('rect').forEach(el =>
+      el.setAttribute('opacity', data[Number(el.dataset.i)].plays === max ? '1' : '0.55'));
+  };
+  svg.addEventListener('mousemove', e => show(e.clientX));
+  svg.addEventListener('mouseleave', hide);
+  svg.addEventListener('touchstart', e => show(e.touches[0].clientX), { passive: true });
+  svg.addEventListener('touchmove',  e => show(e.touches[0].clientX), { passive: true });
+  svg.addEventListener('touchend', hide, { passive: true });
+}
+
+// ── the share card ────────────────────────────────────────────────────────
+let _wrCardData = null;
+
+async function openWrappedCard(scope) {
+  const src = scope === 'you' ? _wrYouData : _wrData;
+  if (!src) return;
+  const overlay = document.getElementById('card-overlay');
+  const label   = document.getElementById('card-box-label');
+  overlay.style.display = 'flex';
+  label.textContent = 'GENERATING…';
+  document.getElementById('lb-card-range-toggle').style.display = 'none';
+  document.getElementById('release-pic-picker').style.display = 'none';
+  _cardType = 'wrapped';
+  _cardTrackId = null;
+  _cardFormat = 'square';
+  document.getElementById('fmt-landscape')?.classList.remove('active');
+  document.getElementById('fmt-square')?.classList.add('active');
+  // PORTRAIT ONLY, and the toggle is hidden rather than left to be clicked.
+  // The layout runs to ~1084px of content for the community card, so one tap of
+  // □ Square would crop the fifth song and the footer off the bottom. closeCard()
+  // puts the toggle back for every other card type.
+  document.getElementById('card-fmt-toggle').style.display = 'none';
+  const canvas = document.getElementById('card-canvas');
+  canvas.width = 1080; canvas.height = 1350;
+
+  const y = scope === 'you' ? src.you : null;
+  _wrCardData = {
+    scope,
+    window: src.window,
+    total:  scope === 'you' ? y.plays : src.totalPlays,
+    songs:  wrSortSongs(scope === 'you' ? y.songs : src.songs).slice(0, 5),
+    unit:   _wrSort,
+    stats: scope === 'you'
+      ? [['DAYS', _wrFmt(y.daysActive)], ['STREAK', y.longestStreak ? y.longestStreak + 'd' : '—'],
+         ['BEST DAY', y.bestDay ? _wrFmt(y.bestDay.plays) : '—']]
+      : [['BLINKS', _wrFmt(src.fans)], ['DAYS', _wrFmt(src.window.daysWithPlays)],
+         ['GOAL DAYS', _wrFmt(src.goal?.daysReached || 0)]],
+  };
+
+  await document.fonts.ready;
+  _cardLogo = await getBuLogo();
+  drawWrappedCard(canvas, _wrCardData, _cardLogo);
+  _markCardReady(canvas);
+  label.textContent = scope === 'you' ? 'YOUR WRAPPED' : 'BLINKS UNITED WRAPPED';
+}
+
+function drawWrappedCard(canvas, d, logo) {
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+
+  ctx.fillStyle = '#080808';
+  ctx.fillRect(0, 0, W, H);
+  const g = ctx.createRadialGradient(W / 2, 0, 0, W / 2, 0, H * 0.75);
+  g.addColorStop(0, 'rgba(255,0,102,0.28)');
+  g.addColorStop(1, 'rgba(255,0,102,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+  if (typeof drawNoise === 'function') drawNoise(ctx, W, H, 0.03);
+
+  ctx.fillStyle = '#FF0066';
+  ctx.fillRect(0, 0, W, 6);
+  ctx.fillRect(0, H - 6, W, 6);
+
+  ctx.textAlign = 'center';
+
+  // Eyebrow — the window, spelled out. A Wrapped that does not say which days
+  // it covers is the one thing this whole feature must not ship as.
+  ctx.fillStyle = 'rgba(245,240,240,0.5)';
+  ctx.font = '500 20px "DM Mono", monospace';
+  ctx.letterSpacing = '5px';
+  ctx.fillText(`${_wrDate(d.window.from, true).toUpperCase()} — ${_wrDate(d.window.to, true).toUpperCase()}`, W / 2, 86);
+
+  ctx.fillStyle = '#F5F0F0';
+  ctx.font = '104px "Bebas Neue", sans-serif';
+  ctx.letterSpacing = '6px';
+  ctx.fillText(d.scope === 'you' ? 'MY WRAPPED' : 'BLINKS UNITED', W / 2, 190);
+  if (d.scope !== 'you') {
+    ctx.fillStyle = '#FF0066';
+    ctx.fillText('WRAPPED', W / 2, 286);
+  }
+
+  // ── vertical rhythm ──────────────────────────────────────────────────
+  // Explicit baselines, ONE set for both scopes. The first version derived
+  // them from a `heroY` that moved with the scope, and two things collided:
+  // the hero label sat 76px above a 168px number whose digits rise ~120px, so
+  // the caption was printed THROUGH the total; and 'MOST PLAYED' sat 36px
+  // above a row of 50px rank digits, so it was printed through row 01. Both
+  // were invisible in the numbers and obvious in a screenshot — this card is
+  // the output nobody re-reads, so it is laid out to measured heights rather
+  // than to offsets that look about right.
+  //
+  // One geometry for both scopes on purpose: the 'you' card simply omits the
+  // second title line and carries a little more air under the first. Two sets
+  // of constants would be two things to keep in step.
+  const HERO_LABEL_Y = 374;
+  const HERO_NUM_Y   = 510;   // max 140px type → digits rise to ~410
+  const STAT_LBL_Y   = 596;
+  const STAT_VAL_Y   = 658;
+  const DIV_Y        = 700;
+  const MP_Y         = 752;
+  const SONG_Y0      = 822;
+  const SONG_STEP    = 76;    // 5 rows → last baseline 1126, clear of the 1190 rule
+
+  ctx.fillStyle = 'rgba(245,240,240,0.45)';
+  ctx.font = '500 20px "DM Mono", monospace';
+  ctx.letterSpacing = '5px';
+  ctx.fillText(d.scope === 'you' ? 'STREAMS I LOGGED' : 'STREAMS LOGGED BY THE FANDOM', W / 2, HERO_LABEL_Y);
+
+  // fillTextFit so a seven-digit total shrinks instead of running off the card.
+  ctx.fillStyle = '#FF0066';
+  ctx.letterSpacing = '2px';
+  fillTextFit(ctx, _wrFmt(d.total), W / 2, HERO_NUM_Y, 140, W - 140, '"Bebas Neue", sans-serif');
+
+  // Three stats
+  const colW = (W - 120) / 3;
+  d.stats.forEach(([k, v], i) => {
+    const cx = 60 + colW * i + colW / 2;
+    ctx.fillStyle = 'rgba(245,240,240,0.4)';
+    ctx.font = '500 17px "DM Mono", monospace';
+    ctx.letterSpacing = '3px';
+    ctx.fillText(k, cx, STAT_LBL_Y);
+    ctx.fillStyle = '#F5F0F0';
+    ctx.font = '54px "Bebas Neue", sans-serif';
+    ctx.letterSpacing = '2px';
+    ctx.fillText(v, cx, STAT_VAL_Y);
+  });
+
+  ctx.fillStyle = 'rgba(255,0,102,0.25)';
+  ctx.fillRect(70, DIV_Y, W - 140, 1);
+
+  // Top five, with the unit named — a per-day figure next to a total with no
+  // label is how the two get quoted as the same thing.
+  ctx.textAlign = 'left';
+  ctx.fillStyle = 'rgba(245,240,240,0.45)';
+  ctx.font = '500 18px "DM Mono", monospace';
+  ctx.letterSpacing = '4px';
+  ctx.fillText(d.unit === 'perday' ? 'MOST PLAYED · PER DAY' : 'MOST PLAYED · TOTAL', 70, MP_Y);
+
+  d.songs.forEach((s, i) => {
+    const { title } = _wrTrackMeta(s.id);
+    const yy = SONG_Y0 + i * SONG_STEP;
+    ctx.textAlign = 'left';
+    ctx.fillStyle = i === 0 ? '#FF0066' : 'rgba(245,240,240,0.3)';
+    ctx.font = '50px "Bebas Neue", sans-serif';
+    ctx.letterSpacing = '2px';
+    ctx.fillText(String(i + 1).padStart(2, '0'), 70, yy);
+
+    ctx.fillStyle = i === 0 ? '#F5F0F0' : 'rgba(245,240,240,0.7)';
+    ctx.font = '500 27px "DM Mono", monospace';
+    ctx.letterSpacing = '0px';
+    let t = title;
+    while (ctx.measureText(t).width > W - 420 && t.length > 6) t = t.slice(0, -1);
+    if (t !== title) t += '…';
+    ctx.fillText(t, 150, yy);
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = i === 0 ? '#FF0066' : '#F5F0F0';
+    ctx.font = '46px "Bebas Neue", sans-serif';
+    ctx.letterSpacing = '2px';
+    ctx.fillText(_wrFmt(d.unit === 'perday' ? (s.perDay ?? 0) : s.plays), W - 70, yy);
+  });
+
+  // Footer
+  ctx.textAlign = 'center';
+  ctx.fillStyle = 'rgba(255,0,102,0.2)';
+  ctx.fillRect(70, H - 150, W - 140, 1);
+
+  const LR = 26, logoY = H - 86;
+  ctx.font = '40px "Bebas Neue", sans-serif';
+  ctx.letterSpacing = '8px';
+  const buText = 'BLINKS UNITED';
+  const buTextW = ctx.measureText(buText).width;
+  const gap = 14;
+  const blockW = logo ? LR * 2 + gap + buTextW : buTextW;
+  const blockX = (W - blockW) / 2;
+  const logoX  = logo ? blockX + LR : 0;
+  const textX  = logo ? blockX + LR * 2 + gap : W / 2;
+  if (logo) {
+    ctx.save();
+    ctx.beginPath(); ctx.arc(logoX, logoY, LR, 0, Math.PI * 2); ctx.clip();
+    ctx.drawImage(logo, logoX - LR, logoY - LR, LR * 2, LR * 2);
+    ctx.restore();
+    ctx.beginPath(); ctx.arc(logoX, logoY, LR + 1, 0, Math.PI * 2);
+    ctx.strokeStyle = '#FF0066'; ctx.lineWidth = 1.5; ctx.stroke();
+  }
+  ctx.fillStyle = '#F5F0F0';
+  ctx.textAlign = logo ? 'left' : 'center';
+  ctx.fillText(buText, textX, H - 72);
+  ctx.textAlign = 'center';
+  ctx.fillStyle = 'rgba(245,240,240,0.22)';
+  ctx.font = '500 15px "DM Mono", monospace';
+  ctx.letterSpacing = '2px';
+  ctx.fillText('blinksunited.com/wrapped', W / 2, H - 38);
 }
 
 // ── SHARE TO SOCIAL ──────────────────────────────────────────────────────────

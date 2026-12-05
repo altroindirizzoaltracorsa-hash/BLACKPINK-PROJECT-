@@ -371,6 +371,16 @@ jobs:
         if: always()
         run: node .github/scripts/test_wrapped.mjs
 
+      # The other half, and neither is a superset. test_wrapped.mjs asks the API
+      # module what it computes; this asks whether any of it reaches the screen,
+      # from São Paulo so a reader-zone date bug shows as a day off by one. It
+      # also counts the ink bands on the share card: two text blocks printed
+      # through each other pass every other assertion, because both really were
+      # drawn and both figures really were right.
+      - name: The Wrapped page renders, and its card does not overlap itself
+        if: always()
+        run: node .github/scripts/test_wrapped_page.mjs
+
       # The canary hands its refresh to the chunked sweep. Every way that
       # handover breaks is quiet — above all a refused dispatch passing as
       # success, which looks just like a canary that found nothing to do.

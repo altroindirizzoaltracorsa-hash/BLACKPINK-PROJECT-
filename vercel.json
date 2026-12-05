@@ -19,6 +19,10 @@
       "destination": "/index.html"
     },
     {
+      "source": "/wrapped",
+      "destination": "/index.html"
+    },
+    {
       "source": "/leaderboard",
       "destination": "/index.html"
     },
