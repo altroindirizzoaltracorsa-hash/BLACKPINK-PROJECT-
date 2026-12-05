@@ -354,32 +354,55 @@ async function badgesFor(sb, from, appUserId = null) {
 // fans — deeper than the Wrapped window itself, so this is answerable for the
 // whole of it. `daily_backup` is deliberately excluded: it is a second copy of
 // the same standing, and counting it would double every win.
-async function leaderboardWins(sb, from, appUserId = null) {
+//
+// THE WALK IS DONE ONCE, NOT ONCE PER FAN. Reading `users` for every archived
+// standing pulls each period's full standing — every fan, every score — and
+// this used to happen on every personal request. Measured on the live
+// endpoint for a fan with NO rows at all: `wins` 8,811ms of a 9,566ms
+// response, 92% of it, which is what the YOU panel's spinner was waiting on.
+//
+// Who won is the same answer for everybody, so it is computed once and kept
+// as a flat list of [period, board, winner]. A fan's own count is then a
+// filter over ~340 entries. The index holds app_user_ids and is NEVER
+// returned to a client — it lives in Redis beside the board, which already
+// carries the same ids.
+const WINS_KEY = 'bu_wrapped_wins_v1';
+
+async function winnersIndex(sb, from, windowTo, fresh = false) {
+  // ?fresh=1 has to reach THIS cache too, or a forced refresh rebuilds the
+  // community payload around a stale index and still reports the old wins —
+  // a refresh that refreshes some of the page is worse than one that
+  // refreshes none, because it looks like it worked.
+  if (redis && !fresh) {
+    try {
+      const c = await redis.get(WINS_KEY);
+      // Same window on both ends, or it is answering a different question.
+      if (c && c.from === from && c.to === windowTo && Array.isArray(c.rows)) return c;
+    } catch { /* a cold index costs one slow request, not a wrong answer */ }
+  }
+
   const { data, error } = await sb.from('leaderboard_archive')
     .select('period,period_key,users').in('period', ['daily', 'weekly'])
     .gte('period_key', from).limit(500);
-  if (error || !data) return { daily: 0, weekly: 0, periods: 0, byBoard: [] };
+  if (error || !data) return null;
 
-  // WHICH BOARD, not just how many. The site runs a sub-board per track
-  // alongside the overall one, and a fan can top Fallen Angel forty times
-  // and the general board never — which is the interesting fact and the one
-  // a single number hides.
-  //
-  // The board list is DERIVED from the score keys present in the standing,
-  // not hardcoded: a release that gains a board gains a line here with
-  // nothing to remember, and this repo's hand-kept track lists have drifted
-  // five times.
-  const winsAll = new Map();   // boardId -> times this fan was first
-  let daily = 0, weekly = 0, periods = 0;
-
+  const rows = [];
+  let periods = 0;
   for (const row of data) {
     const entries = Object.values(row.users || {});
     if (!entries.length) continue;
     periods++;
-    if (!appUserId) continue;
     const prefix = row.period === 'daily' ? 'daily_' : 'weekly_';
 
-    // Every board this standing carries, overall_all included as 'all'.
+    // WHICH BOARD, not just how many. The site runs a sub-board per track
+    // alongside the overall one, and a fan can top Fallen Angel forty times
+    // and the general board never — the interesting fact, and the one a
+    // single number hides.
+    //
+    // The board list is DERIVED from the score keys present in the standing,
+    // not hardcoded: a release that gains a board gains a line here with
+    // nothing to remember, and this repo's hand-kept track lists have
+    // drifted five times.
     const boards = new Set();
     for (const u of entries) {
       for (const k of Object.keys(u?.scores || {})) {
@@ -395,14 +418,29 @@ async function leaderboardWins(sb, from, appUserId = null) {
       }
       // topScore > 0 matters: on a quiet board everyone is on nil and the
       // first entry walked would otherwise be crowned.
-      if (topScore > 0 && topId === appUserId) {
-        winsAll.set(b, (winsAll.get(b) || 0) + 1);
-        if (row.period === 'daily') daily++; else weekly++;
-      }
+      if (topScore > 0 && topId) rows.push([row.period === 'daily' ? 'd' : 'w', b, topId]);
     }
   }
+
+  const idx = { from, to: windowTo, periods, rows };
+  if (redis) { try { await redis.set(WINS_KEY, idx, { ex: COMMUNITY_TTL_S }); } catch {} }
+  return idx;
+}
+
+async function leaderboardWins(sb, from, appUserId = null, windowTo = null, fresh = false) {
+  const idx = await winnersIndex(sb, from, windowTo, fresh);
+  if (!idx) return { daily: 0, weekly: 0, periods: 0, byBoard: [] };
+  if (!appUserId) return { daily: 0, weekly: 0, periods: idx.periods, byBoard: [] };
+
+  const winsAll = new Map();
+  let daily = 0, weekly = 0;
+  for (const [period, board, winner] of idx.rows) {
+    if (winner !== appUserId) continue;
+    winsAll.set(board, (winsAll.get(board) || 0) + 1);
+    if (period === 'd') daily++; else weekly++;
+  }
   return {
-    daily, weekly, periods,
+    daily, weekly, periods: idx.periods,
     byBoard: [...winsAll.entries()].map(([id, times]) => ({ id, times }))
       .sort((x, y) => y.times - x.times),
   };
@@ -506,7 +544,7 @@ async function topVoters(sb, from, limit = 10) {
   };
 }
 
-async function communityWrapped(sb, windowTo) {
+async function communityWrapped(sb, windowTo, fresh = false) {
   const rows = await allRows(sb);
   const agg = aggregate(rows, windowTo);
 
@@ -527,7 +565,7 @@ async function communityWrapped(sb, windowTo) {
   const [votes, badges, wins, streamers, voters] = await Promise.all([
     votesFor(sb, WINDOW_FROM).catch(() => null),
     badgesFor(sb, WINDOW_FROM).catch(() => null),
-    leaderboardWins(sb, WINDOW_FROM).catch(() => null),
+    leaderboardWins(sb, WINDOW_FROM, null, windowTo, fresh).catch(() => null),
     topStreamers(sb, rows).catch(() => ({ top: [], unnamed: 0 })),
     topVoters(sb, WINDOW_FROM).catch(() => ({ top: [], unnamed: 0 })),
   ]);
@@ -613,7 +651,7 @@ export default async function handler(req, res) {
     }
     timings.cacheHit = community ? 1 : 0;
     if (!community) {
-      community = await communityWrapped(sb, windowTo);
+      community = await communityWrapped(sb, windowTo, fresh);
       if (redis) {
         try { await redis.set(CACHE_KEY, community, { ex: COMMUNITY_TTL_S }); } catch {}
       }
@@ -666,7 +704,7 @@ export default async function handler(req, res) {
     const [myVotes, myBadges, myWins] = await Promise.all([
       votesFor(sb, WINDOW_FROM, appUserId).catch(() => null).then(r => { tvMs = Date.now() - tV; return r; }),
       badgesFor(sb, WINDOW_FROM, appUserId).catch(() => null).then(r => { tbMs = Date.now() - tV; return r; }),
-      leaderboardWins(sb, WINDOW_FROM, appUserId).catch(() => null).then(r => { twMs = Date.now() - tV; return r; }),
+      leaderboardWins(sb, WINDOW_FROM, appUserId, windowTo).catch(() => null).then(r => { twMs = Date.now() - tV; return r; }),
     ]);
     timings.votes = tvMs; timings.badges = tbMs; timings.wins = twMs;
     lap('total', t0);

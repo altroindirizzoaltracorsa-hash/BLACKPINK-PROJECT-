@@ -67,16 +67,47 @@ const Redis = { fromEnv: () => ({
 // "a gated response gets a public s-maxage" mutation passed against broken
 // code on its first run.
 const createClient = () => ({
-  from: () => {
+  from: (table) => {
+    (globalThis.__sbReads ||= []).push(table);
+    // THE BUILDER MUST STAY A BUILDER AFTER range(), AND IT DID NOT.
+    //
+    // allRows() calls .range(...) and THEN .eq('app_user_id', ...), which is
+    // valid supabase-js — range returns the builder. This stub made range
+    // terminal, so every personal request died on "q.eq is not a function",
+    // answered 500, and no test noticed: the personal checks all asserted
+    // the ABSENCE of something (no extra archive read, no id in the body),
+    // which a 500 satisfies perfectly. Three mutations passed against
+    // knowingly broken code before this was found.
+    //
+    // So q is thenable instead, and awaiting it is what runs the query.
+    let page = 0;
+    const rows = () => {
+      if (page > 0) return [];                 // one page, then the end
+      if (table === 'leaderboard_archive') {
+        // One daily standing in which u1 tops the overall board and u2 tops
+        // a track board, so a personal request has a real win to count and
+        // "nobody won" is distinguishable from "the walk never happened".
+        return [{
+          period: 'daily', period_key: '2026-12-01',
+          users: {
+            // daily_quiet is on nil for everyone: a board that existed that
+            // day and nobody played. Without the topScore > 0 guard the first
+            // entry walked gets crowned on it.
+            a: { appUserId: 'u1', scores: { daily_all: 900, daily_jump: 10, daily_quiet: 0 } },
+            b: { appUserId: 'u2', scores: { daily_all: 100, daily_jump: 50, daily_quiet: 0 } },
+          },
+        }];
+      }
+      return [{
+        app_user_id: 'u1', day_key: '2026-12-01', updated_at: null,
+        by_source: null, jump: 5, ccety: 0,
+      }];
+    };
     const q = {
-      select: () => q, gte: () => q, lte: () => q, eq: () => q, order: () => q,
-      range: (from) => Promise.resolve({
-        data: from > 0 ? [] : [{
-          app_user_id: 'u1', day_key: '2026-12-01', updated_at: null,
-          by_source: null, jump: 5, ccety: 0,
-        }],
-        error: null,
-      }),
+      select: () => q, gte: () => q, lte: () => q, eq: () => q, in: () => q,
+      order: () => q, limit: () => q,
+      range: (from) => { page = from; return q; },
+      then: (ok, no) => Promise.resolve({ data: rows(), error: null }).then(ok, no),
     };
     return q;
   },
@@ -459,6 +490,84 @@ console.log('\n--- 10b. a ranking of fans uses their board name, not a legacy on
   const lb = readFileSync('.github/../api/leaderboard.js', 'utf8');
   check(/displayName \|\| entry\.username/.test(lb) || /displayName \|\| u\.username/.test(lb),
         'which is still what api/leaderboard.js does');
+
+  process.env = env0;
+}
+
+// ── 10c. the archive is walked once, not once per fan ───────────────────
+console.log('\n--- 10c. who won is the same answer for everyone, so it is read once');
+{
+  // MEASURED, NOT SUSPECTED. Against the live endpoint, for a fan with no
+  // rows at all: wins 8,811ms of a 9,566ms response — 92% of it. Reading
+  // `users` for every archived standing pulls each period's whole standing,
+  // every fan and every score, and it happened on every personal request.
+  // That is what the YOU panel's spinner was waiting on.
+  const mkRes = () => {
+    const h = {};
+    const r = {
+      statusCode: null, body: null, headers: h,
+      setHeader: (k, v) => { h[k.toLowerCase()] = v; },
+      status(c) { r.statusCode = c; return r; },
+      json(b) { r.body = b; return r; },
+      end() { return r; },
+    };
+    return r;
+  };
+  const env0 = { ...process.env };
+  process.env.SUPABASE_URL = 'https://stub.invalid';
+  process.env.SUPABASE_SERVICE_KEY = 'stub';
+
+  const archiveReads = () =>
+    (globalThis.__sbReads || []).filter(t => t === 'leaderboard_archive').length;
+
+  globalThis.__sbReads = [];
+  await m.default({ method: 'GET', query: { fresh: '1' }, headers: {} }, mkRes());
+  const afterCommunity = archiveReads();
+  check(afterCommunity >= 1, 'the community pass walks the archive', String(afterCommunity));
+
+  // Assert the personal request SUCCEEDED and found a real win before
+  // asserting it did not re-read anything. Checking only the absence is what
+  // let three mutations pass: a 500 reads no archive either.
+  const rp1 = mkRes();
+  await m.default({ method: 'GET', query: { appUserId: 'u1' }, headers: {} }, rp1);
+  check(rp1.statusCode === 200 && rp1.body?.scope === 'personal',
+        'a fan\'s own request answers', `HTTP ${rp1.statusCode}`);
+  check(rp1.body?.leaderboard?.daily === 1 &&
+        rp1.body?.leaderboard?.byBoard?.[0]?.id === 'all',
+        'and counts the board they actually topped, out of the shared index',
+        JSON.stringify(rp1.body?.leaderboard));
+  check(!(rp1.body?.leaderboard?.byBoard || []).some(r => r.id === 'quiet'),
+        'a board nobody scored on crowns nobody',
+        JSON.stringify((rp1.body?.leaderboard?.byBoard || []).map(r => r.id)));
+  check(archiveReads() === afterCommunity,
+        'and a fan\'s own request does not walk it again',
+        `${archiveReads()} reads after a personal call, was ${afterCommunity}`);
+
+  // A second fan must be free too, or the saving disappears on the one day
+  // the page is actually busy.
+  await m.default({ method: 'GET', query: { appUserId: 'u2' }, headers: {} }, mkRes());
+  check(archiveReads() === afterCommunity, 'nor does the next fan\'s',
+        String(archiveReads()));
+
+  // AN INDEX BUILT FOR ANOTHER DAY MUST BE REBUILT, not reused. The window
+  // end moves every midnight UTC, and a December page answering with
+  // November's winners would be wrong in the one way nobody checks: it looks
+  // like a perfectly ordinary answer.
+  globalThis.__store.set('bu_wrapped_wins_v1',
+    { from: '2026-06-30', to: '2020-01-01', periods: 999, rows: [] });
+  const rStale = mkRes();
+  await m.default({ method: 'GET', query: { appUserId: 'u1' }, headers: {} }, rStale);
+  check(rStale.body?.leaderboard?.periods === 1,
+        'an index stamped with another day is discarded, not served',
+        `periods ${rStale.body?.leaderboard?.periods} (the stale one says 999)`);
+
+  // The index is private. It holds app_user_ids and must never travel.
+  const rp = mkRes();
+  await m.default({ method: 'GET', query: { appUserId: 'u1' }, headers: {} }, rp);
+  check(!JSON.stringify(rp.body).includes('bu_wrapped_wins'),
+        'and the winners index is not in the response');
+  check(rp.headers['cache-control'] === 'no-store',
+        'which is no-store anyway', rp.headers['cache-control']);
 
   process.env = env0;
 }
