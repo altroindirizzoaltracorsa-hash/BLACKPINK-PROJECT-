@@ -681,6 +681,86 @@ the earlier readings got right.
 
 ---
 
+## The Wrapped's artist rankings — decided 2026-12-05, blocked on Last.fm
+
+Agreed with the owner and **not yet built**: it needs per-member play counts
+that only a scrobbler has, and Last.fm (182 of 213 fans) is Pro-gated. The
+sections exist on the page as honest placeholders. Written down here because
+the reasoning is easy to lose and two of these cells are traps.
+
+| | all songs | campaign tracks only |
+|---|---|---|
+| Complete (BLACKPINK + solos) | yes | yes |
+| BLACKPINK only | yes | yes |
+| Solos only | yes | yes |
+| **Each member** | yes | **NO — deliberately empty** |
+
+- **THE EMPTY CELL IS THE WHOLE POINT. Do not fill it in.** The 21 campaign
+  tracks are spread **LISA 8 · JENNIE 5 · BLACKPINK 4 · JISOO 3 · ROSÉ 1**, so
+  a per-member ranking over them puts ROSÉ last for having one tracked song
+  rather than for anything anyone played. Across *groups* of members the
+  counts even out enough to survive; member by member they do not. This
+  shipped once, as "Your artist of the year" on the personal panel, and was
+  removed on 2026-12-05 — `test_wrapped_artists.mjs` is the tripwire against
+  it returning, because re-adding it is four obvious-looking lines that
+  produce a completely reasonable-looking chart.
+- **CREDITED AT ALL = COUNTS.** The owner's rule, 2026-12-05, with the cases
+  decided by name so nobody re-litigates them from the artist string:
+
+  | Last.fm credit | counts for |
+  |---|---|
+  | `JENNIE, Grand Theft Auto VI` (Power Trip) | JENNIE |
+  | `Tame Impala, JENNIE` (Dracula) | JENNIE |
+  | `ROSÉ, Bruno Mars` | ROSÉ |
+  | `LISA, Anitta, Rema, FIFA Sound` | LISA |
+  | `Lady Gaga, BLACKPINK` | BLACKPINK |
+
+  Last.fm credits by artist STRING, so each of these is its own artist to the
+  API and has to be matched deliberately. `probe-scrobbled-albums.yml` lists
+  the live credit strings and their volumes; read it before assuming the set
+  is small.
+- **At an aggregate level a play counts ONCE.** A track credited to two
+  members belongs in both their individual figures and must still contribute
+  one play to "solos only" and to the complete ranking. Summing the
+  per-member columns to make the aggregate is the error this prevents — the
+  same double count as summing merged Spotify ids.
+- **"Complete" is BLACKPINK plus solos, deduped**, not the sum of the two
+  rows beneath it, for the same reason.
+
+**The window starts per fan, at the day they linked, not at 2026-06-30.** A
+fan who joined in November contributes November onward, because their earlier
+plays are not ours to count. The field already exists: `api/leaderboard.js`
+stamps a `since` on every linked account (~line 1051), stored once and never
+re-set, falling back to `linked_accounts.created_at`, which had been
+recording the real link moment all along. Added for the source-overlap work,
+reused here.
+
+- **Summing per-fan figures with different start dates is CORRECT for a
+  community total** — it is everything we logged — and for each fan's own
+  page. It is wrong only for **comparing fans to each other**: a November
+  joiner trails a June one on time rather than listening, which is the
+  per-day-versus-total trap again. If any of these becomes a fan leaderboard
+  rather than an artist ranking, it needs a rate.
+
+**When Last.fm clears, this is a backfill and two numbers, not a new system.**
+`user.getRecentTracks` takes `from`/`to`, so it returns DATED plays and
+nothing needs a stored baseline: fetch 30 June → 31 December once and count
+it however the grid above asks. Roughly 3,600 requests over 182 fans, ~15
+minutes at the key's rate — a one-time job, not an ongoing load.
+
+- **Run the backfill BEFORE the ship date, not on it.** The figures need
+  checking against something, and the day of is when there is no time to.
+- **It also fixes a start-date mismatch that would otherwise ship.** The
+  campaign figures currently come from `user_daily_counts`, which begins
+  **2026-08-13**; an all-songs figure would begin at each fan's link date.
+  Two metrics side by side on different windows is a new instance of the
+  label-means-something-else fault this page keeps hitting. A backfill puts
+  both on the same footing.
+- **Present the campaign number as a SUBSET, not a sibling**: "all BLACKPINK
+  songs — N; of which campaign tracks — M (x%)". The percentage is the
+  interesting figure, and the phrasing makes the relationship impossible to
+  misread.
+
 ## Auto-discovery of new releases
 
 `fetch_artist_streams.py` (the daily `fetch-catalog.yml` job) **auto-detects brand-new releases** so a fresh single/EP is counted from day one — no manual `FIXED_TRACKS` edit needed. This is what fixes the old failure mode where a drop (e.g. Jennie's *Fallen Angel* EP) went uncounted until someone noticed.
