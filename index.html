@@ -1290,7 +1290,21 @@
   .wr-sort { display: inline-flex; gap: 0.3rem; }
   .wr-sort-btn { font-family: var(--mono); font-size: 0.58rem; letter-spacing: 0.14em; padding: 0.38rem 0.7rem; background: transparent; color: var(--muted); border: 1px solid var(--border); cursor: crosshair; transition: all 0.2s; }
   .wr-sort-btn.active { background: var(--pink); color: var(--white); border-color: var(--pink); }
-  .wr-sort-note { font-family: var(--mono); font-size: 0.6rem; color: var(--muted); line-height: 1.7; margin: -0.4rem 0 0.9rem; }
+    .wr-sort-note { font-family: var(--mono); font-size: 0.6rem; color: var(--muted); line-height: 1.7; margin: -0.4rem 0 0.9rem; }
+
+  /* WHOSE NUMBER IS THIS. The album figures are Spotify's worldwide
+     catalogue streams and run ~150x the whole fandom's listening, so the two
+     kinds of section sit on one page differing by three orders of magnitude.
+     A grey caveat above a grid of huge pink numbers lost that argument the
+     first time someone read the page: they asked whether Alter Ego's 191
+     million was their users. The scope goes in the HEADING now. */
+  .wr-scope-tag {
+    display: inline-block; font-family: var(--mono); font-size: 0.5rem;
+    letter-spacing: 0.14em; text-transform: uppercase; vertical-align: middle;
+    padding: 0.22rem 0.45rem; margin-left: 0.5rem;
+    border: 1px solid rgba(245,240,240,0.25); color: var(--muted);
+  }
+  .wr-scope-tag.ours { border-color: var(--pink); color: var(--pink); }
 
   .wr-songs { display: flex; flex-direction: column; gap: 0.4rem; }
   .wr-song { display: flex; align-items: center; gap: 0.9rem; background: var(--card); border: 1px solid var(--border); padding: 0.85rem 1rem; min-width: 0; }
@@ -7490,7 +7504,7 @@
         <div class="wr-chart-wrap" id="wr-c-chart"></div>
 
         <h3 class="wr-section-title">
-          Most played
+          Most played by us <span class="wr-scope-tag ours">this fandom</span>
           <span class="wr-sort" id="wr-c-sort">
             <button class="wr-sort-btn active" onclick="wrSetSort('total', this)">TOTAL</button>
             <button class="wr-sort-btn" onclick="wrSetSort('perday', this)">PER DAY</button>
@@ -7499,11 +7513,11 @@
         <p class="wr-sort-note" id="wr-c-sort-note"></p>
         <div class="wr-songs" id="wr-c-songs"></div>
 
-        <h3 class="wr-section-title">Most streamed artist</h3>
+        <h3 class="wr-section-title">Biggest on Spotify <span class="wr-scope-tag">worldwide, not us</span></h3>
         <p class="wr-sort-note" id="wr-c-artists-note"></p>
         <div class="wr-songs" id="wr-c-artists"></div>
 
-        <h3 class="wr-section-title">Most streamed albums</h3>
+        <h3 class="wr-section-title">Biggest albums on Spotify <span class="wr-scope-tag">worldwide, not us</span></h3>
         <p class="wr-sort-note" id="wr-c-albums-note"></p>
         <div class="wr-albums" id="wr-c-albums"></div>
 

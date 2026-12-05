@@ -557,6 +557,30 @@ console.log('\n--- 13. artists, albums and the rest');
   check(/catalogue streams/i.test(E.albumNote) && /not what this fandom played/i.test(E.albumNote),
         'and say they are catalogue streams, not ours', E.albumNote.slice(0, 60));
 
+  // THE SCOPE HAS TO BE IN THE HEADING, not only in the note under it.
+  //
+  // The album figures are Spotify's worldwide streams and run about 150x the
+  // whole fandom's listening — 191 million against 1.28 million — so two
+  // kinds of number sit on one page three orders of magnitude apart. A grey
+  // caveat above a grid of huge pink numbers lost that argument the first
+  // time a reader met it: they asked whether Alter Ego's 191 million was
+  // their own users. A footnote that contradicts a heading loses to the
+  // heading.
+  const H = await page.evaluate(() => {
+    const t = (sel) => [...document.querySelectorAll(sel)].map(e => e.textContent.replace(/\s+/g, ' ').trim());
+    return {
+      heads: t('#wr-community .wr-section-title'),
+      tags:  t('#wr-community .wr-scope-tag'),
+    };
+  });
+  const albumHead = H.heads.find(h => /album/i.test(h)) || '';
+  const playedHead = H.heads.find(h => /most played/i.test(h)) || '';
+  check(/worldwide, not us/i.test(albumHead),
+        'the album heading itself says whose streams these are', albumHead);
+  check(/this fandom/i.test(playedHead),
+        'and the fandom section says it is ours', playedHead);
+  check(H.tags.length >= 3, 'every scoped section is tagged', `${H.tags.length} tags`);
+
   const votes  = E.tiles.find(t => /votes/i.test(t.label));
   const badges = E.tiles.find(t => /badges/i.test(t.label));
   check(votes?.value === '2,465,927', 'the vote total renders', votes?.value);
