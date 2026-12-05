@@ -59,7 +59,27 @@ const Redis = { fromEnv: () => ({
   get: async k => (globalThis.__store.has(k) ? JSON.parse(JSON.stringify(globalThis.__store.get(k))) : null),
   set: async (k, v) => { globalThis.__store.set(k, JSON.parse(JSON.stringify(v))); return 'OK'; },
 }) };
-const createClient = () => { throw new Error('supabase must not be constructed in this test'); };
+// A Supabase stub that answers a small, real page of rows. Needed so a request
+// that gets PAST the gate runs all the way to the response that sets the cache
+// header — with the stub throwing, the owner's call ended at a 503 and the
+// header assertion was reading one that had never been set. That is how the
+// "a gated response gets a public s-maxage" mutation passed against broken
+// code on its first run.
+const createClient = () => ({
+  from: () => {
+    const q = {
+      select: () => q, gte: () => q, lte: () => q, eq: () => q, order: () => q,
+      range: (from) => Promise.resolve({
+        data: from > 0 ? [] : [{
+          app_user_id: 'u1', day_key: '2026-12-01', updated_at: null,
+          by_source: null, jump: 5, ccety: 0,
+        }],
+        error: null,
+      }),
+    };
+    return q;
+  },
+});
 `;
 const dir = mkdtempSync(join(tmpdir(), 'bu-wrapped-'));
 const modPath = join(dir, 'wrapped.mjs');
@@ -292,6 +312,91 @@ console.log('\n--- 9. the window starts where the project did');
   // the claim.
   check(/earliest linked account/i.test(src),
         'and the file says why, so the next reader does not "fix" it to January');
+}
+
+// ── 10. the preview gate ────────────────────────────────────────────────
+console.log('\n--- 10. while in preview, only the owner can read it');
+{
+  // THE GATE IS ON THE DATA, and this is the test that says so. A hidden nav
+  // link and a locked-looking page stop nobody who types the URL or opens the
+  // network tab, so what matters is that /api/wrapped itself refuses.
+  const mkRes = () => {
+    const h = {};
+    const r = {
+      statusCode: null, body: null, headers: h,
+      setHeader: (k, v) => { h[k.toLowerCase()] = v; },
+      status(c) { r.statusCode = c; return r; },
+      json(b) { r.body = b; return r; },
+      end() { return r; },
+    };
+    return r;
+  };
+  const call = async (query = {}, headers = {}) => {
+    const res = mkRes();
+    await m.default({ method: 'GET', query, headers }, res);
+    return res;
+  };
+
+  const SECRET = 'test-secret-value';
+  const env0 = { ...process.env };
+  process.env.ADMIN_SECRET = SECRET;
+  delete process.env.WRAPPED_PUBLIC;
+  // Supabase IS configured here, pointing at the stub in the prelude, so a
+  // request that passes the gate runs to a real 200 and sets the headers it
+  // would set in production. With it unconfigured the owner's call ended at a
+  // 503 before the cache header was ever assigned, and the mutation that puts
+  // a public s-maxage on a gated response passed against broken code.
+  process.env.SUPABASE_URL = 'https://stub.invalid';
+  process.env.SUPABASE_SERVICE_KEY = 'stub';
+
+  const anon = await call();
+  check(anon.statusCode === 403, 'a stranger is refused', `HTTP ${anon.statusCode}`);
+  check(anon.body?.error === 'preview', 'and told it is a preview, not an error', JSON.stringify(anon.body).slice(0, 60));
+
+  // THE CACHE HEADER IS THE REAL RISK HERE. A gated response that goes out
+  // with a public s-maxage is held by Vercel's edge and then served to
+  // everyone, gate or no gate — CLAUDE.md already records that exact trap on
+  // the visitor counter. So no gated response may carry one, refusal included.
+  check(/no-store/.test(anon.headers['cache-control'] || ''),
+        'a refusal is never edge-cacheable', anon.headers['cache-control'] || '(unset)');
+  check(!/public|s-maxage/.test(anon.headers['cache-control'] || ''),
+        'and carries no public s-maxage');
+
+  const wrong = await call({}, { 'x-admin-secret': 'not-the-key' });
+  check(wrong.statusCode === 403, 'a wrong key is refused', `HTTP ${wrong.statusCode}`);
+
+  const owner = await call({}, { 'x-admin-secret': SECRET });
+  check(owner.statusCode === 200, 'the owner gets the real thing', `HTTP ${owner.statusCode}`);
+  check(owner.body?.scope === 'community', 'and it is the community payload', owner.body?.scope);
+  check(!/public|s-maxage/.test(owner.headers['cache-control'] || ''),
+        'and the OWNER\'S copy is not left in a shared edge cache either',
+        owner.headers['cache-control'] || '(unset)');
+
+  // The query fallback exists because the rest of the site accepts it, but the
+  // page must not use it — a key in a URL lands in referrers and logs.
+  const viaQuery = await call({ key: SECRET });
+  check(viaQuery.statusCode === 200, 'the query fallback works, as elsewhere on the site',
+        `HTTP ${viaQuery.statusCode}`);
+  const src = readFileSync(SRC, 'utf8');
+  check(!/wrapped\?[^'"`]*key=/.test(readFileSync('.github/../index.html', 'utf8')),
+        'but the page never puts the key in the URL');
+
+  // With no ADMIN_SECRET set at all, nobody is the owner — a missing secret
+  // must fail closed, not open.
+  delete process.env.ADMIN_SECRET;
+  const noSecret = await call({}, { 'x-admin-secret': SECRET });
+  check(noSecret.statusCode === 403, 'an unset ADMIN_SECRET refuses everyone', `HTTP ${noSecret.statusCode}`);
+
+  // And the launch switch opens it.
+  process.env.ADMIN_SECRET = SECRET;
+  process.env.WRAPPED_PUBLIC = '1';
+  const launched = await call();
+  check(launched.statusCode === 200, 'WRAPPED_PUBLIC=1 opens it to everyone', `HTTP ${launched.statusCode}`);
+  // And once public the edge may hold it, which is the point of launching.
+  check(/s-maxage/.test(launched.headers['cache-control'] || ''),
+        'and a public response IS edge-cacheable', launched.headers['cache-control'] || '(unset)');
+
+  process.env = env0;
 }
 
 console.log(`\nFAILURES: ${fails}`);

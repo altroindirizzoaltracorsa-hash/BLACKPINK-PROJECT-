@@ -1310,6 +1310,13 @@
   .wr-alltime-note { font-family: var(--mono); font-size: 0.62rem; line-height: 1.8; color: var(--muted); margin-bottom: 1.1rem; }
 
   .wr-signin { text-align: center; padding: 3rem 1.5rem; background: var(--card); border: 1px solid var(--border); }
+  .wr-unlock { display: flex; gap: 0.5rem; max-width: 22rem; margin: 1.2rem auto 0; }
+  .wr-unlock input {
+    flex: 1; min-width: 0; background: var(--off-black); border: 1px solid var(--border);
+    color: var(--white); font-family: var(--mono); font-size: 0.75rem; padding: 0.7rem 0.8rem;
+  }
+  .wr-unlock .gen-card-btn { width: auto; margin: 0; padding: 0.7rem 1.2rem; }
+  .wr-unlock-err { font-family: var(--mono); font-size: 0.62rem; color: var(--pink); margin-top: 0.7rem; min-height: 1em; }
   .wr-signin-title { font-family: var(--display); font-size: 1.8rem; letter-spacing: 0.05em; }
   .wr-signin-sub { font-family: var(--mono); font-size: 0.7rem; color: var(--muted); margin-top: 0.5rem; }
 
@@ -4461,7 +4468,7 @@
     <li><a href="/countdowns" onclick="goCountdowns(); closeMobileNav(); return false;" id="nav-countdowns">Countdowns</a></li>
     <li><a href="#songs" onclick="showPage('home'); closeMobileNav(); setTimeout(()=>document.getElementById('songs').scrollIntoView({behavior:'smooth'}),100); return false;">Songs</a></li>
     <li><a href="/badges" onclick="goToMyBadges(); closeMobileNav(); return false;" id="nav-badges">My Badges</a></li>
-    <li><a href="/wrapped" onclick="showPage('wrapped'); closeMobileNav(); return false;" id="nav-wrapped">Wrapped</a></li>
+    <li id="nav-wrapped-li" style="display:none;"><a href="/wrapped" onclick="showPage('wrapped'); closeMobileNav(); return false;" id="nav-wrapped">Wrapped</a></li>
     <li><a href="/leaderboard" onclick="showPage('leaderboard'); closeMobileNav(); return false;" id="nav-leaderboard">Leaderboard</a></li>
     <li class="nav-has-dropdown" id="nav-streams-dropdown">
       <a href="/streams" class="nav-dropdown-trigger" id="nav-streams"
@@ -7453,6 +7460,20 @@
     <div class="wr-inner">
       <div id="wr-loading" class="lb-loading">Loading…</div>
       <div id="wr-error" class="as-error" style="display:none;"></div>
+
+      <!-- PREVIEW LOCK. This panel is a courtesy, not the gate: /api/wrapped
+           refuses without the key, so hiding the page here only saves a fan
+           from a half-finished feature. -->
+      <div id="wr-locked" class="wr-signin" style="display:none;">
+        <p class="wr-signin-title">Not out yet</p>
+        <p class="wr-signin-sub">The Wrapped is still being built. It will open to everyone when it is ready.</p>
+        <div class="wr-unlock">
+          <input id="wr-key" type="password" placeholder="admin key" autocomplete="off"
+                 onkeydown="if(event.key==='Enter')wrUnlock()">
+          <button class="gen-card-btn" onclick="wrUnlock()">Unlock</button>
+        </div>
+        <p class="wr-unlock-err" id="wr-key-err"></p>
+      </div>
 
       <!-- ── THE FANDOM ─────────────────────────────────────── -->
       <section id="wr-community" class="wr-panel" style="display:none;">
@@ -10834,6 +10855,23 @@ function revealFaEpTab() {
   if (tab && Date.now() >= FAEP_RELEASE_MS) tab.style.display = '';
 }
 window.addEventListener('DOMContentLoaded', revealFaEpTab);
+
+// The Wrapped nav link, while the page is in preview. NOT A GATE — the gate is
+// on /api/wrapped, which refuses without the admin key; this only keeps an
+// unfinished feature out of the menu for everyone else. Reads the key's
+// PRESENCE, never its value, and does not validate it: a wrong key still gets
+// the link and then the lock panel, which is the right order (the server is
+// what decides, and it decides the same way for everyone).
+//
+// Delete this function and the inline display:none on the <li> to launch,
+// alongside WRAPPED_PUBLIC=1 in Vercel.
+function revealWrappedNav() {
+  let hasKey = false;
+  try { hasKey = !!localStorage.getItem('bu_admin_key'); } catch {}
+  const li = document.getElementById('nav-wrapped-li');
+  if (li && hasKey) li.style.display = '';
+}
+window.addEventListener('DOMContentLoaded', revealWrappedNav);
 
 // Per-user opt-in: keep counting Less Than a Lover on your own profile past the
 // campaign cutoff. Stored in Supabase user_metadata.count_ltal so the server-side
@@ -25128,6 +25166,49 @@ function _wrTrackMeta(id) {
   return { title: t?.title || id, artist: t?.artist || '' };
 }
 
+// The admin key the rest of the site already stores. Sent as a header, never
+// as a query parameter, so it cannot end up in a referrer, a server log or a
+// screenshot of the URL bar.
+function wrAdminHeaders() {
+  let k = null;
+  try { k = localStorage.getItem('bu_admin_key'); } catch {}
+  return k ? { 'x-admin-secret': k } : {};
+}
+
+function wrShowLocked() {
+  document.getElementById('wr-locked').style.display = 'block';
+  document.getElementById('wr-community').style.display = 'none';
+  document.getElementById('wr-you').style.display = 'none';
+  document.querySelector('.wr-scope').style.display = 'none';
+  document.getElementById('wr-caveat').style.display = 'none';
+}
+
+async function wrUnlock() {
+  const input = document.getElementById('wr-key');
+  const errEl = document.getElementById('wr-key-err');
+  const key = (input.value || '').trim();
+  if (!key) return;
+  errEl.textContent = 'Checking…';
+  // Verified against the server before it is stored: a key kept locally
+  // because it was typed, rather than because it worked, turns every later
+  // request into a silent 403 and the page just looks broken.
+  try {
+    const r = await fetch('/api/wrapped', { headers: { 'x-admin-secret': key } });
+    if (r.status === 403) { errEl.textContent = 'That key was refused.'; return; }
+    if (!r.ok) { errEl.textContent = 'Could not check the key (HTTP ' + r.status + ').'; return; }
+    try { localStorage.setItem('bu_admin_key', key); } catch {}
+    errEl.textContent = '';
+    input.value = '';
+    document.getElementById('wr-locked').style.display = 'none';
+    document.querySelector('.wr-scope').style.display = 'flex';
+    document.getElementById('wr-caveat').style.display = '';
+    _wrData = await r.json();
+    wrSetScope('community', document.getElementById('wr-tab-community'));
+  } catch (e) {
+    errEl.textContent = 'Could not reach the server.';
+  }
+}
+
 async function loadWrappedPage() {
   if (_wrLoading) return;
   const loading = document.getElementById('wr-loading');
@@ -25137,10 +25218,16 @@ async function loadWrappedPage() {
   loading.style.display = 'block';
   err.style.display = 'none';
   try {
-    const r = await fetch('/api/wrapped');
+    const r = await fetch('/api/wrapped', { headers: wrAdminHeaders() });
+    // 403 is the preview gate, not a failure. It is the normal answer for
+    // everyone but the owner right now, so it gets the lock panel rather than
+    // a red error — a fan who finds the URL should see "not out yet", not a
+    // page that looks broken.
+    if (r.status === 403) { loading.style.display = 'none'; wrShowLocked(); return; }
     if (!r.ok) throw new Error('HTTP ' + r.status);
     _wrData = await r.json();
     loading.style.display = 'none';
+    document.getElementById('wr-locked').style.display = 'none';
     wrRender();
   } catch (e) {
     loading.style.display = 'none';
@@ -25188,7 +25275,8 @@ async function loadWrappedYou() {
   const loading = document.getElementById('wr-loading');
   loading.style.display = 'block';
   try {
-    const r = await fetch('/api/wrapped?appUserId=' + encodeURIComponent(uid), { cache: 'no-store' });
+    const r = await fetch('/api/wrapped?appUserId=' + encodeURIComponent(uid),
+                          { cache: 'no-store', headers: wrAdminHeaders() });
     if (!r.ok) throw new Error('HTTP ' + r.status);
     _wrYouData = await r.json();
     body.style.display = 'block';

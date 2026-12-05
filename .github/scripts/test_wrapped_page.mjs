@@ -62,9 +62,18 @@ const MOCK_COMMUNITY = {
   },
 };
 
+// Flipped by the preview-gate section below, so one server can play both the
+// launched site and the gated one.
+let GATE = false;
+const GATE_KEY = 'test-admin-key';
+
 const server = createServer(async (req, res) => {
   const p = decodeURIComponent(req.url.split('?')[0]);
   if (p === '/api/wrapped') {
+    if (GATE && req.headers['x-admin-secret'] !== GATE_KEY) {
+      res.writeHead(403, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+      return res.end(JSON.stringify({ error: 'preview', message: 'not public yet' }));
+    }
     res.writeHead(200, { 'content-type': 'application/json' });
     return res.end(JSON.stringify(MOCK_COMMUNITY));
   }
@@ -483,6 +492,85 @@ console.log('\n--- 11. with reduced motion, nothing moves and nothing is lost');
   check(adv.text.length > 8, 'and the slide it is holding on still has its content');
 
   await rm.close();
+}
+
+// ── 12. the preview lock, from the fan's side ───────────────────────────
+console.log('\n--- 12. a fan who finds the URL sees "not out yet", not a broken page');
+{
+  GATE = true;
+  const vis = await browser.newPage({ viewport: { width: 430, height: 950 } });
+  await vis.addInitScript(() => { try { localStorage.setItem('bu_tutorial_seen', '1'); } catch (e) {} });
+  const vErrs = [];
+  vis.on('pageerror', e => vErrs.push(e.message));
+  await vis.goto(base + '/wrapped', { waitUntil: 'domcontentloaded' });
+  await vis.waitForTimeout(3000);
+
+  const L = await vis.evaluate(() => ({
+    locked:  document.getElementById('wr-locked')?.offsetParent !== null,
+    error:   document.getElementById('wr-error')?.offsetParent !== null,
+    tabs:    document.querySelector('.wr-scope')?.offsetParent !== null,
+    panel:   document.getElementById('wr-community')?.offsetParent !== null,
+    // Read the inline display the reveal actually sets, NOT offsetParent.
+    // At 430px the whole menu lives behind the hamburger, so offsetParent is
+    // null whether the link was revealed or not — the first version of this
+    // assertion passed for that reason rather than because the link was
+    // hidden, which is a check that cannot fail.
+    navLink: document.getElementById('nav-wrapped-li')?.style.display,
+    text:    document.getElementById('wr-locked')?.textContent || '',
+  }));
+  check(L.locked, 'the lock panel shows');
+  // A 403 here is the NORMAL answer for everyone but the owner, so it must not
+  // be dressed as a failure. A red "could not load" on a page that is simply
+  // not finished reads as a site that is broken.
+  check(!L.error, 'and it is not reported as an error');
+  check(!L.panel, 'no figures leak onto the page');
+  check(!L.tabs, 'and the scope tabs are hidden too');
+  check(L.navLink === 'none', 'the nav link is not shown without a key', `display="${L.navLink}"`);
+  check(/not out yet/i.test(L.text), 'the wording is about timing, not permission', L.text.slice(0, 40));
+
+  // Unlocking with a wrong key must say so and must NOT store it — a key kept
+  // because it was typed rather than because it worked turns every later
+  // request into a silent 403.
+  await vis.fill('#wr-key', 'wrong-key');
+  await vis.click('#wr-locked .gen-card-btn');
+  await vis.waitForTimeout(600);
+  const W = await vis.evaluate(() => ({
+    err: document.getElementById('wr-key-err').textContent,
+    stored: localStorage.getItem('bu_admin_key'),
+    stillLocked: document.getElementById('wr-locked')?.offsetParent !== null,
+  }));
+  check(/refused/i.test(W.err), 'a wrong key is refused out loud', W.err);
+  check(W.stored === null, 'and is NOT stored', String(W.stored));
+  check(W.stillLocked, 'and the page stays locked');
+
+  // The right key opens it and is remembered.
+  await vis.fill('#wr-key', 'test-admin-key');
+  await vis.click('#wr-locked .gen-card-btn');
+  await vis.waitForTimeout(900);
+  const U = await vis.evaluate(() => ({
+    locked: document.getElementById('wr-locked')?.offsetParent !== null,
+    total:  document.getElementById('wr-c-total')?.textContent,
+    stored: localStorage.getItem('bu_admin_key'),
+  }));
+  check(!U.locked, 'the right key opens it');
+  check(U.total === '2,345,678', 'and the figures load', U.total);
+  check(U.stored === 'test-admin-key', 'and the key is remembered for next time');
+
+  // And on the next visit the nav link is there.
+  await vis.reload({ waitUntil: 'domcontentloaded' });
+  await vis.waitForTimeout(2500);
+  const N = await vis.evaluate(() => ({
+    navLink: document.getElementById('nav-wrapped-li')?.style.display,
+    locked:  document.getElementById('wr-locked')?.offsetParent !== null,
+  }));
+  check(N.navLink === '', 'the nav link appears once the key is stored', `display="${N.navLink}"`);
+  check(!N.locked, 'and the page opens straight away');
+
+  const realV = vErrs.filter(e => !/favicon|ERR_|Failed to fetch|supabase/i.test(e));
+  check(realV.length === 0, 'no page errors while locked', realV.slice(0, 2).join(' | '));
+
+  await vis.close();
+  GATE = false;
 }
 
 console.log('\n--- console errors');
