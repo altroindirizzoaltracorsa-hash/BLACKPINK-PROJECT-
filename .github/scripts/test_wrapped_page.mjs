@@ -641,7 +641,12 @@ console.log('\n--- 14. the story skips what did not happen');
         'and none in YOUR story when you never won one');
   check(/topped the board/i.test(youSlides.some) && /\b4\b/.test(youSlides.some),
         'but it IS there when you did', youSlides.some.match(/You topped[^|]*/)?.[0]?.trim() || '(absent)');
-  check(/artist of the year/i.test(youSlides.none), 'your artist slide is built');
+  // The artist slide is GONE on purpose. It ranked members on the 21 campaign
+  // tracks, which are spread LISA 8 / JENNIE 5 / BLACKPINK 4 / JISOO 3 /
+  // ROSÉ 1 — so it put ROSÉ last for having one tracked song. The section is
+  // a placeholder until per-member counts from a scrobbler are available.
+  check(!/artist of the year/i.test(youSlides.none),
+        'no artist slide: a campaign-track ranking is not a member ranking');
   check(txt.some(t => /Most streamed of the five/i.test(t)), 'the artist slide is there');
   check(txt.some(t => /album of the year/i.test(t)), 'and the album slide');
   check(txt.some(t => /And we voted/i.test(t)), 'and the votes slide');

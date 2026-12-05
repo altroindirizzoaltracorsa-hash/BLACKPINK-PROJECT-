@@ -1325,6 +1325,19 @@
   .wr-album-name { font-family: var(--mono); font-size: 0.64rem; margin-top: 0.5rem; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .wr-album-streams { font-family: var(--display); font-size: 1.15rem; color: var(--pink); margin-top: 0.2rem; }
 
+  /* A section that exists but has no data yet. Deliberately NOT an empty
+     chart and never a zero: it says what it will show and what it is waiting
+     for, so a reader can tell "not built yet" from "you did none of this". */
+  .wr-soon {
+    border: 1px dashed rgba(245,240,240,0.2); background: rgba(255,255,255,0.012);
+    padding: 1.6rem 1.2rem; text-align: center;
+  }
+  .wr-soon-tag { display: inline-block; font-family: var(--mono); font-size: 0.5rem;
+    letter-spacing: 0.18em; text-transform: uppercase; color: var(--pink);
+    border: 1px solid var(--border); padding: 0.22rem 0.5rem; margin-bottom: 0.8rem; }
+  .wr-soon-what { font-family: var(--mono); font-size: 0.76rem; color: var(--white); }
+  .wr-soon-why { font-family: var(--mono); font-size: 0.62rem; color: var(--muted); line-height: 1.8; margin-top: 0.5rem; }
+
   .wr-alltime { margin-top: 2.6rem; padding: 1.4rem 1.2rem 1.6rem; border: 1px dashed rgba(245,240,240,0.22); background: rgba(255,255,255,0.015); }
   .wr-alltime-title { margin-top: 0; color: var(--white); }
   .wr-alltime-note { font-family: var(--mono); font-size: 0.62rem; line-height: 1.8; color: var(--muted); margin-bottom: 1.1rem; }
@@ -7521,6 +7534,12 @@
         <p class="wr-sort-note" id="wr-c-albums-note"></p>
         <div class="wr-albums" id="wr-c-albums"></div>
 
+        <h3 class="wr-section-title">Most scrobbled albums <span class="wr-scope-tag ours">this fandom</span></h3>
+        <div class="wr-soon" id="wr-c-soon-albums"></div>
+
+        <h3 class="wr-section-title">Most played member <span class="wr-scope-tag ours">this fandom</span></h3>
+        <div class="wr-soon" id="wr-c-soon-members"></div>
+
         <h3 class="wr-section-title">What else we did</h3>
         <div class="wr-stat-row" id="wr-c-extras"></div>
 
@@ -7568,8 +7587,11 @@
           <p class="wr-sort-note" id="wr-y-sort-note"></p>
           <div class="wr-songs" id="wr-y-songs"></div>
 
-          <h3 class="wr-section-title">Your artist of the year</h3>
-          <div class="wr-songs" id="wr-y-artists"></div>
+          <h3 class="wr-section-title">Your member of the year</h3>
+          <div class="wr-soon" id="wr-y-soon-members"></div>
+
+          <h3 class="wr-section-title">Your most scrobbled albums</h3>
+          <div class="wr-soon" id="wr-y-soon-albums"></div>
 
           <h3 class="wr-section-title">What else you did</h3>
           <div class="wr-stat-row" id="wr-y-extras"></div>
@@ -25365,6 +25387,29 @@ function wrTile(label, value, note) {
     </div>`;
 }
 
+// A section that is built but not yet filled.
+//
+// It says what it WILL show and what it is waiting for. The alternative — an
+// empty chart, or worse a zero — cannot be told apart by a reader from "you
+// did none of this", which is the distinction this whole page keeps turning
+// on.
+function wrSoon(what, why) {
+  return `<span class="wr-soon-tag">Coming soon</span>
+    <div class="wr-soon-what">${escapeHtml(what)}</div>
+    <div class="wr-soon-why">${escapeHtml(why)}</div>`;
+}
+
+// Written once and used by both panels, so the two can never give different
+// accounts of the same blocker.
+const WR_WAITING_ALBUMS =
+  'Albums need the album behind every song you played, and that lives with your scrobbler rather than with us. '
+  + 'Last.fm has it for most of you and its API is paused for us right now; Stats.fm has it for about a quarter of the board. '
+  + 'This fills in as soon as one of those opens up.';
+const WR_WAITING_MEMBERS =
+  'This has to count every BLACKPINK song, not just the campaign tracks \u2014 ranking members on those would put ROS\u00c9 last '
+  + 'for having one tracked song rather than for anything anyone played. The full per-member counts come from your scrobbler, '
+  + 'and that is the same thing currently paused.';
+
 function wrRender() {
   const d = _wrData;
   if (!d) return;
@@ -25423,6 +25468,11 @@ function wrRender() {
     mrg ? `${mrg} left out because Spotify merged them with another version in August — every merged song reports the same count, so measuring them would credit one song's streams to several albums.` : '',
   ].filter(Boolean).join(' ');
 
+  document.getElementById('wr-c-soon-albums').innerHTML =
+    wrSoon('Which albums this fandom actually played the most.', WR_WAITING_ALBUMS);
+  document.getElementById('wr-c-soon-members').innerHTML =
+    wrSoon('Which of the five this fandom played the most.', WR_WAITING_MEMBERS);
+
   document.getElementById('wr-c-extras').innerHTML = [
     wrTile('Votes cast', d.votes?.total ?? null,
            d.votes?.byAward?.length ? d.votes.byAward.map(a => a.award).join(' · ') : ''),
@@ -25460,8 +25510,11 @@ function wrRenderYou() {
   document.getElementById('wr-y-songs').innerHTML = wrSongRows(wrSortSongs(y.songs), _wrSort);
   document.getElementById('wr-y-sort-note').textContent = wrSortNote();
 
-  // ── your artist, and the rest ────────────────────────────────────
-  document.getElementById('wr-y-artists').innerHTML = wrRankRows(y.artists, 'plays');
+  // ── your member and albums: built, waiting on data ───────────────
+  document.getElementById('wr-y-soon-members').innerHTML =
+    wrSoon('Which member you played the most.', WR_WAITING_MEMBERS);
+  document.getElementById('wr-y-soon-albums').innerHTML =
+    wrSoon('The albums you played the most.', WR_WAITING_ALBUMS);
 
   const wins = (d.leaderboard?.daily || 0) + (d.leaderboard?.weekly || 0);
   document.getElementById('wr-y-extras').innerHTML = [
@@ -25704,9 +25757,6 @@ function wrYouSlides(d) {
              sub: `${m.artist} · ${_wrFmt(_wrSort === 'perday' ? Math.round(top[0].perDay) : top[0].plays)} ${_wrSort === 'perday' ? 'a day' : 'plays'}` });
   }
   if (top.length > 1) s.push({ kicker: 'Your top five', list: top.slice(0, 5) });
-  if (y.artists?.[0]) s.push({
-    kicker: 'Your artist of the year', lede: y.artists[0].name,
-    sub: `${_wrFmt(y.artists[0].streams)} of your plays went to them.` });
   if (d.votes?.total > 0) s.push({
     kicker: 'You voted', big: d.votes.total, sub: 'times. Every one of them counted.' });
   // Only when they actually won one — "Times you were #1: 0" is a slide that

@@ -49,7 +49,7 @@ const GOAL_HISTORY_KEY = 'bu_goal_history_v1';
 // v2 = + artists, albums, votes, badges, leaderboard.
 // v3 = the album span fixed; v2's album figures were inflated and must not
 // be served from cache for six hours after the fix lands.
-const CACHE_SHAPE      = 'v6';
+const CACHE_SHAPE      = 'v7';
 const CACHE_KEY        = `bu_wrapped_community_${CACHE_SHAPE}`;
 
 // The community aggregate walks the whole user_daily_counts table (~15.5k rows,
@@ -239,41 +239,24 @@ export function aggregate(rows, windowTo) {
 
 const num = (v) => (typeof v === 'number' ? v : Number(v || 0));
 
-// Which artist each campaign track belongs to, for splitting a FAN'S OWN plays
-// by artist. user_daily_counts has a column per track and no artist anywhere,
-// so the mapping has to live somewhere.
+// NO ARTIST SPLIT FROM CAMPAIGN TRACKS. There used to be a TRACK_ARTIST map
+// here and an artistSplit() that fed "Your artist of the year", and it was
+// wrong in a way that looked fine: user_daily_counts holds only the 21
+// campaign tracks, and they are not spread evenly across the five —
 //
-// IT IS A HAND-KEPT LIST, WHICH THIS REPO HAS BEEN BURNED BY FIVE TIMES — the
-// *_all sums that stopped at lwm, the MILESTONE_TRACK_IDS banner, goal-history
-// summing four tracks against a twenty-track bar. So it is not trusted: 
-// test_wrapped_artists.mjs parses TRACKS out of api/cron-scrobbles.js and fails
-// if any id here is missing, unknown, or credited to a different artist. A new
-// release that reaches TRACKS and not this map turns the build red instead of
-// quietly dropping that song out of one member's total.
-const TRACK_ARTIST = {
-  jump: 'BLACKPINK', shutdown: 'BLACKPINK', ddududu: 'BLACKPINK', go: 'BLACKPINK',
-  ltal: 'JENNIE', fallenangel: 'JENNIE', heaven: 'JENNIE', sth: 'JENNIE', powertrip: 'JENNIE',
-  sawadika: 'LISA', v12: 'LISA', cobra: 'LISA', tarantino: 'LISA', cutuoff: 'LISA',
-  sweat: 'LISA', lwm: 'LISA', ccety: 'LISA',
-  click: 'JISOO', addicted: 'JISOO', sunshowers: 'JISOO',
-  newtrick: 'ROSÉ',
-};
-
-// A fan's own plays, split by artist. Built from the same per-day rows the rest
-// of the personal panel uses, so it can never disagree with the song list above
-// it. Tracks with no per-day column (the PRESS PLAY five) simply are not in
-// those rows, which is already reported in the caveats.
-function artistSplit(totals) {
-  const by = new Map();
-  for (const [id, plays] of Object.entries(totals || {})) {
-    if (!plays) continue;
-    const who = TRACK_ARTIST[id];
-    if (!who) continue;
-    by.set(who, (by.get(who) || 0) + plays);
-  }
-  return [...by.entries()].map(([name, streams]) => ({ name, streams }))
-    .sort((a, b) => b.streams - a.streams);
-}
+//     LISA 8 · JENNIE 5 · BLACKPINK 4 · JISOO 3 · ROSÉ 1
+//
+// so ranking members on it puts ROSÉ last for having one tracked song, not
+// for anything a fan did. Exactly the distortion that would make BORN PINK
+// look small for having one campaign track on it.
+//
+// The honest source is each fan's per-member totals from their scrobbler,
+// which count every BLACKPINK song. Last.fm has them for 182 fans and is
+// Pro-gated; Stats.fm has them for 47 but its LISA record carries two
+// different Spotify artist ids, so hers cannot be trusted either way. Until
+// one of those clears, the page shows the section as waiting rather than
+// filling it with a ranking that is arithmetically fine and means something
+// else. test_wrapped_artists.mjs fails if a campaign-track split comes back.
 
 // Streams gained per artist across the window, by span.
 async function artistSpans(sb, from, to) {
@@ -704,7 +687,6 @@ export default async function handler(req, res) {
       badges: myBadges,
       leaderboard: myWins,
       you: {
-        artists: artistSplit(mine.totals),
         plays: mine.totalPlays,
         daysActive: myDays.length,
         longestStreak: longestStreak(myDays),

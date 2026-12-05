@@ -1,22 +1,31 @@
-// THE WRAPPED'S TRACK→ARTIST MAP MUST NOT DRIFT FROM TRACKS.
+// A CAMPAIGN-TRACK ARTIST SPLIT MUST NOT COME BACK.
 //
 // Run: node .github/scripts/test_wrapped_artists.mjs
 //
-// api/wrapped.js needs to know which artist each campaign track belongs to, to
-// split a fan's own plays by member. user_daily_counts has a column per track
-// and no artist anywhere, so the mapping has to live somewhere — and a
-// hand-kept copy of a track list is the single most repeated failure in this
-// repo. The `*_all` sums that stopped at `lwm`. The MILESTONE_TRACK_IDS banner.
-// goal-history summing four tracks against a twenty-track bar. The Last.fm
-// per-track fetch that had to be edited in lockstep on every release.
+// This file used to check that a TRACK_ARTIST map in api/wrapped.js agreed
+// with TRACKS in api/cron-scrobbles.js. The map was removed, and this is now
+// the tripwire against re-adding it — because re-adding it is the obvious
+// thing to do, it takes about four lines, and the result looks completely
+// reasonable.
 //
-// Every one of those was silent. A song missing from TRACK_ARTIST does not
-// throw — it just stops counting toward a member's total, and the member's
-// number is still a plausible number.
+// WHY IT IS WRONG. user_daily_counts holds only the 21 campaign tracks, and
+// they are not spread evenly across the five:
 //
-// So the list is checked against the one that actually decides what counts:
-// TRACKS in api/cron-scrobbles.js, parsed from the source rather than
-// imported, because that module cannot be loaded without its npm deps.
+//     LISA 8 · JENNIE 5 · BLACKPINK 4 · JISOO 3 · ROSÉ 1
+//
+// So a member ranking built from them puts ROSÉ last for having one tracked
+// song, not for anything a fan played. It shipped once, on the personal
+// panel, under the heading "Your artist of the year" — correct arithmetic
+// labelled as something it was not. Same shape as a BORN PINK album figure
+// built from the one campaign track on it.
+//
+// WHAT WOULD BE RIGHT: per-member totals from each fan's scrobbler, which
+// count every BLACKPINK song. Last.fm has them for 182 fans (Pro-gated);
+// Stats.fm for 47 (its LISA record carries two Spotify artist ids, so hers is
+// not trustworthy). Until one clears, the page shows the section as waiting.
+//
+// So this test passes only while the section is HONESTLY EMPTY, and fails
+// both if the split returns and if the placeholder quietly disappears.
 import { readFileSync } from 'node:fs';
 
 const root = new URL('../..', import.meta.url).pathname;
@@ -26,76 +35,51 @@ const check = (c, m, d = '') => {
   else { fails++; console.log(`  FAIL ${m}${d ? ` (${d})` : ''}`); }
 };
 
-const cron    = readFileSync(root + 'api/cron-scrobbles.js', 'utf8');
-const wrapped = readFileSync(root + 'api/wrapped.js', 'utf8');
+const api  = readFileSync(root + 'api/wrapped.js', 'utf8');
+const page = readFileSync(root + 'index.html', 'utf8');
+const code = (t) => t.split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
 
-// ── parse TRACKS ────────────────────────────────────────────────────────
-// Entries look like: { id: 'jump', artist: 'BLACKPINK', track: 'JUMP' }
-const tracks = [...cron.matchAll(/\{\s*id:\s*'([a-z0-9]+)'\s*,\s*artist:\s*'([^']*)'/g)]
-  .map(m => ({ id: m[1], artist: m[2] }));
-check(tracks.length >= 20, 'TRACKS parsed out of cron-scrobbles.js', `${tracks.length} entries`);
-if (tracks.length < 20) { console.log('\nFAILURES: ' + fails); process.exit(1); }
-
-// ── parse TRACK_ARTIST ──────────────────────────────────────────────────
-const block = wrapped.match(/const TRACK_ARTIST = \{([\s\S]*?)\n\};/);
-check(!!block, 'TRACK_ARTIST found in api/wrapped.js');
-if (!block) { console.log('\nFAILURES: ' + fails); process.exit(1); }
-const map = {};
-for (const m of block[1].matchAll(/([a-z0-9]+):\s*'([^']*)'/g)) map[m[1]] = m[2];
-check(Object.keys(map).length >= 20, 'and parsed', `${Object.keys(map).length} entries`);
-
-// ── 1. every tracked song has an artist here ────────────────────────────
-console.log('\n--- 1. nothing in TRACKS is missing from the map');
+// ── 1. the split is gone ────────────────────────────────────────────────
+console.log('\n--- 1. no artist split is computed from the campaign tracks');
 {
-  const missing = tracks.filter(t => !(t.id in map)).map(t => t.id);
-  check(missing.length === 0,
-        'every campaign track is credited to an artist',
-        missing.length ? `MISSING: ${missing.join(', ')} — add them to TRACK_ARTIST` : 'all present');
+  const a = code(api);
+  check(!/const TRACK_ARTIST\s*=/.test(a),
+        'no TRACK_ARTIST map in api/wrapped.js');
+  check(!/function artistSplit\s*\(/.test(a),
+        'no artistSplit()');
+  check(!/artists:\s*artistSplit/.test(a),
+        'and the personal payload does not send one');
+  // Any map from a campaign id to a member name is the same thing under
+  // another name, so the shape is checked rather than the identifier.
+  const mapLike = /\b(jump|ddududu|shutdown|sawadika)\s*:\s*['"](BLACKPINK|LISA|JENNIE|JISOO|ROS)/i.test(a);
+  check(!mapLike, 'and no map from a track id to a member under another name');
 }
 
-// ── 2. nothing invented ─────────────────────────────────────────────────
-console.log('\n--- 2. the map invents no songs');
+// ── 2. the fandom panel still uses the real catalogue source ────────────
+console.log('\n--- 2. the Spotify artist chart is untouched');
 {
-  const ids = new Set(tracks.map(t => t.id));
-  const extra = Object.keys(map).filter(k => !ids.has(k));
-  check(extra.length === 0, 'no id here is absent from TRACKS',
-        extra.length ? `UNKNOWN: ${extra.join(', ')}` : 'none');
+  // This one is fine and is NOT what the file is about: artist_daily_stats
+  // carries real per-artist totals for all five. It is labelled worldwide.
+  check(/from\('artist_daily_stats'\)/.test(api),
+        'artistSpans still reads artist_daily_stats');
+  check(/worldwide, not us/i.test(page),
+        'and the page still says those are worldwide figures');
 }
 
-// ── 3. the credits agree ────────────────────────────────────────────────
-console.log('\n--- 3. and they are credited to the same artist');
+// ── 3. the sections exist, and say they are waiting ─────────────────────
+console.log('\n--- 3. the empty sections are honest, not blank');
 {
-  // Compared case-insensitively and NFC-normalised. The two files spell the
-  // same person differently on purpose in places ('ROSÉ' vs 'Rosé', 'Jennie'
-  // vs 'JENNIE'), because the cron's strings have to match what Last.fm
-  // returns while this map is only ever used as a display label. What must
-  // not differ is WHO.
-  const norm = (x) => String(x || '').normalize('NFC').toLowerCase().trim();
-  const wrong = tracks.filter(t => norm(map[t.id]) !== norm(t.artist))
-    .map(t => `${t.id}: TRACKS says ${t.artist}, map says ${map[t.id]}`);
-  check(wrong.length === 0, 'every credit matches', wrong.join(' | ') || 'all agree');
-}
-
-// ── 4. the five, and only the five ──────────────────────────────────────
-console.log('\n--- 4. the map names the group and the four members, nobody else');
-{
-  const norm = (x) => String(x || '').normalize('NFC').toUpperCase().trim();
-  const who = [...new Set(Object.values(map).map(norm))].sort();
-  const want = ['BLACKPINK', 'JENNIE', 'JISOO', 'LISA', 'ROSÉ'].map(norm).sort();
-  check(JSON.stringify(who) === JSON.stringify(want),
-        'exactly BLACKPINK, JENNIE, JISOO, LISA, ROSÉ', who.join(', '));
-}
-
-// ── 5. the split function is actually wired ─────────────────────────────
-console.log('\n--- 5. the map is used, not merely declared');
-{
-  // A file that declares TRACK_ARTIST and never reads it passes every check
-  // above while splitting nothing — the "no-op patch reports as a passing
-  // mutation" trap, one level up. So the call site is asserted in source.
-  check(/function artistSplit\(/.test(wrapped), 'artistSplit exists');
-  check(/TRACK_ARTIST\[id\]/.test(wrapped), 'and reads TRACK_ARTIST');
-  check(/artists:\s*artistSplit\(mine\.totals\)/.test(wrapped),
-        'and the personal payload calls it');
+  for (const id of ['wr-c-soon-members', 'wr-y-soon-members', 'wr-c-soon-albums', 'wr-y-soon-albums']) {
+    check(page.includes(`id="${id}"`), `${id} exists on the page`);
+  }
+  check(/function wrSoon\(/.test(page), 'and a placeholder renderer fills them');
+  // The reason has to be ON the page, not only in a commit message.
+  check(/WR_WAITING_MEMBERS\s*=/.test(page) && /one tracked song/i.test(page),
+        'the member placeholder explains the ROSÉ distortion in the copy');
+  check(/WR_WAITING_ALBUMS\s*=/.test(page) && /scrobbler/i.test(page),
+        'and the album placeholder names what it is waiting for');
+  // A placeholder that renders a 0 is the failure it exists to prevent.
+  check(!/wrSoon\([^)]*\b0\b/.test(page), 'and no placeholder shows a zero');
 }
 
 console.log(`\nFAILURES: ${fails}`);
