@@ -377,14 +377,42 @@ async function winnersIndex(sb, from, windowTo, fresh = false) {
     try {
       const c = await redis.get(WINS_KEY);
       // Same window on both ends, or it is answering a different question.
-      if (c && c.from === from && c.to === windowTo && Array.isArray(c.rows)) return c;
+      // ok === false is a failed read, never a cached answer.
+      if (c && c.ok && c.from === from && c.to === windowTo && Array.isArray(c.rows)) return c;
     } catch { /* a cold index costs one slow request, not a wrong answer */ }
   }
 
-  const { data, error } = await sb.from('leaderboard_archive')
-    .select('period,period_key,users').in('period', ['daily', 'weekly'])
-    .gte('period_key', from).limit(500);
-  if (error || !data) return null;
+  // READ IN PAGES, AND NEVER SWALLOW THE FAILURE.
+  //
+  // Each archived period holds the WHOLE standing as jsonb — every fan, every
+  // score — so ~188 periods in one response is tens of megabytes. This used to
+  // ask for all of them at once and, on `error || !data`, return
+  // {daily:0, weekly:0, periods:0}. A fan who had topped boards was therefore
+  // told they had topped none, which is how it was reported: "boards you
+  // topped says 0 for me but i'm pretty sure i topped it yesterday". The live
+  // response said `periods: 0`, and periods is counted BEFORE anything
+  // per-fan, so the walk had plainly read nothing at all — the zeros were a
+  // failed read wearing the costume of an answer.
+  //
+  // Same class as every "a label must never assert a cause the code did not
+  // check" entry in CLAUDE.md, and the nastiest version of it: a zero is a
+  // perfectly plausible number for this question.
+  const PAGE = 12;
+  const data = [];
+  let readErr = null;
+  for (let at = 0; ; at += PAGE) {
+    const { data: page, error } = await sb.from('leaderboard_archive')
+      .select('period,period_key,users').in('period', ['daily', 'weekly'])
+      .gte('period_key', from).order('period_key', { ascending: true })
+      .range(at, at + PAGE - 1);
+    if (error) { readErr = error.message || String(error); break; }
+    data.push(...(page || []));
+    if ((page || []).length < PAGE) break;
+    if (data.length > 2000) break;             // a table that never ends
+  }
+  // A partial read would under-count somebody's wins silently, so it is not
+  // cached and not served as an answer.
+  if (readErr || !data.length) return { from, to: windowTo, periods: 0, rows: [], ok: false, err: readErr };
 
   const rows = [];
   let periods = 0;
@@ -422,15 +450,20 @@ async function winnersIndex(sb, from, windowTo, fresh = false) {
     }
   }
 
-  const idx = { from, to: windowTo, periods, rows };
+  const idx = { from, to: windowTo, periods, rows, ok: true, read: data.length };
   if (redis) { try { await redis.set(WINS_KEY, idx, { ex: COMMUNITY_TTL_S }); } catch {} }
   return idx;
 }
 
 async function leaderboardWins(sb, from, appUserId = null, windowTo = null, fresh = false) {
   const idx = await winnersIndex(sb, from, windowTo, fresh);
-  if (!idx) return { daily: 0, weekly: 0, periods: 0, byBoard: [] };
-  if (!appUserId) return { daily: 0, weekly: 0, periods: idx.periods, byBoard: [] };
+  // UNREADABLE IS NOT ZERO. `ok: false` travels to the page so it can say it
+  // does not know, rather than printing a 0 that reads as "you never won".
+  if (!idx || idx.ok === false) {
+    return { daily: null, weekly: null, periods: 0, byBoard: [], ok: false,
+             err: idx?.err || 'archive unreadable' };
+  }
+  if (!appUserId) return { daily: 0, weekly: 0, periods: idx.periods, byBoard: [], ok: true, read: idx.read };
 
   const winsAll = new Map();
   let daily = 0, weekly = 0;
@@ -440,7 +473,7 @@ async function leaderboardWins(sb, from, appUserId = null, windowTo = null, fres
     if (period === 'd') daily++; else weekly++;
   }
   return {
-    daily, weekly, periods: idx.periods,
+    daily, weekly, periods: idx.periods, ok: true,
     byBoard: [...winsAll.entries()].map(([id, times]) => ({ id, times }))
       .sort((x, y) => y.times - x.times),
   };

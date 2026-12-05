@@ -25581,13 +25581,21 @@ function wrRenderYou() {
   document.getElementById('wr-y-soon-albums').innerHTML =
     wrSoon('The albums you played the most.', WR_WAITING_ALBUMS);
 
-  const wins = (d.leaderboard?.daily || 0) + (d.leaderboard?.weekly || 0);
+  // UNREADABLE IS NOT ZERO. The archive read can fail, and until 2026-12-05 it
+  // failed silently and this tile printed 0 — which a fan reads as "you never
+  // topped a board", not as "we could not look". Reported in those words:
+  // "boards you topped says 0 for me but i'm pretty sure i topped it
+  // yesterday". The story slide below is deliberately NOT changed: it already
+  // shows only when wins > 0, so an unknown simply omits the slide.
+  const lbOk = d.leaderboard?.ok !== false;
+  const wins = lbOk ? (d.leaderboard?.daily || 0) + (d.leaderboard?.weekly || 0) : null;
   document.getElementById('wr-y-extras').innerHTML = [
     wrTile('Votes you cast', d.votes?.total ?? null,
            d.votes?.mamaDays ? `+ ${d.votes.mamaDays} MAMA days` : ''),
     wrTile('Badges earned', d.badges?.stamps ?? null, d.badges?.reason || ''),
     wrTile('Times you were #1', wins,
-           d.leaderboard?.periods ? `of ${_wrFmt(d.leaderboard.periods)} boards` : ''),
+           !lbOk ? 'the archive could not be read — unknown, not zero'
+                 : d.leaderboard?.periods ? `of ${_wrFmt(d.leaderboard.periods)} boards` : ''),
   ].join('');
   // Said once, under the tiles: these count only what was archived, and the
   // badge figure is absent rather than zero for a fan with no Last.fm handle.
@@ -25605,9 +25613,10 @@ function wrRenderYou() {
 
   // WHICH board. Topping Fallen Angel forty times and the general board
   // never is the interesting shape, and one number hides it completely.
-  document.getElementById('wr-y-boards').innerHTML =
-    wrTimesRows(d.leaderboard?.byBoard || [], 'times',
-                (r) => r.id === 'all' ? 'Overall' : _wrTrackMeta(r.id).title);
+  document.getElementById('wr-y-boards').innerHTML = lbOk
+    ? wrTimesRows(d.leaderboard?.byBoard || [], 'times',
+                  (r) => r.id === 'all' ? 'Overall' : _wrTrackMeta(r.id).title)
+    : '<p class="wr-chart-empty">The leaderboard archive could not be read, so this is unknown rather than none.</p>';
 
   // All-time, in its own block. Sorted by its own value and labelled 'all time'
   // on every row — never run through wrSortSongs, which would offer a per-day
