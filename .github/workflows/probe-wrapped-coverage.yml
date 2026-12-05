@@ -50,6 +50,35 @@ jobs:
           Y="${YEAR:-2026}"
           q () { psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -At -F ' | ' -c "$1"; }
 
+          echo "=== EVERY HISTORY TABLE WE OWN, AND HOW FAR BACK IT GOES ==="
+          echo "(asked as 'we do have a history no?' — and the honest answer"
+          echo " needed the whole list, not the three tables I happened to"
+          echo " have opened. Any table with a day/date/created_at column is"
+          echo " history we hold on our own server, whatever the APIs do.)"
+          # One row per table, preferring a real day column over created_at —
+          # a table carrying both should report the day it is ABOUT, not the
+          # moment the row was written. distinct on does that in the ordering.
+          PAIRS=$(psql "$SUPABASE_DB_URL" -At -F ',' -c "
+            select distinct on (c.table_name) c.table_name, c.column_name
+              from information_schema.columns c
+              join information_schema.tables t
+                on t.table_schema=c.table_schema and t.table_name=c.table_name
+             where c.table_schema='public' and t.table_type='BASE TABLE'
+               and c.column_name in ('day_key','snapshot_date','date','day','created_at')
+             order by c.table_name,
+                      array_position(array['day_key','snapshot_date','date','day','created_at'],
+                                     c.column_name::text);")
+          SQL=""
+          for p in $PAIRS; do
+            tbl=${p%%,*}; col=${p##*,}
+            [ -n "$SQL" ] && SQL="$SQL union all "
+            SQL="$SQL select '$tbl' t, '$col' c, count(*) n,
+                      left(min(\"$col\")::text,10) lo, left(max(\"$col\")::text,10) hi
+                      from public.\"$tbl\""
+          done
+          [ -n "$SQL" ] && psql "$SUPABASE_DB_URL" -At -F ' | ' \
+            -c "select * from ($SQL) x where n > 0 order by lo, t;"
+          echo
           echo "=== the table as a whole ==="
           q "select 'rows', count(*)::text from public.user_daily_counts
              union all select 'fans', count(distinct app_user_id)::text from public.user_daily_counts
