@@ -12,23 +12,55 @@ const LB_KEY = 'bu_leaderboard_v1';
 const ANALYTICS_KEY = 'bu_analytics_v1';
 const GOAL_HISTORY_KEY = 'bu_goal_history_v1';
 
-// Streaming-day key (00:00 UTC), matching the client's streamDayKey(offsetDays).
-// Day boundary = 2am CET/CEST; before 2am it's still the previous calendar day.
-function serverItalyDayKey(offsetDays = 0) {
-  const now = Date.now();
-  const yr  = new Date(now).getUTCFullYear();
-  const lastSun = (y, m) => { const d = new Date(Date.UTC(y, m + 1, 0)); d.setUTCDate(d.getUTCDate() - d.getUTCDay()); return d; };
-  const offsetMs = now >= lastSun(yr, 2).getTime() && now < lastSun(yr, 9).getTime() ? 7200000 : 3600000;
-  const itDate = new Date(now + offsetMs);
-  if (itDate.getUTCHours() < 2) itDate.setUTCDate(itDate.getUTCDate() - 1);
-  itDate.setUTCDate(itDate.getUTCDate() - offsetDays);
-  return itDate.toISOString().slice(0, 10);
+// Streaming-day key, 'YYYY-MM-DD': the day that began at the most recent 00:00
+// UTC, offsetDays back. Byte-identical in result to the client's streamDayKey()
+// and to api/cron-scrobbles.js's dayKey() — which the (app_user_id, day_key)
+// writes below depend on, so this is not a cosmetic agreement.
+//
+// AN EIGHTH COPY OF THE DAY-BOUNDARY BUG, found 2026-12-05 and live at the time.
+// It was the 2-AM-Rome boundary in millisecond form:
+//
+//     offsetMs = <in summer time> ? 7200000 : 3600000
+//     if (itDate.getUTCHours() < 2) <previous day>
+//
+// — so from late October to late March it returned YESTERDAY for every instant
+// in the 00:00–01:00 UTC hour. Measured, not reasoned: at 2026-12-05T00:30:00Z
+// it answered 2026-12-04, and at 2026-10-25T00:30:00Z it answered 2026-10-24.
+//
+// It survived the fix that corrected the other seven because all three of
+// test_day_boundary.mjs's guards missed it, each for its own reason: the
+// per-file list pinned bpDayBounds() and nothing said a file may hold only one
+// boundary function; the named-timezone scan sees no 'Europe/Rome' because the
+// DST rule is computed here inline; and the arithmetic scan looks for
+// `2 - offset` and the getItalyOffset family, none of which appear when the
+// same rule is written as two millisecond literals and a local lastSun(). All
+// three are closed now, the third by matching the mechanism rather than a
+// spelling.
+//
+// What it cost while it was live, worst site first. At line ~1142 the live
+// submit persist compares the client's scores.daily_date against a label built
+// from this key; the client is UTC-anchored, so for that hour the two disagreed
+// and the persist was SKIPPED ENTIRELY — for precisely the fans it exists to
+// serve, the ones whose sources the cron cannot re-pull. record-goal filed a
+// crossing under the previous day's key, computeGoalStreak walked the days one
+// out of step, and the repair/backfill paths mislabelled their window.
+//
+// Renamed off "Italy" deliberately. The old name asserted a local hour, and
+// CLAUDE.md is explicit that the name is part of the bug: the reset is DISPLAYED
+// in the reader's own clock by localResetLabel(), so no hour belongs in a
+// variable name, a comment or a page.
+function serverStreamDayKey(offsetDays = 0) {
+  const n = new Date();
+  const dayStart = Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), n.getUTCDate())
+                   - offsetDays * 86400000;
+  const d = new Date(dayStart);
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
 }
 
 function computeGoalStreak(days) {
   let streak = 0;
   for (let i = 0; i < 365; i++) {
-    if (!days[serverItalyDayKey(i)]?.primary) break;
+    if (!days[serverStreamDayKey(i)]?.primary) break;
     streak++;
   }
   return streak;
@@ -1139,7 +1171,7 @@ async function handlerInner(req, res) {
     // it live here, keyed on the SAME (app_user_id, day_key) the cron uses, and
     // max-merged so a late/low submit can never lower the day.
     try {
-      const dk = serverItalyDayKey(0);              // streaming-day UTC date, == cron's day_key
+      const dk = serverStreamDayKey(0);              // streaming-day UTC date, == cron's day_key
       const [, mm, dd] = dk.split('-');
       const todayLabel = `${dd}/${mm}`;             // DD/MM, matches scores.daily_date
       const sc = data.users[username.toLowerCase()]?.scores || scores || {};
@@ -1373,7 +1405,7 @@ async function handlerInner(req, res) {
     const sb = supabase();
     if (!sb) return res.status(503).json({ error: 'Server not configured' });
 
-    const dk = serverItalyDayKey(0);
+    const dk = serverStreamDayKey(0);
     const [, mm, dd] = dk.split('-');
     const todayLabel = `${dd}/${mm}`;
     const CORE = ['jump', 'shutdown', 'ddududu', 'ltal', 'go'];
@@ -1484,7 +1516,7 @@ async function handlerInner(req, res) {
     const sb = supabase();
     if (!sb) return res.status(503).json({ error: 'Server not configured' });
     const from = (req.query.from || '2026-08-28').trim();
-    const to   = (req.query.to || serverItalyDayKey(0)).trim();
+    const to   = (req.query.to || serverStreamDayKey(0)).trim();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to))
       return res.status(400).json({ error: 'from/to must be YYYY-MM-DD' });
 
@@ -1671,14 +1703,14 @@ async function handlerInner(req, res) {
   // ── POST /api/leaderboard?action=record-goal — record today's community goal status ──
   // Anyone can call this; total is always computed server-side from live leaderboard data.
   if (req.method === 'POST' && action === 'record-goal') {
-    const todayKey = serverItalyDayKey(0);
+    const todayKey = serverStreamDayKey(0);
     const gh = (await redis.get(GOAL_HISTORY_KEY)) || { days: {} };
     gh.days = gh.days || {};
 
     const lbData = (await redis.get(LB_KEY)) || { users: {} };
     const users   = lbData.users || {};
     const todayDDMM = (() => {
-      const d = new Date(serverItalyDayKey(0) + 'T00:00:00Z');
+      const d = new Date(serverStreamDayKey(0) + 'T00:00:00Z');
       return `${String(d.getUTCDate()).padStart(2,'0')}/${String(d.getUTCMonth()+1).padStart(2,'0')}`;
     })();
     const total = communityGoalTotalFromUsers(users, todayDDMM);

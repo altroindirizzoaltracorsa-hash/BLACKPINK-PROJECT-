@@ -43,6 +43,20 @@ const SOURCES = [
   // a wrong hour — so searching for the `2 - offset` arithmetic never saw it.
   // Listed here because the next one will be written differently too.
   ['api/statsfm.js',         'siteDayStartISO',       r => Date.parse(r)],
+  // An EIGHTH copy, found 2026-12-05 and live when found: the 2-AM-Rome rule in
+  // millisecond form (`? 7200000 : 3600000` with a local lastSun()), returning
+  // YESTERDAY for the 00:00–01:00 UTC hour all winter.
+  //
+  // THE REASON IT SURVIVED IS IN THIS LIST'S OWN SHAPE, AND THAT IS THE LESSON.
+  // api/leaderboard.js was already covered — by bpDayBounds, one line above —
+  // and nothing anywhere said a file may hold a SECOND boundary function. One
+  // entry per file read as one boundary per file. The two scans at the bottom
+  // missed it independently: no named zone appears because the DST rule is
+  // computed inline, and no `2 - offset` appears because the same rule written
+  // in milliseconds shares none of that spelling. Three guards, three different
+  // blind spots, one bug. The per-file census added below is what closes the
+  // structural half; a longer list of spellings would not have.
+  ['api/leaderboard.js',     'serverStreamDayKey',    r => Date.parse(r + 'T00:00:00Z')],
 ];
 
 // Instants chosen to straddle both changeovers and both sides of the old
@@ -142,11 +156,90 @@ console.log('\n--- nothing schedules or buckets off a local wall clock');
 console.log('\n--- no file still carries the DST arithmetic');
 // The specific expression, and the helpers that only ever fed it. A comment
 // quoting it for explanation is fine; a live `2 - offset` is not.
+//
+// The last two patterns were added with the eighth copy, and they are matched on
+// the MECHANISM rather than on a name, because every copy so far has been the
+// same rule under a different spelling:
+//   · a condition selecting between a one-hour and a two-hour offset — the DST
+//     rule itself, in whatever units. `? 7200000 : 3600000` is what the eighth
+//     copy used, and it shares no substring with any earlier spelling.
+//   · the last-Sunday-of-month trick: `Date.UTC(y, m + 1, 0)` AND a getUTCDay()
+//     subtraction close behind it. Both halves are required, and each half alone
+//     was tried first and rejected by measurement: getUTCDay() alone fails the
+//     three honest week-boundary uses (which find Monday from a day they already
+//     hold), and the month-end alone fails index.html's BreakTudo calendar grid,
+//     which has every right to ask how long a month is. A tripwire that fails
+//     correct code gets itself deleted, so it has to name the combination that
+//     only the DST rule needs: month-end, then step back to a Sunday.
 for (const [file] of SOURCES) {
   const src = readFileSync(root + file, 'utf8');
   const code = src.split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
-  const hits = code.match(/2 - (offset|_italyOffset\(\)|bpItalyOffset\(\))|getItalyOffset|bpItalyOffset|_italyOffset|italyNow\(/g) || [];
+  const hits = code.match(
+    /2 - (offset|_italyOffset\(\)|bpItalyOffset\(\))|getItalyOffset|bpItalyOffset|_italyOffset|italyNow\(/g) || [];
+  // An offset PAIR: 1h and 2h as the two arms of one choice, in ms or seconds.
+  const pair = code.match(/\b(7200000|7200)\b[^\n;]{0,60}\b(3600000|3600)\b|\b(3600000|3600)\b[^\n;]{0,60}\b(7200000|7200)\b/g) || [];
+  const lastSun = code.match(/Date\.UTC\([^)]*?\+\s*1\s*,\s*0\s*\)[\s\S]{0,160}?getUTCDay\(\s*\)/g) || [];
   check(hits.length === 0, `${file} has no live DST offset code`, [...new Set(hits)].join(', '));
+  check(pair.length === 0, `${file} does not pick between a 1h and a 2h offset`,
+        [...new Set(pair)].join(' | '));
+  check(lastSun.length === 0, `${file} does not compute a last-Sunday-of-month`,
+        [...new Set(lastSun)].join(' | '));
+}
+
+console.log('\n--- every day-deriving function in a covered server file is pinned above');
+// THE STRUCTURAL GUARD, and the one that would have caught the eighth copy on
+// the day it was written. SOURCES is a list of functions somebody remembered; a
+// file is allowed more than one, and the eighth copy lived next to a pinned
+// sibling for weeks because nothing counted them.
+//
+// So census each server file instead of trusting the list: a function that reads
+// the CURRENT time and derives a calendar day from it is a boundary, and must be
+// either pinned in SOURCES or exempt here WITH ITS REASON. New one appearing in
+// either state? This fails, which is the whole point — it fails closed.
+//
+// A formatter taking its instant as an argument (cron-scrobbles' dayKey, say) is
+// not a boundary and is correctly not matched: it cannot be wrong about which day
+// it is, only about how to print one.
+{
+  const SERVER = ['api/streams.js', 'api/statsfm.js', 'api/leaderboard.js',
+                  'api/cron-scrobbles.js', 'api/control-ranking.js',
+                  'api/playlist.js', 'api/sync-playlist.js'];
+  // Each exemption states a property that can be re-checked from the source, not
+  // a promise. Verified by reading all five on 2026-12-05.
+  const EXEMPT = {
+    'api/statsfm.js dayWindow':
+      'takes its boundary from siteDayStartISO(), which IS pinned above; its own ' +
+      'Date.UTC comes from an explicit day parameter and Date.now() is only a ' +
+      'moving upper bound',
+    'api/streams.js parseDateLabel':
+      'reads the current time only for the YEAR to complete a DD/MM label; the ' +
+      'day and month come from the label itself',
+    'api/streams.js addDaysToLabel': 'same as parseDateLabel — current time supplies the year only',
+    'api/streams.js yesterdayLabel':
+      'new Date() then getUTCDate() - 1; every part read is a getUTC* accessor ' +
+      'and no offset is applied, so it cannot land on a local hour',
+  };
+  const pinned = new Set(SOURCES.map(([f, fn]) => `${f} ${fn}`));
+  for (const file of SERVER) {
+    const code = readFileSync(root + file, 'utf8')
+      .split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
+    for (const m of code.matchAll(/^function (\w+)\(([\s\S]*?)^\}/gm)) {
+      const body = m[0], key = `${file} ${m[1]}`;
+      const readsNow    = /new Date\(\s*\)|Date\.now\(\s*\)/.test(body);
+      const derivesDay  = /Date\.UTC\(|getUTCDate\(\)/.test(body);
+      if (!readsNow || !derivesDay) continue;
+      check(pinned.has(key) || key in EXEMPT,
+            `${key} is pinned or exempt`,
+            pinned.has(key) || key in EXEMPT ? '' : 'derives a day from the current time, unlisted');
+    }
+  }
+  // An exemption for a function that no longer exists is a stale claim about code
+  // nobody has read lately, so it fails too.
+  for (const key of Object.keys(EXEMPT)) {
+    const [file, fn] = [key.slice(0, key.indexOf(' ')), key.slice(key.indexOf(' ') + 1)];
+    const present = new RegExp(`^function ${fn}\\(`, 'm').test(readFileSync(root + file, 'utf8'));
+    check(present, `exemption for ${key} still describes a real function`);
+  }
 }
 
 console.log(`\nFAILURES: ${fails.length}`);
