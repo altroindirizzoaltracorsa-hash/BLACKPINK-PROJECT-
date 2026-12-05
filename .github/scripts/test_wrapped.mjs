@@ -344,6 +344,17 @@ console.log('\n--- 10. the endpoint is open; the page is simply not advertised')
   check(/s-maxage/.test(res.headers['cache-control'] || ''),
         'and the edge may hold it', res.headers['cache-control'] || '(unset)');
 
+  // ── the cache cannot outlive a shape change ────────────────────────
+  // A deploy that adds a field must not be masked by a six-hour-old payload
+  // that lacks it. This is pinned because the failure is silent and looks
+  // exactly like a deploy that did not land: same byte count, new keys just
+  // missing, nothing in any log.
+  check(/const CACHE_SHAPE\s*=/.test(src), 'the cache key carries a shape version');
+  check(/bu_wrapped_community_\$\{CACHE_SHAPE\}/.test(src),
+        'and the version is actually in the key, not just declared');
+  check(/'artists' in c/.test(src),
+        'and a cached payload missing the current fields is rejected');
+
   process.env = env0;
 }
 

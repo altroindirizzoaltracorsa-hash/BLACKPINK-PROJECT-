@@ -32,7 +32,23 @@ try { redis = Redis.fromEnv(); } catch { redis = null; }
 
 const LB_KEY           = 'bu_leaderboard_v1';
 const GOAL_HISTORY_KEY = 'bu_goal_history_v1';
-const CACHE_KEY        = 'bu_wrapped_community_v1';
+// THE SHAPE VERSION IS PART OF THE KEY, AND IT IS NOT DECORATION.
+//
+// Bump it whenever the community payload gains or loses a field. Without it a
+// deploy that adds a section serves the OLD payload for the whole six-hour
+// TTL: the response is byte-identical to yesterday's, the new keys are simply
+// absent, and nothing anywhere says the cache is why. That happened on the
+// very first deploy of the artists/albums/votes sections — the probe read
+// 6481 bytes with no `artists` key and the deploy looked broken.
+//
+// CLAUDE.md already records this exact class of thing on /api/statsfm: "a
+// plain probe after a deploy is served the old payload, with every figure
+// byte-identical and the new field simply missing. Absence of a conditional
+// field cannot tell NOT DEPLOYED from NOTHING TO REPORT."
+//
+// v2 = + artists, albums, votes, badges, leaderboard.
+const CACHE_SHAPE      = 'v2';
+const CACHE_KEY        = `bu_wrapped_community_${CACHE_SHAPE}`;
 
 // The community aggregate walks the whole user_daily_counts table (~15.5k rows,
 // 16 pages at the client's 1000-row ceiling). That is far too many round trips to
@@ -496,7 +512,10 @@ export default async function handler(req, res) {
     if (!fresh && redis) {
       try {
         const c = await redis.get(CACHE_KEY);
-        if (c && c.window?.to === windowTo) community = c;
+        // The day must still match AND the payload must carry the fields this
+        // build expects. The key already changes with the shape; this is the
+        // belt to that braces, for a half-written or truncated cache entry.
+        if (c && c.window?.to === windowTo && 'artists' in c) community = c;
       } catch { /* a cold cache is not an error */ }
     }
     if (!community) {
