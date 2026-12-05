@@ -417,7 +417,7 @@ console.log('\n--- 11. a newly TRACKED song is not a newly RELEASED one');
   };
 
   const albums = await m.albumSpans(fake, FROM, '2026-12-05');
-  const byName = Object.fromEntries(albums.map(a => [a.album, a.streams]));
+  const byName = Object.fromEntries(albums.list.map(a => [a.album, a.streams]));
 
   check(byName['BORN PINK'] === 100_000_000,
         'a song tracked all along counts only what it gained', _f(byName['BORN PINK']));
@@ -429,8 +429,8 @@ console.log('\n--- 11. a newly TRACKED song is not a newly RELEASED one');
         byName['LIVE ALBUM'] === undefined ? 'excluded' : `LEAKED ${_f(byName['LIVE ALBUM'])}`);
   check(albums.excluded === 1, 'and the omission is reported, not silent',
         `excluded=${albums.excluded}`);
-  check(albums[0]?.album === 'BORN PINK',
-        'so the chart leads with the real answer', albums[0]?.album);
+  check(albums.list[0]?.album === 'BORN PINK',
+        'so the chart leads with the real answer', albums.list[0]?.album);
 }
 
 // ── 12. merged tracks are dropped, not counted ──────────────────────────
@@ -488,7 +488,7 @@ console.log('\n--- 12. a Spotify merge is a level shift, not a month of plays');
   };
 
   const albums = await m.albumSpans(fake, FROM, '2026-12-05');
-  const byName = Object.fromEntries(albums.map(a => [a.album, a.streams]));
+  const byName = Object.fromEntries(albums.list.map(a => [a.album, a.streams]));
 
   check(byName['LIVE ALBUM'] === undefined,
         'the live album is dropped, not credited a billion',
@@ -502,6 +502,47 @@ console.log('\n--- 12. a Spotify merge is a level shift, not a month of plays');
   check(byName['BORN PINK'] === 100_000_000,
         'while an unmerged album is untouched', _f(byName['BORN PINK']));
   check(albums.merged === 2, 'and the drop is reported', `merged=${albums.merged}`);
+
+  // ── AND IT HAS TO SURVIVE THE WIRE ─────────────────────────────────
+  // The counts were first hung off the returned ARRAY (out.excluded = n).
+  // That works in process and disappears in transit: JSON.stringify
+  // serialises an array's indices and drops every other property, so the
+  // page got a shortened chart and no idea why.
+  //
+  // THE FIRST VERSION OF THIS CHECK WAS ALSO WORTHLESS. It built the payload
+  // by hand from the in-process values and serialised THAT, so it was
+  // testing its own construction, not the handler's — and the mutation that
+  // hangs the counts off the array again passed it clean. It has to go
+  // through the real handler and serialise the real response.
+  {
+    const env0 = { ...process.env };
+    process.env.SUPABASE_URL = 'https://stub.invalid';
+    process.env.SUPABASE_SERVICE_KEY = 'stub';
+    globalThis.__store = new Map();   // cold cache, so it recomputes
+    const h = {};
+    const res = {
+      statusCode: null, body: null,
+      setHeader: (k, v) => { h[k.toLowerCase()] = v; },
+      status(c) { res.statusCode = c; return res; },
+      json(b2) { res.body = b2; return res; },
+      end() { return res; },
+    };
+    await m.default({ method: 'GET', query: {}, headers: {} }, res);
+    const wire = JSON.parse(JSON.stringify(res.body));
+    check(typeof wire.albumsLeftOut === 'object' && wire.albumsLeftOut !== null,
+          'the handler sends albumsLeftOut as a real object',
+          JSON.stringify(wire.albumsLeftOut));
+    check(typeof wire.albumsLeftOut?.merged === 'number',
+          'and the merged count survives JSON', String(wire.albumsLeftOut?.merged));
+    check(Array.isArray(wire.albums), 'while albums is still a plain array',
+          Array.isArray(wire.albums) ? `${wire.albums.length} entries` : typeof wire.albums);
+    process.env = env0;
+  }
+  // The shape the page actually reads, asserted in the page's own source so
+  // the two cannot drift apart silently.
+  const page = readFileSync('.github/../index.html', 'utf8');
+  check(/d\.albumsLeftOut\?\.merged/.test(page),
+        'and the page reads it from where it is sent');
 }
 
 console.log(`\nFAILURES: ${fails}`);

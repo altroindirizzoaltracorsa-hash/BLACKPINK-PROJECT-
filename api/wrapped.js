@@ -49,7 +49,7 @@ const GOAL_HISTORY_KEY = 'bu_goal_history_v1';
 // v2 = + artists, albums, votes, badges, leaderboard.
 // v3 = the album span fixed; v2's album figures were inflated and must not
 // be served from cache for six hours after the fix lands.
-const CACHE_SHAPE      = 'v4';
+const CACHE_SHAPE      = 'v5';
 const CACHE_KEY        = `bu_wrapped_community_${CACHE_SHAPE}`;
 
 // The community aggregate walks the whole user_daily_counts table (~15.5k rows,
@@ -417,13 +417,20 @@ export async function albumSpans(sb, from, to) {
     a.streams += gained; a.tracks += 1;
     byAlbum.set(t.album, a);
   }
-  const out = [...byAlbum.values()].sort((x, y) => y.streams - x.streams).slice(0, 10);
-  // Carried so the page can say the chart is partial rather than implying it
-  // is the whole catalogue. An omission nobody is told about is the same
-  // shape of problem as the inflation this replaced.
-  if (excluded) out.excluded = excluded;
-  if (mergedOut) out.merged = mergedOut;
-  return out;
+  // RETURNED AS AN OBJECT, NOT AS PROPERTIES HUNG OFF AN ARRAY.
+  //
+  // The first version did `out.excluded = n` on the array and shipped. It
+  // works in process and vanishes over the wire: JSON.stringify serialises an
+  // array's INDICES and silently drops every other property, so the page
+  // received the shortened chart with no idea anything had been removed —
+  // precisely the "an omission nobody is told about" failure these counts
+  // exist to prevent. The test missed it by calling this function directly
+  // and never crossing a JSON boundary.
+  return {
+    list: [...byAlbum.values()].sort((x, y) => y.streams - x.streams).slice(0, 10),
+    excluded,
+    merged: mergedOut,
+  };
 }
 
 // Votes. Three tables carry a `votes` count; MAMA carries none — it is one row
@@ -535,7 +542,7 @@ async function communityWrapped(sb, windowTo) {
   // cached for six hours, so the cost is five commands twice a day.
   const [artists, albums, votes, badges, wins] = await Promise.all([
     artistSpans(sb, WINDOW_FROM, windowTo).catch(() => []),
-    albumSpans(sb, WINDOW_FROM, windowTo).catch(() => []),
+    albumSpans(sb, WINDOW_FROM, windowTo).catch(() => ({ list: [], excluded: 0, merged: 0 })),
     votesFor(sb, WINDOW_FROM).catch(() => null),
     badgesFor(sb, WINDOW_FROM).catch(() => null),
     leaderboardWins(sb, WINDOW_FROM).catch(() => null),
@@ -545,7 +552,9 @@ async function communityWrapped(sb, windowTo) {
     scope: 'community',
     window: { from: WINDOW_FROM, to: windowTo, daysWithPlays: agg.daily.length },
     artists,
-    albums,
+    albums: albums.list,
+    // Top-level, so they survive JSON as plain fields of the payload.
+    albumsLeftOut: { untracked: albums.excluded, merged: albums.merged },
     votes,
     badges,
     leaderboard: wins,
