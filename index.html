@@ -25350,15 +25350,19 @@ function wrSetNum(id, value, suffix = '') {
 
 // A plain ranked list, reused for artists on both panels so the two cannot
 // present the same kind of figure differently.
-function wrRankRows(rows, unit) {
+// `ofWhat` NAMES THE DENOMINATOR, and it is required rather than defaulted.
+//
+// Two rewrites of this line, two misreadings. "% of the leader" made the top
+// row say "100% of the leader", which is circular. "% of all plays here" was
+// then read as "% of my scrobbles" — on a list of Spotify's WORLDWIDE streams,
+// which are not the reader's plays and not this fandom's either.
+//
+// Both failures are the same one: a percentage is meaningless until you say
+// what it is a percentage OF, and on a page carrying both our numbers and
+// Spotify's, "here" does not say it. So the caller passes the words.
+function wrRankRows(rows, unit, ofWhat) {
   if (!rows?.length) return '<p class="wr-chart-empty">Nothing to show yet.</p>';
-  // SHARE OF THE TOTAL, not share of the leader.
-  //
-  // It used to read "% of the leader", which made the top row say "100% of
-  // the leader" — circular, and the reply was "i don't understand what that %
-  // means". A share of the whole is a fact about the row: BLACKPINK took 54%
-  // of everything here. A ratio against the row above it is a fact about two
-  // rows and tells you nothing on its own.
+  if (!ofWhat) throw new Error('wrRankRows needs ofWhat: a percentage must name its denominator');
   const total = rows.reduce((n, r) => n + (r.streams || 0), 0) || 1;
   return rows.map((r, i) => {
     const share = (r.streams / total) * 100;
@@ -25368,7 +25372,7 @@ function wrRankRows(rows, unit) {
       <span class="wr-song-rank">${String(i + 1).padStart(2, '0')}</span>
       <span class="wr-song-main">
         <span class="wr-song-title">${escapeHtml(r.name)}</span>
-        <span class="wr-song-artist">${pct}% of all plays here</span>
+        <span class="wr-song-artist">${pct}% ${escapeHtml(ofWhat)}</span>
       </span>
       <span class="wr-song-value">${_wrFmt(r.streams)}<span class="wr-song-unit">${unit}</span></span>
     </div>`;
@@ -25464,7 +25468,10 @@ function wrRender() {
   ].filter(Boolean).join('<br>');
 
   // ── artists, albums, and the rest ────────────────────────────────
-  document.getElementById('wr-c-artists').innerHTML = wrRankRows(d.artists, 'streams');
+  // Spelled out: these are Spotify's worldwide streams for the five of them,
+  // not anyone's scrobbles.
+  document.getElementById('wr-c-artists').innerHTML =
+    wrRankRows(d.artists, 'streams', 'of the five on Spotify');
   document.getElementById('wr-c-artists-note').textContent =
     d.caveats?.artistsAre || '';
   document.getElementById('wr-c-albums').innerHTML = wrAlbumCards(d.albums);

@@ -744,6 +744,27 @@ the reasoning is easy to lose and two of these cells are traps.
 - **"Complete" is BLACKPINK plus solos, deduped**, not the sum of the two
   rows beneath it, for the same reason.
 
+- **THE ARTIST RANKING IS ON ALL SONGS, NEVER ON CAMPAIGN TRACKS.** Confirmed
+  by the owner 2026-12-05 in those words — *"that would be too unfair to
+  ROSÉ"*. This is the same decision as the empty cell above, stated from the
+  other direction, and it is the reason the member sections sit empty rather
+  than being filled from data we already hold.
+
+**A PERCENTAGE MUST NAME WHAT IT IS A PERCENTAGE OF.** Two rewrites of one
+subtitle, two misreadings, same root cause:
+
+- *"% of the leader"* made the top row read **"100% of the leader"** —
+  circular, and a statement about two rows rather than the one it sits under.
+- *"% of all plays here"* was then read as **"% of my scrobbles"**, on a list
+  of Spotify's WORLDWIDE streams that are neither the reader's plays nor this
+  fandom's.
+
+`wrRankRows` now **requires** an `ofWhat` and throws without one, so a new
+caller cannot ship a bare number. The Spotify list says *"of the five on
+Spotify"* and deliberately avoids the word "plays", which on this page reads
+as the fan's own. On a page carrying both our figures and Spotify's, "here"
+is not a denominator.
+
 **The window starts per fan, at the day they linked, not at 2026-06-30.** A
 fan who joined in November contributes November onward, because their earlier
 plays are not ours to count. The field already exists: `api/leaderboard.js`

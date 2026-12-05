@@ -558,8 +558,17 @@ console.log('\n--- 13. artists, albums and the rest');
     [...document.querySelectorAll('#wr-c-artists .wr-song-artist')].map(e => e.textContent));
   check(!sub.some(t => /of the leader/i.test(t)),
         'no row is described relative to the leader', sub[0]);
-  check(/of all plays/i.test(sub[0] || ''), 'each row shows its share of the whole', sub[0]);
   check(!/^100%/.test(sub[0] || ''), 'and the top row does not say 100% of itself', sub[0]);
+  // A PERCENTAGE MUST NAME WHAT IT IS A PERCENTAGE OF. Two rewrites, two
+  // misreadings: "% of the leader" was circular, and "% of all plays here"
+  // was then read as "% of my scrobbles" — on a list of Spotify's worldwide
+  // streams, which are neither the reader's plays nor this fandom's. On a
+  // page carrying both kinds of number, "here" does not say it.
+  check(/on Spotify/i.test(sub[0] || ''),
+        'the Spotify list names Spotify as the denominator', sub[0]);
+  check(!/\bplays\b/i.test(sub[0] || ''),
+        'and does not call worldwide streams "plays", which reads as the fan\'s own',
+        sub[0]);
   check(E.albums.join(',') === 'BORN PINK,THE ALBUM', 'the albums render', E.albums.join(' / '));
   // The album figures are Spotify's world-wide catalogue numbers, not this
   // fandom's plays. Shown without that said, a fan reads 210 million as
