@@ -564,6 +564,61 @@ loudly (the BABYMONSTER re-scope); this is the rising one.
 
 ---
 
+## How far back the per-fan history goes (for a Wrapped, or anything dated)
+
+Measured 2026-12-05 with `probe-wrapped-coverage.yml` (read-only; aggregates
+only — it reads a table of individuals' listening, so it prints counts and
+dates and never a username or one fan's figures, and pins
+`default_transaction_read_only=on` so a stray write is refused by Postgres
+rather than by good intentions).
+
+**THE PROJECT STARTED 2026-06-30. DATED PER-FAN DATA STARTS 2026-08-13.
+Nothing covers the six weeks between, and that is where most people joined.**
+
+| | |
+|---|---|
+| first `linked_accounts.created_at` | **2026-06-30** |
+| `user_daily_counts` earliest → latest | **2026-08-13** → 2026-12-05 |
+| `extension_scrobbles` earliest | **2026-08-09** (4,649 rows before 08-13) |
+| daily leaderboard archive earliest | **2026-11-18** (17 days) |
+| linked accounts | 434, of which **286 joined before 08-13** |
+| fans with daily rows | 180 (board holds 213) |
+
+- **An all-time figure has NO DATES INSIDE IT, and that is Last.fm's API, not
+  our import.** `track.getInfo` and `artist.getInfo` each return
+  `userplaycount` as a single integer. `bu_lfm_cache_v1` stores exactly that:
+  `t` (per-song all-time), `ap` (artist plays), `pc` (whole library), plus the
+  current day/week buckets and two timestamps that are about *reads*, not
+  plays (`ts`, `tFull`). There was never a "when" to import. The only dated
+  method is `user.getRecentTracks`, which we read for the current day and week
+  and never archived — and which is Pro-gated as of 2026-12-01 anyway, so the
+  archaeology is impossible as well as enormous (200 scrobbles a page; a 50k-play
+  fan is 250 requests, against a key budget of ~4.8 calls per fan per run).
+- **So "since our project started" is true of the TOTALS and false of anything
+  day-by-day.** Totals reach back past the project to each fan's whole
+  listening history; a best day, a streak or a month-by-month shape starts
+  mid-August and silently omits the launch weeks. Label the two differently or
+  the page overstates its window exactly as calling it "2026" would have.
+- **A per-track column only exists from the release it was added for**, so
+  per-song depth varies: `jump`/`shutdown`/`ddududu`/`go`/`ltal` from 08-13,
+  `fallenangel`/`heaven` 08-28, `click`/`sawadika` 09-04, `newtrick` 09-17,
+  `addicted` 11-04, `sth` 11-06, `lwm` 11-18, `powertrip` 11-19, `sunshowers`
+  11-20, `ccety` 12-04. **A flat "your top song" ranking hands the crown to
+  JUMP for everyone forever** — 115 days of accumulation against Sun Showers'
+  15. Rank by a per-day-available rate, or say "most played since release".
+- **Coverage is NOT thinning under the Pro gate**, which the probe itself
+  predicted it would: November and December both carry 172 fans, because the
+  other scrobblers still work and the client posts its own scores on a visit.
+  The wrong prediction was removed from the file rather than left to have the
+  next reader blame the outage for a quiet month.
+- **`day_key` is the UTC day.** Its schema comment said "2am-Rome aligned"
+  until 2026-12-05 — true before the DST fix, wrong after it, and exactly the
+  stale local-hour annotation this file warns is how the day-boundary bug
+  returns. Anything bucketing these rows by day inherits the boundary from
+  that comment, so it was corrected at the column.
+
+---
+
 ## Auto-discovery of new releases
 
 `fetch_artist_streams.py` (the daily `fetch-catalog.yml` job) **auto-detects brand-new releases** so a fresh single/EP is counted from day one — no manual `FIXED_TRACKS` edit needed. This is what fixes the old failure mode where a drop (e.g. Jennie's *Fallen Angel* EP) went uncounted until someone noticed.
