@@ -359,6 +359,18 @@ jobs:
         if: always()
         run: node .github/scripts/test_statsfm_artist_case.mjs
 
+      # A year-in-review is the one page whose whole content is a claim about
+      # time, and every claim about time in this repo has at some point been
+      # wrong in a way invisible from the page. Pins that the song list is
+      # derived rather than written out (so a new single cannot be silently
+      # omitted), that a song is dated from its first PLAY and not from the
+      # first row that mentions it, that a per-day rate exists so JUMP does not
+      # win for ever, and that the window and the all-time figures are never
+      # added together.
+      - name: The Wrapped does not lie about its own window
+        if: always()
+        run: node .github/scripts/test_wrapped.mjs
+
       # The canary hands its refresh to the chunked sweep. Every way that
       # handover breaks is quiet — above all a refused dispatch passing as
       # success, which looks just like a canary that found nothing to do.
@@ -462,7 +474,13 @@ jobs:
 
       # The day boundary was computed as 2 AM Rome, which equals 00:00 UTC only
       # on summer time. DST ended 2026-10-25 and it slid to 01:00 UTC — an hour
-      # of plays filed under the previous date, in six separate copies.
+      # of plays filed under the previous date, in six separate copies. Then a
+      # seventh, then an EIGHTH (api/leaderboard.js's serverItalyDayKey, found
+      # live 2026-12-05, the same rule written in milliseconds). So this no
+      # longer only runs the known boundary functions at both changeovers — it
+      # censuses every day-deriving function in the server files, because the
+      # eighth copy survived by sitting next to a pinned sibling in a file this
+      # already covered, with nothing counting them.
       - name: The day turns over at 00:00 UTC, all year
         if: always()
         run: node .github/scripts/test_day_boundary.mjs

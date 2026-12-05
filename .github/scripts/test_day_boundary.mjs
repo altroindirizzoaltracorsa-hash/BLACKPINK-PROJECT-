@@ -57,6 +57,10 @@ const SOURCES = [
   // blind spots, one bug. The per-file census added below is what closes the
   // structural half; a longer list of spellings would not have.
   ['api/leaderboard.js',     'serverStreamDayKey',    r => Date.parse(r + 'T00:00:00Z')],
+  // The Wrapped's window end. Pinned the day the file was written rather than
+  // after a ninth copy: a year-in-review buckets by day more than anything else
+  // on the site, so a local hour here would mislabel the whole page at once.
+  ['api/wrapped.js',         'wrappedDayKey',         r => Date.parse(r + 'T00:00:00Z')],
 ];
 
 // Instants chosen to straddle both changeovers and both sides of the old
@@ -77,7 +81,11 @@ const MOMENTS = [
 // measuring the shipped code.
 function extract(file, fn) {
   const src = readFileSync(root + file, 'utf8');
-  const re = new RegExp(`^function ${fn}\\([\\s\\S]*?^\\}`, 'm');
+  // `export ` is optional: api/wrapped.js exports its boundary function for its
+  // own test, and anchoring on a bare `^function` would have made this throw
+  // "could not find function" — which reads as a broken test rather than as the
+  // uncovered boundary it actually is.
+  const re = new RegExp(`^(?:export )?function ${fn}\\([\\s\\S]*?^\\}`, 'm');
   const m = src.match(re);
   if (!m) throw new Error(`${file}: could not find function ${fn}`);
   // Any helper the boundary code is known to lean on, in either the current
@@ -87,9 +95,13 @@ function extract(file, fn) {
   const HELPERS = ['utcDayStart', 'lastSunday', '_lastSunday', 'bpLastSunday',
                    'getItalyOffset', '_italyOffset', 'bpItalyOffset', 'italyNow'];
   const found = HELPERS
-    .map(h => (src.match(new RegExp(`^function ${h}\\([\\s\\S]*?^\\}`, 'm')) || [])[0])
+    .map(h => (src.match(new RegExp(`^(?:export )?function ${h}\\([\\s\\S]*?^\\}`, 'm')) || [])[0])
     .filter(Boolean);
-  return found.concat(m[0]).join('\n');
+  // Strip the `export ` keyword: the extracted text is run inside new Function(),
+  // where an export declaration is a syntax error. Found by it being one — the
+  // check reported "Unexpected token 'export'", which is a harness fault wearing
+  // the costume of a boundary failure.
+  return found.concat(m[0]).map(f => f.replace(/^export /m, '')).join('\n');
 }
 
 for (const [iso, why] of MOMENTS) {
@@ -203,7 +215,7 @@ console.log('\n--- every day-deriving function in a covered server file is pinne
 {
   const SERVER = ['api/streams.js', 'api/statsfm.js', 'api/leaderboard.js',
                   'api/cron-scrobbles.js', 'api/control-ranking.js',
-                  'api/playlist.js', 'api/sync-playlist.js'];
+                  'api/playlist.js', 'api/sync-playlist.js', 'api/wrapped.js'];
   // Each exemption states a property that can be re-checked from the source, not
   // a promise. Verified by reading all five on 2026-12-05.
   const EXEMPT = {
@@ -223,7 +235,10 @@ console.log('\n--- every day-deriving function in a covered server file is pinne
   for (const file of SERVER) {
     const code = readFileSync(root + file, 'utf8')
       .split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
-    for (const m of code.matchAll(/^function (\w+)\(([\s\S]*?)^\}/gm)) {
+    // `export ` optional for the same reason, and it matters more here: a
+    // boundary written as `export function` would have slipped the census
+    // silently, which is the precise shape of how the eighth copy survived.
+    for (const m of code.matchAll(/^(?:export )?function (\w+)\(([\s\S]*?)^\}/gm)) {
       const body = m[0], key = `${file} ${m[1]}`;
       const readsNow    = /new Date\(\s*\)|Date\.now\(\s*\)/.test(body);
       const derivesDay  = /Date\.UTC\(|getUTCDate\(\)/.test(body);
@@ -237,7 +252,7 @@ console.log('\n--- every day-deriving function in a covered server file is pinne
   // nobody has read lately, so it fails too.
   for (const key of Object.keys(EXEMPT)) {
     const [file, fn] = [key.slice(0, key.indexOf(' ')), key.slice(key.indexOf(' ') + 1)];
-    const present = new RegExp(`^function ${fn}\\(`, 'm').test(readFileSync(root + file, 'utf8'));
+    const present = new RegExp(`^(?:export )?function ${fn}\\(`, 'm').test(readFileSync(root + file, 'utf8'));
     check(present, `exemption for ${key} still describes a real function`);
   }
 }
