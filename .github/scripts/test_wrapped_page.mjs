@@ -537,77 +537,36 @@ console.log('\n--- 12. anyone with the URL gets in; nothing points them at it');
   await vis.close();
 }
 
-// ── 13. the sections added after the first build ────────────────────────
-console.log('\n--- 13. artists, albums and the rest');
+// ── 13. the fandom panel is OURS, with nothing from Spotify ────────────
+console.log('\n--- 13. scrobble sections only, and the empty ones say so');
 {
   const E = await page.evaluate(() => ({
-    artists: [...document.querySelectorAll('#wr-c-artists .wr-song-title')].map(e => e.textContent),
-    albums:  [...document.querySelectorAll('#wr-c-albums .wr-album-name')].map(e => e.textContent),
-    albumNote: document.getElementById('wr-c-albums-note')?.textContent || '',
+    heads: [...document.querySelectorAll('#wr-community .wr-section-title')]
+             .map(e => e.textContent.replace(/\\s+/g, ' ').trim()),
+    soon:  [...document.querySelectorAll('#wr-community .wr-soon')].length,
+    gone:  ['wr-c-artists', 'wr-c-albums'].filter(id => document.getElementById(id)),
     tiles: [...document.querySelectorAll('#wr-c-extras .wr-stat')].map(el => ({
       label: el.querySelector('.wr-stat-label')?.textContent,
       value: el.querySelector('.wr-stat-value')?.textContent,
     })),
   }));
-  check(E.artists.join(',') === 'BLACKPINK,LISA,JISOO', 'the artists rank in order', E.artists.join(' / '));
-  // The subtitle must be a fact about the ROW, not about two rows. It used
-  // to read "% of the leader", so the top row said "100% of the leader" and
-  // a reader replied "i don't understand what that % means". A share of the
-  // whole is self-explanatory; a ratio against the row above it is not.
-  const sub = await page.evaluate(() =>
-    [...document.querySelectorAll('#wr-c-artists .wr-song-artist')].map(e => e.textContent));
-  check(!sub.some(t => /of the leader/i.test(t)),
-        'no row is described relative to the leader', sub[0]);
-  check(!/^100%/.test(sub[0] || ''), 'and the top row does not say 100% of itself', sub[0]);
-  // A PERCENTAGE MUST NAME WHAT IT IS A PERCENTAGE OF. Two rewrites, two
-  // misreadings: "% of the leader" was circular, and "% of all plays here"
-  // was then read as "% of my scrobbles" — on a list of Spotify's worldwide
-  // streams, which are neither the reader's plays nor this fandom's. On a
-  // page carrying both kinds of number, "here" does not say it.
-  check(/on Spotify/i.test(sub[0] || ''),
-        'the Spotify list names Spotify as the denominator', sub[0]);
-  check(!/\bplays\b/i.test(sub[0] || ''),
-        'and does not call worldwide streams "plays", which reads as the fan\'s own',
-        sub[0]);
-  check(E.albums.join(',') === 'BORN PINK,THE ALBUM', 'the albums render', E.albums.join(' / '));
-  // The album figures are Spotify's world-wide catalogue numbers, not this
-  // fandom's plays. Shown without that said, a fan reads 210 million as
-  // something they did.
-  check(/catalogue streams/i.test(E.albumNote) && /not what this fandom played/i.test(E.albumNote),
-        'and say they are catalogue streams, not ours', E.albumNote.slice(0, 60));
 
-  // THE SCOPE HAS TO BE IN THE HEADING, not only in the note under it.
-  //
-  // The album figures are Spotify's worldwide streams and run about 150x the
-  // whole fandom's listening — 191 million against 1.28 million — so two
-  // kinds of number sit on one page three orders of magnitude apart. A grey
-  // caveat above a grid of huge pink numbers lost that argument the first
-  // time a reader met it: they asked whether Alter Ego's 191 million was
-  // their own users. A footnote that contradicts a heading loses to the
-  // heading.
-  const H = await page.evaluate(() => {
-    const t = (sel) => [...document.querySelectorAll(sel)].map(e => e.textContent.replace(/\s+/g, ' ').trim());
-    return {
-      heads: t('#wr-community .wr-section-title'),
-      tags:  t('#wr-community .wr-scope-tag'),
-    };
-  });
-  const albumHead = H.heads.find(h => /album/i.test(h)) || '';
-  const playedHead = H.heads.find(h => /most played/i.test(h)) || '';
-  check(/worldwide, not us/i.test(albumHead),
-        'the album heading itself says whose streams these are', albumHead);
-  check(/this fandom/i.test(playedHead),
-        'and the fandom section says it is ours', playedHead);
-  check(H.tags.length >= 3, 'every scoped section is tagged', `${H.tags.length} tags`);
+  // Decided 2026-12-05: this is a Blinks United Wrapped, not a Spotify one.
+  // Those sections caused nearly every misreading the page produced, and a
+  // catalogue total scoped to six months reads as wrong rather than partial
+  // (BORN PINK gained 102M against a lifetime 3.58B).
+  check(E.gone.length === 0, 'the Spotify artist and album lists are gone', E.gone.join(','));
+  check(!E.heads.some(h => /spotify/i.test(h)),
+        'and no heading mentions Spotify', E.heads.filter(h => /spotify/i.test(h)).join(' | '));
+  check(!E.heads.some(h => /worldwide/i.test(h)), 'nor worldwide');
+  check(E.soon === 2, 'the two waiting sections are present', `${E.soon} placeholders`);
 
   const votes  = E.tiles.find(t => /votes/i.test(t.label));
   const badges = E.tiles.find(t => /badges/i.test(t.label));
   check(votes?.value === '2,465,927', 'the vote total renders', votes?.value);
-
-  // THE ONE THAT MATTERS. Badges come from Last.fm handles, so a fan reachable
-  // only through Stats.fm or the extension has no row — and 0 would tell them
-  // they earned none, which the data does not say. An absent figure must read
-  // as absent.
+  // THE ONE THAT MATTERS. Badges come from Last.fm handles, so a fan
+  // reachable only through Stats.fm or the extension has no row — and 0
+  // would tell them they earned none, which the data does not say.
   check(badges?.value === '—', 'an unknown badge count shows a dash, NOT a zero', badges?.value);
 }
 
@@ -666,8 +625,10 @@ console.log('\n--- 14. the story skips what did not happen');
   // a placeholder until per-member counts from a scrobbler are available.
   check(!/artist of the year/i.test(youSlides.none),
         'no artist slide: a campaign-track ranking is not a member ranking');
-  check(txt.some(t => /Most streamed of the five/i.test(t)), 'the artist slide is there');
-  check(txt.some(t => /album of the year/i.test(t)), 'and the album slide');
+  // The Spotify artist and album slides were removed with their sections.
+  check(!txt.some(t => /Most streamed of the five/i.test(t)),
+        'no Spotify artist slide');
+  check(!txt.some(t => /album of the year/i.test(t)), 'no Spotify album slide');
   check(txt.some(t => /And we voted/i.test(t)), 'and the votes slide');
 }
 

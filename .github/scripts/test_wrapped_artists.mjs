@@ -55,15 +55,27 @@ console.log('\n--- 1. no artist split is computed from the campaign tracks');
   check(!mapLike, 'and no map from a track id to a member under another name');
 }
 
-// ── 2. the fandom panel still uses the real catalogue source ────────────
-console.log('\n--- 2. the Spotify artist chart is untouched');
+// ── 2. no Spotify catalogue figures at all ──────────────────────────────
+console.log('\n--- 2. the page carries no Spotify catalogue data');
 {
-  // This one is fine and is NOT what the file is about: artist_daily_stats
-  // carries real per-artist totals for all five. It is labelled worldwide.
-  check(/from\('artist_daily_stats'\)/.test(api),
-        'artistSpans still reads artist_daily_stats');
-  check(/worldwide, not us/i.test(page),
-        'and the page still says those are worldwide figures');
+  // Decided 2026-12-05: "everything should be based on scrobbles, not on
+  // spotify data. that's the whole point of it being a blinks united
+  // wrapped, not a spotify wrapped: is what we did."
+  //
+  // Those sections produced nearly every misreading this page had — a
+  // 191,450,381 beside a 1,279,235 community total — and each was answered
+  // with a bigger label until the labels ran out. The second reason is
+  // better: scoped to six months a catalogue total reads as WRONG, not
+  // partial. BORN PINK gained 102M against a lifetime 3.58B.
+  const a = code(api);
+  check(!/artist_daily_stats/.test(a), 'api/wrapped.js does not read artist_daily_stats');
+  check(!/track_daily_stats/.test(a),  'nor track_daily_stats');
+  check(!/function (artistSpans|albumSpans)/.test(a), 'and neither span function remains');
+  check(!/worldwide, not us/i.test(page), 'the page has no "worldwide" section left');
+  // The renderers survive for the scrobble versions; they must not be
+  // pointed back at catalogue data.
+  check(/Do NOT point either of them/i.test(page),
+        'the kept renderers carry the warning against reusing them for Spotify data');
 }
 
 // ── 3. the sections exist, and say they are waiting ─────────────────────

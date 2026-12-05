@@ -7526,14 +7526,6 @@
         <p class="wr-sort-note" id="wr-c-sort-note"></p>
         <div class="wr-songs" id="wr-c-songs"></div>
 
-        <h3 class="wr-section-title">Biggest on Spotify <span class="wr-scope-tag">worldwide, not us</span></h3>
-        <p class="wr-sort-note" id="wr-c-artists-note"></p>
-        <div class="wr-songs" id="wr-c-artists"></div>
-
-        <h3 class="wr-section-title">Biggest albums on Spotify <span class="wr-scope-tag">worldwide, not us</span></h3>
-        <p class="wr-sort-note" id="wr-c-albums-note"></p>
-        <div class="wr-albums" id="wr-c-albums"></div>
-
         <h3 class="wr-section-title">Most scrobbled albums <span class="wr-scope-tag ours">this fandom</span></h3>
         <div class="wr-soon" id="wr-c-soon-albums"></div>
 
@@ -25360,6 +25352,11 @@ function wrSetNum(id, value, suffix = '') {
 // Both failures are the same one: a percentage is meaningless until you say
 // what it is a percentage OF, and on a page carrying both our numbers and
 // Spotify's, "here" does not say it. So the caller passes the words.
+// KEPT FOR THE SCROBBLE-BASED SECTIONS, which are built and waiting on
+// Last.fm. Both renderers are currently uncalled. Do NOT point either of them
+// at Spotify catalogue data again: those sections were removed on 2026-12-05
+// because this is a Blinks United Wrapped, not a Spotify one, and because a
+// catalogue total scoped to six months reads as wrong rather than partial.
 function wrRankRows(rows, unit, ofWhat) {
   if (!rows?.length) return '<p class="wr-chart-empty">Nothing to show yet.</p>';
   if (!ofWhat) throw new Error('wrRankRows needs ofWhat: a percentage must name its denominator');
@@ -25466,26 +25463,6 @@ function wrRender() {
       : '',
     d.goal?.note ? escapeHtml(d.goal.note) : '',
   ].filter(Boolean).join('<br>');
-
-  // ── artists, albums, and the rest ────────────────────────────────
-  // Spelled out: these are Spotify's worldwide streams for the five of them,
-  // not anyone's scrobbles.
-  document.getElementById('wr-c-artists').innerHTML =
-    wrRankRows(d.artists, 'streams', 'of the five on Spotify');
-  document.getElementById('wr-c-artists-note').textContent =
-    d.caveats?.artistsAre || '';
-  document.getElementById('wr-c-albums').innerHTML = wrAlbumCards(d.albums);
-  // Albums left out are named, not quietly dropped. A song that only began
-  // being tracked part-way through has no baseline, so what it gained in this
-  // window is unknowable — counting its back catalogue is what put a 2021
-  // live album at the top of this chart with 3.1 billion.
-  const exc = d.albumsLeftOut?.untracked || 0;
-  const mrg = d.albumsLeftOut?.merged || 0;
-  document.getElementById('wr-c-albums-note').textContent = [
-    d.caveats?.albumsAre || '',
-    exc ? `${exc} song${exc === 1 ? '' : 's'} left out: they started being tracked part-way through, so there is no honest starting point to measure them from.` : '',
-    mrg ? `${mrg} left out because Spotify merged them with another version in August — every merged song reports the same count, so measuring them would credit one song's streams to several albums.` : '',
-  ].filter(Boolean).join(' ');
 
   document.getElementById('wr-c-soon-albums').innerHTML =
     wrSoon('Which albums this fandom actually played the most.', WR_WAITING_ALBUMS);
@@ -25746,12 +25723,6 @@ function wrCommunitySlides(d) {
              sub: `${m.artist} · ${_wrFmt(_wrSort === 'perday' ? Math.round(top[0].perDay) : top[0].plays)} ${_wrSort === 'perday' ? 'a day' : 'plays'}` });
   }
   if (top.length > 1) s.push({ kicker: 'The top five', list: top.slice(0, 5) });
-  if (d.artists?.[0]) s.push({
-    kicker: 'Most streamed of the five', lede: d.artists[0].name,
-    sub: `${_wrFmt(d.artists[0].streams)} streams on Spotify since June.` });
-  if (d.albums?.[0]) s.push({
-    kicker: 'The album of the year', lede: d.albums[0].album,
-    sub: `${_wrFmt(d.albums[0].streams)} streams across ${d.albums[0].tracks} tracks.` });
   if (d.votes?.total > 0) s.push({
     kicker: 'And we voted', big: d.votes.total,
     sub: 'times across every award we entered.' });

@@ -681,6 +681,72 @@ the earlier readings got right.
 
 ---
 
+## SPOTIFY MERGED THE LIVE AND JAPANESE VERSIONS ON 2026-08-17 — and /streams has not been checked
+
+Found while building the Wrapped's album chart and **still unexamined
+everywhere else**, which is why it is filed here rather than with that
+feature. Anything that sums per-track catalogue figures across 17 August is
+suspect until looked at; `/streams` is the obvious candidate and nobody has
+looked.
+
+What happened, from `track_daily_stats`:
+
+```
+DDU-DU DDU-DU - Japanese Version    81,173,637 ─┐
+DDU-DU DDU-DU                      885,183,825 ─┴→ both now 966,568,879
+```
+
+Spotify **summed** them. `Kill This Love - Live` sat at 13,510,581 gaining
+~2,900 a day and became **1,072,665,392 overnight** — a one-day delta of 1.06
+billion.
+
+- **THE SIGNATURE IS EXACT**, and it is the one this file already defines for
+  `group_track_daily_stats.merged_with`: every id in a merged group returns
+  the **identical** count. `Lovesick Girls - Live` and `- JP Ver.` both read
+  760,323,599; `BOOMBAYAH` and `- Japanese Version` both 822,017,955.
+  Independent recordings do not collide on nine digits.
+- **A MERGE SUMS, IT DOES NOT DESTROY, so dropping both sides is wrong** —
+  that was tried and it removed THE ALBUM from the chart entirely, taking How
+  You Like That, Lovesick Girls and Pretty Savage with it. The plays are real
+  and belong to the studio song.
+- **The arithmetic that is right:** a group gained *(what it reports now) −
+  (what its members held between them before)*, credited to the member that
+  already had the most streams — the canonical recording, whose album is
+  where the song lives. That nets the absorbed back catalogue out and counts
+  the group once. A naive span over the merge day hands the studio song the
+  live cut's entire history as if it were a month of listening.
+- **A SPAN ACROSS A MERGE DAY IS WRONG BY THE SIZE OF THE ABSORBED TRACK**,
+  which for DDU-DU DDU-DU is 81 million. Any rate, projection or
+  "gained this period" figure computed over 17 August inherits that.
+
+## THE WRAPPED REPORTS SCROBBLES, NOT SPOTIFY — decided 2026-12-05
+
+> *"everything should be based on scrobbles, not on spotify data. that's the
+> whole point of it being a blinks united wrapped, not a spotify wrapped: is
+> what we did."*
+
+The artist and album sections that read `artist_daily_stats` and
+`track_daily_stats` were **removed**, along with `artistSpans()`,
+`albumSpans()` and their story slides. Two reasons, and the second is the
+stronger one:
+
+- **They caused nearly every misreading this page produced.** A 191,450,381
+  sitting beside a 1,279,235 community total drew "so these are the most
+  streamed?", then "so basically now it's % of my scrobbles?". Each was
+  answered with a bigger label — a caveat, then a heading tag, then a named
+  denominator — and the labels kept losing. A number three orders of
+  magnitude out of scale with the page around it cannot be captioned into
+  place.
+- **Scoped to six months, a catalogue total reads as WRONG, not partial.**
+  BORN PINK gained 102M in the window against a lifetime 3.58B, and 102M is
+  the figure the page showed. There is no wording that makes that look like
+  anything but an error.
+
+`wrRankRows` and `wrAlbumCards` are kept, uncalled, for the scrobble-based
+sections that are waiting on Last.fm. **Do not point either back at
+catalogue data**; `test_wrapped_artists.mjs` §2 fails if `api/wrapped.js`
+reads a catalogue table again, and the renderers carry the warning inline.
+
 ## The Wrapped's artist rankings — decided 2026-12-05, blocked on Last.fm
 
 Agreed with the owner and **not yet built**: it needs per-member play counts

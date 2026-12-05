@@ -359,203 +359,34 @@ console.log('\n--- 10. the endpoint is open; the page is simply not advertised')
   process.env = env0;
 }
 
-// ── 11. the album chart does not invent streams ─────────────────────────
-console.log('\n--- 11. a newly TRACKED song is not a newly RELEASED one');
+// ── 11. no Spotify catalogue figures ────────────────────────────────────
+console.log('\n--- 11. the Wrapped reports scrobbles, not Spotify');
 {
-  // THE BUG THIS EXISTS FOR, in full, because it shipped.
+  // Sections 11 and 12 used to drive albumSpans() against fixtures shaped
+  // like the real catalogue data — a tiny genuine baseline, two tracks
+  // ending on an identical figure after a merge. That function is gone.
   //
-  // The first version read the window's two ends as "1000 rows ordered by
-  // date" from each side. With ~231 tracks that is about FOUR DATES, so any
-  // track whose recording began later was missing from the baseline — and a
-  // missing baseline was then treated as zero, crediting the track's entire
-  // lifetime total as gained inside the window.
+  // Decided 2026-12-05: "everything should be based on scrobbles, not on
+  // spotify data. that's the whole point of it being a blinks united
+  // wrapped, not a spotify wrapped: is what we did." Plus the better second
+  // reason — scoped to six months a catalogue total reads as WRONG rather
+  // than partial, because BORN PINK gained 102M against a lifetime 3.58B.
   //
-  // Live: BLACKPINK 2021 'THE SHOW' LIVE read 3,148,828,431 "gained" in five
-  // months against a lifetime total of 3,342,514,603 — 94% of everything it
-  // had ever done. BORN PINK, whose tracks did fall in the early slice, read
-  // a believable 3%. A reader spotted it and guessed Spotify merges; the
-  // cause was this arithmetic.
-  //
-  // The fixture is that exact shape: one old song tracked from the start, one
-  // old song that only starts appearing late, and one genuinely new release.
-  const FROM = '2026-06-30';
-  const TRACKS = [
-    { id: 1, album: 'BORN PINK',  album_release_date: '2022-09-16', album_art_url: null },
-    { id: 2, album: 'LIVE ALBUM', album_release_date: '2021-08-01', album_art_url: null },
-    { id: 3, album: 'NEW EP',     album_release_date: '2026-10-01', album_art_url: null },
-  ];
-  // Track 2 has NO row on the baseline date — it began being recorded later.
-  const ON = {
-    '2026-06-30': [{ track_ref: 1, streams: 1_000_000_000 }],
-    '2026-12-05': [
-      { track_ref: 1, streams: 1_100_000_000 },   // +100M, real
-      { track_ref: 2, streams: 3_300_000_000 },   // a 2021 live album
-      { track_ref: 3, streams: 50_000_000 },      // genuinely new
-    ],
-  };
-  const fake = {
-    from: (t) => {
-      if (t === 'artist_tracks') {
-        const q = { select: () => q, limit: () => Promise.resolve({ data: TRACKS, error: null }) };
-        return q;
-      }
-      let eqDate = null, ord = null;
-      const q = {
-        select: () => q,
-        gte: () => q, lte: () => q,
-        eq: (_c, v) => { eqDate = v; return q; },
-        order: (_c, o) => { ord = o.ascending; return q; },
-        limit: (n) => {
-          if (eqDate) return Promise.resolve({ data: ON[eqDate] || [], error: null });
-          const dates = Object.keys(ON).sort();
-          const d = ord ? dates[0] : dates[dates.length - 1];
-          return Promise.resolve({ data: [{ date: d }], error: null });
-        },
-      };
-      return q;
-    },
-  };
-
-  const albums = await m.albumSpans(fake, FROM, '2026-12-05');
-  const byName = Object.fromEntries(albums.list.map(a => [a.album, a.streams]));
-
-  check(byName['BORN PINK'] === 100_000_000,
-        'a song tracked all along counts only what it gained', _f(byName['BORN PINK']));
-  check(byName['NEW EP'] === 50_000_000,
-        'a song whose ALBUM came out inside the window counts in full', _f(byName['NEW EP']));
-  // The one that matters.
-  check(byName['LIVE ALBUM'] === undefined,
-        'a 2021 album that merely started being tracked late counts NOTHING',
-        byName['LIVE ALBUM'] === undefined ? 'excluded' : `LEAKED ${_f(byName['LIVE ALBUM'])}`);
-  check(albums.excluded === 1, 'and the omission is reported, not silent',
-        `excluded=${albums.excluded}`);
-  check(albums.list[0]?.album === 'BORN PINK',
-        'so the chart leads with the real answer', albums.list[0]?.album);
-}
-
-// ── 12. merged tracks are dropped, not counted ──────────────────────────
-console.log('\n--- 12. a Spotify merge is a level shift, not a month of plays');
-{
-  // WHAT HAPPENED, AND WHY THE RELEASE-DATE RULE ABOVE DID NOT CATCH IT.
-  //
-  // On 2026-08-17 Spotify merged BLACKPINK's live and Japanese versions into
-  // the studio songs. `Kill This Love - Live` went from 13,510,581, gaining
-  // ~2,900 a day, to 1,072,665,392 overnight. Those tracks DO have a baseline
-  // row — it is simply tiny — so nothing about a missing baseline applies.
-  //
-  // The signature is that every id in a merged group returns the IDENTICAL
-  // count, which is the same rule CLAUDE.md sets for the group tables.
-  // Independent recordings do not collide on nine digits.
-  const FROM = '2026-06-30';
-  const TRACKS = [
-    { id: 1, album: 'BORN PINK',  album_release_date: '2022-09-16', album_art_url: null },
-    { id: 2, album: 'LIVE ALBUM', album_release_date: '2021-08-01', album_art_url: null },
-    { id: 3, album: 'THE ALBUM',  album_release_date: '2020-10-02', album_art_url: null },
-  ];
-  // Tracks 2 and 3 end on the SAME figure — merged. Track 2's baseline is
-  // tiny and real, exactly like Kill This Love - Live.
-  const ON = {
-    '2026-06-30': [
-      { track_ref: 1, streams: 1_000_000_000 },
-      { track_ref: 2, streams: 13_510_581 },
-      { track_ref: 3, streams: 900_000_000 },
-    ],
-    '2026-12-05': [
-      { track_ref: 1, streams: 1_100_000_000 },
-      { track_ref: 2, streams: 1_072_665_392 },
-      { track_ref: 3, streams: 1_072_665_392 },
-    ],
-  };
-  const fake = {
-    from: (t) => {
-      if (t === 'artist_tracks') {
-        const q = { select: () => q, limit: () => Promise.resolve({ data: TRACKS, error: null }) };
-        return q;
-      }
-      let eqDate = null, ord = null;
-      const q = {
-        select: () => q, gte: () => q, lte: () => q,
-        eq: (_c, v) => { eqDate = v; return q; },
-        order: (_c, o) => { ord = o.ascending; return q; },
-        limit: () => {
-          if (eqDate) return Promise.resolve({ data: ON[eqDate] || [], error: null });
-          const dates = Object.keys(ON).sort();
-          return Promise.resolve({ data: [{ date: ord ? dates[0] : dates[dates.length - 1] }], error: null });
-        },
-      };
-      return q;
-    },
-  };
-
-  const albums = await m.albumSpans(fake, FROM, '2026-12-05');
-  const byName = Object.fromEntries(albums.list.map(a => [a.album, a.streams]));
-
-  // A MERGE SUMS, IT DOES NOT DESTROY — so the group is counted ONCE, under
-  // the canonical recording, with the absorbed back catalogue netted out.
-  //
-  // Fixture: the live cut held 13,510,581 and the studio song 900,000,000;
-  // both now report 1,072,665,392. Between them they held 913,510,581, so
-  // the group really gained 159,154,811 — and that belongs to THE ALBUM,
-  // where the studio song lives, not to the live record.
-  //
-  // The first version of this dropped BOTH sides, which took the studio
-  // album off the chart with it. A reader noticed THE ALBUM was simply
-  // missing and asked where How You Like That and Lovesick Girls had gone.
-  check(byName['LIVE ALBUM'] === undefined,
-        'the live album is credited nothing — its plays are inside the studio song',
-        byName['LIVE ALBUM'] === undefined ? 'nothing' : `LEAKED ${_f(byName['LIVE ALBUM'])}`);
-  check(byName['THE ALBUM'] === 159_154_811,
-        'the studio album keeps the group, minus what both sides already held',
-        _f(byName['THE ALBUM']));
-  // The level shift is the whole point: a naive span would hand THE ALBUM
-  // 1,072,665,392 - 900,000,000 = 172,665,392, which is 13.5M of absorbed
-  // live-cut history it never earned in this window.
-  check(byName['THE ALBUM'] !== 172_665_392,
-        'and NOT the naive span, which would include the absorbed history');
-  check(byName['BORN PINK'] === 100_000_000,
-        'while an unmerged album is untouched', _f(byName['BORN PINK']));
-  check(albums.merged === 1, 'one duplicate folded away, and reported', `merged=${albums.merged}`);
-
-  // ── AND IT HAS TO SURVIVE THE WIRE ─────────────────────────────────
-  // The counts were first hung off the returned ARRAY (out.excluded = n).
-  // That works in process and disappears in transit: JSON.stringify
-  // serialises an array's indices and drops every other property, so the
-  // page got a shortened chart and no idea why.
-  //
-  // THE FIRST VERSION OF THIS CHECK WAS ALSO WORTHLESS. It built the payload
-  // by hand from the in-process values and serialised THAT, so it was
-  // testing its own construction, not the handler's — and the mutation that
-  // hangs the counts off the array again passed it clean. It has to go
-  // through the real handler and serialise the real response.
-  {
-    const env0 = { ...process.env };
-    process.env.SUPABASE_URL = 'https://stub.invalid';
-    process.env.SUPABASE_SERVICE_KEY = 'stub';
-    globalThis.__store = new Map();   // cold cache, so it recomputes
-    const h = {};
-    const res = {
-      statusCode: null, body: null,
-      setHeader: (k, v) => { h[k.toLowerCase()] = v; },
-      status(c) { res.statusCode = c; return res; },
-      json(b2) { res.body = b2; return res; },
-      end() { return res; },
-    };
-    await m.default({ method: 'GET', query: {}, headers: {} }, res);
-    const wire = JSON.parse(JSON.stringify(res.body));
-    check(typeof wire.albumsLeftOut === 'object' && wire.albumsLeftOut !== null,
-          'the handler sends albumsLeftOut as a real object',
-          JSON.stringify(wire.albumsLeftOut));
-    check(typeof wire.albumsLeftOut?.merged === 'number',
-          'and the merged count survives JSON', String(wire.albumsLeftOut?.merged));
-    check(Array.isArray(wire.albums), 'while albums is still a plain array',
-          Array.isArray(wire.albums) ? `${wire.albums.length} entries` : typeof wire.albums);
-    process.env = env0;
-  }
-  // The shape the page actually reads, asserted in the page's own source so
-  // the two cannot drift apart silently.
-  const page = readFileSync('.github/../index.html', 'utf8');
-  check(/d\.albumsLeftOut\?\.merged/.test(page),
-        'and the page reads it from where it is sent');
+  // THE MERGE ARITHMETIC THOSE TESTS PROTECTED IS NOT LOST. It is written up
+  // in CLAUDE.md under the 2026-08-17 heading, because it still applies to
+  // /streams, which has not been checked. Deleting the tests without moving
+  // the finding would have discarded the only record of it.
+  check(typeof m.albumSpans === 'undefined', 'albumSpans is gone');
+  check(typeof m.artistSpans === 'undefined', 'artistSpans is gone');
+  // Comments stripped: the removal note names the tables it is describing,
+  // and a check that fails on its own explanation is a check that gets the
+  // explanation deleted.
+  const live = readFileSync(SRC, 'utf8')
+    .split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
+  check(!/artist_daily_stats|track_daily_stats/.test(live),
+        'and no catalogue table is read in live code');
+  check(/2026-08-17/.test(readFileSync('.github/../CLAUDE.md', 'utf8')),
+        'the merge finding survives in CLAUDE.md, where /streams still needs it');
 }
 
 console.log(`\nFAILURES: ${fails}`);

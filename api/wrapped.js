@@ -49,7 +49,7 @@ const GOAL_HISTORY_KEY = 'bu_goal_history_v1';
 // v2 = + artists, albums, votes, badges, leaderboard.
 // v3 = the album span fixed; v2's album figures were inflated and must not
 // be served from cache for six hours after the fix lands.
-const CACHE_SHAPE      = 'v7';
+const CACHE_SHAPE      = 'v8';
 const CACHE_KEY        = `bu_wrapped_community_${CACHE_SHAPE}`;
 
 // The community aggregate walks the whole user_daily_counts table (~15.5k rows,
@@ -212,7 +212,7 @@ export function aggregate(rows, windowTo) {
 }
 
 // ══════════════════════════════════════════════════════════════════════════
-// THE EXTRAS: artists, albums, votes, badges, leaderboard wins
+// THE EXTRAS: votes, badges, leaderboard wins
 // ══════════════════════════════════════════════════════════════════════════
 //
 // Each one was MEASURED before it was built (probe-wrapped-extras.yml), because
@@ -220,22 +220,13 @@ export function aggregate(rows, windowTo) {
 // fan cannot tell 0 from "you never did that". What the probe found, so the
 // next reader can check rather than inherit:
 //
-//   artist_daily_stats   703 rows, exactly 5 artists, 2026-07-14 -> 12-03
-//   artist_tracks        231 tracks, ALL with an album name and cover art,
-//                        69 distinct albums; joins track_daily_stats on
-//                        track_ref (NOT track_id)
 //   vma/breaktudo/collab 2.47M votes across 104/16/14 voters in the window
 //   user_stamps          12,494 stamps - but keyed on lfm_username
 //   leaderboard_archive  164 daily periods from 2026-06-24, 24 weekly,
 //                        213 fans in each standing
 //
-// A SPAN, NEVER A SUM OF DAILY DELTAS. Both artist_daily_stats and
-// track_daily_stats carry cumulative totals alongside a delta, and CLAUDE.md is
-// explicit that the deltas are smeared by split publishes: a two-day publish
-// writes 0 on one row and double on the next, and averaging counts the double
-// at full weight while the zero pulls nothing back (measured at 16% high on
-// Magnetic). Last minus first over the window is immune, because the endpoints
-// bracket the same real streams however they were labelled.
+// The artist and album sections this header used to cover are gone: they read
+// Spotify's catalogue rather than our scrobbles. See the note below.
 
 const num = (v) => (typeof v === 'number' ? v : Number(v || 0));
 
@@ -258,211 +249,26 @@ const num = (v) => (typeof v === 'number' ? v : Number(v || 0));
 // filling it with a ranking that is arithmetically fine and means something
 // else. test_wrapped_artists.mjs fails if a campaign-track split comes back.
 
-// Streams gained per artist across the window, by span.
-async function artistSpans(sb, from, to) {
-  const { data: names } = await sb.from('tracked_artists').select('spotify_artist_id,name,avatar_url');
-  const nameOf = new Map((names || []).map(r => [r.spotify_artist_id, r]));
-
-  // Only five artists over ~150 days, so the whole window is a few hundred
-  // rows — small enough to take whole and group here, which avoids guessing
-  // which date each artist actually has rows for.
-  const { data, error } = await sb.from('artist_daily_stats')
-    .select('artist_id,date,total_streams')
-    .gte('date', from).lte('date', to)
-    .order('date', { ascending: true }).limit(5000);
-  if (error || !data?.length) return [];
-
-  const first = new Map(), last = new Map();
-  for (const r of data) {
-    if (!first.has(r.artist_id)) first.set(r.artist_id, r);
-    last.set(r.artist_id, r);
-  }
-  return [...last.keys()].map(id => {
-    const meta = nameOf.get(id) || {};
-    const a = num(first.get(id)?.total_streams), b = num(last.get(id)?.total_streams);
-    return {
-      id,
-      name: meta.name || id,
-      avatar: meta.avatar_url || null,
-      streams: Math.max(0, b - a),
-      from: first.get(id)?.date || null,
-      to: last.get(id)?.date || null,
-    };
-  }).filter(a => a.streams > 0).sort((x, y) => y.streams - x.streams);
-}
-
-// Streams gained per ALBUM across the window, by span.
+// NO SPOTIFY CATALOGUE FIGURES ON THIS PAGE. Decided by the owner
+// 2026-12-05: "everything should be based on scrobbles, not on spotify data.
+// that's the whole point of it being a blinks united wrapped, not a spotify
+// wrapped: is what we did."
 //
-// FANDOM-WIDE ONLY, AND THE PAGE SAYS SO. These are Spotify's catalogue
-// numbers, not what our fans played: per-fan history exists for the 21 campaign
-// tracks alone, which are nearly all singles, so a personal album chart would
-// be three rows and a lie. Reported under the community scope only.
-export async function albumSpans(sb, from, to) {
-  const { data: tracks } = await sb.from('artist_tracks')
-    .select('id,album,album_art_url,album_release_date').limit(2000);
-  if (!tracks?.length) return [];
-  const byTrack = new Map(tracks.map(t => [t.id, t]));
-
-  // TWO DATES, NOT TWO SLICES. The first version of this ordered by date and
-  // took 1000 rows from each end, which sounds like "the two ends of the
-  // window" and is not: with ~231 tracks, 1000 rows is about FOUR DATES. Any
-  // track whose recording began after those four days was missing from the
-  // baseline, and the code below then treated a missing baseline as zero and
-  // credited the track's ENTIRE LIFETIME TOTAL as gained in the window.
-  //
-  // It was caught by a reader asking whether BLACKPINK 2021 'THE SHOW' LIVE
-  // could really be the most streamed album at 3.1 billion. It could not:
-  // that was 94% of its lifetime total appearing in five months, while BORN
-  // PINK — whose tracks did fall inside the early slice — read a believable
-  // 3%. The suspicion was merges; the cause was this.
-  //
-  // So: pick one date at each end and read every track ON that date. Two
-  // lookups for the dates, two reads of ~231 rows. Still four commands.
-  const dateAt = async (asc) => {
-    const { data } = await sb.from('track_daily_stats').select('date')
-      .gte('date', from).lte('date', to)
-      .order('date', { ascending: asc }).limit(1);
-    return data?.[0]?.date || null;
-  };
-  const [d0, d1] = await Promise.all([dateAt(true), dateAt(false)]);
-  if (!d0 || !d1 || d0 === d1) return [];
-
-  const rowsOn = async (date) => {
-    const { data } = await sb.from('track_daily_stats')
-      .select('track_ref,streams').eq('date', date).limit(2000);
-    return data || [];
-  };
-  const [firstRows, lastRows] = await Promise.all([rowsOn(d0), rowsOn(d1)]);
-  const first = new Map(firstRows.map(r => [r.track_ref, num(r.streams)]));
-  const last  = new Map(lastRows.map(r => [r.track_ref, num(r.streams)]));
-
-  // ── MERGED TRACKS, WHICH IS WHAT ACTUALLY BROKE THIS CHART ──────────
-  //
-  // On 2026-08-17 Spotify merged BLACKPINK's live and Japanese versions into
-  // the studio songs. Every merged id then began returning the STUDIO total:
-  // `Kill This Love - Live` went from 13,510,581, gaining ~2,900 a day, to
-  // 1,072,665,392 overnight — a delta of 1.06 billion. That is a permanent
-  // level shift of streams nobody played in this window, and a span cannot
-  // tell it from listening.
-  //
-  // The signature is exact and is the one CLAUDE.md already defines for the
-  // group tables: when Spotify merges, EVERY id in the group returns the
-  // identical play_count. Lovesick Girls - Live and Lovesick Girls - JP Ver.
-  // both read 760,323,599; BOOMBAYAH and BOOMBAYAH - Japanese Version both
-  // read 822,017,955. Independent recordings do not collide on nine digits.
-  //
-  // So any value shared by two or more tracks on the latest date marks a
-  // merged group, and every track in it is dropped: summing them would count
-  // one song several times, and keeping even one of them would still carry
-  // the level shift through the span. The count is reported, never hidden.
-  const sharing = new Map();
-  for (const [ref, v] of last) {
-    if (!v) continue;
-    if (!sharing.has(v)) sharing.set(v, []);
-    sharing.get(v).push(ref);
-  }
-
-  // DROPPING BOTH SIDES WAS WRONG, AND IT TOOK THE STUDIO ALBUM WITH IT.
-  //
-  // A merge does not destroy the streams, it SUMS them. On 2026-08-17:
-  //   DDU-DU DDU-DU - Japanese Version  81,173,637 ─┐
-  //   DDU-DU DDU-DU                    885,183,825 ─┴→ both now 966,568,879
-  //
-  // Those are real plays and they belong to the studio song, which is on THE
-  // ALBUM. The first fix dropped every member of a merged group, so THE ALBUM
-  // lost How You Like That, Lovesick Girls and Pretty Savage and fell off the
-  // chart entirely — a reader spotted that the album was simply missing.
-  //
-  // What is true of a merged group is only that its members must be counted
-  // ONCE, and that the merge day is a level shift rather than listening. Both
-  // fall out of one piece of arithmetic: the group gained
-  //
-  //     (what it reports now)  −  (what its members held between them before)
-  //
-  // which nets the absorbed back catalogue straight out. It is credited to
-  // the member that already had the most streams — the canonical recording,
-  // whose album is the one the song actually lives on.
-  const groupOf = new Map();   // ref -> the group it belongs to
-  for (const [endVal, refs] of sharing) {
-    if (refs.length < 2) continue;
-    const g = { refs, endVal };
-    for (const r of refs) groupOf.set(r, g);
-  }
-  const doneGroups = new Set();
-
-  const byAlbum = new Map();
-  let excluded = 0, mergedOut = 0;
-  for (const [ref, end] of last) {
-    const t = byTrack.get(ref);
-    if (!t?.album) continue;
-    // A merged group is settled once, by whichever of its members comes up
-    // first; the rest are skipped so one song cannot be counted twice.
-    const g = groupOf.get(ref);
-    if (g) {
-      if (doneGroups.has(g)) continue;
-      doneGroups.add(g);
-      // Needs a baseline for EVERY member, or the sum of what they held
-      // before is unknown and the absorbed history cannot be netted out.
-      if (!g.refs.every(r => first.has(r))) { mergedOut += g.refs.length; continue; }
-      const before = g.refs.reduce((sum, r) => sum + first.get(r), 0);
-      const gainedGroup = Math.max(0, g.endVal - before);
-      // Credited to the member that already had the most streams: the
-      // canonical recording, and its album is where the song lives.
-      const owner = g.refs.reduce((best, r) => (first.get(r) > first.get(best) ? r : best), g.refs[0]);
-      const ot = byTrack.get(owner);
-      mergedOut += g.refs.length - 1;     // the duplicates folded away
-      if (!ot?.album || !gainedGroup) continue;
-      const ga = byAlbum.get(ot.album) || { album: ot.album, art: ot.album_art_url || null,
-                                            released: ot.album_release_date || null, streams: 0, tracks: 0 };
-      ga.streams += gainedGroup; ga.tracks += 1;
-      byAlbum.set(ot.album, ga);
-      continue;
-    }
-
-    // NO BASELINE MEANS ONE OF TWO THINGS AND THEY ARE OPPOSITE.
-    //
-    // A track whose ALBUM came out inside the window is genuinely new, and
-    // every stream it has was gained here — counting its full total is right,
-    // and dropping it would erase each new release from the chart.
-    //
-    // A track whose album is older was simply not being recorded yet on the
-    // baseline date. Its back catalogue was not played in this window and
-    // must not be credited to it. We cannot know what it gained, so it is
-    // excluded and counted in `excluded` rather than guessed at — the same
-    // rule CLAUDE.md sets for a re-seeded group catalogue, where a track
-    // joining with 780k already on it lands in one day's delta as if played
-    // that day.
-    let start;
-    if (first.has(ref)) {
-      start = first.get(ref);
-    } else if (t.album_release_date && t.album_release_date >= from) {
-      start = 0;
-    } else {
-      excluded++;
-      continue;
-    }
-    const gained = Math.max(0, end - start);
-    if (!gained) continue;
-    const a = byAlbum.get(t.album) || { album: t.album, art: t.album_art_url || null,
-                                        released: t.album_release_date || null, streams: 0, tracks: 0 };
-    a.streams += gained; a.tracks += 1;
-    byAlbum.set(t.album, a);
-  }
-  // RETURNED AS AN OBJECT, NOT AS PROPERTIES HUNG OFF AN ARRAY.
-  //
-  // The first version did `out.excluded = n` on the array and shipped. It
-  // works in process and vanishes over the wire: JSON.stringify serialises an
-  // array's INDICES and silently drops every other property, so the page
-  // received the shortened chart with no idea anything had been removed —
-  // precisely the "an omission nobody is told about" failure these counts
-  // exist to prevent. The test missed it by calling this function directly
-  // and never crossing a JSON boundary.
-  return {
-    list: [...byAlbum.values()].sort((x, y) => y.streams - x.streams).slice(0, 10),
-    excluded,
-    merged: mergedOut,
-  };
-}
+// There used to be artistSpans() and albumSpans() here, reading
+// artist_daily_stats and track_daily_stats — Spotify's worldwide streams.
+// They were the source of nearly every misreading this page produced: a
+// 191,450,381 sitting beside a 1,279,235 community total, "so these are the
+// most streamed?", "so basically now it's % of my scrobbles?". Each was
+// answered with a bigger label, and the labels kept losing.
+//
+// The second reason is the owner's and is the better one: scoped to the
+// window, a catalogue figure reads as WRONG rather than as partial. BORN
+// PINK gained 102M in six months against a lifetime 3.58B, and 102M is what
+// the page showed. No caption fixes a number that looks broken.
+//
+// The merge arithmetic those functions carried is NOT lost — it is recorded
+// in CLAUDE.md under the 2026-08-17 heading, because it still applies to
+// /streams, which has not been checked.
 
 // Votes. Three tables carry a `votes` count; MAMA carries none — it is one row
 // per X account per voting day, so it contributes DAYS and is labelled as days,
@@ -571,9 +377,7 @@ async function communityWrapped(sb, windowTo) {
 
   // Fetched together: five independent reads, and the whole response is
   // cached for six hours, so the cost is five commands twice a day.
-  const [artists, albums, votes, badges, wins] = await Promise.all([
-    artistSpans(sb, WINDOW_FROM, windowTo).catch(() => []),
-    albumSpans(sb, WINDOW_FROM, windowTo).catch(() => ({ list: [], excluded: 0, merged: 0 })),
+  const [votes, badges, wins] = await Promise.all([
     votesFor(sb, WINDOW_FROM).catch(() => null),
     badgesFor(sb, WINDOW_FROM).catch(() => null),
     leaderboardWins(sb, WINDOW_FROM).catch(() => null),
@@ -582,10 +386,6 @@ async function communityWrapped(sb, windowTo) {
   return {
     scope: 'community',
     window: { from: WINDOW_FROM, to: windowTo, daysWithPlays: agg.daily.length },
-    artists,
-    albums: albums.list,
-    // Top-level, so they survive JSON as plain fields of the payload.
-    albumsLeftOut: { untracked: albums.excluded, merged: albums.merged },
     votes,
     badges,
     leaderboard: wins,
@@ -600,8 +400,6 @@ async function communityWrapped(sb, windowTo) {
       noDailyHistory: NO_DAILY_HISTORY,
       noDailyHistoryWhy: 'The PRESS PLAY EP tracks have no user_daily_counts column, so they have real all-time totals but no day-by-day history. Not a gap in the window - a gap in what was ever recorded.',
       windowWhy: 'Starts at the earliest linked account (the first day this project had a listener), not at 1 January.',
-      albumsAre: 'Album figures are Spotify\'s catalogue streams for the whole world, not what this fandom played. Per-fan history covers the campaign tracks only, which are nearly all singles, so there is no honest personal album chart to show.',
-      artistsAre: 'Artist figures on this panel are Spotify catalogue streams too. Your own panel splits YOUR plays by artist instead.',
     },
   };
 }
