@@ -82,11 +82,60 @@ const MOCK_COMMUNITY = {
   },
 };
 
+// THE SIGNED-IN PANEL, which no check here used to reach.
+//
+// §7 below covers the signed-OUT case, and that was the whole of the YOU
+// coverage — so the entire wrRenderYou() path, which is the only thing a
+// signed-in fan ever sees, was never run in a browser at all. The reported
+// symptom ("'you' is totally empty now") is exactly what a throw in there
+// looks like, and it would have been indistinguishable from the display bug
+// that actually caused it.
+//
+// Figures are deliberately unlike the community ones, so a panel filled from
+// the wrong payload reads as a wrong STRING rather than a plausible number.
+const MOCK_PERSONAL = {
+  scope: 'personal',
+  appUserId: 'fixture-uid',
+  window: { from: '2026-06-30', to: '2026-12-05' },
+  votes: { total: 311, byAward: [{ award: 'VMAs', votes: 300 }], mamaDays: 4 },
+  badges: { stamps: 62, days: 51, reason: '',
+            byTrack: [{ id: 'jump', times: 47, bestMult: 3 },
+                      { id: 'go', times: 15, bestMult: 1 }] },
+  leaderboard: { daily: 9, weekly: 2, periods: 188,
+                 byBoard: [{ id: 'all', times: 7 }, { id: 'jump', times: 4 }] },
+  you: {
+    plays: 7531,
+    daysActive: 96,
+    longestStreak: 31,
+    firstDay: '2026-07-02',
+    bestDay: { day: '2026-10-08', plays: 412 },
+    daily: Array.from({ length: 30 }, (_, i) => ({
+      day: new Date(Date.UTC(2026, 10, 1) + i * 86400000).toISOString().slice(0, 10),
+      plays: 10 + i,
+    })),
+    songs: [
+      { id: 'jump', plays: 3001, firstDay: '2026-08-13', daysAvailable: 115, perDay: 26.1 },
+      { id: 'go',   plays: 1200, firstDay: '2026-08-13', daysAvailable: 115, perDay: 10.4 },
+    ],
+    shareOfCommunity: 0.0032,
+  },
+  allTime: { perSong: { jump: 90210, go: 4004 }, note: 'All-time, no dates inside.' },
+  community: {
+    totalPlays: MOCK_COMMUNITY.totalPlays, fans: MOCK_COMMUNITY.fans,
+    songs: MOCK_COMMUNITY.songs, busiestDay: MOCK_COMMUNITY.busiestDay,
+    goal: MOCK_COMMUNITY.goal,
+  },
+  caveats: MOCK_COMMUNITY.caveats,
+};
+
 const server = createServer(async (req, res) => {
   const p = decodeURIComponent(req.url.split('?')[0]);
   if (p === '/api/wrapped') {
+    // Keyed on the parameter the page actually sends, so a request built
+    // without it is served the community payload here exactly as in production.
+    const personal = /[?&]appUserId=/.test(req.url);
     res.writeHead(200, { 'content-type': 'application/json' });
-    return res.end(JSON.stringify(MOCK_COMMUNITY));
+    return res.end(JSON.stringify(personal ? MOCK_PERSONAL : MOCK_COMMUNITY));
   }
   const file = p === '/' ? '/index.html' : spaPaths.has(p) ? '/index.html' : p;
   try {
@@ -366,6 +415,121 @@ const Y = await page.evaluate(() => ({
 check(Y.gate, 'the sign-in prompt shows');
 check(!Y.body, 'and no empty figures are shown');
 check(!Y.err, 'and it is not reported as an error');
+// The gate is the first thing a signed-out visitor sees now that YOU is the
+// default panel, so it has to offer the panel that IS open to them.
+const gateOut = await page.evaluate(() =>
+  document.getElementById('wr-signin').innerHTML);
+check(/wrSetScope\('community'\)/.test(gateOut),
+      'and it offers the fandom panel, which needs no account');
+
+// ── 7b. the SIGNED-IN YOU panel actually fills ──────────────────────────
+console.log('\n--- 7b. signed in, every block on YOU is filled');
+{
+  // THE SEAM IS `window.supabase`, NOT `sb`.
+  //
+  // `sb` is a top-level `const`, so it cannot be reassigned from outside, and
+  // it is `null` here anyway: it is built only if the Supabase CDN script
+  // loaded, which this fixture server does not serve. That is also why §7's
+  // signed-out path passes — `sb.auth` throws, the catch swallows it, and the
+  // gate shows. Patching `sb` was tried and fails on `undefined`.
+  //
+  // So the fake client is installed BEFORE the page's scripts run, which means
+  // its own page: this stub would otherwise sign the whole suite in and change
+  // every other section's starting state.
+  const signedIn = await browser.newPage({
+    viewport: { width: 430, height: 950 },
+    timezoneId: 'America/Sao_Paulo',
+  });
+  const sErrs = [];
+  signedIn.on('pageerror', e => sErrs.push(e.message));
+  await signedIn.addInitScript(() => {
+    try {
+      localStorage.setItem('bu_tutorial_seen', '1');
+      localStorage.setItem('bu_vma_guide_seen', '1');
+      localStorage.setItem('ltal_reminder_dismissed_v1', '1');
+    } catch (e) {}
+    // Chainable and awaitable no-ops for every other caller of sb on the page,
+    // so signing in here does not take the page down somewhere unrelated.
+    const q = () => {
+      const o = {};
+      for (const k of ['select', 'insert', 'upsert', 'update', 'delete', 'eq', 'neq',
+                       'in', 'is', 'gt', 'gte', 'lt', 'lte', 'like', 'ilike', 'order',
+                       'limit', 'range', 'contains', 'single', 'maybeSingle', 'filter',
+                       'or', 'match', 'returns']) o[k] = () => o;
+      o.then = (res) => res({ data: [], error: null });
+      return o;
+    };
+    window.supabase = {
+      createClient: () => ({
+        auth: {
+          getSession: async () => ({ data: { session: { user: { id: 'fixture-uid' } } } }),
+          getUser:    async () => ({ data: { user: { id: 'fixture-uid' } } }),
+          onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
+          signOut: async () => ({}),
+          signInWithOtp: async () => ({}),
+        },
+        from: () => q(),
+        rpc:  () => q(),
+        channel: () => ({ on() { return this; }, subscribe() { return this; } }),
+        removeChannel: () => {},
+      }),
+    };
+  });
+  await signedIn.goto(base + '/wrapped', { waitUntil: 'domcontentloaded' });
+  await signedIn.waitForTimeout(4000);
+  const S = await signedIn.evaluate(() => {
+    const t = (id) => (document.getElementById(id)?.textContent || '').trim();
+    const el = document.getElementById('wr-y-chart');
+    return {
+      gate:    document.getElementById('wr-signin')?.offsetParent !== null,
+      body:    document.getElementById('wr-you-body')?.offsetParent !== null,
+      err:     document.getElementById('wr-error')?.offsetParent !== null,
+      total:   t('wr-y-total'),
+      share:   t('wr-y-share'),
+      days:    t('wr-y-days'),
+      streak:  t('wr-y-streak'),
+      first:   t('wr-y-first'),
+      bigday:  t('wr-y-bigday-date'),
+      songs:   document.querySelectorAll('#wr-y-songs .wr-song').length,
+      badges:  t('wr-y-badges'),
+      boards:  t('wr-y-boards'),
+      extras:  t('wr-y-extras'),
+      alltime: t('wr-y-alltime-songs'),
+      chart:   el ? el.innerHTML.length : 0,
+    };
+  });
+  check(!S.gate && S.body, 'the gate gives way to the panel');
+  check(!S.err, 'and nothing is reported as an error');
+  // Every assertion is on the VALUE, not on the element existing. A panel that
+  // renders its placeholder dashes is exactly the bug being guarded against,
+  // and "the node is there" passes straight through it.
+  check(/7,531/.test(S.total), 'the hero carries the fan\'s own total', S.total);
+  check(/0\.32%/.test(S.share), 'and its share of the fandom', S.share);
+  check(/\b96\b/.test(S.days),   'days active', S.days);
+  check(/\b31\b/.test(S.streak), 'longest streak', S.streak);
+  check(/Jul/.test(S.first),     'the first day, in UTC not the reader\'s zone', S.first);
+  check(/8 Oct/.test(S.bigday),  'and the loudest day, likewise', S.bigday);
+  check(S.songs === 2, 'both of the fan\'s songs are listed', `${S.songs} rows`);
+  check(S.chart > 100, 'the chart is drawn', `${S.chart} bytes of svg`);
+  // WHICH badge and WHICH board, not just how many — the thing the user asked
+  // for, and a total would satisfy a looser check.
+  check(/JUMP/i.test(S.badges) && /47/.test(S.badges),
+        'the badge rows name the track and the count', S.badges.replace(/\s+/g, ' ').slice(0, 70));
+  // The count and its unit run together in textContent ("7times"), so a \b
+  // between them never matches — assert the pair, not a bare word-bounded digit.
+  check(/Overall/.test(S.boards) && /7\s*times/.test(S.boards),
+        'the board rows name the board and the count', S.boards.replace(/\s+/g, ' ').slice(0, 70));
+  check(/311/.test(S.extras) && /62/.test(S.extras) && /\b11\b/.test(S.extras),
+        'votes, badges and the 9+2 wins are tiled', S.extras.replace(/\s+/g, ' ').slice(0, 90));
+  check(/90,210/.test(S.alltime), 'and the all-time block has its own figures',
+        S.alltime.replace(/\s+/g, ' ').slice(0, 60));
+  // A throw inside wrRenderYou is the failure this section exists for, and it
+  // leaves the panel half-filled rather than visibly broken.
+  const wrErrs = sErrs.filter(m => /wr|wrapped/i.test(m));
+  check(wrErrs.length === 0, 'and nothing threw on the way',
+        wrErrs.join(' | ').slice(0, 160));
+  await signedIn.close();
+}
 
 // ── 8. phone width ─────────────────────────────────────────────────────
 console.log('\n--- 8. no horizontal scroll at phone width');
