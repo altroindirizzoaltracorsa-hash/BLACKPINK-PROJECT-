@@ -75,6 +75,18 @@ jobs:
                     count(*)::text from public.linked_accounts
                      where created_at < '2026-08-13';"
           echo
+          echo "-- CAN ANYTHING COVER 30 Jun -> 12 Aug? --"
+          echo "(user_daily_counts starts 2026-08-13 but the project started"
+          echo " 2026-06-30, and 286 of 434 linked accounts joined inside that"
+          echo " gap. extension_scrobbles stores individual plays WITH a"
+          echo " timestamp, so it is the one store that could reach back.)"
+          q "select 'extension_scrobbles rows', count(*)::text from public.extension_scrobbles
+             union all select 'earliest', coalesce(min(created_at)::date::text,'(none)') from public.extension_scrobbles
+             union all select 'latest',   coalesce(max(created_at)::date::text,'(none)') from public.extension_scrobbles
+             union all select 'rows before 2026-08-13',
+                       count(*)::text from public.extension_scrobbles where created_at < '2026-08-13';"
+
+          echo
           echo "-- any other table that dates a fan's arrival --"
           q "select table_name || '.' || column_name
                from information_schema.columns
