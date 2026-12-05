@@ -173,7 +173,12 @@ check(/99,999/.test(tip), 'and the right figure', tip);
 // ── 4. both rankings ────────────────────────────────────────────────────
 console.log('\n--- 4. the ranking says which measure it is using');
 check(R.songs[0] === 'JUMP', 'by total, JUMP leads', R.songs.join(' / '));
-check(/longest/i.test(R.sortNote), 'and the note says a total favours what has been out longest', R.sortNote.slice(0, 70));
+// The caption must say WHAT the number is. It used to argue for the ordering
+// in a sentence and a half and the reply was "i don't understand this", so
+// what is pinned now is that it names the measure plainly and stays short
+// enough to read under a toggle.
+check(/total/i.test(R.sortNote) && R.sortNote.length < 90,
+      'the note names the measure, briefly', R.sortNote);
 
 await page.click('#wr-c-sort .wr-sort-btn:nth-child(2)');
 await page.waitForTimeout(250);
@@ -189,7 +194,9 @@ const P = await page.evaluate(() => ({
 // title case, failed, and the page was correct — do not "fix" the page to it.
 check(P.songs[0] === 'CHRISTMAS CAME EARLY',
       'by per-day, the two-day-old single leads', P.songs.join(' / '));
-check(/per day/i.test(P.unit), 'and every row is labelled per day', P.unit);
+check(/a day/i.test(P.unit), 'and every row is labelled with its unit', P.unit);
+// No decimals: "2,593.24 plays a day" is exactly what confused a reader.
+check(!/\./.test(P.value), 'and the rate is a whole number', P.value);
 check(/20,000/.test(P.value), 'and shows the rate, not the total', P.value);
 
 // ── 5. the missing-history caveat ───────────────────────────────────────

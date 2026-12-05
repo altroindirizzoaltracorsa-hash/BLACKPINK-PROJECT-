@@ -1,0 +1,161 @@
+name: What else can the Wrapped show? (read-only)
+
+# FIVE SECTIONS WERE ASKED FOR. THIS ASKS WHETHER THE DATA FOR THEM EXISTS.
+#
+#   most streamed artist · most streamed albums · votes cast ·
+#   badges earned · times topped a leaderboard
+#
+# Every one of them is plausible from the schema and that is not the same as
+# being there. This repo's record on that is poor and well documented: a table
+# that exists but is empty, a column added for a release that nobody ever
+# wrote to, an archive that turns out to be seventeen days deep. Building a
+# Wrapped section on an assumed table ships a card reading 0 to every fan, and
+# a 0 is indistinguishable from "you did not do that".
+#
+# So: counts, date ranges and shapes, measured, before a line of it is built.
+#
+# AGGREGATES ONLY. These are tables of individuals' votes, listening and
+# badges. It prints counts, dates and distributions — never a username, never
+# one person's figures. An Actions log is readable by anyone who can see the
+# repo, which is the same restraint probe-wrapped-coverage.yml already keeps.
+#
+# READ-ONLY BY THE SERVER: PGOPTIONS pins default_transaction_read_only=on, so
+# a stray write is refused by Postgres rather than by my good intentions.
+on:
+  workflow_dispatch:
+    inputs:
+      from:
+        description: 'Window start (the Wrapped begins here)'
+        required: false
+        default: '2026-06-30'
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Measure
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          FROM: ${{ github.event.inputs.from }}
+          PGOPTIONS: "-c default_transaction_read_only=on"
+        run: |
+          set -uo pipefail
+          if [ -z "${SUPABASE_DB_URL:-}" ]; then
+            echo "::error::SUPABASE_DB_URL is not set."; exit 1
+          fi
+          F="${FROM:-2026-06-30}"
+          q () { psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -At -F ' | ' -c "$1" 2>&1; }
+          # A table that does not exist must say so rather than killing the run:
+          # "which of these five are possible" is the question, and one missing
+          # table is an answer, not a crash.
+          try () { psql "$SUPABASE_DB_URL" -At -F ' | ' -c "$1" 2>&1 | head -25; }
+
+          echo "WINDOW: $F -> today"
+          echo
+
+          echo "=== 1. MOST STREAMED ARTIST ==================================="
+          echo "-- per-fan: user_daily_counts has per-TRACK columns; the artist"
+          echo "   split has to come from mapping track -> artist in TRACKS."
+          echo "   So what matters here is that the columns carry plays at all."
+          try "select count(*) rows, count(distinct app_user_id) fans,
+                      min(day_key) lo, max(day_key) hi
+                 from public.user_daily_counts where day_key >= '$F';"
+          echo
+          echo "-- catalogue-wide (Spotify's own numbers, NOT our fans'):"
+          try "select count(*) rows, count(distinct artist_id) artists,
+                      min(date)::text lo, max(date)::text hi
+                 from public.artist_daily_stats where date >= '$F';"
+          echo "-- which artists, and are they the five?"
+          try "select artist_id, count(*) days from public.artist_daily_stats
+                where date >= '$F' group by 1 order by 2 desc limit 10;"
+
+          echo
+          echo "=== 2. MOST STREAMED ALBUMS ==================================="
+          echo "-- artist_tracks.album exists; is it POPULATED, and for how many?"
+          try "select count(*) tracks,
+                      count(album) with_album,
+                      count(distinct album) distinct_albums,
+                      count(album_art_url) with_art
+                 from public.artist_tracks;"
+          echo "-- the biggest albums by tracked-track count (names are public):"
+          try "select coalesce(album,'(none)') album, count(*) tracks
+                 from public.artist_tracks group by 1 order by 2 desc limit 12;"
+          echo "-- and can per-album STREAMS be summed? needs track_daily_stats"
+          echo "   joined to artist_tracks on the track id:"
+          try "select count(*) joinable_rows
+                 from public.track_daily_stats d
+                 join public.artist_tracks t on t.id = d.track_id
+                where d.date >= '$F';"
+          echo "   (0 joinable rows = the join column is named something else;"
+          echo "    check artist_tracks' primary key before concluding no.)"
+          try "select column_name, data_type from information_schema.columns
+                where table_schema='public' and table_name='artist_tracks'
+                order by ordinal_position;"
+          try "select column_name, data_type from information_schema.columns
+                where table_schema='public' and table_name='track_daily_stats'
+                order by ordinal_position;"
+
+          echo
+          echo "=== 3. VOTES CAST ============================================="
+          echo "-- every vote table keys on app_user_id with a votes int."
+          for t in vma_user_votes breaktudo_user_votes collab_user_votes mama_x_votes; do
+            echo "-- $t"
+            try "select count(*) rows, count(distinct app_user_id) voters,
+                        coalesce(sum(votes),0) total_votes,
+                        min(day)::text lo, max(day)::text hi
+                   from public.$t where day >= '$F';"
+          done
+          echo "-- distribution of per-fan vote totals (aggregate, no names):"
+          try "with v as (
+                 select app_user_id, sum(votes) n from public.vma_user_votes
+                  where day >= '$F' group by 1)
+               select case when n >= 1000 then 'a 1000+' when n >= 100 then 'b 100-999'
+                           when n >= 10 then 'c 10-99' else 'd under 10' end bucket,
+                      count(*) fans
+                 from v group by 1 order by 1;"
+
+          echo
+          echo "=== 4. BADGES EARNED =========================================="
+          echo "-- user_stamps is per fan, per day, stamps jsonb. The DEEPEST"
+          echo "   history we hold (from 2026-06-03), so it covers the whole"
+          echo "   window including the weeks user_daily_counts misses."
+          try "select count(*) rows, count(distinct app_user_id) fans,
+                      min(day_key) lo, max(day_key) hi
+                 from public.user_stamps where day_key >= '$F';"
+          echo "-- what is actually INSIDE stamps? one sampled row's KEYS only,"
+          echo "   never its values, so no individual's badges are printed:"
+          try "select jsonb_object_keys(stamps) k, count(*) n
+                 from public.user_stamps where day_key >= '$F'
+                group by 1 order by 2 desc limit 15;"
+          echo "-- are the values countable (a mult per track), or just flags?"
+          try "select jsonb_typeof(value) kind, count(*) n
+                 from public.user_stamps, jsonb_each(stamps)
+                where day_key >= '$F' group by 1 order by 2 desc;"
+
+          echo
+          echo "=== 5. TIMES TOPPED A LEADERBOARD ============================="
+          echo "-- leaderboard_archive stores the WHOLE standing per finished"
+          echo "   period as jsonb. Depth is the question: a 'how many times"
+          echo "   you were #1' card is bounded by how far the archive goes,"
+          echo "   not by how long the project has run."
+          try "select period, count(*) periods,
+                      min(period_key) lo, max(period_key) hi
+                 from public.leaderboard_archive group by 1 order by 1;"
+          echo "-- how many fans are in a stored standing (so a #1 is meaningful)?"
+          try "select period, period_key,
+                      jsonb_object_keys_count
+                 from (
+                   select period, period_key,
+                          (select count(*) from jsonb_object_keys(users)) jsonb_object_keys_count
+                     from public.leaderboard_archive
+                    order by period, period_key desc limit 6) x;"
+
+          echo
+          echo "=============================================================="
+          echo "Reading this: a section is BUILDABLE when its table has rows"
+          echo "inside the window AND enough fans for the figure to mean"
+          echo "something. A table that exists and is empty is a card that"
+          echo "reads 0 for everyone, which a fan cannot tell apart from"
+          echo "'you never did that'. Where the answer is thin, say so on the"
+          echo "card rather than printing the zero."

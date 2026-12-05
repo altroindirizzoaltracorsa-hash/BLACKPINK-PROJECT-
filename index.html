@@ -25232,7 +25232,10 @@ function wrSongRows(songs, unit) {
   if (!songs?.length) return '<p class="wr-chart-empty">Nothing counted yet.</p>';
   return songs.map((s, i) => {
     const { title, artist } = _wrTrackMeta(s.id);
-    const value = unit === 'perday' ? (s.perDay ?? 0) : s.plays;
+    // Rounded: nobody played 0.24 of a song, and the decimals were the first
+    // thing a reader asked about. The exact figure is still in the API for
+    // anything that needs it.
+    const value = unit === 'perday' ? Math.round(s.perDay ?? 0) : s.plays;
     return `<div class="wr-song">
       <span class="wr-song-rank">${String(i + 1).padStart(2, '0')}</span>
       <span class="wr-song-main">
@@ -25240,7 +25243,7 @@ function wrSongRows(songs, unit) {
         <span class="wr-song-artist">${escapeHtml(artist)}</span>
       </span>
       <span class="wr-song-value">${_wrFmt(value)}<span class="wr-song-unit">${
-        unit === 'perday' ? 'per day' : unit === 'alltime' ? 'all time' : 'plays'
+        unit === 'perday' ? 'a day' : unit === 'alltime' ? 'all time' : 'plays'
       }</span></span>
     </div>`;
   }).join('');
@@ -25257,15 +25260,15 @@ function wrSortSongs(songs) {
 // "most played" is ambiguous and the ambiguity is the whole reason both
 // orderings exist: a total measures what has been out longest, a rate measures
 // what people reached for.
-function wrSortNote(songs) {
-  if (_wrSort === 'total') {
-    const oldest = [...(songs || [])].filter(s => s.firstDay)
-      .sort((a, b) => a.firstDay < b.firstDay ? -1 : 1)[0];
-    return oldest
-      ? `By total plays — which favours whatever has been out longest (${escapeHtml(_wrTrackMeta(oldest.id).title)} has had ${_wrFmt(oldest.daysAvailable)} days to collect them).`
-      : 'By total plays.';
-  }
-  return 'By plays per day since release — so a song that came out last week is judged on its own days, not against a year of someone else\'s.';
+// WHAT THE TWO ORDERINGS MEAN, in one line each.
+//
+// The first version explained the reasoning in a sentence and a half with a
+// parenthetical, and the reply was "i don't understand this". A caption under
+// a toggle has to say what the number is, not argue for it.
+function wrSortNote() {
+  return _wrSort === 'total'
+    ? 'Ranked by how many plays each song got in total.'
+    : 'Ranked by average plays a day since each song came out, so a new single is not buried by an older one.';
 }
 
 // Write a figure so it is CORRECT WITHOUT JAVASCRIPT MOTION and animated if
@@ -25311,7 +25314,7 @@ function wrRender() {
   document.getElementById('wr-c-chart').classList.add('wr-grow');
   const songs = wrSortSongs(d.songs);
   document.getElementById('wr-c-songs').innerHTML   = wrSongRows(songs, _wrSort);
-  document.getElementById('wr-c-sort-note').textContent = wrSortNote(d.songs);
+  document.getElementById('wr-c-sort-note').textContent = wrSortNote();
 
   // The caveats come from the payload, not from a hardcoded sentence here, so
   // the page stops apologising for the PRESS PLAY tracks the moment they get a
@@ -25354,7 +25357,7 @@ function wrRenderYou() {
   wrDrawChart('wr-y-chart', y.daily);
   document.getElementById('wr-y-chart').classList.add('wr-grow');
   document.getElementById('wr-y-songs').innerHTML = wrSongRows(wrSortSongs(y.songs), _wrSort);
-  document.getElementById('wr-y-sort-note').textContent = wrSortNote(y.songs);
+  document.getElementById('wr-y-sort-note').textContent = wrSortNote();
 
   // All-time, in its own block. Sorted by its own value and labelled 'all time'
   // on every row — never run through wrSortSongs, which would offer a per-day
@@ -25549,7 +25552,7 @@ function wrCommunitySlides(d) {
   if (top[0]) {
     const m = _wrTrackMeta(top[0].id);
     s.push({ kicker: 'Most played of all', lede: m.title,
-             sub: `${m.artist} · ${_wrFmt(_wrSort === 'perday' ? top[0].perDay : top[0].plays)} ${_wrSort === 'perday' ? 'a day' : 'plays'}` });
+             sub: `${m.artist} · ${_wrFmt(_wrSort === 'perday' ? Math.round(top[0].perDay) : top[0].plays)} ${_wrSort === 'perday' ? 'a day' : 'plays'}` });
   }
   if (top.length > 1) s.push({ kicker: 'The top five', list: top.slice(0, 5) });
   s.push({ kicker: 'That was our year', lede: 'SHARE IT', share: true });
@@ -25570,7 +25573,7 @@ function wrYouSlides(d) {
   if (top[0]) {
     const m = _wrTrackMeta(top[0].id);
     s.push({ kicker: 'Your song of the year', lede: m.title,
-             sub: `${m.artist} · ${_wrFmt(_wrSort === 'perday' ? top[0].perDay : top[0].plays)} ${_wrSort === 'perday' ? 'a day' : 'plays'}` });
+             sub: `${m.artist} · ${_wrFmt(_wrSort === 'perday' ? Math.round(top[0].perDay) : top[0].plays)} ${_wrSort === 'perday' ? 'a day' : 'plays'}` });
   }
   if (top.length > 1) s.push({ kicker: 'Your top five', list: top.slice(0, 5) });
   if (y.shareOfCommunity) s.push({
@@ -25659,7 +25662,7 @@ function wrStoryShow(i) {
   if (s.list) {
     parts.push('<div class="wr-s-list">' + s.list.map((t, n) => {
       const m = _wrTrackMeta(t.id);
-      const v = _wrSort === 'perday' ? (t.perDay ?? 0) : t.plays;
+      const v = _wrSort === 'perday' ? Math.round(t.perDay ?? 0) : t.plays;
       return `<div class="wr-s-row"><b>${n + 1}</b><span>${escapeHtml(m.title)}</span><em>${_wrFmt(v)}</em></div>`;
     }).join('') + '</div>');
   }
@@ -25852,7 +25855,7 @@ function drawWrappedCard(canvas, d, logo) {
   ctx.fillStyle = 'rgba(245,240,240,0.45)';
   ctx.font = '500 18px "DM Mono", monospace';
   ctx.letterSpacing = '4px';
-  ctx.fillText(d.unit === 'perday' ? 'MOST PLAYED · PER DAY' : 'MOST PLAYED · TOTAL', 70, MP_Y);
+  ctx.fillText(d.unit === 'perday' ? 'MOST PLAYED · A DAY' : 'MOST PLAYED · TOTAL', 70, MP_Y);
 
   d.songs.forEach((s, i) => {
     const { title } = _wrTrackMeta(s.id);
@@ -25875,7 +25878,7 @@ function drawWrappedCard(canvas, d, logo) {
     ctx.fillStyle = i === 0 ? '#FF0066' : '#F5F0F0';
     ctx.font = '46px "Bebas Neue", sans-serif';
     ctx.letterSpacing = '2px';
-    ctx.fillText(_wrFmt(d.unit === 'perday' ? (s.perDay ?? 0) : s.plays), W - 70, yy);
+    ctx.fillText(_wrFmt(d.unit === 'perday' ? Math.round(s.perDay ?? 0) : s.plays), W - 70, yy);
   });
 
   // Footer
