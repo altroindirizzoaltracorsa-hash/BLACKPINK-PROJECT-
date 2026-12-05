@@ -550,6 +550,16 @@ console.log('\n--- 13. artists, albums and the rest');
     })),
   }));
   check(E.artists.join(',') === 'BLACKPINK,LISA,JISOO', 'the artists rank in order', E.artists.join(' / '));
+  // The subtitle must be a fact about the ROW, not about two rows. It used
+  // to read "% of the leader", so the top row said "100% of the leader" and
+  // a reader replied "i don't understand what that % means". A share of the
+  // whole is self-explanatory; a ratio against the row above it is not.
+  const sub = await page.evaluate(() =>
+    [...document.querySelectorAll('#wr-c-artists .wr-song-artist')].map(e => e.textContent));
+  check(!sub.some(t => /of the leader/i.test(t)),
+        'no row is described relative to the leader', sub[0]);
+  check(/of all plays/i.test(sub[0] || ''), 'each row shows its share of the whole', sub[0]);
+  check(!/^100%/.test(sub[0] || ''), 'and the top row does not say 100% of itself', sub[0]);
   check(E.albums.join(',') === 'BORN PINK,THE ALBUM', 'the albums render', E.albums.join(' / '));
   // The album figures are Spotify's world-wide catalogue numbers, not this
   // fandom's plays. Shown without that said, a fan reads 210 million as

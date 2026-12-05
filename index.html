@@ -25352,15 +25352,27 @@ function wrSetNum(id, value, suffix = '') {
 // present the same kind of figure differently.
 function wrRankRows(rows, unit) {
   if (!rows?.length) return '<p class="wr-chart-empty">Nothing to show yet.</p>';
-  const top = rows[0].streams || 1;
-  return rows.map((r, i) => `<div class="wr-song">
+  // SHARE OF THE TOTAL, not share of the leader.
+  //
+  // It used to read "% of the leader", which made the top row say "100% of
+  // the leader" — circular, and the reply was "i don't understand what that %
+  // means". A share of the whole is a fact about the row: BLACKPINK took 54%
+  // of everything here. A ratio against the row above it is a fact about two
+  // rows and tells you nothing on its own.
+  const total = rows.reduce((n, r) => n + (r.streams || 0), 0) || 1;
+  return rows.map((r, i) => {
+    const share = (r.streams / total) * 100;
+    // One decimal under 10%, so a small share does not collapse to "0%".
+    const pct = share >= 10 ? Math.round(share) : Math.round(share * 10) / 10;
+    return `<div class="wr-song">
       <span class="wr-song-rank">${String(i + 1).padStart(2, '0')}</span>
       <span class="wr-song-main">
         <span class="wr-song-title">${escapeHtml(r.name)}</span>
-        <span class="wr-song-artist">${Math.round((r.streams / top) * 100)}% of the leader</span>
+        <span class="wr-song-artist">${pct}% of all plays here</span>
       </span>
       <span class="wr-song-value">${_wrFmt(r.streams)}<span class="wr-song-unit">${unit}</span></span>
-    </div>`).join('');
+    </div>`;
+  }).join('');
 }
 
 function wrAlbumCards(albums) {

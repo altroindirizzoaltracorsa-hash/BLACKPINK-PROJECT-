@@ -710,7 +710,8 @@ the reasoning is easy to lose and two of these cells are traps.
   | Last.fm credit | counts for |
   |---|---|
   | `JENNIE, Grand Theft Auto VI` (Power Trip) | JENNIE |
-  | `Tame Impala, JENNIE` (Dracula) | JENNIE |
+  | `Tame Impala, JENNIE` (Dracula **with JENNIE**) | JENNIE |
+  | `Tame Impala` (Dracula, the version **without** her) | **nobody** |
   | `ROSÉ, Bruno Mars` | ROSÉ |
   | `LISA, Anitta, Rema, FIFA Sound` | LISA |
   | `Lady Gaga, BLACKPINK` | BLACKPINK |
@@ -719,6 +720,22 @@ the reasoning is easy to lose and two of these cells are traps.
   API and has to be matched deliberately. `probe-scrobbled-albums.yml` lists
   the live credit strings and their volumes; read it before assuming the set
   is small.
+- **THE RULE IS PER RELEASE, NOT PER TITLE, AND THE TWO CASES CUT OPPOSITE
+  WAYS.** Clarified by the owner 2026-12-05 after the table above, because
+  "credited at all" alone decides neither:
+  - **Power Trip ships as TWO releases** — one credited `JENNIE`, one
+    credited `JENNIE, Grand Theft Auto VI`. **Both count for JENNIE.** This
+    is the same split that made her all-time figure 46% short on the Last.fm
+    side (see the `also:` note above): 114,938 plays counted of 210,675, with
+    95,737 sitting under the suffixed credit. One title, two credits, both
+    hers.
+  - **Dracula also exists twice**, and here only ONE counts: the version
+    credited with her. Tame Impala's own Dracula is not her record and
+    contributes nothing.
+  So a release is matched on its CREDIT, never on its title. Matching
+  "anything called Dracula" hands her someone else's song; matching only the
+  bare `JENNIE` credit loses half of Power Trip. Both failures are silent and
+  only one of them looks wrong.
 - **At an aggregate level a play counts ONCE.** A track credited to two
   members belongs in both their individual figures and must still contribute
   one play to "solos only" and to the complete ranking. Summing the
