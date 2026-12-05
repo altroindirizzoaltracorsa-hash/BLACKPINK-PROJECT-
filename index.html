@@ -10348,6 +10348,10 @@ function showPage(page, { replace = false } = {}) {
   if (page === 'itunes') loadItunesCharts();
   if (page === 'feedback') initFeedbackPage();
   if (page === 'wrapped') loadWrappedPage();
+  // An unpublished page should not be indexed if a crawler ever reaches it
+  // with JS. Set on the route rather than in <head>, which is shared by every
+  // page of this SPA, and removed again on the way out.
+  wrSetNoIndex(page === 'wrapped');
   if (page === 'leaderboard') {
     const pending = parseLbHistoryParam();
     if (pending) {
@@ -10865,9 +10869,25 @@ window.addEventListener('DOMContentLoaded', revealFaEpTab);
 //
 // Delete this function and the inline display:none on the <li> to launch,
 // alongside WRAPPED_PUBLIC=1 in Vercel.
+// Add or remove <meta name="robots" content="noindex">.
+function wrSetNoIndex(on) {
+  let m = document.querySelector('meta[name="robots"][data-wrapped]');
+  if (on && !m) {
+    m = document.createElement('meta');
+    m.name = 'robots';
+    m.content = 'noindex, nofollow';
+    m.setAttribute('data-wrapped', '1');
+    document.head.appendChild(m);
+  } else if (!on && m) {
+    m.remove();
+  }
+}
+
 function revealWrappedNav() {
   let hasKey = false;
-  try { hasKey = !!localStorage.getItem('bu_admin_key'); } catch {}
+  try {
+    hasKey = !!(localStorage.getItem('bu_admin_key') || localStorage.getItem('bu_wrapped_preview'));
+  } catch {}
   const li = document.getElementById('nav-wrapped-li');
   if (li && hasKey) li.style.display = '';
 }
@@ -25166,13 +25186,39 @@ function _wrTrackMeta(id) {
   return { title: t?.title || id, artist: t?.artist || '' };
 }
 
-// The admin key the rest of the site already stores. Sent as a header, never
-// as a query parameter, so it cannot end up in a referrer, a server log or a
-// screenshot of the URL bar.
+// THE PRIVATE LINK. Opening /wrapped?preview=<token> once remembers the token
+// on that device and then strips it back out of the URL, so the address bar,
+// any screenshot, and any referrer the browser sends onward carry the plain
+// /wrapped — the secret is used once and then kept locally.
+//
+// replaceState, not pushState: the link must not be left sitting in the Back
+// history where the next person on that device can walk into it.
+function wrAbsorbPreviewToken() {
+  try {
+    const u = new URL(location.href);
+    const t = u.searchParams.get('preview');
+    if (!t) return;
+    localStorage.setItem('bu_wrapped_preview', t);
+    u.searchParams.delete('preview');
+    history.replaceState(history.state, '', u.pathname + (u.search || '') + u.hash);
+  } catch {}
+}
+
+// The admin key the rest of the site already stores, and the preview token if
+// this device has been given the link. The admin key is sent as a header and
+// NEVER as a query parameter — it can delete leaderboard entries, so it must
+// not reach a referrer, a server log or a screenshot of the URL bar. The
+// preview token unlocks nothing but this page, which is why it is allowed to
+// arrive in a URL at all.
 function wrAdminHeaders() {
-  let k = null;
-  try { k = localStorage.getItem('bu_admin_key'); } catch {}
-  return k ? { 'x-admin-secret': k } : {};
+  const h = {};
+  try {
+    const k = localStorage.getItem('bu_admin_key');
+    if (k) h['x-admin-secret'] = k;
+    const t = localStorage.getItem('bu_wrapped_preview');
+    if (t) h['x-wrapped-preview'] = t;
+  } catch {}
+  return h;
 }
 
 function wrShowLocked() {
@@ -25210,6 +25256,7 @@ async function wrUnlock() {
 }
 
 async function loadWrappedPage() {
+  wrAbsorbPreviewToken();
   if (_wrLoading) return;
   const loading = document.getElementById('wr-loading');
   const err     = document.getElementById('wr-error');

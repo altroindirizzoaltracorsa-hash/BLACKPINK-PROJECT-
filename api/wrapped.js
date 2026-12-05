@@ -54,12 +54,26 @@ export const WINDOW_FROM = '2026-06-30';
 // locked so a fresh environment can never serve it by accident.
 const isWrappedPublic = () => process.env.WRAPPED_PUBLIC === '1';
 
-// Same shape the rest of the site uses: header first, query as the fallback.
+// Two doors, deliberately, because they are for different things.
+//
+// ADMIN_SECRET is the site's real key — it can delete leaderboard entries —
+// so it travels in a header only and never in a URL.
+//
+// WRAPPED_PREVIEW_TOKEN is a throwaway that unlocks nothing but this page, and
+// it IS allowed in a URL, because the whole point is a link the owner can open
+// on any device with nothing to type. That trade is only acceptable because
+// the token is worthless: the worst a leak does is show someone an unfinished
+// page. Never reuse ADMIN_SECRET for it.
+//
+// Both unset means nobody gets in, which is the right failure.
 const isOwner = (req) => {
   const secret = process.env.ADMIN_SECRET;
-  if (!secret) return false;
-  const given = req.headers['x-admin-secret'] || req.query.key;
-  return given === secret;
+  const given  = req.headers['x-admin-secret'] || req.query.key;
+  if (secret && given === secret) return true;
+
+  const token = process.env.WRAPPED_PREVIEW_TOKEN;
+  const shown = req.headers['x-wrapped-preview'] || req.query.preview;
+  return !!token && shown === token;
 };
 
 function supabase() {

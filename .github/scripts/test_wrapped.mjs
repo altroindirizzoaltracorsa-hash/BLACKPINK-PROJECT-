@@ -381,6 +381,31 @@ console.log('\n--- 10. while in preview, only the owner can read it');
   check(!/wrapped\?[^'"`]*key=/.test(readFileSync('.github/../index.html', 'utf8')),
         'but the page never puts the key in the URL');
 
+  // ── the private link ───────────────────────────────────────────────
+  // A second door that unlocks nothing but this page, so that the owner can
+  // open a link on any device with nothing to type.
+  process.env.WRAPPED_PREVIEW_TOKEN = 'preview-token-value';
+  const badTok = await call({ preview: 'nope' });
+  check(badTok.statusCode === 403, 'a wrong preview token is refused', `HTTP ${badTok.statusCode}`);
+  const viaLink = await call({ preview: 'preview-token-value' });
+  check(viaLink.statusCode === 200, 'the private link opens it', `HTTP ${viaLink.statusCode}`);
+  const viaHdr = await call({}, { 'x-wrapped-preview': 'preview-token-value' });
+  check(viaHdr.statusCode === 200, 'and so does the header the page sends afterwards',
+        `HTTP ${viaHdr.statusCode}`);
+  check(!/public|s-maxage/.test(viaLink.headers['cache-control'] || ''),
+        'a link-opened copy is not edge-cached either', viaLink.headers['cache-control'] || '(unset)');
+
+  // THE TWO SECRETS MUST NOT BE THE SAME ONE. The preview token is allowed in
+  // a URL precisely because it is worthless; ADMIN_SECRET can delete
+  // leaderboard entries. If a later edit ever let ?preview= accept the admin
+  // key, the admin key would start travelling in URLs.
+  const adminAsPreview = await call({ preview: SECRET });
+  check(adminAsPreview.statusCode === 403,
+        'the admin secret is NOT accepted as a preview token', `HTTP ${adminAsPreview.statusCode}`);
+  delete process.env.WRAPPED_PREVIEW_TOKEN;
+  const noTok = await call({ preview: 'preview-token-value' });
+  check(noTok.statusCode === 403, 'an unset preview token refuses the link too', `HTTP ${noTok.statusCode}`);
+
   // With no ADMIN_SECRET set at all, nobody is the owner — a missing secret
   // must fail closed, not open.
   delete process.env.ADMIN_SECRET;

@@ -70,7 +70,9 @@ const GATE_KEY = 'test-admin-key';
 const server = createServer(async (req, res) => {
   const p = decodeURIComponent(req.url.split('?')[0]);
   if (p === '/api/wrapped') {
-    if (GATE && req.headers['x-admin-secret'] !== GATE_KEY) {
+    const tok = req.headers['x-wrapped-preview']
+      || new URL(req.url, 'http://x').searchParams.get('preview');
+    if (GATE && req.headers['x-admin-secret'] !== GATE_KEY && tok !== 'preview-token') {
       res.writeHead(403, { 'content-type': 'application/json', 'cache-control': 'no-store' });
       return res.end(JSON.stringify({ error: 'preview', message: 'not public yet' }));
     }
@@ -568,8 +570,53 @@ console.log('\n--- 12. a fan who finds the URL sees "not out yet", not a broken 
 
   const realV = vErrs.filter(e => !/favicon|ERR_|Failed to fetch|supabase/i.test(e));
   check(realV.length === 0, 'no page errors while locked', realV.slice(0, 2).join(' | '));
-
   await vis.close();
+
+  // ── the private link ─────────────────────────────────────────────────
+  // Opening ?preview=<token> once must work with nothing typed, AND must not
+  // leave the token in the address bar afterwards: the owner will screenshot
+  // this page, and the browser sends the URL onward as a referrer the moment
+  // any link on it is followed.
+  const link = await browser.newPage({ viewport: { width: 430, height: 950 } });
+  await link.addInitScript(() => { try { localStorage.setItem('bu_tutorial_seen', '1'); } catch (e) {} });
+  await link.goto(base + '/wrapped?preview=preview-token', { waitUntil: 'domcontentloaded' });
+  await link.waitForTimeout(3000);
+  const K = await link.evaluate(() => ({
+    total:  document.getElementById('wr-c-total')?.textContent,
+    locked: document.getElementById('wr-locked')?.offsetParent !== null,
+    url:    location.href,
+    stored: localStorage.getItem('bu_wrapped_preview'),
+    noindex: document.querySelector('meta[name="robots"]')?.content || '',
+    nav:    document.getElementById('nav-wrapped-li')?.style.display,
+  }));
+  check(!K.locked && K.total === '2,345,678', 'the private link opens the page with nothing typed', K.total);
+  check(!/preview=/.test(K.url), 'and the token is stripped back out of the URL', K.url.replace(base, ''));
+  check(K.stored === 'preview-token', 'it is remembered on the device instead', String(K.stored));
+  check(/noindex/.test(K.noindex), 'the page asks not to be indexed while unpublished', K.noindex || '(none)');
+  check(K.nav === '', 'and the nav link appears for the link holder', `display="${K.nav}"`);
+
+  // Second visit, plain URL, no token anywhere in it.
+  await link.goto(base + '/wrapped', { waitUntil: 'domcontentloaded' });
+  await link.waitForTimeout(2500);
+  const K2 = await link.evaluate(() => ({
+    total: document.getElementById('wr-c-total')?.textContent,
+    locked: document.getElementById('wr-locked')?.offsetParent !== null,
+  }));
+  check(!K2.locked && K2.total === '2,345,678', 'and the plain URL works from then on', K2.total);
+  await link.close();
+
+  // Leaving the page takes the noindex with it, or every other page on this
+  // SPA inherits it and the whole site drops out of search.
+  const idx = await browser.newPage({ viewport: { width: 430, height: 950 } });
+  await idx.addInitScript(() => { try { localStorage.setItem('bu_tutorial_seen', '1'); } catch (e) {} });
+  await idx.goto(base + '/wrapped?preview=preview-token', { waitUntil: 'domcontentloaded' });
+  await idx.waitForTimeout(2500);
+  await idx.evaluate(() => window.showPage('leaderboard'));
+  await idx.waitForTimeout(400);
+  const after = await idx.evaluate(() => document.querySelector('meta[name="robots"]')?.content || '');
+  check(after === '', 'and navigating away removes the noindex', after || '(removed)');
+  await idx.close();
+
   GATE = false;
 }
 
