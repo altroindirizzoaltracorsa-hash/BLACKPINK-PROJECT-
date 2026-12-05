@@ -1,0 +1,169 @@
+name: Can per-member plays be spanned from the archive? (read-only)
+
+# "but from that all-time you can't fetch the data from june?"
+#
+# A single all-time integer has no dates inside it — but we do not hold one
+# figure, we hold the SAME figure written down 164 times. leaderboard_archive
+# stores the whole standing per finished period as jsonb, daily, from
+# 2026-06-24 — which is before the Wrapped window even starts.
+#
+# So if a stored standing carries overall_jisoo / overall_lisa / overall_rose
+# / overall_jennie per fan, then
+#
+#     (today's value) − (late June's value)
+#
+# is what the fandom played per member SINCE JUNE. Exactly the span used for
+# the albums, and it sidesteps both problems with the alternatives: it counts
+# EVERY BLACKPINK song rather than the 21 campaign tracks (which would rank
+# ROSÉ last for having one tracked song), and it is windowed rather than
+# all-time.
+#
+# What has to be true, and is therefore measured here rather than assumed:
+#   1. the archived standings carry the per-member fields at all
+#   2. they carried them back in June, not only recently
+#   3. enough fans have them for a fandom figure to mean something
+#   4. the values only climb — a span over a figure that can fall is not a span
+#
+# AGGREGATES ONLY: counts, dates, field names and fandom-wide sums. No fan,
+# no handle, no individual's numbers.
+#
+# READ-ONLY, server-enforced.
+on:
+  workflow_dispatch:
+    inputs:
+      from:
+        description: 'Window start'
+        required: false
+        default: '2026-06-30'
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Measure
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          FROM: ${{ github.event.inputs.from }}
+          PGOPTIONS: "-c default_transaction_read_only=on"
+        run: |
+          set -uo pipefail
+          [ -n "${SUPABASE_DB_URL:-}" ] || { echo "::error::SUPABASE_DB_URL not set"; exit 1; }
+          F="${FROM:-2026-06-30}"
+          try () { psql "$SUPABASE_DB_URL" -At -F ' | ' -c "$1" 2>&1 | head -40 || true; }
+
+          echo "=== 1. which daily standings exist near the window start? ====="
+          try "select period_key, jsonb_typeof(users) kind,
+                      (select count(*) from jsonb_object_keys(users)) fans
+                 from public.leaderboard_archive
+                where period='daily' and period_key >= '2026-06-24'
+                order by period_key limit 8;"
+
+          echo
+          echo "=== 2. what score fields does a June standing carry? =========="
+          echo "   (field NAMES only — no values, no fans)"
+          try "with one as (
+                 select users from public.leaderboard_archive
+                  where period='daily' and period_key >= '$F'
+                  order by period_key limit 1)
+               select distinct k from one,
+                      jsonb_each(users) u,
+                      jsonb_object_keys(u.value->'scores') k
+                where k like 'overall_%'
+                order by 1;"
+
+          echo
+          echo "=== 3. and TODAY's standing, to confirm the fields persisted =="
+          try "with one as (
+                 select users from public.leaderboard_archive
+                  where period='daily' order by period_key desc limit 1)
+               select distinct k from one,
+                      jsonb_each(users) u,
+                      jsonb_object_keys(u.value->'scores') k
+                where k like 'overall_%'
+                order by 1;"
+
+          echo
+          echo "=== 4. how many fans carry a per-member figure, then and now? ="
+          echo "   The member fields are only written on the multi-account"
+          echo "   sync path, so this is the number that decides whether a"
+          echo "   fandom-wide member split is meaningful at all."
+          for KEY in jisoo lisa rose jennie bp_group; do
+            try "select '$KEY' member,
+                        (select count(*) from (
+                           select users from public.leaderboard_archive
+                            where period='daily' and period_key >= '$F'
+                            order by period_key limit 1) a,
+                           jsonb_each(a.users) u
+                          where (u.value->'scores'->>'overall_$KEY') is not null) in_june,
+                        (select count(*) from (
+                           select users from public.leaderboard_archive
+                            where period='daily' order by period_key desc limit 1) b,
+                           jsonb_each(b.users) u
+                          where (u.value->'scores'->>'overall_$KEY') is not null) today;"
+          done
+
+          echo
+          echo "=== 5. THE SPAN ITSELF ========================================"
+          echo "   today's fandom total minus June's, per member. This is the"
+          echo "   figure a 'most streamed member by US, since June' card"
+          echo "   would show. Only fans present in BOTH standings count, or"
+          echo "   a fan who joined later would bring their whole listening"
+          echo "   history in as if it happened this window — the same fault"
+          echo "   that put a live album at the top of the album chart."
+          try "with j as (
+                 select users from public.leaderboard_archive
+                  where period='daily' and period_key >= '$F'
+                  order by period_key limit 1),
+               n as (
+                 select users from public.leaderboard_archive
+                  where period='daily' order by period_key desc limit 1),
+               pairs as (
+                 select ju.key fan,
+                        ju.value->'scores' js,
+                        nu.value->'scores' ns
+                   from j, n, jsonb_each(j.users) ju
+                   join lateral (select * from jsonb_each(n.users)) nu
+                     on nu.key = ju.key)
+               select 'jisoo'  m, count(*) fans,
+                      sum(greatest(0,(ns->>'overall_jisoo')::bigint  - (js->>'overall_jisoo')::bigint))  gained
+                 from pairs where (ns->>'overall_jisoo') is not null and (js->>'overall_jisoo') is not null
+               union all select 'lisa', count(*),
+                      sum(greatest(0,(ns->>'overall_lisa')::bigint   - (js->>'overall_lisa')::bigint))
+                 from pairs where (ns->>'overall_lisa') is not null and (js->>'overall_lisa') is not null
+               union all select 'rose', count(*),
+                      sum(greatest(0,(ns->>'overall_rose')::bigint   - (js->>'overall_rose')::bigint))
+                 from pairs where (ns->>'overall_rose') is not null and (js->>'overall_rose') is not null
+               union all select 'jennie', count(*),
+                      sum(greatest(0,(ns->>'overall_jennie')::bigint - (js->>'overall_jennie')::bigint))
+                 from pairs where (ns->>'overall_jennie') is not null and (js->>'overall_jennie') is not null
+               order by 3 desc nulls last;"
+
+          echo
+          echo "=== 6. do the values ever FALL? ==============================="
+          echo "   A span assumes the figure only climbs. If it can drop — a"
+          echo "   fan unlinking an account, a scrobbler reporting less — then"
+          echo "   greatest(0, …) hides it and the total is quietly wrong."
+          try "with j as (
+                 select users from public.leaderboard_archive
+                  where period='daily' and period_key >= '$F'
+                  order by period_key limit 1),
+               n as (
+                 select users from public.leaderboard_archive
+                  where period='daily' order by period_key desc limit 1),
+               pairs as (
+                 select ju.key fan, ju.value->'scores' js, nu.value->'scores' ns
+                   from j, n, jsonb_each(j.users) ju
+                   join lateral (select * from jsonb_each(n.users)) nu on nu.key = ju.key)
+               select count(*) filter (where (ns->>'overall_lisa')::bigint < (js->>'overall_lisa')::bigint) fell_lisa,
+                      count(*) filter (where (ns->>'overall_jisoo')::bigint < (js->>'overall_jisoo')::bigint) fell_jisoo,
+                      count(*) total_compared
+                 from pairs
+                where (ns->>'overall_lisa') is not null and (js->>'overall_lisa') is not null;"
+
+          echo
+          echo "=============================================================="
+          echo "If sections 2-4 come back populated and section 6 shows no"
+          echo "falls, a per-member split from OUR scrobbles, windowed to the"
+          echo "Wrapped, is buildable — covering every BLACKPINK song rather"
+          echo "than the 21 campaign tracks."
