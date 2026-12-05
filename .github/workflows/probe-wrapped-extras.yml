@@ -49,7 +49,12 @@ jobs:
           # A table that does not exist must say so rather than killing the run:
           # "which of these five are possible" is the question, and one missing
           # table is an answer, not a crash.
-          try () { psql "$SUPABASE_DB_URL" -At -F ' | ' -c "$1" 2>&1 | head -25; }
+          # `|| true` is load-bearing. GitHub runs a `run:` step under
+          # `bash -e`, which `set -uo pipefail` above does NOT clear, so the
+          # first query against a column that turns out to be named something
+          # else killed the whole step — and sections 3, 4 and 5 never ran.
+          # The point of this probe is to survive exactly that.
+          try () { psql "$SUPABASE_DB_URL" -At -F ' | ' -c "$1" 2>&1 | head -25 || true; }
 
           echo "WINDOW: $F -> today"
           echo
@@ -83,12 +88,19 @@ jobs:
                  from public.artist_tracks group by 1 order by 2 desc limit 12;"
           echo "-- and can per-album STREAMS be summed? needs track_daily_stats"
           echo "   joined to artist_tracks on the track id:"
+          # track_daily_stats joins on track_ref, not track_id — measured,
+          # after the first run failed on exactly this and Postgres offered the
+          # real name in its HINT.
           try "select count(*) joinable_rows
                  from public.track_daily_stats d
-                 join public.artist_tracks t on t.id = d.track_id
+                 join public.artist_tracks t on t.id = d.track_ref
                 where d.date >= '$F';"
-          echo "   (0 joinable rows = the join column is named something else;"
-          echo "    check artist_tracks' primary key before concluding no.)"
+          echo "-- per-album streams, if that join holds:"
+          try "select t.album, count(distinct t.id) tracks, max(d.date)::text newest
+                 from public.track_daily_stats d
+                 join public.artist_tracks t on t.id = d.track_ref
+                where d.date >= '$F' and t.album is not null
+                group by 1 order by 2 desc limit 10;"
           try "select column_name, data_type from information_schema.columns
                 where table_schema='public' and table_name='artist_tracks'
                 order by ordinal_position;"
