@@ -1305,6 +1305,12 @@
   /* The all-time block is deliberately framed differently from everything
      above it. Same data shape, different measurement — so it gets its own
      border colour and its own explanation rather than blending in. */
+  .wr-albums { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 0.6rem; }
+  .wr-album { background: var(--card); border: 1px solid var(--border); padding: 0.6rem; min-width: 0; }
+  .wr-album img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; background: var(--off-black); }
+  .wr-album-name { font-family: var(--mono); font-size: 0.64rem; margin-top: 0.5rem; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .wr-album-streams { font-family: var(--display); font-size: 1.15rem; color: var(--pink); margin-top: 0.2rem; }
+
   .wr-alltime { margin-top: 2.6rem; padding: 1.4rem 1.2rem 1.6rem; border: 1px dashed rgba(245,240,240,0.22); background: rgba(255,255,255,0.015); }
   .wr-alltime-title { margin-top: 0; color: var(--white); }
   .wr-alltime-note { font-family: var(--mono); font-size: 0.62rem; line-height: 1.8; color: var(--muted); margin-bottom: 1.1rem; }
@@ -7493,6 +7499,17 @@
         <p class="wr-sort-note" id="wr-c-sort-note"></p>
         <div class="wr-songs" id="wr-c-songs"></div>
 
+        <h3 class="wr-section-title">Most streamed artist</h3>
+        <p class="wr-sort-note" id="wr-c-artists-note"></p>
+        <div class="wr-songs" id="wr-c-artists"></div>
+
+        <h3 class="wr-section-title">Most streamed albums</h3>
+        <p class="wr-sort-note" id="wr-c-albums-note"></p>
+        <div class="wr-albums" id="wr-c-albums"></div>
+
+        <h3 class="wr-section-title">What else we did</h3>
+        <div class="wr-stat-row" id="wr-c-extras"></div>
+
         <button class="gen-card-btn" style="max-width:300px;margin:1.4rem auto 0;" onclick="openWrappedCard('community')">⬡ Generate Share Card</button>
       </section>
 
@@ -7536,6 +7553,13 @@
           </h3>
           <p class="wr-sort-note" id="wr-y-sort-note"></p>
           <div class="wr-songs" id="wr-y-songs"></div>
+
+          <h3 class="wr-section-title">Your artist of the year</h3>
+          <div class="wr-songs" id="wr-y-artists"></div>
+
+          <h3 class="wr-section-title">What else you did</h3>
+          <div class="wr-stat-row" id="wr-y-extras"></div>
+          <p class="wr-sort-note" id="wr-y-extras-note"></p>
 
           <!-- THE SECOND SPLIT. Its own frame, its own label, its own
                explanation — because this block is the one place on the page
@@ -25288,6 +25312,45 @@ function wrSetNum(id, value, suffix = '') {
   }
 }
 
+// A plain ranked list, reused for artists on both panels so the two cannot
+// present the same kind of figure differently.
+function wrRankRows(rows, unit) {
+  if (!rows?.length) return '<p class="wr-chart-empty">Nothing to show yet.</p>';
+  const top = rows[0].streams || 1;
+  return rows.map((r, i) => `<div class="wr-song">
+      <span class="wr-song-rank">${String(i + 1).padStart(2, '0')}</span>
+      <span class="wr-song-main">
+        <span class="wr-song-title">${escapeHtml(r.name)}</span>
+        <span class="wr-song-artist">${Math.round((r.streams / top) * 100)}% of the leader</span>
+      </span>
+      <span class="wr-song-value">${_wrFmt(r.streams)}<span class="wr-song-unit">${unit}</span></span>
+    </div>`).join('');
+}
+
+function wrAlbumCards(albums) {
+  if (!albums?.length) return '<p class="wr-chart-empty">No album figures yet.</p>';
+  return albums.map(a => `<div class="wr-album">
+      ${a.art ? `<img src="${escapeHtml(a.art)}" alt="" loading="lazy">` : ''}
+      <div class="wr-album-name">${escapeHtml(a.album)}</div>
+      <div class="wr-album-streams">${_wrFmt(a.streams)}</div>
+    </div>`).join('');
+}
+
+// A stat tile that can say "we don't know" instead of "0".
+//
+// A ZERO AND AN ABSENCE LOOK IDENTICAL AND MEAN OPPOSITE THINGS. Badges are
+// keyed on a fan's Last.fm handle, so a fan on Stats.fm or the extension alone
+// has no row at all — printing 0 would tell them they earned none, which is a
+// statement the data does not support. `null` renders as a dash and its reason.
+function wrTile(label, value, note) {
+  const shown = (value === null || value === undefined) ? '—' : _wrFmt(value);
+  return `<div class="wr-stat">
+      <span class="wr-stat-label">${escapeHtml(label)}</span>
+      <span class="wr-stat-value">${shown}</span>
+      ${note ? `<span class="wr-stat-label" style="margin:0.35rem 0 0;text-transform:none;letter-spacing:0.04em;">${escapeHtml(note)}</span>` : ''}
+    </div>`;
+}
+
 function wrRender() {
   const d = _wrData;
   if (!d) return;
@@ -25329,6 +25392,20 @@ function wrRender() {
     d.goal?.note ? escapeHtml(d.goal.note) : '',
   ].filter(Boolean).join('<br>');
 
+  // ── artists, albums, and the rest ────────────────────────────────
+  document.getElementById('wr-c-artists').innerHTML = wrRankRows(d.artists, 'streams');
+  document.getElementById('wr-c-artists-note').textContent =
+    d.caveats?.artistsAre || '';
+  document.getElementById('wr-c-albums').innerHTML = wrAlbumCards(d.albums);
+  document.getElementById('wr-c-albums-note').textContent = d.caveats?.albumsAre || '';
+
+  document.getElementById('wr-c-extras').innerHTML = [
+    wrTile('Votes cast', d.votes?.total ?? null,
+           d.votes?.byAward?.length ? d.votes.byAward.map(a => a.award).join(' · ') : ''),
+    wrTile('Badges earned', d.badges?.stamps ?? null, d.badges?.reason || ''),
+    wrTile('Boards finished', d.leaderboard?.periods ?? null, 'daily + weekly, archived'),
+  ].join('');
+
   // Song rows rise as they come into view. Added after the innerHTML above,
   // or the class would be wiped by it.
   document.querySelectorAll('#wr-c-songs .wr-song').forEach(el => el.classList.add('wr-rise'));
@@ -25358,6 +25435,24 @@ function wrRenderYou() {
   document.getElementById('wr-y-chart').classList.add('wr-grow');
   document.getElementById('wr-y-songs').innerHTML = wrSongRows(wrSortSongs(y.songs), _wrSort);
   document.getElementById('wr-y-sort-note').textContent = wrSortNote();
+
+  // ── your artist, and the rest ────────────────────────────────────
+  document.getElementById('wr-y-artists').innerHTML = wrRankRows(y.artists, 'plays');
+
+  const wins = (d.leaderboard?.daily || 0) + (d.leaderboard?.weekly || 0);
+  document.getElementById('wr-y-extras').innerHTML = [
+    wrTile('Votes you cast', d.votes?.total ?? null,
+           d.votes?.mamaDays ? `+ ${d.votes.mamaDays} MAMA days` : ''),
+    wrTile('Badges earned', d.badges?.stamps ?? null, d.badges?.reason || ''),
+    wrTile('Times you were #1', wins,
+           d.leaderboard?.periods ? `of ${_wrFmt(d.leaderboard.periods)} boards` : ''),
+  ].join('');
+  // Said once, under the tiles: these count only what was archived, and the
+  // badge figure is absent rather than zero for a fan with no Last.fm handle.
+  document.getElementById('wr-y-extras-note').textContent =
+    d.badges?.reason
+      ? `Badges are counted from Last.fm scrobbles, and ${d.badges.reason} — so that figure is unknown rather than zero.`
+      : '';
 
   // All-time, in its own block. Sorted by its own value and labelled 'all time'
   // on every row — never run through wrSortSongs, which would offer a per-day
@@ -25555,6 +25650,15 @@ function wrCommunitySlides(d) {
              sub: `${m.artist} · ${_wrFmt(_wrSort === 'perday' ? Math.round(top[0].perDay) : top[0].plays)} ${_wrSort === 'perday' ? 'a day' : 'plays'}` });
   }
   if (top.length > 1) s.push({ kicker: 'The top five', list: top.slice(0, 5) });
+  if (d.artists?.[0]) s.push({
+    kicker: 'Most streamed of the five', lede: d.artists[0].name,
+    sub: `${_wrFmt(d.artists[0].streams)} streams on Spotify since June.` });
+  if (d.albums?.[0]) s.push({
+    kicker: 'The album of the year', lede: d.albums[0].album,
+    sub: `${_wrFmt(d.albums[0].streams)} streams across ${d.albums[0].tracks} tracks.` });
+  if (d.votes?.total > 0) s.push({
+    kicker: 'And we voted', big: d.votes.total,
+    sub: 'times across every award we entered.' });
   s.push({ kicker: 'That was our year', lede: 'SHARE IT', share: true });
   return s;
 }
@@ -25576,6 +25680,18 @@ function wrYouSlides(d) {
              sub: `${m.artist} · ${_wrFmt(_wrSort === 'perday' ? Math.round(top[0].perDay) : top[0].plays)} ${_wrSort === 'perday' ? 'a day' : 'plays'}` });
   }
   if (top.length > 1) s.push({ kicker: 'Your top five', list: top.slice(0, 5) });
+  if (y.artists?.[0]) s.push({
+    kicker: 'Your artist of the year', lede: y.artists[0].name,
+    sub: `${_wrFmt(y.artists[0].streams)} of your plays went to them.` });
+  if (d.votes?.total > 0) s.push({
+    kicker: 'You voted', big: d.votes.total, sub: 'times. Every one of them counted.' });
+  // Only when they actually won one — "Times you were #1: 0" is a slide that
+  // tells a fan they never got there, which is not a thing to put in a
+  // year-in-review unprompted.
+  const wins = (d.leaderboard?.daily || 0) + (d.leaderboard?.weekly || 0);
+  if (wins > 0) s.push({
+    kicker: 'You topped the board', big: wins, suffix: wins === 1 ? ' time' : ' times',
+    sub: 'first place, out of everyone.' });
   if (y.shareOfCommunity) s.push({
     kicker: 'Which is', lede: (y.shareOfCommunity * 100).toFixed(2) + '%',
     sub: 'of everything the whole fandom logged.' });

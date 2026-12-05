@@ -193,6 +193,238 @@ export function aggregate(rows, windowTo) {
   };
 }
 
+// ══════════════════════════════════════════════════════════════════════════
+// THE EXTRAS: artists, albums, votes, badges, leaderboard wins
+// ══════════════════════════════════════════════════════════════════════════
+//
+// Each one was MEASURED before it was built (probe-wrapped-extras.yml), because
+// a section backed by an empty table ships a card reading 0 to every fan, and a
+// fan cannot tell 0 from "you never did that". What the probe found, so the
+// next reader can check rather than inherit:
+//
+//   artist_daily_stats   703 rows, exactly 5 artists, 2026-07-14 -> 12-03
+//   artist_tracks        231 tracks, ALL with an album name and cover art,
+//                        69 distinct albums; joins track_daily_stats on
+//                        track_ref (NOT track_id)
+//   vma/breaktudo/collab 2.47M votes across 104/16/14 voters in the window
+//   user_stamps          12,494 stamps - but keyed on lfm_username
+//   leaderboard_archive  164 daily periods from 2026-06-24, 24 weekly,
+//                        213 fans in each standing
+//
+// A SPAN, NEVER A SUM OF DAILY DELTAS. Both artist_daily_stats and
+// track_daily_stats carry cumulative totals alongside a delta, and CLAUDE.md is
+// explicit that the deltas are smeared by split publishes: a two-day publish
+// writes 0 on one row and double on the next, and averaging counts the double
+// at full weight while the zero pulls nothing back (measured at 16% high on
+// Magnetic). Last minus first over the window is immune, because the endpoints
+// bracket the same real streams however they were labelled.
+
+const num = (v) => (typeof v === 'number' ? v : Number(v || 0));
+
+// Which artist each campaign track belongs to, for splitting a FAN'S OWN plays
+// by artist. user_daily_counts has a column per track and no artist anywhere,
+// so the mapping has to live somewhere.
+//
+// IT IS A HAND-KEPT LIST, WHICH THIS REPO HAS BEEN BURNED BY FIVE TIMES — the
+// *_all sums that stopped at lwm, the MILESTONE_TRACK_IDS banner, goal-history
+// summing four tracks against a twenty-track bar. So it is not trusted: 
+// test_wrapped_artists.mjs parses TRACKS out of api/cron-scrobbles.js and fails
+// if any id here is missing, unknown, or credited to a different artist. A new
+// release that reaches TRACKS and not this map turns the build red instead of
+// quietly dropping that song out of one member's total.
+const TRACK_ARTIST = {
+  jump: 'BLACKPINK', shutdown: 'BLACKPINK', ddududu: 'BLACKPINK', go: 'BLACKPINK',
+  ltal: 'JENNIE', fallenangel: 'JENNIE', heaven: 'JENNIE', sth: 'JENNIE', powertrip: 'JENNIE',
+  sawadika: 'LISA', v12: 'LISA', cobra: 'LISA', tarantino: 'LISA', cutuoff: 'LISA',
+  sweat: 'LISA', lwm: 'LISA', ccety: 'LISA',
+  click: 'JISOO', addicted: 'JISOO', sunshowers: 'JISOO',
+  newtrick: 'ROSÉ',
+};
+
+// A fan's own plays, split by artist. Built from the same per-day rows the rest
+// of the personal panel uses, so it can never disagree with the song list above
+// it. Tracks with no per-day column (the PRESS PLAY five) simply are not in
+// those rows, which is already reported in the caveats.
+function artistSplit(totals) {
+  const by = new Map();
+  for (const [id, plays] of Object.entries(totals || {})) {
+    if (!plays) continue;
+    const who = TRACK_ARTIST[id];
+    if (!who) continue;
+    by.set(who, (by.get(who) || 0) + plays);
+  }
+  return [...by.entries()].map(([name, streams]) => ({ name, streams }))
+    .sort((a, b) => b.streams - a.streams);
+}
+
+// Streams gained per artist across the window, by span.
+async function artistSpans(sb, from, to) {
+  const { data: names } = await sb.from('tracked_artists').select('spotify_artist_id,name,avatar_url');
+  const nameOf = new Map((names || []).map(r => [r.spotify_artist_id, r]));
+
+  // Only five artists over ~150 days, so the whole window is a few hundred
+  // rows — small enough to take whole and group here, which avoids guessing
+  // which date each artist actually has rows for.
+  const { data, error } = await sb.from('artist_daily_stats')
+    .select('artist_id,date,total_streams')
+    .gte('date', from).lte('date', to)
+    .order('date', { ascending: true }).limit(5000);
+  if (error || !data?.length) return [];
+
+  const first = new Map(), last = new Map();
+  for (const r of data) {
+    if (!first.has(r.artist_id)) first.set(r.artist_id, r);
+    last.set(r.artist_id, r);
+  }
+  return [...last.keys()].map(id => {
+    const meta = nameOf.get(id) || {};
+    const a = num(first.get(id)?.total_streams), b = num(last.get(id)?.total_streams);
+    return {
+      id,
+      name: meta.name || id,
+      avatar: meta.avatar_url || null,
+      streams: Math.max(0, b - a),
+      from: first.get(id)?.date || null,
+      to: last.get(id)?.date || null,
+    };
+  }).filter(a => a.streams > 0).sort((x, y) => y.streams - x.streams);
+}
+
+// Streams gained per ALBUM across the window, by span.
+//
+// FANDOM-WIDE ONLY, AND THE PAGE SAYS SO. These are Spotify's catalogue
+// numbers, not what our fans played: per-fan history exists for the 21 campaign
+// tracks alone, which are nearly all singles, so a personal album chart would
+// be three rows and a lie. Reported under the community scope only.
+async function albumSpans(sb, from, to) {
+  const { data: tracks } = await sb.from('artist_tracks')
+    .select('id,album,album_art_url,album_release_date').limit(2000);
+  if (!tracks?.length) return [];
+  const byTrack = new Map(tracks.map(t => [t.id, t]));
+
+  // Two reads, not thirty. The window holds ~30k daily rows, which at the
+  // client's 1000-row ceiling is 31 round trips on a plan where the bill is
+  // the NUMBER of commands. A span needs only the two ends.
+  const edge = async (asc) => {
+    const { data } = await sb.from('track_daily_stats')
+      .select('track_ref,date,streams')
+      .gte('date', from).lte('date', to)
+      .order('date', { ascending: asc }).limit(1000);
+    return data || [];
+  };
+  const [firstRows, lastRows] = await Promise.all([edge(true), edge(false)]);
+  const first = new Map(), last = new Map();
+  for (const r of firstRows) if (!first.has(r.track_ref)) first.set(r.track_ref, num(r.streams));
+  for (const r of lastRows)  if (!last.has(r.track_ref))  last.set(r.track_ref, num(r.streams));
+
+  const byAlbum = new Map();
+  for (const [ref, end] of last) {
+    const t = byTrack.get(ref);
+    if (!t?.album) continue;
+    // A track with no row at the window start is one that did not exist then,
+    // so ALL of its streams were gained inside the window — its full total is
+    // the span, not a reason to skip it. Dropping these would quietly erase
+    // every new release from the album chart.
+    const start = first.has(ref) ? first.get(ref) : 0;
+    const gained = Math.max(0, end - start);
+    if (!gained) continue;
+    const a = byAlbum.get(t.album) || { album: t.album, art: t.album_art_url || null,
+                                        released: t.album_release_date || null, streams: 0, tracks: 0 };
+    a.streams += gained; a.tracks += 1;
+    byAlbum.set(t.album, a);
+  }
+  return [...byAlbum.values()].sort((x, y) => y.streams - x.streams).slice(0, 10);
+}
+
+// Votes. Three tables carry a `votes` count; MAMA carries none — it is one row
+// per X account per voting day, so it contributes DAYS and is labelled as days,
+// not folded into a vote total it does not measure.
+const VOTE_TABLES = [
+  { table: 'vma_user_votes',       label: 'VMAs' },
+  { table: 'breaktudo_user_votes', label: 'BreakTudo' },
+  { table: 'collab_user_votes',    label: 'Collab Awards' },
+];
+
+async function votesFor(sb, from, appUserId = null) {
+  const out = { total: 0, byAward: [], mamaDays: 0 };
+  for (const { table, label } of VOTE_TABLES) {
+    try {
+      let q = sb.from(table).select('app_user_id,votes').gte('day', from).limit(20000);
+      if (appUserId) q = q.eq('app_user_id', appUserId);
+      const { data, error } = await q;
+      if (error) continue;
+      const n = (data || []).reduce((s, r) => s + num(r.votes), 0);
+      if (n > 0) out.byAward.push({ award: label, votes: n });
+      out.total += n;
+    } catch { /* one award missing must not cost the other two */ }
+  }
+  try {
+    let q = sb.from('mama_x_votes').select('app_user_id,day').gte('day', from).limit(20000);
+    if (appUserId) q = q.eq('app_user_id', appUserId);
+    const { data } = await q;
+    out.mamaDays = (data || []).length;
+  } catch {}
+  out.byAward.sort((a, b) => b.votes - a.votes);
+  return out;
+}
+
+// Badges. user_stamps is keyed on lfm_username, NOT app_user_id, so a personal
+// count needs the fan's Last.fm handle from linked_accounts first — and a fan
+// who scrobbles through Stats.fm or the extension alone has no row here at all.
+// That is a real hole, and the page reports the figure as absent rather than
+// as a zero, because zero would read as "you earned none".
+async function badgesFor(sb, from, appUserId = null) {
+  let handles = null;
+  if (appUserId) {
+    const { data } = await sb.from('linked_accounts')
+      .select('source_username').eq('app_user_id', appUserId).eq('source', 'lastfm');
+    handles = (data || []).map(r => String(r.source_username || '').toLowerCase());
+    if (!handles.length) return { stamps: null, days: null, reason: 'no Last.fm account linked' };
+  }
+  let q = sb.from('user_stamps').select('lfm_username,day_key,stamps').gte('day_key', from).limit(20000);
+  const { data, error } = await q;
+  if (error) return { stamps: null, days: null, reason: 'unavailable' };
+  const rows = handles
+    ? (data || []).filter(r => handles.includes(String(r.lfm_username || '').toLowerCase()))
+    : (data || []);
+  let stamps = 0;
+  const days = new Set();
+  for (const r of rows) {
+    const n = Object.keys(r.stamps || {}).length;
+    if (n) { stamps += n; days.add(r.day_key); }
+  }
+  return { stamps, days: days.size, reason: null };
+}
+
+// Times this fan finished first on a stored leaderboard.
+//
+// 164 daily periods from 2026-06-24 and 24 weekly ones, each holding all 213
+// fans — deeper than the Wrapped window itself, so this is answerable for the
+// whole of it. `daily_backup` is deliberately excluded: it is a second copy of
+// the same standing, and counting it would double every win.
+async function leaderboardWins(sb, from, appUserId = null) {
+  const { data, error } = await sb.from('leaderboard_archive')
+    .select('period,period_key,users').in('period', ['daily', 'weekly'])
+    .gte('period_key', from).limit(500);
+  if (error || !data) return { daily: 0, weekly: 0, periods: 0 };
+  let daily = 0, weekly = 0, periods = 0;
+  for (const row of data) {
+    const users = row.users || {};
+    const entries = Object.values(users);
+    if (!entries.length) continue;
+    periods++;
+    if (!appUserId) continue;
+    // #1 by the same all-time campaign total the board ranks on.
+    let topId = null, topScore = -1;
+    for (const u of entries) {
+      const sc = num(u?.scores?.overall_all);
+      if (sc > topScore) { topScore = sc; topId = u?.appUserId || u?.app_user_id || null; }
+    }
+    if (topScore > 0 && topId === appUserId) (row.period === 'daily' ? daily++ : weekly++);
+  }
+  return { daily, weekly, periods };
+}
+
 async function communityWrapped(sb, windowTo) {
   const rows = await allRows(sb);
   const agg = aggregate(rows, windowTo);
@@ -209,9 +441,24 @@ async function communityWrapped(sb, windowTo) {
     goalDays = goalDayList.length;
   } catch { /* the goal count is a nice-to-have; the rest of the page is not */ }
 
+  // Fetched together: five independent reads, and the whole response is
+  // cached for six hours, so the cost is five commands twice a day.
+  const [artists, albums, votes, badges, wins] = await Promise.all([
+    artistSpans(sb, WINDOW_FROM, windowTo).catch(() => []),
+    albumSpans(sb, WINDOW_FROM, windowTo).catch(() => []),
+    votesFor(sb, WINDOW_FROM).catch(() => null),
+    badgesFor(sb, WINDOW_FROM).catch(() => null),
+    leaderboardWins(sb, WINDOW_FROM).catch(() => null),
+  ]);
+
   return {
     scope: 'community',
     window: { from: WINDOW_FROM, to: windowTo, daysWithPlays: agg.daily.length },
+    artists,
+    albums,
+    votes,
+    badges,
+    leaderboard: wins,
     totalPlays: agg.totalPlays,
     fans: agg.fans.size,
     daily: agg.daily,
@@ -223,6 +470,8 @@ async function communityWrapped(sb, windowTo) {
       noDailyHistory: NO_DAILY_HISTORY,
       noDailyHistoryWhy: 'The PRESS PLAY EP tracks have no user_daily_counts column, so they have real all-time totals but no day-by-day history. Not a gap in the window - a gap in what was ever recorded.',
       windowWhy: 'Starts at the earliest linked account (the first day this project had a listener), not at 1 January.',
+      albumsAre: 'Album figures are Spotify\'s catalogue streams for the whole world, not what this fandom played. Per-fan history covers the campaign tracks only, which are nearly all singles, so there is no honest personal album chart to show.',
+      artistsAre: 'Artist figures on this panel are Spotify catalogue streams too. Your own panel splits YOUR plays by artist instead.',
     },
   };
 }
@@ -291,11 +540,21 @@ export default async function handler(req, res) {
       }
     } catch { /* the window half stands on its own */ }
 
+    const [myVotes, myBadges, myWins] = await Promise.all([
+      votesFor(sb, WINDOW_FROM, appUserId).catch(() => null),
+      badgesFor(sb, WINDOW_FROM, appUserId).catch(() => null),
+      leaderboardWins(sb, WINDOW_FROM, appUserId).catch(() => null),
+    ]);
+
     return res.status(200).json({
       scope: 'personal',
       appUserId,
       window: { from: WINDOW_FROM, to: windowTo },
+      votes: myVotes,
+      badges: myBadges,
+      leaderboard: myWins,
       you: {
+        artists: artistSplit(mine.totals),
         plays: mine.totalPlays,
         daysActive: myDays.length,
         longestStreak: longestStreak(myDays),

@@ -371,6 +371,14 @@ jobs:
         if: always()
         run: node .github/scripts/test_wrapped.mjs
 
+      # The Wrapped splits a fan's plays by member from a hand-kept
+      # track -> artist map, and a hand-kept track list is the single most
+      # repeated failure in this repo. Checked against TRACKS in
+      # cron-scrobbles.js, which is what actually decides what counts.
+      - name: The Wrapped's artist map matches TRACKS
+        if: always()
+        run: node .github/scripts/test_wrapped_artists.mjs
+
       # The other half, and neither is a superset. test_wrapped.mjs asks the API
       # module what it computes; this asks whether any of it reaches the screen,
       # from São Paulo so a reader-zone date bug shows as a day off by one. It

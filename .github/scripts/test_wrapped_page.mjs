@@ -55,10 +55,26 @@ const MOCK_COMMUNITY = {
   ],
   goal: { daysReached: 2, days: ['2026-11-26', '2026-11-28'], bar: 15000,
           note: 'Only days that CROSSED the bar were ever recorded.' },
+  artists: [
+    { id: 'a1', name: 'BLACKPINK', streams: 412345678 },
+    { id: 'a2', name: 'LISA',      streams: 198220104 },
+    { id: 'a3', name: 'JISOO',     streams: 88410993 },
+  ],
+  albums: [
+    { album: 'BORN PINK', art: null, streams: 210118004, tracks: 8 },
+    { album: 'THE ALBUM', art: null, streams: 120441002, tracks: 8 },
+  ],
+  votes: { total: 2465927, byAward: [{ award: 'VMAs', votes: 2224890 }], mamaDays: 12 },
+  // Deliberately null: a fan with no Last.fm handle has no badge row at all,
+  // and the whole point is that this must not render as 0.
+  badges: { stamps: null, days: null, reason: 'no Last.fm account linked' },
+  leaderboard: { daily: 0, weekly: 0, periods: 188 },
   caveats: {
     noDailyHistory: ['v12', 'cobra', 'tarantino', 'cutuoff', 'sweat'],
     noDailyHistoryWhy: 'no column',
     windowWhy: 'Starts at the earliest linked account.',
+    albumsAre: "Album figures are Spotify's catalogue streams for the whole world, not what this fandom played.",
+    artistsAre: 'Artist figures on this panel are Spotify catalogue streams too.',
   },
 };
 
@@ -519,6 +535,92 @@ console.log('\n--- 12. anyone with the URL gets in; nothing points them at it');
   const after = await vis.evaluate(() => document.querySelector('meta[name="robots"]')?.content || '');
   check(after === '', 'and navigating away removes the noindex', after || '(removed)');
   await vis.close();
+}
+
+// ── 13. the sections added after the first build ────────────────────────
+console.log('\n--- 13. artists, albums and the rest');
+{
+  const E = await page.evaluate(() => ({
+    artists: [...document.querySelectorAll('#wr-c-artists .wr-song-title')].map(e => e.textContent),
+    albums:  [...document.querySelectorAll('#wr-c-albums .wr-album-name')].map(e => e.textContent),
+    albumNote: document.getElementById('wr-c-albums-note')?.textContent || '',
+    tiles: [...document.querySelectorAll('#wr-c-extras .wr-stat')].map(el => ({
+      label: el.querySelector('.wr-stat-label')?.textContent,
+      value: el.querySelector('.wr-stat-value')?.textContent,
+    })),
+  }));
+  check(E.artists.join(',') === 'BLACKPINK,LISA,JISOO', 'the artists rank in order', E.artists.join(' / '));
+  check(E.albums.join(',') === 'BORN PINK,THE ALBUM', 'the albums render', E.albums.join(' / '));
+  // The album figures are Spotify's world-wide catalogue numbers, not this
+  // fandom's plays. Shown without that said, a fan reads 210 million as
+  // something they did.
+  check(/catalogue streams/i.test(E.albumNote) && /not what this fandom played/i.test(E.albumNote),
+        'and say they are catalogue streams, not ours', E.albumNote.slice(0, 60));
+
+  const votes  = E.tiles.find(t => /votes/i.test(t.label));
+  const badges = E.tiles.find(t => /badges/i.test(t.label));
+  check(votes?.value === '2,465,927', 'the vote total renders', votes?.value);
+
+  // THE ONE THAT MATTERS. Badges come from Last.fm handles, so a fan reachable
+  // only through Stats.fm or the extension has no row — and 0 would tell them
+  // they earned none, which the data does not say. An absent figure must read
+  // as absent.
+  check(badges?.value === '—', 'an unknown badge count shows a dash, NOT a zero', badges?.value);
+}
+
+// ── 14. a zero is never dressed up as an achievement ────────────────────
+console.log('\n--- 14. the story skips what did not happen');
+{
+  // The fixture has leaderboard.daily = 0. "Times you were #1: 0" is a slide
+  // that stops a year-in-review to tell a fan they never got there, which is
+  // not a thing to put in front of someone unprompted. The slide is built
+  // only when they actually won one.
+  const txt = await page.evaluate(async () => {
+    window.wrOpenStory('community');
+    await new Promise(r => setTimeout(r, 300));
+    const n = document.querySelectorAll('.wr-story-bar').length;
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      window.wrStoryShow(i);
+      await new Promise(r => setTimeout(r, 40));
+      out.push(document.getElementById('wr-story-stage').textContent);
+    }
+    window.wrCloseStory();
+    return out;
+  });
+  check(!txt.some(t => /topped the board/i.test(t)),
+        'no "you topped the board" slide in the community story');
+
+  // THE SLIDE LIVES IN wrYouSlides, so the community story above could never
+  // have exercised it — the first version of this check passed against a
+  // mutation that showed the slide unconditionally, because the mutated line
+  // never ran. The YOU panel needs a signed-in session the test does not
+  // have, so the builder is called directly instead.
+  const youSlides = await page.evaluate(() => {
+    const payload = (wins) => ({
+      window: { from: '2026-06-30', to: '2026-12-05' },
+      votes: { total: 100, byAward: [], mamaDays: 0 },
+      leaderboard: { daily: wins, weekly: 0, periods: 188 },
+      you: {
+        plays: 500, daysActive: 20, longestStreak: 3, firstDay: '2026-08-13',
+        bestDay: { day: '2026-10-08', plays: 90 }, daily: [],
+        songs: [{ id: 'jump', plays: 300, firstDay: '2026-08-13', daysAvailable: 100, perDay: 3 }],
+        artists: [{ name: 'BLACKPINK', streams: 300 }],
+        shareOfCommunity: 0.01,
+      },
+    });
+    const text = (p) => window.wrYouSlides(p)
+      .map(s => `${s.kicker || ''} ${s.lede || ''} ${s.big ?? ''} ${s.sub || ''}`).join(' | ');
+    return { none: text(payload(0)), some: text(payload(4)) };
+  });
+  check(!/topped the board/i.test(youSlides.none),
+        'and none in YOUR story when you never won one');
+  check(/topped the board/i.test(youSlides.some) && /\b4\b/.test(youSlides.some),
+        'but it IS there when you did', youSlides.some.match(/You topped[^|]*/)?.[0]?.trim() || '(absent)');
+  check(/artist of the year/i.test(youSlides.none), 'your artist slide is built');
+  check(txt.some(t => /Most streamed of the five/i.test(t)), 'the artist slide is there');
+  check(txt.some(t => /album of the year/i.test(t)), 'and the album slide');
+  check(txt.some(t => /And we voted/i.test(t)), 'and the votes slide');
 }
 
 console.log('\n--- console errors');
