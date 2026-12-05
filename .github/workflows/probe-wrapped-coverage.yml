@@ -100,5 +100,10 @@ jobs:
           echo
           echo "Reminder when reading this: 'fans' counts rows in this table, not"
           echo "people on the board (213). A fan the cron cannot reach writes no"
-          echo "row for that day, so thin recent months are the Last.fm Pro gate"
-          echo "showing up here, not fans going quiet."
+          echo "row for that day."
+          echo
+          echo "The first run (2026-12-05) disproved this file's own guess that the"
+          echo "Last.fm Pro gate would thin out recent months: November and December"
+          echo "both carry 172 fans. Writes kept up because the other scrobblers"
+          echo "still work and the client posts its own scores on a visit. Do not"
+          echo "read a quiet month here as the outage without checking that count."
