@@ -1,0 +1,134 @@
+name: Does Stats.fm expose albums? (read-only)
+
+# I have said "Stats.fm probably has albums" three times without checking.
+# It is the fact the whole fallback plan rests on: if Last.fm stays gated,
+# Stats.fm's 47 fans are most of what a scrobbled-album chart could cover, and
+# if the endpoint does not exist the fallback drops to 17 fans and is not
+# worth building at all.
+#
+# THE DESIGN POINT: a missing endpoint and a fan with no albums look IDENTICAL
+# if you only ask once. Both can answer 200 with an empty list, or 404. So
+# this asks three things and compares them:
+#
+#   top/tracks   — known to work, the control for "this account has data"
+#   top/albums   — the question
+#   top/zzzzz    — a route that certainly does not exist, the control for
+#                  "what a missing endpoint looks like on this API"
+#
+# Without the third call a 404 from top/albums is unreadable. This repo has
+# made that mistake in both directions already — a 403 that meant "key gated"
+# read as "account missing", and a 403 that meant "Cloudflare blocks our IP"
+# read as "account deleted".
+#
+# PRIVACY: prints status codes, item counts and the SHAPE of a result (its
+# field names), plus album names, which are public catalogue data. It does
+# NOT print the fan's play counts. Pass a handle you are entitled to query.
+on:
+  workflow_dispatch:
+    inputs:
+      handle:
+        description: 'A Stats.fm handle to test with (no @)'
+        required: true
+      range:
+        description: 'Range to ask for (lifetime / months / weeks)'
+        required: false
+        default: 'lifetime'
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Ask Stats.fm
+        env:
+          H: '${{ github.event.inputs.handle }}'
+          R: '${{ github.event.inputs.range }}'
+        run: |
+          set -uo pipefail
+          python3 -I - <<'PY'
+          import json, os, urllib.request, urllib.parse, urllib.error
+          SFM = 'https://api.stats.fm/api/v1'
+          UA  = {'User-Agent': 'blinks-united-probe', 'Accept': 'application/json'}
+          h   = os.environ['H'].strip().lstrip('@')
+          rng = os.environ.get('R') or 'lifetime'
+
+          def get(path):
+              url = SFM + path
+              try:
+                  with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=40) as r:
+                      return r.status, r.read().decode()
+              except urllib.error.HTTPError as e:
+                  return e.code, e.read().decode()[:300]
+              except Exception as e:
+                  return 0, str(e)[:200]
+
+          st, body = get('/users/' + urllib.parse.quote(h))
+          if st != 200:
+              print(f"user lookup HTTP {st} — cannot test with this handle")
+              print(body[:200]); raise SystemExit(1)
+          u = json.loads(body)
+          u = u.get('item') or u
+          cid = u.get('customId') or u.get('id') or h
+          print(f"handle={h}  isPlus={u.get('isPlus')}  range={rng}\n")
+
+          def probe(label, path):
+              st, body = get(path)
+              n, keys, names = None, None, []
+              try:
+                  d = json.loads(body)
+                  items = d.get('items') if isinstance(d, dict) else None
+                  if isinstance(items, list):
+                      n = len(items)
+                      if items:
+                          keys = sorted(items[0].keys())
+                          # Names only. An album title is public catalogue
+                          # data; this fan's play counts are not, and are
+                          # deliberately not printed.
+                          for it in items[:5]:
+                              a = it.get('album') or {}
+                              names.append(a.get('name') if isinstance(a, dict) else str(a)[:40])
+              except Exception:
+                  pass
+              print(f"  {label:<26} HTTP {st}   items={n}")
+              if keys:  print(f"      item fields: {keys}")
+              if names: print(f"      first names: {names}")
+              if st != 200: print(f"      body: {body[:160]}")
+              return st, n
+
+          base = f"/users/{urllib.parse.quote(str(cid))}"
+          print("== the control: a route that is known to work")
+          t_st, t_n = probe('top/tracks', f"{base}/top/tracks?range={rng}&limit=5")
+          print()
+          print("== the control: a route that certainly does NOT exist")
+          z_st, _   = probe('top/zzzzznotareal', f"{base}/top/zzzzznotareal?range={rng}&limit=5")
+          print()
+          print("== THE QUESTION")
+          a_st, a_n = probe('top/albums', f"{base}/top/albums?range={rng}&limit=5")
+          print()
+          print("== and the windowed form, which is what a Wrapped needs")
+          #     a Wrapped measures a span, not a lifetime, so the endpoint has
+          #     to accept after/before like top/tracks already does.
+          w_st, w_n = probe('top/albums (windowed)',
+                            f"{base}/top/albums?after=1751241600000&before=1767139200000&limit=5")
+
+          print()
+          print("=" * 62)
+          if a_st == 200 and (a_n or 0) > 0:
+              verdict = "YES — albums exist and this account has them."
+          elif a_st == 200 and a_n == 0:
+              verdict = ("ENDPOINT EXISTS but returned nothing for this account. "
+                         "Not the same as unsupported — retry with a heavier listener "
+                         "before concluding.")
+          elif a_st == z_st:
+              verdict = ("NO — top/albums answers exactly like the nonsense route, "
+                         "so it is not a supported endpoint.")
+          else:
+              verdict = (f"UNCLEAR — albums HTTP {a_st} vs nonsense route HTTP {z_st}. "
+                         "Different, so the route is probably real but refused; read the body.")
+          print("VERDICT:", verdict)
+          print()
+          print("Windowed form:",
+                "works" if (w_st == 200 and (w_n or 0) > 0) else
+                f"HTTP {w_st}, items={w_n} — a Wrapped needs a span, so lifetime-only "
+                "would mean album figures that cannot be scoped to the window.")
+          PY
