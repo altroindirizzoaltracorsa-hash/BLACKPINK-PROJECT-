@@ -1,0 +1,104 @@
+name: Is there enough history for a Wrapped? (read-only)
+
+# BEFORE BUILDING A YEAR-IN-REVIEW, FIND OUT WHETHER THE YEAR EXISTS.
+# A personal Wrapped promises a fan twelve months of their own listening. The
+# only per-fan, per-day store we have is `user_daily_counts`, and nothing has
+# ever asked how deep it actually goes. Three ways that can disappoint:
+#
+#   · the table may simply not reach back to January;
+#   · a TRACK COLUMN only exists from the release it was added for (`ccety`
+#     went in on 2026-12-04), so a per-song "your year" is bounded by the
+#     column, not by the year;
+#   · the Last.fm Pro gate has left 119 of 213 rows unreadable since
+#     2026-12-01, so recent days thin out for most of the board.
+#
+# A Wrapped built on an assumed year would ship a page telling fans their
+# listening started in October. Measure first.
+#
+# AGGREGATES ONLY, DELIBERATELY. This reads a table of individuals' listening
+# and prints counts, dates and distributions — never a username, never one
+# fan's figures. An Actions log is readable by anyone who can see the repo,
+# and the same restraint is already recorded for the Last.fm cache probe:
+# a diagnostic must not become the leak it was written to avoid.
+#
+# READ-ONLY BY THE SERVER, not by good intentions: PGOPTIONS pins
+# default_transaction_read_only=on, so any stray write is refused by Postgres
+# rather than prevented by my choice of verbs.
+on:
+  workflow_dispatch:
+    inputs:
+      year:
+        description: 'Year to measure'
+        required: false
+        default: '2026'
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Measure per-fan daily history
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          YEAR: ${{ github.event.inputs.year }}
+          PGOPTIONS: "-c default_transaction_read_only=on"
+        run: |
+          set -uo pipefail
+          if [ -z "${SUPABASE_DB_URL:-}" ]; then
+            echo "::error::SUPABASE_DB_URL secret is not set."; exit 1
+          fi
+          Y="${YEAR:-2026}"
+          q () { psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -At -F ' | ' -c "$1"; }
+
+          echo "=== the table as a whole ==="
+          q "select 'rows', count(*)::text from public.user_daily_counts
+             union all select 'fans', count(distinct app_user_id)::text from public.user_daily_counts
+             union all select 'earliest day', coalesce(min(day_key),'(none)') from public.user_daily_counts
+             union all select 'latest day',   coalesce(max(day_key),'(none)') from public.user_daily_counts;"
+
+          echo
+          echo "=== how many fans have how many days in $Y ==="
+          echo "(a personal Wrapped is only honest for the deep buckets)"
+          q "with d as (
+               select app_user_id, count(*) n
+                 from public.user_daily_counts
+                where day_key >= '$Y-01-01' and day_key <= '$Y-12-31'
+                group by 1)
+             select bucket, count(*)::text from (
+               select case when n >= 300 then 'a' when n >= 180 then 'b'
+                           when n >= 90  then 'c' when n >= 30  then 'd'
+                           when n >= 7   then 'e' else 'f' end bucket
+                 from d) t
+             group by 1 order by 1;"
+          echo "  a=300+ days  b=180-299  c=90-179  d=30-89  e=7-29  f=under 7"
+
+          echo
+          echo "=== days actually covered, and how thin the recent ones are ==="
+          q "select to_char(to_date(day_key,'YYYY-MM-DD'),'YYYY-MM') m,
+                    count(distinct day_key)::text days,
+                    count(distinct app_user_id)::text fans
+               from public.user_daily_counts
+              where day_key >= '$Y-01-01' and day_key <= '$Y-12-31'
+              group by 1 order by 1;"
+
+          echo
+          echo "=== per track: when its column first held a play, and its depth ==="
+          echo "(a song cannot appear in a year it had no column for)"
+          COLS=$(psql "$SUPABASE_DB_URL" -At -c \
+            "select column_name from information_schema.columns
+              where table_schema='public' and table_name='user_daily_counts'
+                and data_type in ('integer','bigint') order by ordinal_position;")
+          SQL=""
+          for c in $COLS; do
+            [ -n "$SQL" ] && SQL="$SQL union all "
+            SQL="$SQL select '$c' k, coalesce(min(day_key) filter (where \"$c\" > 0),'(never)') first_day,
+                      count(*) filter (where \"$c\" > 0)::text days,
+                      coalesce(sum(\"$c\"),0)::text total from public.user_daily_counts"
+          done
+          [ -n "$SQL" ] && q "select * from ($SQL) t order by first_day, k;"
+
+          echo
+          echo "Reminder when reading this: 'fans' counts rows in this table, not"
+          echo "people on the board (213). A fan the cron cannot reach writes no"
+          echo "row for that day, so thin recent months are the Last.fm Pro gate"
+          echo "showing up here, not fans going quiet."
