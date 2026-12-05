@@ -22,7 +22,14 @@
 
 create table if not exists public.user_daily_counts (
   app_user_id text        not null,
-  day_key     text        not null,               -- 'YYYY-MM-DD', 2am-Rome aligned
+  -- 'YYYY-MM-DD', the UTC day. `dayKey()` in api/cron-scrobbles.js builds it
+  -- from getUTCFullYear/Month/Date off a Date.UTC midnight — no local clock is
+  -- read anywhere on the path. This line said "2am-Rome aligned" until
+  -- 2026-12-05, which was true before the DST fix and wrong after it: exactly
+  -- the stale local-hour annotation CLAUDE.md warns is how the day-boundary
+  -- bug keeps coming back. Anything that buckets these rows by day — a
+  -- year-in-review above all — must treat them as UTC days.
+  day_key     text        not null,
   jump        integer     not null default 0,
   shutdown    integer     not null default 0,
   ddududu     integer     not null default 0,
