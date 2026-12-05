@@ -7553,6 +7553,12 @@
           <p class="wr-signin-title">Your Wrapped is waiting</p>
           <p class="wr-signin-sub">Sign in and link a scrobbler to see your own year.</p>
           <a href="/badges" class="gen-card-btn" style="max-width:220px;margin:0.9rem auto 0;display:block;text-align:center;text-decoration:none;" onclick="goToMyBadges(); return false;">Go to My Badges</a>
+          <!-- YOU is the default panel, so a signed-out visitor's first sight of
+               this page is this gate. Without a way through, the fandom's year
+               is one unlabelled tab away and reads as nothing to see. -->
+          <p class="wr-signin-sub" style="margin-top:0.9rem;">
+            Or <a href="#" onclick="wrSetScope('community'); return false;" style="color:inherit;text-decoration:underline;">see the fandom's year</a> — that one is open to everyone.
+          </p>
         </div>
 
         <div id="wr-you-body" style="display:none;">
