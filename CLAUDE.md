@@ -594,8 +594,35 @@ Nothing covers the six weeks between, and that is where most people joined.**
   and never archived — and which is Pro-gated as of 2026-12-01 anyway, so the
   archaeology is impossible as well as enormous (200 scrobbles a page; a 50k-play
   fan is 250 requests, against a key budget of ~4.8 calls per fan per run).
-- **So "since our project started" is true of the TOTALS and false of anything
-  day-by-day.** Totals reach back past the project to each fan's whole
+- **"WHY IS IT IMPOSSIBLE TO RECOVER?" — IT IS NOT, AND SAYING SO WAS WRONG.**
+  Challenged 2026-12-05, measured by `probe-backfill-june.yml`, run
+  `47481673158`. The dates are not in anything **we** stored; the plays are
+  still at the sources, and every source takes a **time-bounded** query.
+  - **Stats.fm returns INDIVIDUAL PLAYS WITH TIMESTAMPS for the gap window,
+    today, with no Last.fm key.** `GET /users/{id}/streams?after=&before=` over
+    30 Jun → 12 Aug answered **HTTP 200** with 50 items carrying `endTime`,
+    `trackId`, `trackName`, `playedMs` — and dates inside the window. The
+    windowed `top/tracks` works for a five-month-old span too (8,177 streams).
+    So for the ~44 Stats.fm rows the six weeks are **recoverable in full,
+    day by day**, not merely as a total.
+  - **Last.fm is blocked today, not permanently, and the job is far smaller
+    than I claimed.** `user.getRecentTracks` takes `from`/`to` UNIX bounds, so
+    a backfill asks for the six weeks and nothing else — a fan with ~1,500
+    plays in that span is ~8 pages, not the 250 quoted above for pulling a
+    whole history. The only blocker is the Pro gate (error 33), an external
+    condition that can lift.
+  - **ListenBrainz keeps full listen history with timestamps, free and
+    ungated** — 4 of 213 rows, but not blocked either.
+  - **Genuinely unrecoverable:** only a fan with no source that retains
+    history. The extension cannot help — `extension_scrobbles` begins 08-09
+    because the extension did not exist before it.
+  - **STILL UNPROVEN, so do not quote it as done:** the sample came back
+    newest-first and its 50 items all landed on 2026-08-11, the late end of
+    the window. That the pagination reaches all the way back to 30 June is
+    *expected* and *not yet measured*. Walk it before promising a fan the
+    whole six weeks.
+- **So "since our project started" is true of the TOTALS and, until a backfill
+  runs, false of anything day-by-day.** Totals reach back past the project to each fan's whole
   listening history; a best day, a streak or a month-by-month shape starts
   mid-August and silently omits the launch weeks. Label the two differently or
   the page overstates its window exactly as calling it "2026" would have.
