@@ -57,6 +57,33 @@ jobs:
              union all select 'latest day',   coalesce(max(day_key),'(none)') from public.user_daily_counts;"
 
           echo
+          echo "=== WHEN DID THE PROJECT ACTUALLY START? ==="
+          echo "(the Wrapped is to be titled 'since our project started', so the"
+          echo " claim has to be checked against something other than this table:"
+          echo " 2026-08-13 may be when the TABLE was created, not when fans"
+          echo " arrived. git cannot answer it — the repo's oldest commit is its"
+          echo " import boundary, not its first day.)"
+          q "select 'linked_accounts earliest', coalesce(min(created_at)::date::text,'(none)')
+               from public.linked_accounts
+             union all
+             select 'linked_accounts newest', coalesce(max(created_at)::date::text,'(none)')
+               from public.linked_accounts
+             union all
+             select 'linked accounts', count(*)::text from public.linked_accounts
+             union all
+             select 'joined before daily counts begin',
+                    count(*)::text from public.linked_accounts
+                     where created_at < '2026-08-13';"
+          echo
+          echo "-- any other table that dates a fan's arrival --"
+          q "select table_name || '.' || column_name
+               from information_schema.columns
+              where table_schema='public'
+                and column_name in ('created_at','joined_at','first_seen')
+                and table_name <> 'linked_accounts'
+              order by 1;"
+
+          echo
           echo "=== how many fans have how many days in $Y ==="
           echo "(a personal Wrapped is only honest for the deep buckets)"
           q "with d as (
