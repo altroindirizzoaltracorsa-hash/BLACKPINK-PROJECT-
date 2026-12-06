@@ -141,4 +141,37 @@ jobs:
             echo "::error::ListenBrainz did not answer 200 — nothing to compare against."
             head -c 300 /tmp/lb.json; exit 1
           fi
+          # AN EMPTY SIDE HAS SEVERAL CAUSES AND THEY NEED DIFFERENT FIXES.
+          # "0 listens, nothing to pair" is not an answer: the sync may simply
+          # be lagging, or Last.fm's "Hide recent listening information" may be
+          # blocking the pull outright, or that Spotify account may not be
+          # scrobbling at all. They look identical from the window alone, so
+          # when the window is empty we ask what the account holds overall.
+          n=$(node -e "const d=require('/tmp/lb.json');console.log((d.payload?.listens||[]).length)")
+          if [ "$n" = "0" ]; then
+            echo "── the window is empty; asking what this account holds at all ──"
+            curl -sS --max-time 30 "https://api.listenbrainz.org/1/user/${LB_USER}/listen-count"               -o /tmp/lbc.json || true
+            total=$(node -e "try{console.log(require('/tmp/lbc.json').payload.count)}catch(e){console.log('?')}")
+            curl -sS --max-time 30 --get --data-urlencode "count=1"               "https://api.listenbrainz.org/1/user/${LB_USER}/listens" -o /tmp/lb1.json || true
+            newest=$(node -e "
+              try{const l=require('/tmp/lb1.json').payload.listens[0];
+                  const age=Math.round((Date.now()/1000-l.listened_at)/60);
+                  console.log(age+' minutes ago');}catch(e){console.log('none ever');}")
+            echo "  listens on this account, all time: $total"
+            echo "  most recent listen: $newest"
+            echo
+            if [ "$total" = "0" ]; then
+              echo "  READ AS: nothing has EVER reached this ListenBrainz account."
+              echo "  So the Last.fm -> ListenBrainz import is not pulling. Check, in order:"
+              echo "    1. Last.fm privacy: 'Hide recent listening information' must be OFF,"
+              echo "       or ListenBrainz cannot read the scrobbles at all."
+              echo "    2. That the Spotify account played is the one scrobbling to Last.fm"
+              echo "       (play one track and confirm it appears on the Last.fm profile)."
+              echo "    3. That Last.fm is still Connected under ListenBrainz settings."
+            else
+              echo "  READ AS: the account DOES receive listens, so the link works and this"
+              echo "  is sync lag. Re-run in 20-30 minutes; nothing needs changing."
+            fi
+            exit 0
+          fi
           node .github/scripts/dupe_window_report.mjs /tmp/ext.psv /tmp/lb.json
