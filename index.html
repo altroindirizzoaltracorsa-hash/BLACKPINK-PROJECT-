@@ -1309,6 +1309,17 @@
   .wr-songs { display: flex; flex-direction: column; gap: 0.4rem; }
   .wr-song { display: flex; align-items: center; gap: 0.9rem; background: var(--card); border: 1px solid var(--border); padding: 0.85rem 1rem; min-width: 0; }
   .wr-song-rank { font-family: var(--display); font-size: 1.3rem; color: var(--muted); width: 1.9rem; flex-shrink: 0; }
+  /* The sleeve. A fixed box that is drawn whether or not the image arrives,
+     so a row never changes height when the art lands or fails — a ranking
+     that reflows as twenty covers resolve is unreadable while it settles. */
+  .wr-song-art { width: 40px; height: 40px; flex-shrink: 0; background: var(--off-black);
+                 border: 1px solid var(--border); overflow: hidden; }
+  .wr-song-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  /* The badge's own artwork, at the size each campaign drew it for. */
+  .wr-badge-art { width: 40px; height: 40px; flex-shrink: 0; display: flex;
+                  align-items: center; justify-content: center; font-size: 1.3rem;
+                  background: var(--off-black); border: 1px solid var(--border); }
+  .wr-badge-art img { max-width: 32px; max-height: 28px; object-fit: contain; }
   .wr-song:first-child .wr-song-rank { color: var(--pink); }
   .wr-song-main { flex: 1; min-width: 0; }
   .wr-song-title { font-family: var(--mono); font-size: 0.78rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1361,6 +1372,10 @@
   }
   .wr-chart-tip strong { color: var(--pink); font-weight: 600; }
   .wr-chart-empty { font-family: var(--mono); font-size: 0.65rem; color: var(--muted); text-align: center; padding: 2rem 0; }
+  /* A heading inside a list, for a section that holds two kinds of badge. */
+  .wr-chart-note { font-family: var(--mono); font-size: 0.6rem; letter-spacing: 0.08em;
+                   color: var(--muted); margin: 0.9rem 0 0.1rem; line-height: 1.5; }
+  .wr-songs > .wr-chart-note:first-child { margin-top: 0; }
 
   @media (max-width: 560px) {
     /* Kept at three across: the values are short ("159", "2 DAYS") and
@@ -25328,6 +25343,7 @@ function wrSongRows(songs, unit) {
     const value = unit === 'perday' ? Math.round(s.perDay ?? 0) : s.plays;
     return `<div class="wr-song">
       <span class="wr-song-rank">${String(i + 1).padStart(2, '0')}</span>
+      <span class="wr-song-art" data-art="${escapeHtml(s.id)}"></span>
       <span class="wr-song-main">
         <span class="wr-song-title">${escapeHtml(title)}</span>
         <span class="wr-song-artist">${escapeHtml(artist)}</span>
@@ -25417,6 +25433,126 @@ function wrRankRows(rows, unit, ofWhat) {
 // "Which one, and how many times" — badges earned, boards topped, fans
 // ranked. One builder, because a count presented three different ways on one
 // page is three chances to read it as three different measures.
+// ── cover art ────────────────────────────────────────────────────────────
+//
+// Filled in AFTER the rows are on screen, never before. The ranking is the
+// content and the sleeve is decoration, so a reader must not wait on twenty
+// images to read a list of numbers — and .wr-song-art is a fixed box that is
+// drawn either way, so nothing reflows when the art lands or fails.
+//
+// One request for all of them (/api/artwork?ids=...), edge-cached a week,
+// then held in localStorage so a returning reader makes none. Wrapped in
+// try/catch at every storage touch: in a private window these throw, and a
+// decoration must never be able to take the page down.
+const WR_ART_LS = 'bu_wrapped_art_v1';
+
+function wrArtCached() {
+  try { return JSON.parse(localStorage.getItem(WR_ART_LS) || '{}') || {}; } catch { return {}; }
+}
+
+async function wrFillArt(root) {
+  const slots = [...(root || document).querySelectorAll('.wr-song-art[data-art]')]
+    .filter(el => !el.firstChild);
+  if (!slots.length) return;
+
+  const have = wrArtCached();
+  const paint = (el) => {
+    const url = have[el.dataset.art];
+    if (!url) return;
+    const img = new Image();
+    img.loading = 'lazy';
+    img.alt = '';
+    // A broken URL leaves the empty box rather than a torn-image glyph.
+    img.onerror = () => { img.remove(); };
+    img.src = url;
+    el.appendChild(img);
+  };
+  slots.forEach(paint);
+
+  const missing = [...new Set(slots.map(el => el.dataset.art).filter(id => !have[id]))];
+  if (!missing.length) return;
+  try {
+    const r = await fetch('/api/artwork?ids=' + encodeURIComponent(missing.join(',')));
+    if (!r.ok) return;
+    const d = await r.json();
+    Object.assign(have, d.art || {});
+    try { localStorage.setItem(WR_ART_LS, JSON.stringify(have)); } catch {}
+    slots.filter(el => !el.firstChild).forEach(paint);
+  } catch { /* the list reads perfectly well without sleeves */ }
+}
+
+// ── badges, as the badges themselves ─────────────────────────────────────
+//
+// Asked for in these words: "In the badges show the actual badges, yes even
+// the early support ones." A row saying "JUMP - 47 times" is a count, not a
+// badge; the fan earned a thing with a picture on it, and the picture is
+// what they recognise.
+//
+// Two different kinds share one list on purpose, because they do on the
+// badges page too:
+//   · a daily stamp, whose art is the TIER icon for the best tier reached,
+//     so "JUMP x3" shows the x3 icon rather than a generic mark;
+//   · an Early Supporter badge, whose art is that campaign's own artwork,
+//     taken straight from SPECIAL_BADGES so there is ONE definition of how
+//     each badge looks and the Wrapped cannot drift from the badges page.
+function wrBadgeArt(html) {
+  return `<span class="wr-badge-art">${html || '🏅'}</span>`;
+}
+
+function wrSpecialBadgeIcon(id) {
+  const b = (typeof SPECIAL_BADGES !== 'undefined' ? SPECIAL_BADGES : []).find(x => x.id === id);
+  return b ? b.icon : '';
+}
+
+function wrSpecialBadgeName(id) {
+  const b = (typeof SPECIAL_BADGES !== 'undefined' ? SPECIAL_BADGES : []).find(x => x.id === id);
+  return b ? b.song : id;
+}
+
+// A fan's own stamp badges, each shown as the tier icon they actually reached.
+function wrStampBadgeRows(rows) {
+  if (!rows?.length) return '<p class="wr-chart-empty">None yet.</p>';
+  return rows.map((r, i) => {
+    const mult = Math.max(1, Math.min(TIER_ICONS.length, r.bestMult || 1));
+    const icon = TIER_ICONS[mult - 1];
+    const { title } = _wrTrackMeta(r.id);
+    return `<div class="wr-song">
+      <span class="wr-song-rank">${String(i + 1).padStart(2, '0')}</span>
+      ${wrBadgeArt(icon)}
+      <span class="wr-song-main">
+        <span class="wr-song-title">${escapeHtml(title)}${(r.bestMult || 1) > 1 ? ` ×${r.bestMult}` : ''}</span>
+        <span class="wr-song-artist">${(r.bestMult || 1) > 1 ? `best tier reached: ×${r.bestMult}` : 'daily stamp'}</span>
+      </span>
+      <span class="wr-song-value">${_wrFmt(r.times)}<span class="wr-song-unit">${
+        r.times === 1 ? 'time' : 'times'
+      }</span></span>
+    </div>`;
+  }).join('');
+}
+
+// The fan's Early Supporter badges, resolved by the same checks the badges
+// page uses rather than by a second copy of the rules.
+async function wrEarnedSpecialBadges() {
+  if (typeof SPECIAL_BADGES === 'undefined') return [];
+  try {
+    const flags = await Promise.all(SPECIAL_BADGES.map(b => Promise.resolve(b.check()).catch(() => false)));
+    return SPECIAL_BADGES.filter((b, i) => flags[i]);
+  } catch { return []; }
+}
+
+function wrSpecialBadgeRows(badges) {
+  if (!badges?.length) return '';
+  return badges.map(b => `<div class="wr-song">
+      <span class="wr-song-rank">★</span>
+      ${wrBadgeArt(b.icon)}
+      <span class="wr-song-main">
+        <span class="wr-song-title">${escapeHtml(b.song)}</span>
+        <span class="wr-song-artist">${escapeHtml(b.label)}</span>
+      </span>
+      <span class="wr-song-value">✓<span class="wr-song-unit">earned</span></span>
+    </div>`).join('');
+}
+
 function wrTimesRows(rows, noun, nameOf) {
   if (!rows?.length) return '<p class="wr-chart-empty">None yet.</p>';
   return rows.map((r, i) => `<div class="wr-song">
@@ -25531,12 +25667,48 @@ function wrRender() {
   document.getElementById('wr-c-voters').innerHTML =
     wrRankRows(d.topVoters, 'votes', 'of the top 10');
 
-  // Which badges the fandom earned, ranked. The early-release badges are one
-  // each by design; these are the repeatable scrobble tiers, which is what
-  // makes a ranking mean anything.
-  document.getElementById('wr-c-badges').innerHTML =
-    wrTimesRows(d.badges?.byTrack || [], 'times',
-                (r) => _wrTrackMeta(r.id).title);
+  // Which badges the fandom earned, ranked, in two kinds.
+  //
+  // THE EARLY SUPPORTER BADGES WERE LEFT OUT, and the comment that used to
+  // sit here is the reason: "the early-release badges are one each by
+  // design; these are the repeatable scrobble tiers, which is what makes a
+  // ranking mean anything." That is true of one FAN and false of the
+  // fandom — a badge nobody can earn twice is still earned by a different
+  // number of people per release, and which campaign pulled the most
+  // pre-saves is the more interesting of the two rankings. Asked for
+  // directly: "in the community section i asked you to rank the badges
+  // earned and here as well you didn't include the early supporter".
+  const cBadges = document.getElementById('wr-c-badges');
+  const sb_ = d.specialBadges;
+  const specialRows = (sb_?.ok && sb_.list?.length)
+    ? sb_.list.filter(r => r.holders > 0).map((r, i) => `<div class="wr-song">
+        <span class="wr-song-rank">${String(i + 1).padStart(2, '0')}</span>
+        ${wrBadgeArt(wrSpecialBadgeIcon(r.id))}
+        <span class="wr-song-main">
+          <span class="wr-song-title">${escapeHtml(wrSpecialBadgeName(r.id) || r.song)}</span>
+          <span class="wr-song-artist">EARLY SUPPORTER</span>
+        </span>
+        <span class="wr-song-value">${_wrFmt(r.holders)}<span class="wr-song-unit">${
+          r.holders === 1 ? 'fan' : 'fans'
+        }</span></span>
+      </div>`).join('')
+    : '';
+
+  cBadges.innerHTML =
+      '<p class="wr-chart-note">Daily stamps — earned again every day somebody streams.</p>'
+    + wrStampBadgeRows(d.badges?.byTrack || [])
+    + (specialRows
+        ? '<p class="wr-chart-note">Early Supporter — one per fan per release, so this ranks the releases by how many pre-saved.</p>'
+          + specialRows
+        : sb_?.ok === false
+          ? '<p class="wr-chart-empty">The Early Supporter badges could not be counted this time — unknown, not none.</p>'
+          : '')
+    // A floor, not a census, and said where the figures are rather than in a
+    // commit message: the badge is earned in the browser and only reaches the
+    // account when a signed-in fan loads the site afterwards.
+    + (specialRows
+        ? `<p class="wr-chart-note">Counted from ${_wrFmt(sb_.accounts)} accounts. A fan who pre-saved and never signed in holds the badge on their own screen and is not in this count, so these are floors.</p>`
+        : '');
 
   document.getElementById('wr-c-extras').innerHTML = [
     wrTile('Votes cast', d.votes?.total ?? null,
@@ -25548,6 +25720,7 @@ function wrRender() {
   // Song rows rise as they come into view. Added after the innerHTML above,
   // or the class would be wiped by it.
   document.querySelectorAll('#wr-c-songs .wr-song').forEach(el => el.classList.add('wr-rise'));
+  wrFillArt(document.getElementById('wr-community'));
   wrObserveIn(document.getElementById('wr-community'));
 }
 
@@ -25606,10 +25779,14 @@ function wrRenderYou() {
 
   // WHICH badges, and how many times each. A single total cannot tell a fan
   // they earned JUMP ×3 on forty-seven days; that is the fact worth having.
-  document.getElementById('wr-y-badges').innerHTML =
-    wrTimesRows((d.badges?.byTrack || []).map(r => ({
-      ...r, sub: r.bestMult > 1 ? `best tier reached: ×${r.bestMult}` : '',
-    })), 'times', (r) => _wrTrackMeta(r.id).title);
+  // The stamps first, then the Early Supporter badges underneath — both as
+  // the actual badge, not as a line of text about one.
+  const yBadges = document.getElementById('wr-y-badges');
+  yBadges.innerHTML = wrStampBadgeRows(d.badges?.byTrack || []);
+  wrEarnedSpecialBadges().then(earned => {
+    if (!earned.length) return;
+    yBadges.insertAdjacentHTML('beforeend', wrSpecialBadgeRows(earned));
+  });
 
   // WHICH board. Topping Fallen Angel forty times and the general board
   // never is the interesting shape, and one number hides it completely.
@@ -25635,6 +25812,7 @@ function wrRenderYou() {
   }
 
   document.querySelectorAll('#wr-you .wr-song').forEach(el => el.classList.add('wr-rise'));
+  wrFillArt(document.getElementById('wr-you'));
   wrObserveIn(document.getElementById('wr-you'));
 }
 

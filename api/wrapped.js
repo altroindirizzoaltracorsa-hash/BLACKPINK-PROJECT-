@@ -49,7 +49,7 @@ const GOAL_HISTORY_KEY = 'bu_goal_history_v1';
 // v2 = + artists, albums, votes, badges, leaderboard.
 // v3 = the album span fixed; v2's album figures were inflated and must not
 // be served from cache for six hours after the fix lands.
-const CACHE_SHAPE      = 'v10';
+const CACHE_SHAPE      = 'v11';
 const CACHE_KEY        = `bu_wrapped_community_${CACHE_SHAPE}`;
 
 // The community aggregate walks the whole user_daily_counts table (~15.5k rows,
@@ -300,6 +300,73 @@ async function votesFor(sb, from, appUserId = null) {
   } catch {}
   out.byAward.sort((a, b) => b.votes - a.votes);
   return out;
+}
+
+// THE EARLY SUPPORTER BADGES, WHICH ARE NOT IN user_stamps AT ALL.
+//
+// A pre-save badge is not a scrobble, so it was absent from every badge
+// figure on this page — reported as "in the community section i asked you to
+// rank the badges earned and here as well you didn't include the early
+// supporter". It is held as a flag on the fan's Supabase AUTH record
+// (user_metadata), written by index.html when a signed-in fan's pre-save is
+// confirmed, so counting it means walking auth rather than a table.
+//
+// The flag names are mirrored from index.html's SPECIAL_BADGES, whose checks
+// each close over one of them. test_wrapped_badges.mjs compares the two sets
+// and fails on drift: a release adds a badge there, and without a line here
+// it would simply never be counted, with nothing to show for it.
+//
+// ids match SPECIAL_BADGES so the PAGE owns how a badge looks — the icons are
+// per-campaign artwork and belong with the markup, not in an API response.
+const SPECIAL_BADGE_FLAGS = [
+  { id: 'lisa-sawadika-join',       flag: 'lisa_early_supporter',         song: 'hellosawadika — LISA' },
+  { id: 'jisoo-click',              flag: 'jisoo_early_supporter',        song: 'CLICK — JISOO' },
+  { id: 'jennie-fa-presave',        flag: 'fa_early_supporter',           song: 'Fallen Angel (EP) — JENNIE' },
+  { id: 'jennie-ltal-presave',      flag: 'ltal_early_supporter',         song: 'Less Than a Lover — JENNIE' },
+  { id: 'rose-newtrick-presave',    flag: 'rose_newtrick_early_supporter', song: 'new trick — ROSÉ' },
+  { id: 'jennie-sth-presave',       flag: 'sth_early_supporter',          song: 'Someone to Hold — JENNIE' },
+  { id: 'jennie-powertrip-dayone',  flag: 'pt_day_one',                   song: 'Power Trip — JENNIE' },
+  { id: 'jisoo-sunshowers-presave', flag: 'ss_early_supporter',           song: 'Sun Showers — JISOO' },
+  { id: 'jisoo-addicted-presave',   flag: 'addicted_early_supporter',     song: 'ADDICTED — JISOO' },
+  { id: 'lisa-ccety-presave',       flag: 'ccety_early_supporter',        song: 'Christmas Came Early This Year — LISA' },
+];
+
+// How many fans hold each one. Walks the auth user list, which is why it runs
+// inside the six-hourly community pass and nowhere near a per-fan request.
+//
+// WHAT THIS COUNTS, EXACTLY: accounts carrying the flag. The badge is earned
+// in the browser and only reaches the account when a SIGNED-IN fan loads the
+// site afterwards, so somebody who pre-saved and never signed in holds the
+// badge on their own screen and is not in this number. That is a floor, and
+// the page says so rather than presenting it as a census.
+async function specialBadgeCounts(sb) {
+  const counts = new Map(SPECIAL_BADGE_FLAGS.map(b => [b.flag, 0]));
+  let accounts = 0;
+  try {
+    for (let page = 1; page <= 50; page++) {
+      const { data, error } = await sb.auth.admin.listUsers({ page, perPage: 1000 });
+      if (error) return { list: [], accounts: 0, ok: false, err: error.message };
+      const users = (data && data.users) || [];
+      if (!users.length) break;
+      accounts += users.length;
+      for (const u of users) {
+        const md = u.user_metadata || {};
+        for (const b of SPECIAL_BADGE_FLAGS) if (md[b.flag]) counts.set(b.flag, counts.get(b.flag) + 1);
+      }
+      if (users.length < 1000) break;
+    }
+  } catch (e) {
+    // Unreadable is not zero, the same rule the leaderboard archive now
+    // follows: ok:false travels so the page can say it does not know.
+    return { list: [], accounts: 0, ok: false, err: e?.message || String(e) };
+  }
+  return {
+    ok: true,
+    accounts,
+    list: SPECIAL_BADGE_FLAGS
+      .map(b => ({ id: b.id, song: b.song, holders: counts.get(b.flag) || 0 }))
+      .sort((x, y) => y.holders - x.holders),
+  };
 }
 
 // Badges. user_stamps is keyed on lfm_username, NOT app_user_id, so a personal
@@ -595,12 +662,13 @@ async function communityWrapped(sb, windowTo, fresh = false) {
 
   // Fetched together: five independent reads, and the whole response is
   // cached for six hours, so the cost is five commands twice a day.
-  const [votes, badges, wins, streamers, voters] = await Promise.all([
+  const [votes, badges, wins, streamers, voters, special] = await Promise.all([
     votesFor(sb, WINDOW_FROM).catch(() => null),
     badgesFor(sb, WINDOW_FROM).catch(() => null),
     leaderboardWins(sb, WINDOW_FROM, null, windowTo, fresh).catch(() => null),
     topStreamers(sb, rows).catch(() => ({ top: [], unnamed: 0 })),
     topVoters(sb, WINDOW_FROM).catch(() => ({ top: [], unnamed: 0 })),
+    specialBadgeCounts(sb).catch(e => ({ list: [], accounts: 0, ok: false, err: e?.message })),
   ]);
 
   return {
@@ -619,6 +687,7 @@ async function communityWrapped(sb, windowTo, fresh = false) {
     // name lookup missed is the failure that produced the legacy-table bug, and
     // it is invisible from the rendered list.
     namesMissing: { streamers: streamers.unnamed, voters: voters.unnamed },
+    specialBadges: special,
     totalPlays: agg.totalPlays,
     fans: agg.fans.size,
     daily: agg.daily,

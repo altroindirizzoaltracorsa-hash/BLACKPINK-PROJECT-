@@ -71,6 +71,14 @@ const MOCK_COMMUNITY = {
             byTrack: [{ id: 'jump', times: 47, bestMult: 3 },
                       { id: 'ccety', times: 1, bestMult: 1 }] },
   leaderboard: { daily: 0, weekly: 0, periods: 188, byBoard: [] },
+  // Early Supporter badges: not in user_stamps, counted off the auth records.
+  // Deliberately out of holder order in the fixture so a renderer that just
+  // prints the array cannot pass a ranking check by accident.
+  specialBadges: { ok: true, accounts: 553, list: [
+    { id: 'lisa-ccety-presave', song: 'Christmas Came Early This Year — LISA', holders: 141 },
+    { id: 'jisoo-click',        song: 'CLICK — JISOO',                         holders: 92 },
+    { id: 'jennie-ltal-presave', song: 'Less Than a Lover — JENNIE',           holders: 0 },
+  ] },
   topStreamers: [{ name: 'alice', streams: 9000 }, { name: 'bo', streams: 4000 }],
   topVoters:    [{ name: 'cass', streams: 120000 }, { name: 'dee', streams: 80000 }],
   caveats: {
@@ -808,8 +816,57 @@ console.log('\n--- 13b. counts name the thing they counted');
 
   // "Badges earned: 12,494" cannot tell a fan they got JUMP ×3 on 47 days.
   // The breakdown is the fact worth having; the total is a headline.
-  check(R.badges[0]?.title === 'JUMP', 'the badge ranking names the track', R.badges[0]?.title);
+  // The title now carries the TIER, because that is the badge's actual name
+  // on the badges page: a fan earned "JUMP ×3", not "JUMP". Asked for as "in
+  // the badges show the actual badges".
+  check(R.badges[0]?.title === 'JUMP ×3', 'the badge ranking names the badge, tier and all', R.badges[0]?.title);
   check(/47/.test(R.badges[0]?.value || ''), 'and how many times', R.badges[0]?.value);
+
+  // THE BADGE ITSELF, NOT A LINE OF TEXT ABOUT IT. A count is not a badge;
+  // the fan earned a thing with a picture on it and the picture is what they
+  // recognise.
+  const art = await page.evaluate(() => {
+    const rows = [...document.querySelectorAll('#wr-c-badges .wr-song')];
+    return {
+      withArt: rows.filter(r => r.querySelector('.wr-badge-art')).length,
+      total:   rows.length,
+      first:   rows[0]?.querySelector('.wr-badge-art')?.textContent?.trim() || '',
+      special: rows.map(r => ({
+        title: r.querySelector('.wr-song-title')?.textContent,
+        sub:   r.querySelector('.wr-song-artist')?.textContent,
+        value: r.querySelector('.wr-song-value')?.textContent,
+        img:   !!r.querySelector('.wr-badge-art img'),
+      })),
+      songArt: document.querySelectorAll('#wr-c-songs .wr-song-art').length,
+      songRows: document.querySelectorAll('#wr-c-songs .wr-song').length,
+    };
+  });
+  check(art.withArt === art.total && art.total > 0,
+        'every badge row carries the badge art', `${art.withArt}/${art.total}`);
+  // The tier icon, not a generic mark: ×3 must show the third tier.
+  check(art.first === '💗', 'and a stamp shows the tier it actually reached', art.first);
+
+  // THE EARLY SUPPORTER BADGES ARE IN THE RANKING. They were left out on the
+  // reasoning that they are "one each by design" — true of one fan, false of
+  // the fandom, where the interesting figure is how many pre-saved.
+  const es = art.special.filter(r => r.sub === 'EARLY SUPPORTER');
+  check(es.length === 2, 'the Early Supporter badges are ranked too',
+        `${es.length} rows (one holder-less badge must be left out)`);
+  check(/Christmas/.test(es[0]?.title || '') && /141/.test(es[0]?.value || ''),
+        'ranked by how many fans hold each', `${es[0]?.title} ${es[0]?.value}`);
+  check(/fans/.test(es[0]?.value || '') && /\bfan\b/.test(es[1]?.value || '') === false,
+        'and counted in fans, not in times', es[0]?.value);
+  check(es.every(r => r.img), 'each with that campaign\'s own artwork');
+  // A floor, not a census — said where the figures are.
+  const note = await page.evaluate(() =>
+    document.getElementById('wr-c-badges')?.textContent || '');
+  check(/floors?\./.test(note) && /never signed in/.test(note),
+        'and the page says the count is a floor');
+
+  // Cover art on the song ranking, one slot per row, drawn whether or not
+  // the image arrives so the list cannot reflow as twenty covers resolve.
+  check(art.songArt === art.songRows && art.songRows > 0,
+        'every song row has a sleeve slot', `${art.songArt}/${art.songRows}`);
   // Singular when it happened once — "1 times" reads as a bug and makes a
   // reader distrust the rest of the number.
   const once = R.badges.find(r => /^1\D/.test(r.value || ''));

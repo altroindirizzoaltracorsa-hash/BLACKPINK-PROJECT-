@@ -389,6 +389,17 @@ jobs:
         if: always()
         run: node .github/scripts/test_wrapped_page.mjs
 
+      # Two server-side lists are copies of something in index.html, and both
+      # fail silently on drift: a song with no artwork entry renders an empty
+      # sleeve, and an Early Supporter badge with no flag entry is simply
+      # never counted — which looks exactly like a campaign nobody pre-saved.
+      # It caught a real miss on its first run (`newtrick`, whose Spotify URL
+      # is built from a constant, so the regex that found every other id
+      # skipped it).
+      - name: The Wrapped's cover-art and badge lists match the page
+        if: always()
+        run: node .github/scripts/test_wrapped_art.mjs
+
       # The canary hands its refresh to the chunked sweep. Every way that
       # handover breaks is quiet — above all a refused dispatch passing as
       # success, which looks just like a canary that found nothing to do.
