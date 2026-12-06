@@ -89,9 +89,9 @@ jobs:
           # need, so no second identifier has to be handed over or echoed. The
           # explicit input is only for the case where that handle is not linked
           # on blinksunited (4 of 213 rows carry ListenBrainz, so it may not be).
-          UID_IN="${APP_USER_ID:-}"
-          if [ -n "$UID_IN" ]; then
-            UID="$UID_IN"; echo "scoped by: the app_user_id given as an input"
+          FAN_UID_IN="${APP_USER_ID:-}"
+          if [ -n "$FAN_UID_IN" ]; then
+            FAN_UID="$FAN_UID_IN"; echo "scoped by: the app_user_id given as an input"
           else
             # ANY linked handle, not just the ListenBrainz one. A fan's
             # ListenBrainz account is usually NOT linked on blinksunited (4 of
@@ -99,13 +99,13 @@ jobs:
             # almost everybody. Their Last.fm handle resolves the same uuid.
             L1=$(printf '%s' "${LB_USER:-}"   | tr -d "'" | tr 'A-Z' 'a-z')
             L2=$(printf '%s' "${BU_HANDLE:-}" | tr -d "'" | tr 'A-Z' 'a-z')
-            UID=$(psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -At -c "
+            FAN_UID=$(psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -At -c "
               select app_user_id::text from linked_accounts
                where lower(source_username) in ('$L1', '$L2')
                group by app_user_id
                order by count(*) desc
                limit 1;")
-            if [ -z "$UID" ]; then
+            if [ -z "$FAN_UID" ]; then
               echo "::error::Neither handle is linked to a blinksunited account."
               echo "  Give bu_handle (any linked handle for that fan) or app_user_id,"
               echo "  or the window would cover every fan at once."
@@ -120,7 +120,7 @@ jobs:
                    extract(epoch from listened_at)::bigint
               from extension_scrobbles
              where listened_at > now() - interval '$M minutes'
-               and app_user_id = '$UID'
+               and app_user_id = '$FAN_UID'
              order by listened_at;" > /tmp/ext.psv
           echo "extension plays in window, this fan only: $(wc -l < /tmp/ext.psv)"
 
