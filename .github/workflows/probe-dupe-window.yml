@@ -42,8 +42,12 @@ on:
       lb_user:
         description: 'ListenBrainz username of the TEST account (not echoed into the log)'
         required: true
+      bu_handle:
+        description: 'Any handle linked on blinksunited for the same fan (e.g. their Last.fm name) — used only to resolve which account to scope to'
+        required: false
+        default: ''
       app_user_id:
-        description: 'Only if the ListenBrainz handle is not linked on blinksunited — the uuid to scope to'
+        description: 'Last resort, if neither handle resolves — the uuid to scope to'
         required: false
         default: ''
       minutes:
@@ -64,6 +68,7 @@ jobs:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
           MINUTES: ${{ inputs.minutes }}
           LB_USER: ${{ inputs.lb_user }}
+          BU_HANDLE: ${{ inputs.bu_handle }}
           APP_USER_ID: ${{ inputs.app_user_id }}
           PGOPTIONS: "-c default_transaction_read_only=on"
         run: |
@@ -88,17 +93,25 @@ jobs:
           if [ -n "$UID_IN" ]; then
             UID="$UID_IN"; echo "scoped by: the app_user_id given as an input"
           else
+            # ANY linked handle, not just the ListenBrainz one. A fan's
+            # ListenBrainz account is usually NOT linked on blinksunited (4 of
+            # 213 rows carry one), so insisting on that source would fail for
+            # almost everybody. Their Last.fm handle resolves the same uuid.
+            L1=$(printf '%s' "${LB_USER:-}"   | tr -d "'" | tr 'A-Z' 'a-z')
+            L2=$(printf '%s' "${BU_HANDLE:-}" | tr -d "'" | tr 'A-Z' 'a-z')
             UID=$(psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -At -c "
               select app_user_id::text from linked_accounts
-               where source = 'listenbrainz'
-                 and lower(source_username) = lower('${LB_USER//\'/}')
+               where lower(source_username) in ('$L1', '$L2')
+               group by app_user_id
+               order by count(*) desc
                limit 1;")
             if [ -z "$UID" ]; then
-              echo "::error::That ListenBrainz handle is not linked to any blinksunited account."
-              echo "  Pass app_user_id explicitly, or the window would cover every fan at once."
+              echo "::error::Neither handle is linked to a blinksunited account."
+              echo "  Give bu_handle (any linked handle for that fan) or app_user_id,"
+              echo "  or the window would cover every fan at once."
               exit 1
             fi
-            echo "scoped by: the fan who owns that ListenBrainz handle"
+            echo "scoped by: the fan who owns one of the handles given"
           fi
 
           # account label and track id and epoch seconds, one row per play.
