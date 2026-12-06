@@ -42,6 +42,10 @@ on:
       lb_user:
         description: 'ListenBrainz username of the TEST account (not echoed into the log)'
         required: true
+      app_user_id:
+        description: 'Only if the ListenBrainz handle is not linked on blinksunited — the uuid to scope to'
+        required: false
+        default: ''
       minutes:
         description: 'Look back this many minutes (default 180)'
         required: false
@@ -59,6 +63,8 @@ jobs:
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
           MINUTES: ${{ inputs.minutes }}
+          LB_USER: ${{ inputs.lb_user }}
+          APP_USER_ID: ${{ inputs.app_user_id }}
           PGOPTIONS: "-c default_transaction_read_only=on"
         run: |
           set -uo pipefail
@@ -66,14 +72,44 @@ jobs:
             echo "::error::SUPABASE_DB_URL secret is not set."; exit 1
           fi
           M="${MINUTES:-180}"; case "$M" in ''|*[!0-9]*) M=180 ;; esac
+
+          # SCOPED TO ONE FAN, and this was missing on the first cut. Nine
+          # accounts use the extension and all nine were active this month, so
+          # an unscoped window picks up whoever else is listening: their plays
+          # read as unmatched, which inflates the control and makes a working
+          # matcher look broken — and it would print other fans' counts into a
+          # log that anyone who can see the repo can read.
+          #
+          # The owning uuid is DERIVED from the ListenBrainz handle we already
+          # need, so no second identifier has to be handed over or echoed. The
+          # explicit input is only for the case where that handle is not linked
+          # on blinksunited (4 of 213 rows carry ListenBrainz, so it may not be).
+          UID_IN="${APP_USER_ID:-}"
+          if [ -n "$UID_IN" ]; then
+            UID="$UID_IN"; echo "scoped by: the app_user_id given as an input"
+          else
+            UID=$(psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -At -c "
+              select app_user_id::text from linked_accounts
+               where source = 'listenbrainz'
+                 and lower(source_username) = lower('${LB_USER//\'/}')
+               limit 1;")
+            if [ -z "$UID" ]; then
+              echo "::error::That ListenBrainz handle is not linked to any blinksunited account."
+              echo "  Pass app_user_id explicitly, or the window would cover every fan at once."
+              exit 1
+            fi
+            echo "scoped by: the fan who owns that ListenBrainz handle"
+          fi
+
           # account label and track id and epoch seconds, one row per play.
           psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -At -F '|' -c "
             select coalesce(spotify_account,''), track_id,
                    extract(epoch from listened_at)::bigint
               from extension_scrobbles
              where listened_at > now() - interval '$M minutes'
+               and app_user_id = '$UID'
              order by listened_at;" > /tmp/ext.psv
-          echo "extension plays in window: $(wc -l < /tmp/ext.psv)"
+          echo "extension plays in window, this fan only: $(wc -l < /tmp/ext.psv)"
 
       - name: Pull the scrobbler side and sweep the tolerance
         env:
