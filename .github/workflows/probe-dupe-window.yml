@@ -1,0 +1,95 @@
+name: Do the extension and a scrobbler see the same play? (read-only)
+
+# THE TOLERANCE IS A MEASUREMENT, NOT A GUESS.
+#
+# A play is double-counted when the SAME Spotify account reaches us twice:
+# once via a scrobbler (Last.fm, or ListenBrainz standing in for it while the
+# Last.fm key is Pro-gated) and once via the BU extension. To count it once we
+# have to decide when two records ARE one play, and that rests on a number
+# nobody has measured: how far apart the two recorded start times actually sit.
+#
+# Both sides claim to stamp the track's START — api/ingest-scrobble stores the
+# extension's `cur.startedAt`, and that is Last.fm's convention too. But the
+# extension's startedAt is when its 30-SECOND POLL FIRST SAW the tab playing,
+# with a lead-in correction only when it catches the track inside ~45s of the
+# top. Tab opened mid-song, a missed poll, a seek: all of those move it. So the
+# real spread has to come from a controlled session, not from reading the code.
+#
+# WHAT IT PRINTS: a TOLERANCE SWEEP. Match counts at ±15s, 30s, 60s, 120s,
+# 300s. The useful shape is where it saturates — matches rising with tolerance
+# and then flattening says the pairs are real; matches that keep climbing say
+# it has started pairing different plays of the same song, which is the
+# failure that matters, because a fan looping a track is the normal case here.
+#
+# RUN IT AGAINST A DELIBERATE SESSION, with a control: one Spotify account
+# scrobbling to the scrobbler AND captured by the extension (every play should
+# find a partner), and a second account captured by the extension ONLY (none
+# should). Without the control, a matcher that pairs everything is
+# indistinguishable from one that works — the same reason probe-librefm had to
+# ask about a username that could not exist.
+#
+# AGGREGATES AND OFFSETS ONLY. Spotify account labels are display names, so
+# they are printed as "account #1/#2" in first-seen order, never verbatim.
+# Track ids are our own campaign ids, which identify a song and not a person.
+# No titles, no timestamps, no handles echoed back.
+#
+# READ-ONLY BY THE SERVER: PGOPTIONS pins default_transaction_read_only=on, so
+# a stray write is refused by Postgres rather than by good intentions. The
+# ListenBrainz side is a public GET.
+on:
+  workflow_dispatch:
+    inputs:
+      lb_user:
+        description: 'ListenBrainz username of the TEST account (not echoed into the log)'
+        required: true
+      minutes:
+        description: 'Look back this many minutes (default 180)'
+        required: false
+        default: '180'
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+
+      - name: Pull the extension side
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          MINUTES: ${{ inputs.minutes }}
+          PGOPTIONS: "-c default_transaction_read_only=on"
+        run: |
+          set -uo pipefail
+          if [ -z "${SUPABASE_DB_URL:-}" ]; then
+            echo "::error::SUPABASE_DB_URL secret is not set."; exit 1
+          fi
+          M="${MINUTES:-180}"; case "$M" in ''|*[!0-9]*) M=180 ;; esac
+          # account label and track id and epoch seconds, one row per play.
+          psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -At -F '|' -c "
+            select coalesce(spotify_account,''), track_id,
+                   extract(epoch from listened_at)::bigint
+              from extension_scrobbles
+             where listened_at > now() - interval '$M minutes'
+             order by listened_at;" > /tmp/ext.psv
+          echo "extension plays in window: $(wc -l < /tmp/ext.psv)"
+
+      - name: Pull the scrobbler side and sweep the tolerance
+        env:
+          LB_USER: ${{ inputs.lb_user }}
+          MINUTES: ${{ inputs.minutes }}
+        run: |
+          set -uo pipefail
+          M="${MINUTES:-180}"; case "$M" in ''|*[!0-9]*) M=180 ;; esac
+          MIN_TS=$(( $(date -u +%s) - M*60 ))
+          # Public read; no key. count=1000 is well past a test session.
+          code=$(curl -sS --max-time 40 -o /tmp/lb.json -w '%{http_code}' \
+            --get --data-urlencode "min_ts=$MIN_TS" --data-urlencode "count=1000" \
+            "https://api.listenbrainz.org/1/user/${LB_USER}/listens" || echo 000)
+          echo "ListenBrainz HTTP $code"
+          if [ "$code" != "200" ]; then
+            echo "::error::ListenBrainz did not answer 200 — nothing to compare against."
+            head -c 300 /tmp/lb.json; exit 1
+          fi
+          node .github/scripts/dupe_window_report.mjs /tmp/ext.psv /tmp/lb.json
