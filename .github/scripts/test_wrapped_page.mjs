@@ -867,6 +867,53 @@ console.log('\n--- 13b. counts name the thing they counted');
   // the image arrives so the list cannot reflow as twenty covers resolve.
   check(art.songArt === art.songRows && art.songRows > 0,
         'every song row has a sleeve slot', `${art.songArt}/${art.songRows}`);
+
+  // NO ROW RUNS THROUGH ITS OWN NUMBER. Caught by screenshot, not by any
+  // assertion here: .wr-song-title and .wr-song-artist were inline spans, so
+  // the text-overflow: ellipsis on them never applied — ellipsis needs a
+  // block box. Short campaign titles hid it for months, and then "Christmas
+  // Came Early This Year — LISA" in the badge ranking ran straight through
+  // the count and out past the card border.
+  //
+  // Measured as geometry rather than as a CSS property, because `display:
+  // block` is one of several ways to be correct and the thing that matters
+  // is that the text stops before the number does.
+  //
+  // MEASURED ON THE VISIBLE PANEL. Section 7 switched this page to YOU, and a
+  // display:none element reports every rect as 0 — so the first version of
+  // this check ran against a hidden panel, found 0 > 0 false everywhere and
+  // passed against the very CSS it was written for. Geometry is only
+  // meaningful on something that is laid out.
+  await page.click('#wr-tab-community');
+  await page.waitForTimeout(800);
+  const overlap = await page.evaluate(() => {
+    const bad = [];
+    const shown = document.getElementById('wr-c-badges')?.offsetParent !== null;
+    if (!shown) return ['the fandom panel is not visible, so nothing was measured'];
+    for (const row of document.querySelectorAll('#wr-c-badges .wr-song, #wr-c-songs .wr-song')) {
+      const box   = row.getBoundingClientRect();
+      const value = row.querySelector('.wr-song-value')?.getBoundingClientRect();
+      for (const sel of ['.wr-song-title', '.wr-song-artist']) {
+        const el = row.querySelector(sel);
+        if (!el) continue;
+        // THE ELEMENT'S OWN RECT, and a Range is the wrong tool here even
+        // though it looks like the more precise one. A Range measures the
+        // FULL text extent and ignores clipping, so it flags a title that
+        // text-overflow has correctly ellipsised — it failed the fixed CSS
+        // and would have been "fixed" by loosening the tolerance until it
+        // stopped noticing anything. The box is what must stay inside the
+        // row; whether the glyphs inside it are clipped is the point of the
+        // ellipsis.
+        const r = el.getBoundingClientRect();
+        // A couple of pixels of tolerance for sub-pixel layout.
+        if (value && r.right > value.left + 2) bad.push(`${sel} "${el.textContent.trim().slice(0, 24)}" overruns the number`);
+        if (r.right > box.right + 2) bad.push(`${sel} "${el.textContent.trim().slice(0, 24)}" leaves the card`);
+      }
+    }
+    return bad;
+  });
+  check(overlap.length === 0, 'no row\'s text runs through its number or out of the card',
+        overlap.slice(0, 2).join(' | '));
   // Singular when it happened once — "1 times" reads as a bug and makes a
   // reader distrust the rest of the number.
   const once = R.badges.find(r => /^1\D/.test(r.value || ''));

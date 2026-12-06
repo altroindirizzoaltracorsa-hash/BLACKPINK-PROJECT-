@@ -1322,8 +1322,15 @@
   .wr-badge-art img { max-width: 32px; max-height: 28px; object-fit: contain; }
   .wr-song:first-child .wr-song-rank { color: var(--pink); }
   .wr-song-main { flex: 1; min-width: 0; }
-  .wr-song-title { font-family: var(--mono); font-size: 0.78rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .wr-song-artist { font-family: var(--mono); font-size: 0.58rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); margin-top: 0.2rem; }
+  /* display:block, and it is load-bearing. These were inline spans, so the
+     ellipsis above never applied — text-overflow needs a block box — and the
+     sub-line sat on the same line as the title or wrapped under it depending
+     only on how long the title happened to be. Short campaign titles hid
+     both faults for months; "Christmas Came Early This Year — LISA" in the
+     badge ranking ran straight through the number and out past the card
+     border. Caught by screenshot, not by any assertion. */
+  .wr-song-title { font-family: var(--mono); font-size: 0.78rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+  .wr-song-artist { font-family: var(--mono); font-size: 0.58rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); margin-top: 0.2rem; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .wr-song-value { font-family: var(--display); font-size: 1.4rem; color: var(--white); flex-shrink: 0; text-align: right; }
   .wr-song-unit { font-family: var(--mono); font-size: 0.55rem; color: var(--muted); display: block; letter-spacing: 0.1em; }
 
