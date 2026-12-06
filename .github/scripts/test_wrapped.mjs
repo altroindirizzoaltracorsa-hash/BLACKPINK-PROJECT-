@@ -84,6 +84,8 @@ const createClient = () => ({
     const rows = () => {
       if (page > 0) return [];                 // one page, then the end
       if (table === 'leaderboard_archive') {
+        // Driven by the test: a read that fails must not become a zero.
+        if (globalThis.__archiveFails) throw Object.assign(new Error('boom'), { __stub: 1 });
         // One daily standing in which u1 tops the overall board and u2 tops
         // a track board, so a personal request has a real win to count and
         // "nobody won" is distinguishable from "the walk never happened".
@@ -107,7 +109,11 @@ const createClient = () => ({
       select: () => q, gte: () => q, lte: () => q, eq: () => q, in: () => q,
       order: () => q, limit: () => q,
       range: (from) => { page = from; return q; },
-      then: (ok, no) => Promise.resolve({ data: rows(), error: null }).then(ok, no),
+      then: (ok, no) => Promise.resolve()
+        .then(() => (table === 'leaderboard_archive' && globalThis.__archiveFails)
+          ? { data: null, error: { message: 'stub: archive unreadable' } }
+          : { data: rows(), error: null })
+        .then(ok, no),
     };
     return q;
   },
@@ -560,6 +566,38 @@ console.log('\n--- 10c. who won is the same answer for everyone, so it is read o
   check(rStale.body?.leaderboard?.periods === 1,
         'an index stamped with another day is discarded, not served',
         `periods ${rStale.body?.leaderboard?.periods} (the stale one says 999)`);
+
+  // AN UNREADABLE ARCHIVE IS NOT A ZERO. This is the whole of the reported
+  // bug: "boards you topped says 0 for me but i'm pretty sure i topped it
+  // yesterday". The read failed, `if (error || !data) return {daily: 0,
+  // weekly: 0, periods: 0}` turned that into an answer, and a zero is a
+  // perfectly plausible answer to this question — so nothing looked wrong.
+  globalThis.__archiveFails = true;
+  globalThis.__store.delete('bu_wrapped_wins_v1');
+  const rFail = mkRes();
+  await m.default({ method: 'GET', query: { appUserId: 'u1' }, headers: {} }, rFail);
+  check(rFail.body?.leaderboard?.ok === false,
+        'a failed archive read is reported as unreadable',
+        JSON.stringify(rFail.body?.leaderboard));
+  check(rFail.body?.leaderboard?.daily === null && rFail.body?.leaderboard?.weekly === null,
+        'with the counts null rather than 0');
+  check(!globalThis.__store.has('bu_wrapped_wins_v1'),
+        'and a failed read is never cached as an answer');
+
+  // Once it reads again, the fan's wins come back without a deploy.
+  globalThis.__archiveFails = false;
+  const rBack = mkRes();
+  await m.default({ method: 'GET', query: { appUserId: 'u1' }, headers: {} }, rBack);
+  check(rBack.body?.leaderboard?.ok === true && rBack.body?.leaderboard?.daily === 1,
+        'and it heals by itself on the next request',
+        JSON.stringify(rBack.body?.leaderboard));
+
+  // The page must SAY unknown, not print the dash and leave it ambiguous.
+  const page = readFileSync('.github/../index.html', 'utf8');
+  check(/leaderboard\?\.ok !== false/.test(page),
+        'the page branches on that flag');
+  check(/unknown, not zero/.test(page),
+        'and says so where the figure would be');
 
   // The index is private. It holds app_user_ids and must never travel.
   const rp = mkRes();
