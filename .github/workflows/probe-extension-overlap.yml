@@ -1,0 +1,107 @@
+name: Who is double-counted by the extension? (read-only)
+
+# HOW BIG IS THE EXTENSION/LAST.FM OVERLAP, ACTUALLY.
+#
+# A play is double-counted when the SAME Spotify account reaches us twice:
+# once because it scrobbles to Last.fm, and once because the extension
+# captures its tab. The extension already has the control for this — a
+# per-Spotify-account toggle in its options, honoured by dispatch() — but a
+# newly discovered account defaults to `enabled: true`, nothing explains the
+# rule at the checkbox, and nothing checks it afterwards. A forgotten toggle
+# is silent and inflates a score, which is the direction nobody reports.
+#
+# The judgement call this measures: "all-time figures won't be a problem
+# because most people aren't using the extension". Probably true TODAY. The
+# reason to check rather than accept it is that the extension population is
+# the one currently being GROWN — the Pro-gate banner and /extension exist to
+# move fans onto it — and this repo already has that exact mistake on record
+# for Stats.fm: "the 157 are exactly the fans being told to switch, so the
+# both-linked population grows from 15 toward most of the board as they act."
+#
+# All-time is also the figure that never self-corrects. A day figure is wrong
+# for a day; an inflated all-time integer stays inflated, because Last.fm's
+# userplaycount carries no dates to subtract from.
+#
+# AGGREGATES ONLY, DELIBERATELY. This reads individuals' listening and prints
+# counts and distributions — never a username, never one fan's figures. An
+# Actions log is readable by anyone who can see the repo.
+#
+# READ-ONLY BY THE SERVER, not by good intentions: PGOPTIONS pins
+# default_transaction_read_only=on, so a stray write is refused by Postgres.
+on:
+  workflow_dispatch:
+    inputs:
+      days:
+        description: 'Window for the "recently active" figures (default 30)'
+        required: false
+        default: '30'
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Count the overlap
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          DAYS: ${{ inputs.days }}
+          PGOPTIONS: "-c default_transaction_read_only=on"
+        run: |
+          set -uo pipefail
+          if [ -z "${SUPABASE_DB_URL:-}" ]; then
+            echo "::error::SUPABASE_DB_URL secret is not set."; exit 1
+          fi
+          D="${DAYS:-30}"; case "$D" in ''|*[!0-9]*) D=30 ;; esac
+          q () { psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -At -F ' | ' -c "$1"; }
+
+          echo "── the extension population ─────────────────────────"
+          q "select
+               (select count(distinct app_user_id) from extension_scrobbles)            as fans_ever,
+               (select count(distinct app_user_id) from extension_scrobbles
+                  where listened_at > now() - interval '$D days')                       as fans_recent,
+               (select count(distinct spotify_account) from extension_scrobbles)        as spotify_accounts_ever,
+               (select count(*) from extension_scrobbles)                               as rows_total;" \
+            | awk -F' \\| ' '{printf "  fans ever: %s · in last '"$D"'d: %s · distinct Spotify accounts: %s · rows: %s\n",$1,$2,$3,$4}'
+
+          echo
+          echo "── of those fans, how many ALSO have a Last.fm handle ──"
+          echo "   (this is the population at risk; a Spotify account on"
+          echo "    both sides is what duplicates, not the fan as such)"
+          q "with ext as (select distinct app_user_id from extension_scrobbles),
+                  ext_recent as (select distinct app_user_id from extension_scrobbles
+                                   where listened_at > now() - interval '$D days'),
+                  lfm as (select distinct app_user_id from linked_accounts
+                            where source in ('lastfm','librefm'))
+             select (select count(*) from ext)                                      as ext_fans,
+                    (select count(*) from ext e join lfm l using (app_user_id))      as ext_and_lastfm,
+                    (select count(*) from ext_recent e join lfm l using (app_user_id)) as recent_and_lastfm;" \
+            | awk -F' \\| ' '{printf "  extension fans: %s · of which also Last.fm: %s · active in last '"$D"'d AND Last.fm: %s\n",$1,$2,$3}'
+
+          echo
+          echo "── how many Spotify accounts each at-risk fan runs ────"
+          echo "   (one account = almost certainly the Last.fm one, so the"
+          echo "    whole of their extension contribution is suspect;"
+          echo "    several = the many->one case the design assumed)"
+          q "with lfm as (select distinct app_user_id from linked_accounts
+                            where source in ('lastfm','librefm'))
+             select n_accounts, count(*) as fans from (
+               select e.app_user_id, count(distinct e.spotify_account) as n_accounts
+                 from extension_scrobbles e join lfm l using (app_user_id)
+                group by 1
+             ) t group by 1 order by 1;" \
+            | awk -F' \\| ' '{printf "  %s Spotify account(s): %s fan(s)\n",$1,$2}'
+
+          echo
+          echo "── how much of the campaign total it could move ───────"
+          echo "   (extension plays belonging to fans who also have"
+          echo "    Last.fm — the upper bound on the inflation, since"
+          echo "    not every one of these is necessarily duplicated)"
+          q "with lfm as (select distinct app_user_id from linked_accounts
+                            where source in ('lastfm','librefm'))
+             select (select count(*) from extension_scrobbles)                       as all_rows,
+                    (select count(*) from extension_scrobbles e join lfm l using (app_user_id)) as at_risk_rows;" \
+            | awk -F' \\| ' '{ r=$2+0; a=$1+0; printf "  extension plays: %s · of those on a Last.fm fan: %s (%.1f%%)\n", a, r, (a?100*r/a:0) }'
+
+          echo
+          echo "Counts only. Nothing here identifies a fan, and nothing was written."
