@@ -1336,10 +1336,26 @@
      look pretty". The frame and the dark fill are gone; the fixed 40px
      footprint stays so every row still lines up with the sleeves above it,
      and the art is given a little more room now that nothing encloses it. */
-  .wr-badge-art { width: 40px; height: 40px; flex-shrink: 0; display: flex;
+  .wr-badge-art { width: 72px; height: 40px; flex-shrink: 0; display: flex;
                   align-items: center; justify-content: center; font-size: 1.5rem;
                   background: none; border: 0; }
-  .wr-badge-art img { max-width: 38px; max-height: 34px; object-fit: contain; }
+  /* !IMPORTANT, AND IT IS NOT OPTIONAL. The art is taken from SPECIAL_BADGES
+     so this page cannot drift from the badges page -- and each icon there is
+     an <img> carrying its OWN inline style ("height:20px;width:auto;
+     max-width:96px"). An inline style beats a stylesheet rule, so without
+     these four the wide wordmarks (SaWaDiKa, Fallen Angel, new trick,
+     Someone to Hold) render at their full 96px inside a 40px slot and lap
+     straight over the title beside them. Stripping the styles out of
+     SPECIAL_BADGES instead would fork the one definition the badges page
+     shares, so the Wrapped re-scales the shared art into its own slot.
+     width/height auto as well as the maxima: a declared height:20px with a
+     capped width would squash a wordmark rather than scale it.
+     The slot is 72px, not 40: these wordmarks ARE the badge, and at 40px
+     they are a smudge. Height stays capped at 28px so the square icons land
+     at the size they were drawn for and the rows stay the same height. */
+  .wr-badge-art img { max-width: 100% !important; max-height: 28px !important;
+                      width: auto !important; height: auto !important;
+                      object-fit: contain; }
   .wr-song:first-child .wr-song-rank { color: var(--pink); }
   .wr-song-main { flex: 1; min-width: 0; }
   /* display:block, and it is load-bearing. These were inline spans, so the
@@ -25906,23 +25922,54 @@ function wrRenderYou() {
     yBadges.insertAdjacentHTML('beforeend', wrSpecialBadgeRows(earned));
   });
   // ⭐ OG, first in the list — the oldest thing a fan can have here, and the
-  // only badge that cannot be earned any more. Asked for by the owner right
-  // after the badge itself was fixed, which is the reason it can be shown at
-  // all: it is resolved from EVERY name the fan has, not the board key, so
-  // the 26 whose key drifted off their Last.fm handle get it here too.
-  wrOgStatus().then(og => {
-    if (!og?.isOG) return;
-    const since = og.signedUpAt ? _wrDate(og.signedUpAt.slice(0, 10)) : '';
-    yBadges.insertAdjacentHTML('afterbegin', `<div class="wr-song">
+  // only badge that cannot be earned any more. Shown at all only because the
+  // badge is now resolved from EVERY name a fan has rather than their board
+  // key, so the 25 whose key had drifted off their Last.fm handle get it too.
+  //
+  // "YOU'RE ONE OF N", AND N IS THE OG ON THE BOARD, NOT THE OG ROWS ON
+  // RECORD. Measured 2026-12-07: 222 handles carry an OG signup against 121
+  // board entries holding one, because a fan who relinked holds a row under
+  // each handle — so 222 is a count of handles and saying "one of 222" would
+  // invent a club twice the size. The other 101 handles match no entry and
+  // cannot be classified at all. 121 is a floor, and `ogRankFor` is where
+  // that is argued out.
+  //
+  // The rank is place in the signup queue, #1 being the first person ever.
+  const ogRowHtml = (title, sub, value, unit) => `<div class="wr-song">
       <span class="wr-song-rank">★</span>
       ${wrBadgeArt('⭐')}
       <span class="wr-song-main">
-        <span class="wr-song-title">OG Beta Tester</span>
-        <span class="wr-song-artist">${since ? `HERE SINCE ${escapeHtml(since)}` : 'HERE FROM THE START'}</span>
+        <span class="wr-song-title">${escapeHtml(title)}</span>
+        <span class="wr-song-artist">${escapeHtml(sub)}</span>
       </span>
-      <span class="wr-song-value">✓<span class="wr-song-unit">earned</span></span>
-    </div>`);
-  });
+      <span class="wr-song-value">${value}<span class="wr-song-unit">${escapeHtml(unit)}</span></span>
+    </div>`;
+  // TWO SOURCES, AND THEY ARE NOT INTERCHANGEABLE. The payload carries a rank
+  // only for a fan with a board entry, because the rank IS a position among
+  // the board's OG. /api/beta knows yes-or-no for anyone, so an OG fan with
+  // no board row still gets their badge instead of nothing — with no rank
+  // rather than a guessed one.
+  if (d.og?.rank && d.og?.total) {
+    const since = d.og.signedUpAt ? _wrDate(d.og.signedUpAt.slice(0, 10)) : '';
+    yBadges.insertAdjacentHTML('afterbegin', ogRowHtml(
+      // "One of 121 OG", not "You're one of 121 OG": MEASURED, not guessed.
+      // The title column is 141px here and the longer form needs 150, so it
+      // ellipsised to "You're one of 121..." -- losing the one word that
+      // says what the number counts. The pronoun is the part that can go:
+      // the row sits under "THE BADGES YOU EARNED".
+      `One of ${_wrFmt(d.og.total)} OG`,
+      since ? `HERE SINCE ${since}` : 'OG BETA TESTER',
+      `#${_wrFmt(d.og.rank)}`, 'to sign up'));
+  } else {
+    wrOgStatus().then(og => {
+      if (!og?.isOG) return;
+      const since = og.signedUpAt ? _wrDate(og.signedUpAt.slice(0, 10)) : '';
+      yBadges.insertAdjacentHTML('afterbegin', ogRowHtml(
+        'OG Beta Tester',
+        since ? `HERE SINCE ${since}` : 'HERE FROM THE START',
+        '✓', 'earned'));
+    });
+  }
 
   // WHICH board. Topping Fallen Angel forty times and the general board
   // never is the interesting shape, and one number hides it completely.

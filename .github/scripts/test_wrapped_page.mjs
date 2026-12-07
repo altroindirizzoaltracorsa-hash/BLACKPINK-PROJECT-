@@ -75,8 +75,14 @@ const MOCK_COMMUNITY = {
   // Deliberately out of holder order in the fixture so a renderer that just
   // prints the array cannot pass a ranking check by accident.
   og: { members: 121, of: 213 },
+  // THE TWO WORDMARKS ARE IN HERE ON PURPOSE. Six of the ten badges are wide
+  // logos carrying max-width:96px inline, and they are the only ones that can
+  // overflow a 72px slot — a fixture of square icons made that bug invisible
+  // and the geometry check below refuses to pass without one.
   specialBadges: { ok: true, accounts: 553, list: [
     { id: 'lisa-ccety-presave', song: 'Christmas Came Early This Year — LISA', holders: 141 },
+    { id: 'lisa-sawadika-join', song: 'hellosawadika — LISA',                  holders: 120 },
+    { id: 'rose-newtrick-presave', song: 'new trick — ROSÉ',                   holders: 97 },
     { id: 'jisoo-click',        song: 'CLICK — JISOO',                         holders: 92 },
     { id: 'jennie-ltal-presave', song: 'Less Than a Lover — JENNIE',           holders: 0 },
   ] },
@@ -112,6 +118,10 @@ const MOCK_PERSONAL = {
                       { id: 'go', times: 15, bestMult: 1 }] },
   leaderboard: { daily: 9, weekly: 2, periods: 188,
                  byBoard: [{ id: 'all', times: 7 }, { id: 'jump', times: 4 }] },
+  // A rank among the OG ON THE BOARD. 121 is the live figure for that
+  // population; 222 is the number of OG handles on record and is NOT a
+  // number of people, which is the mistake this fixture's shape guards.
+  og: { rank: 7, total: 121, signedUpAt: '2026-07-12T09:14:00.000Z' },
   you: {
     plays: 7531,
     daysActive: 96,
@@ -532,6 +542,45 @@ console.log('\n--- 7b. signed in, every block on YOU is filled');
         'votes, badges and the 9+2 wins are tiled', S.extras.replace(/\s+/g, ' ').slice(0, 90));
   check(/90,210/.test(S.alltime), 'and the all-time block has its own figures',
         S.alltime.replace(/\s+/g, ' ').slice(0, 60));
+
+  // THE OG BADGE SAYS HOW BIG THE CLUB IS AND WHERE THE FAN SITS IN IT.
+  // Asked for by the owner as "You're one of N og" plus a #N. Three separate
+  // assertions because each has its own way of going wrong: the total can be
+  // taken from the handle count (222, not a number of people), the rank can
+  // be rendered as a bare ordinal with no scale, and the date can be read in
+  // the reader's zone (this page is pinned to Sao Paulo, so a UTC-morning
+  // stamp slipping back a day shows as 11 July).
+  check(/one of 121 OG/i.test(S.badges), 'the OG row says how many OG there are',
+        (S.badges.match(/[Oo]ne of[^·\n]{0,24}/) || ['(no "one of" anywhere)'])[0]);
+  // (?!\d), not \b: the value and its unit run together in textContent
+  // ("#7to sign up"), and 7 and t are both word characters, so \b never
+  // matches there -- the same trap this file already hit on "7times".
+  check(/#7(?!\d)/.test(S.badges), 'and where this fan comes in the signup queue',
+        (S.badges.match(/#\d+/) || ['(no rank)'])[0]);
+  check(/12 Jul/.test(S.badges), 'and dates them in UTC, not the reader\'s zone',
+        (S.badges.match(/HERE SINCE [^·\n]{0,18}/) || ['(no date)'])[0]);
+  // NOT 222. A fan who relinked holds an OG row under each handle, so the
+  // row count overstates the club nearly twofold. If this ever fails, the
+  // denominator has been swapped for a handle count.
+  check(!/one of 222/i.test(S.badges), 'and counts entries, not handles');
+
+  // AND THE SENTENCE IS NOT CUT OFF. The ellipsis works, which is the
+  // problem: "You're one of 121 OG" needed 150px in a 141px column and
+  // rendered as "You're one of 121...", dropping the one word that says what
+  // the number counts. A truncated label is not a layout nit here -- it is
+  // the figure losing its noun. Measured on the row rather than assumed from
+  // the string length, because the column width depends on the art slot
+  // beside it, which has changed twice.
+  const ogClip = await signedIn.evaluate(() => {
+    const rows = [...document.querySelectorAll('#wr-y-badges .wr-song')];
+    const row = rows.find(r => /one of/i.test(r.textContent || ''));
+    if (!row) return { found: false };
+    const t = row.querySelector('.wr-song-title');
+    return { found: true, text: t.textContent, over: t.scrollWidth - t.clientWidth };
+  });
+  check(ogClip.found, 'the OG row is on the page to measure');
+  check(ogClip.found && ogClip.over <= 1, 'and its title is not clipped',
+        `"${ogClip.text}" overflows by ${ogClip.over}px`);
   // A throw inside wrRenderYou is the failure this section exists for, and it
   // leaves the panel half-filled rather than visibly broken.
   const wrErrs = sErrs.filter(m => /wr|wrapped/i.test(m));
@@ -851,8 +900,12 @@ console.log('\n--- 13b. counts name the thing they counted');
   // reasoning that they are "one each by design" — true of one fan, false of
   // the fandom, where the interesting figure is how many pre-saved.
   const es = art.special.filter(r => r.sub === 'EARLY SUPPORTER');
-  check(es.length === 2, 'the Early Supporter badges are ranked too',
-        `${es.length} rows (one holder-less badge must be left out)`);
+  // Derived from the fixture, not written as a literal: the count moved the
+  // moment two wordmark badges were added for the geometry check below, and a
+  // hardcoded number turns every fixture edit into an unrelated red test.
+  const esExpected = MOCK_COMMUNITY.specialBadges.list.filter(b => b.holders > 0).length;
+  check(es.length === esExpected, 'the Early Supporter badges are ranked too',
+        `${es.length} rows, expected ${esExpected} (the holder-less badge must be left out)`);
   check(/Christmas/.test(es[0]?.title || '') && /141/.test(es[0]?.value || ''),
         'ranked by how many fans hold each', `${es[0]?.title} ${es[0]?.value}`);
   check(/fans/.test(es[0]?.value || '') && /\bfan\b/.test(es[1]?.value || '') === false,
@@ -924,6 +977,45 @@ console.log('\n--- 13b. counts name the thing they counted');
   });
   check(overlap.length === 0, 'no row\'s text runs through its number or out of the card',
         overlap.slice(0, 2).join(' | '));
+
+  // AND NO BADGE RUNS THROUGH THE TITLE BESIDE IT. A different overflow from
+  // the one above and invisible to it: the art spills out of its own slot and
+  // lands ON the title, so the title's rect is untouched and every assertion
+  // above still passes. Reported by the owner from a phone, as a screenshot of
+  // four wordmarks lying across four song names.
+  //
+  // The cause is that SPECIAL_BADGES[].icon is an <img> carrying its own
+  // inline style (height:20px; max-width:96px) for the badges page, and an
+  // inline style beats a stylesheet rule — so the Wrapped's slot was advisory
+  // until its rule was made !important.
+  //
+  // MEASURED AGAINST THE REAL ARTWORK. The screenshot harness mocks /api/artwork
+  // with a 1x1 PNG, and a 1x1 cannot overflow anything: a square fixture made
+  // this bug unobservable and would do so again. These badge images are real
+  // files in the repo, served by the server above, so the geometry here is the
+  // geometry a fan gets.
+  const badgeArt = await page.evaluate(() => {
+    const bad = []; let measured = 0, wide = 0;
+    for (const slot of document.querySelectorAll('#wr-c-badges .wr-badge-art')) {
+      const img = slot.querySelector('img');
+      if (!img) continue;                       // an emoji tier icon, nothing to clip
+      const s = slot.getBoundingClientRect(), r = img.getBoundingClientRect();
+      if (!s.width || !r.width) continue;       // not laid out; the hidden-panel trap
+      measured++;
+      if (img.naturalWidth > img.naturalHeight * 2) wide++;
+      if (r.left   < s.left   - 2) bad.push(`${img.getAttribute('src')} spills ${Math.round(s.left - r.left)}px past the left of its slot`);
+      if (r.right  > s.right  + 2) bad.push(`${img.getAttribute('src')} spills ${Math.round(r.right - s.right)}px past the right of its slot`);
+      if (r.height > s.height + 2) bad.push(`${img.getAttribute('src')} is ${Math.round(r.height - s.height)}px taller than its slot`);
+    }
+    return { bad, measured, wide };
+  });
+  // VACUOUS OTHERWISE. With no image measured, or none wider than it is tall,
+  // this passes on everything — including the inline style it exists to beat.
+  check(badgeArt.measured > 0, 'badge artwork was actually measured', `${badgeArt.measured} images`);
+  check(badgeArt.wide > 0, 'and at least one is a wide wordmark, which is the case that overflows',
+        `${badgeArt.wide} of ${badgeArt.measured}`);
+  check(badgeArt.bad.length === 0, 'no badge image escapes its slot and lands on the title',
+        badgeArt.bad.slice(0, 3).join(' | '));
   // Singular when it happened once — "1 times" reads as a bug and makes a
   // reader distrust the rest of the number.
   const once = R.badges.find(r => /^1\D/.test(r.value || ''));

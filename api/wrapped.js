@@ -607,28 +607,78 @@ async function boardNameMap() {
 // (`Alice9629` on the board, `demibandwout` on Last.fm), and a rename or a
 // relink parts them further. Keying on the board key alone counted 95 of
 // the 121 who qualify.
-async function ogMembers(sb) {
-  try {
+// ONE ordered list of the OG, shared by the fandom tile and by a fan's own
+// rank, so the two cannot disagree about who counts or how many there are.
+// Memoized per invocation like boardEntries(), and cleared beside it.
+let _ogPromise = null;
+function ogStandings(sb) {
+  if (!_ogPromise) _ogPromise = (async () => {
     const { data, error } = await sb.from('beta_testers')
-      .select('lfm_username')
+      .select('lfm_username, created_at')
       .lt('created_at', OG_CUTOFF.toISOString())
       .limit(5000);
     if (error) return null;
-    const og = new Set((data || []).map(r => String(r.lfm_username || '').toLowerCase()).filter(Boolean));
-    if (!og.size) return null;
 
+    // Handle -> EARLIEST signup. A fan who relinked has a second row under
+    // their new handle dated the day they relinked, and only the first one
+    // says when they actually arrived.
+    const at = new Map();
+    for (const r of data || []) {
+      const n = String(r.lfm_username || '').toLowerCase();
+      const t = Date.parse(r.created_at);
+      if (!n || !Number.isFinite(t)) continue;
+      if (!at.has(n) || t < at.get(n)) at.set(n, t);
+    }
+    if (!at.size) return null;
+
+    // COUNTED AS BOARD ENTRIES, NEVER AS HANDLES -- the unit this repo keeps
+    // getting wrong (markMiss files under the display name, the first
+    // dead-handle probe reported handles and read as minor). Measured by
+    // probe-og-badge.yml on 2026-12-07: 222 OG handles on record against 121
+    // entries holding one, because a fan with several linked accounts can
+    // hold several OG rows. The other 101 match no entry at all -- left the
+    // board, renamed, or never joined it, and nothing here can tell those
+    // apart. So 222 is not a number of people and must never be shown as one,
+    // and 121 is a floor on the board rather than a census of the fandom.
     const low = (x) => String(x || '').toLowerCase();
-    let members = 0;
     const entries = await boardEntries();
+    const ranked = [];
     for (const u of entries) {
       const names = [low(u.username), low(u.displayName),
                      ...(u.linkedAccounts || []).map(a => low(a && a.username))];
-      if (names.some(n => n && og.has(n))) members++;
+      let first = Infinity;
+      for (const n of names) if (n && at.has(n)) first = Math.min(first, at.get(n));
+      if (first < Infinity) {
+        ranked.push({ id: u.appUserId || u.app_user_id || null, at: first });
+      }
     }
-    // `of` is the board size, so the page can say "N of us" rather than
-    // leaving a bare count with no scale.
-    return { members, of: entries.length };
-  } catch { return null; }
+    ranked.sort((a, b) => a.at - b.at);
+    return { ranked, of: entries.length };
+  })().catch(() => null);
+  return _ogPromise;
+}
+
+async function ogMembers(sb) {
+  const s = await ogStandings(sb);
+  if (!s || !s.ranked.length) return null;
+  // `of` is the board size, so the page can say "N of us" rather than
+  // leaving a bare count with no scale.
+  return { members: s.ranked.length, of: s.of };
+}
+
+// This fan's place in that queue. Ordered by when they signed up, so #1 is
+// the first person who ever did -- which is the thing the rank is for.
+//
+// null, never 0 and never a rank out of a made-up total, when the fan holds
+// no OG row or the read failed: "not OG" and "could not tell" are different
+// facts and a number cannot carry both.
+async function ogRankFor(sb, appUserId) {
+  if (!appUserId) return null;
+  const s = await ogStandings(sb);
+  if (!s || !s.ranked.length) return null;
+  const i = s.ranked.findIndex(r => r.id === appUserId);
+  if (i < 0) return null;
+  return { rank: i + 1, total: s.ranked.length, signedUpAt: new Date(s.ranked[i].at).toISOString() };
 }
 
 async function namesFor(_sb, ids) {
@@ -760,6 +810,7 @@ export default async function handler(req, res) {
   // the board's names for as long as the lambda lives, so a fan who renamed
   // themselves would keep seeing the old one with nothing to explain it.
   _boardPromise = null;
+  _ogPromise = null;
   const windowTo  = wrappedDayKey(0);
 
   const sb = supabase();
@@ -847,10 +898,14 @@ export default async function handler(req, res) {
     // together, so a single number cannot say which of the three is the slow
     // one, and leaderboardWins pulls every archived standing in full.
     const tV = Date.now(); let tvMs, tbMs, twMs;
-    const [myVotes, myBadges, myWins] = await Promise.all([
+    const [myVotes, myBadges, myWins, myOg] = await Promise.all([
       votesFor(sb, WINDOW_FROM, appUserId).catch(() => null).then(r => { tvMs = Date.now() - tV; return r; }),
       badgesFor(sb, WINDOW_FROM, appUserId).catch(() => null).then(r => { tbMs = Date.now() - tV; return r; }),
       leaderboardWins(sb, WINDOW_FROM, appUserId, windowTo).catch(() => null).then(r => { twMs = Date.now() - tV; return r; }),
+      // Rides along with the three above: it reuses the board this request
+      // has already read and adds one small query, so the rank costs the
+      // personal path nothing it was not already paying.
+      ogRankFor(sb, appUserId).catch(() => null),
     ]);
     timings.votes = tvMs; timings.badges = tbMs; timings.wins = twMs;
     lap('total', t0);
@@ -863,6 +918,9 @@ export default async function handler(req, res) {
       votes: myVotes,
       badges: myBadges,
       leaderboard: myWins,
+      // { rank, total, signedUpAt }, or absent. See ogRankFor: absent means
+      // "no OG row, or could not be read", never "rank zero".
+      og: myOg,
       you: {
         plays: mine.totalPlays,
         daysActive: myDays.length,

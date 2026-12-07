@@ -100,6 +100,10 @@ const createClient = () => ({
           },
         }];
       }
+      // Driven by the test so the OG section can set up duplicate handles.
+      // Empty by default, which is what every other section wants: no OG
+      // rows means no OG tile and no rank, and nothing else changes.
+      if (table === 'beta_testers') return globalThis.__betaRows || [];
       return [{
         app_user_id: 'u1', day_key: '2026-12-01', updated_at: null,
         by_source: null, jump: 5, ccety: 0,
@@ -107,7 +111,7 @@ const createClient = () => ({
     };
     const q = {
       select: () => q, gte: () => q, lte: () => q, eq: () => q, in: () => q,
-      order: () => q, limit: () => q,
+      order: () => q, limit: () => q, lt: () => q,
       range: (from) => { page = from; return q; },
       then: (ok, no) => Promise.resolve()
         .then(() => (table === 'leaderboard_archive' && globalThis.__archiveFails)
@@ -657,6 +661,90 @@ console.log('\n--- 11. the Wrapped reports scrobbles, not Spotify');
         'and no catalogue table is read in live code');
   check(/2026-08-17/.test(readFileSync('.github/../CLAUDE.md', 'utf8')),
         'the merge finding survives in CLAUDE.md, where /streams still needs it');
+}
+
+// ── 10d. the OG club is counted in people, and ranked by arrival ────────
+console.log('\n--- 10d. "one of N" counts entries, not handles');
+{
+  process.env.SUPABASE_URL = 'https://stub.invalid';
+  process.env.SUPABASE_SERVICE_KEY = 'stub';
+  const mkRes = () => {
+    const h = {};
+    const r = {
+      statusCode: null, body: null, headers: h,
+      setHeader: (k, v) => { h[k.toLowerCase()] = v; },
+      status(c) { r.statusCode = c; return r; },
+      json(b) { r.body = b; return r; },
+      end() { return r; },
+    };
+    return r;
+  };
+
+  // THE WHOLE POINT, IN FIXTURE FORM. Three board entries, FIVE OG rows:
+  // `ana` relinked twice and so holds three handles, all of them OG. Counting
+  // rows gives 5, counting people gives 3 — and live that difference is 222
+  // against 121, so a page that says "you're one of 222" nearly doubles the
+  // club. ana's earliest row is also NOT the one matching her board key, so a
+  // build that takes the first row it finds dates her from the relink.
+  //
+  // ORDER IS ADVERSARIAL THROUGHOUT, and it had to be: the first version of
+  // this fixture let a "take the first match, not the earliest" mutation pass,
+  // because ana's displayName was 'Ana', which lowercases onto her own
+  // earliest handle and made first-match and earliest the same answer. Her
+  // display name is now nobody's handle, her LATEST handle is listed first,
+  // and `bea` holds two rows under ONE handle with the later one first — so
+  // both halves of "earliest wins" (across handles, and within a handle) fail
+  // when they are dropped.
+  globalThis.__betaRows = [
+    { lfm_username: 'ana-relinked-again', created_at: '2026-08-20T00:00:00Z' },
+    { lfm_username: 'ana',                created_at: '2026-07-01T00:00:00Z' },
+    { lfm_username: 'ana-relinked',       created_at: '2026-08-01T00:00:00Z' },
+    { lfm_username: 'bea',                created_at: '2026-08-05T00:00:00Z' },
+    { lfm_username: 'bea',                created_at: '2026-06-15T00:00:00Z' },
+    { lfm_username: 'cal',                created_at: '2026-07-20T00:00:00Z' },
+  ];
+  globalThis.__store.set('bu_leaderboard_v1', { users: {
+    // ana is reachable only through a LINKED HANDLE, which is the case the
+    // badge fix was built for; her board key is OG under none of these names.
+    k1: { appUserId: 'u1', username: 'ana-board-key', displayName: 'Ana K',
+          linkedAccounts: [{ type: 'lastfm', username: 'ana-relinked-again' },
+                           { type: 'lastfm', username: 'ana' }] },
+    k2: { appUserId: 'u2', username: 'bea' },
+    k3: { appUserId: 'u3', username: 'cal' },
+    k4: { appUserId: 'u4', username: 'newcomer' },   // not OG at all
+  }});
+
+  const rc = mkRes();
+  await m.default({ method: 'GET', query: { fresh: '1' }, headers: {} }, rc);
+  check(rc.body?.og?.members === 3,
+        `${globalThis.__betaRows.length} OG rows over three fans count as three`,
+        `members ${rc.body?.og?.members}`);
+  check(rc.body?.og?.of === 4, 'and the scale is the whole board', `of ${rc.body?.og?.of}`);
+
+  // RANKED BY ARRIVAL. bea 15 Jun, ana 1 Jul, cal 20 Jul -> 1, 2, 3.
+  const rankOf = async (uid) => {
+    const r = mkRes();
+    await m.default({ method: 'GET', query: { appUserId: uid, fresh: '1' }, headers: {} }, r);
+    return r.body?.og;
+  };
+  const bea = await rankOf('u2'), ana = await rankOf('u1'), cal = await rankOf('u3');
+  check(bea?.rank === 1 && ana?.rank === 2 && cal?.rank === 3,
+        'the queue is ordered by when each fan signed up',
+        `bea ${bea?.rank}, ana ${ana?.rank}, cal ${cal?.rank}`);
+  check(ana?.total === 3, 'and the total a fan is told matches the tile',
+        `total ${ana?.total}`);
+  // Her EARLIEST row, not the one her board key happens to reach: a fan who
+  // relinked keeps the date they actually arrived.
+  check((ana?.signedUpAt || '').startsWith('2026-07-01'),
+        'a relinked fan is dated from their first signup, not their latest',
+        ana?.signedUpAt);
+
+  // NULL, NOT ZERO, NOT A RANK. A fan who is not OG has no place in the
+  // queue, and "#0 of 3" or "one of 3" would both be false.
+  const nobody = await rankOf('u4');
+  check(nobody == null, 'a fan who is not OG gets no rank at all', JSON.stringify(nobody));
+
+  globalThis.__betaRows = [];
 }
 
 console.log(`\nFAILURES: ${fails}`);
