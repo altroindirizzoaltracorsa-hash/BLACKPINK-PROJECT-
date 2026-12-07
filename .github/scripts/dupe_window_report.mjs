@@ -150,14 +150,26 @@ for (const l of listens) {
   const hit = Object.keys(byIdExt).find(id => titleMatches(l, id));
   if (hit) byIdLb[hit] = (byIdLb[hit] || 0) + 1;
 }
+const medOf = (o) => { const v = Object.values(o).sort((x, y) => x - y); return v.length ? v[Math.floor(v.length / 2)] : 0; };
+const medExt = medOf(byIdExt), medLb = medOf(byIdLb);
+console.log(`  median per track — extension ${medExt} · scrobbler ${medLb}` +
+            (medExt && medLb ? `  (the sides differ in completeness by ~${(medExt / medLb).toFixed(1)}×, so compare within a side)` : ''));
 const repeats = Object.keys({ ...byIdExt, ...byIdLb })
   .filter(id => (byIdExt[id] || 0) > 1 || (byIdLb[id] || 0) > 1);
 if (!repeats.length) console.log('  none — no track played more than once either side.');
 for (const id of repeats) {
   const e = byIdExt[id] || 0, l = byIdLb[id] || 0;
-  const note = e < l
-    ? '  ← extension recorded FEWER: a back-to-back repeat keys the same, so `scrobbled` never resets'
-    : e > l ? '  ← scrobbler recorded fewer (it may suppress an immediate repeat)' : '';
+  // RATIO AGAINST THE BASELINE, NOT A RAW COMPARISON. The two sides are
+  // rarely equally complete — an importer running hours behind leaves every
+  // track low on the scrobbler side, and the first version of this labelled
+  // all nine "scrobbler recorded fewer (it may suppress an immediate
+  // repeat)", asserting a cause that was really just import lag. What is
+  // readable through a uniform lag is how a track compares with the OTHERS
+  // on its own side: a song played twice per pass should sit at about twice
+  // the median there, on both sides, and a side where it does not is the
+  // side dropping the repeat.
+  const rel = (n, med) => (med ? (n / med).toFixed(1) + '×' : 'n/a');
+  const note = `  (extension ${rel(e, medExt)} vs ${rel(l, medLb)} of each side's median — a track played twice a pass should read ~2× on both)`;
   console.log(`  ${id}: extension ${e} · scrobbler ${l}${note}`);
 }
 
