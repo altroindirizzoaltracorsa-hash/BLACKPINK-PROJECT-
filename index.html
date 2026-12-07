@@ -1235,6 +1235,11 @@
   .as-back-link:hover { color: var(--pink); }
 
   /* ── WRAPPED ──────────────────────────────────────────────────────────── */
+  /* ROUNDED, not square. Asked for directly: "can we have the rounder
+     layout instead of the square one". One token rather than a radius typed
+     into each rule, so a block added later cannot come out square on its
+     own — the --wr-r / --wr-r-sm pair is the whole vocabulary. */
+  .wr-page { --wr-r: 14px; --wr-r-sm: 10px; }
   .wr-page {
     min-height: 100vh;
     background: radial-gradient(ellipse 70% 40% at 50% 0%, rgba(255,0,102,0.12) 0%, transparent 60%), var(--black);
@@ -1247,7 +1252,7 @@
   .wr-sub { font-family: var(--light-serif); font-style: italic; font-size: 1rem; color: var(--muted); margin-top: 0.9rem; max-width: 30rem; }
 
   .wr-scope { display: flex; justify-content: center; gap: 0.5rem; padding: 0 1.5rem; margin-bottom: 2rem; flex-wrap: wrap; }
-  .wr-scope-btn {
+  .wr-scope-btn { border-radius: 999px;
     font-family: var(--mono); font-size: 0.7rem; letter-spacing: 0.18em;
     padding: 0.7rem 1.6rem; background: transparent; color: var(--muted);
     border: 1px solid var(--border); cursor: crosshair; transition: all 0.2s;
@@ -1261,7 +1266,7 @@
      here rather than by changing the global, which other pages rely on. */
   .wr-panel { padding: 0; }
 
-  .wr-play {
+  .wr-play { border-radius: 999px;
     display: block; width: 100%; margin: 0 0 0.7rem; padding: 1rem;
     font-family: var(--mono); font-size: 0.72rem; letter-spacing: 0.24em;
     background: linear-gradient(100deg, var(--pink), var(--hot-pink));
@@ -1270,25 +1275,36 @@
   }
   .wr-play:hover { filter: brightness(1.12); transform: translateY(-1px); }
 
-  .wr-hero { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 2rem 1rem; background: var(--card); border: 1px solid var(--border); }
+  .wr-hero { border-radius: var(--wr-r); display: flex; flex-direction: column; align-items: center; text-align: center; padding: 2rem 1rem; background: var(--card); border: 1px solid var(--border); }
   .wr-hero-label { font-family: var(--mono); font-size: 0.62rem; letter-spacing: 0.24em; text-transform: uppercase; color: var(--muted); }
   /* clamp()-sized so a seven-digit total cannot push the page sideways on a phone */
   .wr-hero-value { font-family: var(--display); font-size: clamp(3rem, 15vw, 6rem); line-height: 1; color: var(--pink); margin: 0.5rem 0 0.3rem; letter-spacing: 0.02em; }
   .wr-hero-note { font-family: var(--mono); font-size: 0.68rem; color: var(--muted); letter-spacing: 0.08em; }
 
   .wr-stat-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.7rem; margin-top: 0.7rem; }
-  .wr-stat { background: var(--card); border: 1px solid var(--border); padding: 1.1rem 0.8rem; text-align: center; min-width: 0; }
+  /* THREE of the four stat rows hold exactly three tiles; only the fandom
+     extras row holds four, since the OG count joined it -- and in a
+     three-column grid that fourth tile sits alone on a line of its own.
+     Split by tile count rather than by width: a row of four goes four
+     across, two-by-two on a phone (below). Switching EVERY row to
+     auto-fit was tried first and is the wrong trade -- it evened out this
+     row and stranded the other three, and it also undoes the measured
+     decision at the 560px block below to keep three tiles on one line.
+     Browsers without :has fall back to the old three-plus-one, which is
+     what this row looked like before, so nothing is worse than it was. */
+  .wr-stat-row:has(> :nth-child(4)) { grid-template-columns: repeat(4, 1fr); }
+  .wr-stat { border-radius: var(--wr-r); background: var(--card); border: 1px solid var(--border); padding: 1.1rem 0.8rem; text-align: center; min-width: 0; }
   .wr-stat-label { display: block; font-family: var(--mono); font-size: 0.56rem; letter-spacing: 0.16em; text-transform: uppercase; color: var(--muted); margin-bottom: 0.45rem; }
   .wr-stat-value { display: block; font-family: var(--display); font-size: clamp(1.3rem, 5.5vw, 2rem); color: var(--white); line-height: 1; }
 
-  .wr-bigday { margin-top: 0.7rem; padding: 1.3rem 1.2rem; background: linear-gradient(135deg, rgba(255,0,102,0.14), transparent 70%), var(--card); border: 1px solid var(--border); display: flex; flex-direction: column; align-items: center; text-align: center; }
+  .wr-bigday { border-radius: var(--wr-r); margin-top: 0.7rem; padding: 1.3rem 1.2rem; background: linear-gradient(135deg, rgba(255,0,102,0.14), transparent 70%), var(--card); border: 1px solid var(--border); display: flex; flex-direction: column; align-items: center; text-align: center; }
   .wr-bigday-label { font-family: var(--mono); font-size: 0.58rem; letter-spacing: 0.2em; text-transform: uppercase; color: var(--pink); }
   .wr-bigday-date { font-family: var(--serif); font-size: clamp(1.2rem, 5vw, 1.7rem); margin: 0.4rem 0 0.2rem; }
   .wr-bigday-value { font-family: var(--mono); font-size: 0.75rem; color: var(--muted); }
 
   .wr-section-title { font-family: var(--display); font-size: 1.5rem; letter-spacing: 0.06em; margin: 2.2rem 0 0.9rem; display: flex; align-items: center; justify-content: space-between; gap: 0.8rem; flex-wrap: wrap; }
   .wr-sort { display: inline-flex; gap: 0.3rem; }
-  .wr-sort-btn { font-family: var(--mono); font-size: 0.58rem; letter-spacing: 0.14em; padding: 0.38rem 0.7rem; background: transparent; color: var(--muted); border: 1px solid var(--border); cursor: crosshair; transition: all 0.2s; }
+  .wr-sort-btn { border-radius: 999px; font-family: var(--mono); font-size: 0.58rem; letter-spacing: 0.14em; padding: 0.38rem 0.7rem; background: transparent; color: var(--muted); border: 1px solid var(--border); cursor: crosshair; transition: all 0.2s; }
   .wr-sort-btn.active { background: var(--pink); color: var(--white); border-color: var(--pink); }
     .wr-sort-note { font-family: var(--mono); font-size: 0.6rem; color: var(--muted); line-height: 1.7; margin: -0.4rem 0 0.9rem; }
 
@@ -1298,7 +1314,7 @@
      A grey caveat above a grid of huge pink numbers lost that argument the
      first time someone read the page: they asked whether Alter Ego's 191
      million was their users. The scope goes in the HEADING now. */
-  .wr-scope-tag {
+  .wr-scope-tag { border-radius: 999px;
     display: inline-block; font-family: var(--mono); font-size: 0.5rem;
     letter-spacing: 0.14em; text-transform: uppercase; vertical-align: middle;
     padding: 0.22rem 0.45rem; margin-left: 0.5rem;
@@ -1307,19 +1323,23 @@
   .wr-scope-tag.ours { border-color: var(--pink); color: var(--pink); }
 
   .wr-songs { display: flex; flex-direction: column; gap: 0.4rem; }
-  .wr-song { display: flex; align-items: center; gap: 0.9rem; background: var(--card); border: 1px solid var(--border); padding: 0.85rem 1rem; min-width: 0; }
+  .wr-song { border-radius: var(--wr-r); display: flex; align-items: center; gap: 0.9rem; background: var(--card); border: 1px solid var(--border); padding: 0.85rem 1rem; min-width: 0; }
   .wr-song-rank { font-family: var(--display); font-size: 1.3rem; color: var(--muted); width: 1.9rem; flex-shrink: 0; }
   /* The sleeve. A fixed box that is drawn whether or not the image arrives,
      so a row never changes height when the art lands or fails — a ranking
      that reflows as twenty covers resolve is unreadable while it settles. */
-  .wr-song-art { width: 40px; height: 40px; flex-shrink: 0; background: var(--off-black);
+  .wr-song-art { border-radius: var(--wr-r-sm); width: 40px; height: 40px; flex-shrink: 0; background: var(--off-black);
                  border: 1px solid var(--border); overflow: hidden; }
   .wr-song-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
   /* The badge's own artwork, at the size each campaign drew it for. */
+  /* NO BOX ROUND A BADGE — "don't put the badges inside squares: it doesn't
+     look pretty". The frame and the dark fill are gone; the fixed 40px
+     footprint stays so every row still lines up with the sleeves above it,
+     and the art is given a little more room now that nothing encloses it. */
   .wr-badge-art { width: 40px; height: 40px; flex-shrink: 0; display: flex;
-                  align-items: center; justify-content: center; font-size: 1.3rem;
-                  background: var(--off-black); border: 1px solid var(--border); }
-  .wr-badge-art img { max-width: 32px; max-height: 28px; object-fit: contain; }
+                  align-items: center; justify-content: center; font-size: 1.5rem;
+                  background: none; border: 0; }
+  .wr-badge-art img { max-width: 38px; max-height: 34px; object-fit: contain; }
   .wr-song:first-child .wr-song-rank { color: var(--pink); }
   .wr-song-main { flex: 1; min-width: 0; }
   /* display:block, and it is load-bearing. These were inline spans, so the
@@ -1338,29 +1358,29 @@
      above it. Same data shape, different measurement — so it gets its own
      border colour and its own explanation rather than blending in. */
   .wr-albums { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 0.6rem; }
-  .wr-album { background: var(--card); border: 1px solid var(--border); padding: 0.6rem; min-width: 0; }
-  .wr-album img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; background: var(--off-black); }
+  .wr-album { border-radius: var(--wr-r); background: var(--card); border: 1px solid var(--border); padding: 0.6rem; min-width: 0; }
+  .wr-album img { border-radius: var(--wr-r-sm); width: 100%; aspect-ratio: 1; object-fit: cover; display: block; background: var(--off-black); }
   .wr-album-name { font-family: var(--mono); font-size: 0.64rem; margin-top: 0.5rem; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .wr-album-streams { font-family: var(--display); font-size: 1.15rem; color: var(--pink); margin-top: 0.2rem; }
 
   /* A section that exists but has no data yet. Deliberately NOT an empty
      chart and never a zero: it says what it will show and what it is waiting
      for, so a reader can tell "not built yet" from "you did none of this". */
-  .wr-soon {
+  .wr-soon { border-radius: var(--wr-r);
     border: 1px dashed rgba(245,240,240,0.2); background: rgba(255,255,255,0.012);
     padding: 1.6rem 1.2rem; text-align: center;
   }
-  .wr-soon-tag { display: inline-block; font-family: var(--mono); font-size: 0.5rem;
+  .wr-soon-tag { border-radius: 999px; display: inline-block; font-family: var(--mono); font-size: 0.5rem;
     letter-spacing: 0.18em; text-transform: uppercase; color: var(--pink);
     border: 1px solid var(--border); padding: 0.22rem 0.5rem; margin-bottom: 0.8rem; }
   .wr-soon-what { font-family: var(--mono); font-size: 0.76rem; color: var(--white); }
   .wr-soon-why { font-family: var(--mono); font-size: 0.62rem; color: var(--muted); line-height: 1.8; margin-top: 0.5rem; }
 
-  .wr-alltime { margin-top: 2.6rem; padding: 1.4rem 1.2rem 1.6rem; border: 1px dashed rgba(245,240,240,0.22); background: rgba(255,255,255,0.015); }
+  .wr-alltime { border-radius: var(--wr-r); margin-top: 2.6rem; padding: 1.4rem 1.2rem 1.6rem; border: 1px dashed rgba(245,240,240,0.22); background: rgba(255,255,255,0.015); }
   .wr-alltime-title { margin-top: 0; color: var(--white); }
   .wr-alltime-note { font-family: var(--mono); font-size: 0.62rem; line-height: 1.8; color: var(--muted); margin-bottom: 1.1rem; }
 
-  .wr-signin { text-align: center; padding: 3rem 1.5rem; background: var(--card); border: 1px solid var(--border); }
+  .wr-signin { border-radius: var(--wr-r); text-align: center; padding: 3rem 1.5rem; background: var(--card); border: 1px solid var(--border); }
   .wr-signin-title { font-family: var(--display); font-size: 1.8rem; letter-spacing: 0.05em; }
   .wr-signin-sub { font-family: var(--mono); font-size: 0.7rem; color: var(--muted); margin-top: 0.5rem; }
 
@@ -1371,7 +1391,7 @@
      catch-up chart follows. */
   .wr-chart-wrap { position: relative; touch-action: pan-y; }
   .wr-chart-wrap svg { display: block; width: 100%; height: auto; overflow: visible; }
-  .wr-chart-tip {
+  .wr-chart-tip { border-radius: var(--wr-r-sm);
     position: absolute; pointer-events: none; opacity: 0; transition: opacity 0.12s;
     background: var(--off-black); border: 1px solid var(--pink); padding: 0.45rem 0.6rem;
     font-family: var(--mono); font-size: 0.6rem; white-space: nowrap; z-index: 5;
@@ -1389,6 +1409,9 @@
        stacking them measured 262px of phone screen for three numbers, pushing
        the chart below two scrolls. The labels wrap to two lines instead. */
     .wr-stat-row { gap: 0.4rem; }
+    /* The four-tile row is the exception: four across at this width is too
+       narrow to read, so it halves to 2x2 rather than stacking. */
+    .wr-stat-row:has(> :nth-child(4)) { grid-template-columns: repeat(2, 1fr); }
     .wr-stat { padding: 0.9rem 0.4rem; }
     .wr-stat-label { font-size: 0.5rem; letter-spacing: 0.1em; }
     .wr-section-title { font-size: 1.25rem; }
