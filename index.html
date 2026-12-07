@@ -25421,6 +25421,43 @@ function wrSetSort(sort, btn) {
   if (_wrYouData) wrRenderYou();
 }
 
+// THE FIRST THING A FAN SEES IS THEIR OWN YEAR, PLAYING.
+//
+// Asked for by the owner: opening /wrapped should start the animated YOU
+// story rather than land on a page with a play button on it. Four conditions,
+// each of which is a way for that to be the wrong thing to do:
+//
+//   * ONCE PER PAGE LOAD, not per call. loadWrappedYou() also runs when a fan
+//     clicks back to the YOU tab, and re-opening the story because somebody
+//     changed tabs would be a trap rather than a welcome. The flag is a module
+//     variable, so a real page load starts it again and an in-page navigation
+//     does not.
+//   * SIGNED IN ONLY. A signed-out visitor has no `you` to animate; they get
+//     the sign-in gate, and the flag stays down so signing in still plays it.
+//   * REDUCED MOTION IS A REFUSAL. The story advances on a timer and cannot be
+//     read at the reader's own pace while it does. Someone who has asked their
+//     system for less motion has already answered this question, so they get
+//     the page and the play button instead.
+//   * NOT IF THE SCOPE MOVED while the fetch was in flight -- a fan who
+//     switched to THE FANDOM during the load asked for something else.
+//
+// The short delay is for the paint: the panel behind renders first, so
+// pressing Escape reveals a finished page instead of an empty frame.
+let _wrAutoStoryDone = false;
+function wrMaybeAutoStory() {
+  if (_wrAutoStoryDone) return;
+  _wrAutoStoryDone = true;              // set first: two loads cannot queue two
+  if (_wrScope !== 'you' || !_wrYouData) return;
+  try {
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return;
+  } catch { /* no matchMedia: treat as no preference */ }
+  if (document.getElementById('wr-story')?.style.display === 'flex') return;
+  setTimeout(() => {
+    // Re-checked, not assumed: half a second is long enough to change tabs.
+    if (_wrScope === 'you' && _wrYouData) wrOpenStory('you');
+  }, 450);
+}
+
 async function loadWrappedYou() {
   const gate = document.getElementById('wr-signin');
   const body = document.getElementById('wr-you-body');
@@ -25428,7 +25465,7 @@ async function loadWrappedYou() {
   try { uid = (await sb.auth.getSession())?.data?.session?.user?.id || null; } catch {}
   if (!uid) { gate.style.display = 'block'; body.style.display = 'none'; return; }
   gate.style.display = 'none';
-  if (_wrYouData) { body.style.display = 'block'; wrRenderYou(); return; }
+  if (_wrYouData) { body.style.display = 'block'; wrRenderYou(); wrMaybeAutoStory(); return; }
 
   const loading = document.getElementById('wr-loading');
   loading.style.display = 'block';
@@ -25438,6 +25475,7 @@ async function loadWrappedYou() {
     _wrYouData = await r.json();
     body.style.display = 'block';
     wrRenderYou();
+    wrMaybeAutoStory();
   } catch (e) {
     document.getElementById('wr-error').style.display = 'block';
     document.getElementById('wr-error').textContent = 'Could not load your Wrapped. ' + (e.message || '');

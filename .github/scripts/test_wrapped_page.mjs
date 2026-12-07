@@ -446,27 +446,10 @@ const gateOut = await page.evaluate(() =>
 check(/wrSetScope\('community'\)/.test(gateOut),
       'and it offers the fandom panel, which needs no account');
 
-// ── 7b. the SIGNED-IN YOU panel actually fills ──────────────────────────
-console.log('\n--- 7b. signed in, every block on YOU is filled');
-{
-  // THE SEAM IS `window.supabase`, NOT `sb`.
-  //
-  // `sb` is a top-level `const`, so it cannot be reassigned from outside, and
-  // it is `null` here anyway: it is built only if the Supabase CDN script
-  // loaded, which this fixture server does not serve. That is also why §7's
-  // signed-out path passes — `sb.auth` throws, the catch swallows it, and the
-  // gate shows. Patching `sb` was tried and fails on `undefined`.
-  //
-  // So the fake client is installed BEFORE the page's scripts run, which means
-  // its own page: this stub would otherwise sign the whole suite in and change
-  // every other section's starting state.
-  const signedIn = await browser.newPage({
-    viewport: { width: 430, height: 950 },
-    timezoneId: 'America/Sao_Paulo',
-  });
-  const sErrs = [];
-  signedIn.on('pageerror', e => sErrs.push(e.message));
-  await signedIn.addInitScript(() => {
+// Hoisted so section 7c can sign a page in too. One definition: two copies of
+// a Supabase stub drift, and a test signing in differently from the test
+// beside it is a difference nobody would think to look for.
+const SIGNED_IN_STUB = () => {
     try {
       localStorage.setItem('bu_tutorial_seen', '1');
       localStorage.setItem('bu_vma_guide_seen', '1');
@@ -498,7 +481,29 @@ console.log('\n--- 7b. signed in, every block on YOU is filled');
         removeChannel: () => {},
       }),
     };
+  };
+
+// ── 7b. the SIGNED-IN YOU panel actually fills ──────────────────────────
+console.log('\n--- 7b. signed in, every block on YOU is filled');
+{
+  // THE SEAM IS `window.supabase`, NOT `sb`.
+  //
+  // `sb` is a top-level `const`, so it cannot be reassigned from outside, and
+  // it is `null` here anyway: it is built only if the Supabase CDN script
+  // loaded, which this fixture server does not serve. That is also why §7's
+  // signed-out path passes — `sb.auth` throws, the catch swallows it, and the
+  // gate shows. Patching `sb` was tried and fails on `undefined`.
+  //
+  // So the fake client is installed BEFORE the page's scripts run, which means
+  // its own page: this stub would otherwise sign the whole suite in and change
+  // every other section's starting state.
+  const signedIn = await browser.newPage({
+    viewport: { width: 430, height: 950 },
+    timezoneId: 'America/Sao_Paulo',
   });
+  const sErrs = [];
+  signedIn.on('pageerror', e => sErrs.push(e.message));
+  await signedIn.addInitScript(SIGNED_IN_STUB);
   await signedIn.goto(base + '/wrapped', { waitUntil: 'domcontentloaded' });
   await signedIn.waitForTimeout(4000);
   const S = await signedIn.evaluate(() => {
@@ -591,7 +596,76 @@ console.log('\n--- 7b. signed in, every block on YOU is filled');
   const wrErrs = sErrs.filter(m => /wr|wrapped/i.test(m));
   check(wrErrs.length === 0, 'and nothing threw on the way',
         wrErrs.join(' | ').slice(0, 160));
+
+  // ── the story plays itself ───────────────────────────────────────────────
+  // Opening /wrapped should START a signed-in fan's animated year rather than
+  // land them on a page with a play button. Measured on the overlay's own
+  // display, not on a flag: the flag being set and the story being visible
+  // are different claims and only the second is what a fan gets.
+  const auto = await signedIn.evaluate(() => {
+    const st = document.getElementById('wr-story');
+    return {
+      open:   st ? getComputedStyle(st).display !== 'none' : false,
+      slides: document.querySelectorAll('#wr-story-bars .wr-story-bar').length,
+      locked: document.body.style.overflow === 'hidden',
+      text:   (document.getElementById('wr-story')?.innerText || '').slice(0, 120),
+    };
+  });
+  check(auto.open, 'the YOU story opens by itself on load');
+  check(auto.slides > 1, 'with the fan\'s slides in it', `${auto.slides} slides`);
+  check(auto.locked, 'and the page behind it is locked, so a swipe does not scroll it');
+
+  // ESCAPE MUST GET OUT, and must not be re-opened behind them. A story that
+  // reappears is a trap rather than a welcome.
+  await signedIn.keyboard.press('Escape');
+  await signedIn.waitForTimeout(250);
+  let closed = await signedIn.evaluate(() =>
+    getComputedStyle(document.getElementById('wr-story')).display === 'none');
+  check(closed, 'Escape closes it');
+  // Switching tabs calls loadWrappedYou again — the exact path that would
+  // re-trigger an autoplay keyed on anything but "once per page load".
+  await signedIn.click('#wr-tab-community'); await signedIn.waitForTimeout(300);
+  await signedIn.click('#wr-tab-you');       await signedIn.waitForTimeout(900);
+  closed = await signedIn.evaluate(() =>
+    getComputedStyle(document.getElementById('wr-story')).display === 'none');
+  check(closed, 'and changing tabs does not start it again');
+  check(await signedIn.evaluate(() => document.body.style.overflow !== 'hidden'),
+        'and the page is scrollable again afterwards');
+
   await signedIn.close();
+}
+
+// ── 7c. the autoplay knows when not to ────────────────────────────────────
+console.log('\n--- 7c. the story does not play itself when it should not');
+{
+  // SIGNED OUT. There is no `you` to animate, so the gate is what shows. This
+  // page has no supabase stub at all, which is the signed-out path.
+  const out = await browser.newPage({ viewport: { width: 430, height: 950 } });
+  await out.addInitScript(() => {
+    try { localStorage.setItem('bu_tutorial_seen', '1'); localStorage.setItem('bu_vma_guide_seen', '1'); } catch (e) {}
+  });
+  await out.goto(base + '/wrapped', { waitUntil: 'domcontentloaded' });
+  await out.waitForTimeout(3500);
+  check(await out.evaluate(() => getComputedStyle(document.getElementById('wr-story')).display === 'none'),
+        'a signed-out visitor gets no story');
+  check(await out.evaluate(() => document.getElementById('wr-signin')?.offsetParent !== null),
+        'they get the sign-in gate instead');
+  await out.close();
+
+  // REDUCED MOTION. The story advances on a timer and cannot be read at the
+  // reader's own pace while it does, so someone who asked their system for
+  // less motion has already answered this. They keep the play button.
+  const calm = await browser.newPage({
+    viewport: { width: 430, height: 950 }, reducedMotion: 'reduce',
+  });
+  await calm.addInitScript(SIGNED_IN_STUB);
+  await calm.goto(base + '/wrapped', { waitUntil: 'domcontentloaded' });
+  await calm.waitForTimeout(3500);
+  check(await calm.evaluate(() => getComputedStyle(document.getElementById('wr-story')).display === 'none'),
+        'prefers-reduced-motion is a refusal, not a preference to override');
+  check(await calm.evaluate(() => !!document.querySelector('#wr-you .wr-play')),
+        'and the play button is still there to start it by hand');
+  await calm.close();
 }
 
 // ── 8. phone width ─────────────────────────────────────────────────────
