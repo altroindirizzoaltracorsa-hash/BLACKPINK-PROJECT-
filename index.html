@@ -1510,6 +1510,81 @@
   .wr-s-anim { opacity: 0; transform: translateY(18px) scale(0.985); }
   .wr-s-anim.wr-s-on { opacity: 1; transform: none; transition: opacity 0.55s ease, transform 0.6s cubic-bezier(.2,.75,.3,1); }
 
+  /* ── THE VISUAL LAYER ───────────────────────────────────────────────────
+     Ten slides of centred white text on the same black is a slideshow of
+     facts, not a year in review. These add the pictures we already have:
+     sleeves from /api/artwork (the same cache the song rows use, so a
+     scrolled page costs the story nothing), the daily shape we already draw
+     on the panel, and a colour per slide so the sequence moves.           */
+
+  /* The hero sleeve. Square, large, and it carries the slide -- so it gets a
+     lift off the background rather than sitting flat on it. */
+  .wr-s-sleeve {
+    /* display:block is load-bearing. .wr-song-art sets no display of its own:
+       on the page it is a flex item and gets blockified for free, but here it
+       sits in a plain block, stays inline, and width/height are ignored on an
+       inline box -- so the sleeve rendered at the image's own size, 326px
+       wide and not even square, with the declared 198px computing correctly
+       and doing nothing. */
+    display: block;
+    width: min(46vw, 220px) !important; height: min(46vw, 220px) !important;
+    border-radius: 14px; margin: 0 auto 1.4rem; overflow: hidden;
+    box-shadow: 0 18px 50px rgba(0,0,0,0.65), 0 0 0 1px rgba(255,255,255,0.06);
+  }
+  /* An empty box is worse than no box: a sleeve that never loads would be a
+     grey square sitting where the artwork should be. Nothing is drawn until
+     an image lands in it. */
+  .wr-s-sleeve:empty { display: none; }
+
+  /* The top-five rows get their own sleeves, small enough that the list is
+     still a list. Overrides the 40px page box. */
+  /* flex, not width. The row's own `span` rule sets `flex: 1` and that
+     applies to this span too -- and flex-basis:0% governs the main size no
+     matter how important the width is, so the thumbnails stretched into wide
+     bars. Pinning the shorthand is what actually holds them square. */
+  .wr-s-row .wr-song-art {
+    flex: 0 0 34px !important;
+    width: 34px !important; height: 34px !important;
+    border-radius: 7px; overflow: hidden; align-self: center;
+  }
+  .wr-s-row .wr-song-art:empty { background: rgba(245,240,240,0.06); }
+
+  /* A wall of sleeves. The point is the picture, not the titles -- those are
+     on the slide before it. */
+  .wr-s-collage {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
+    width: min(82vw, 330px); margin: 0 auto 1.2rem;
+  }
+  .wr-s-collage .wr-song-art {
+    width: 100% !important; height: auto !important; aspect-ratio: 1;
+    border-radius: 10px; overflow: hidden;
+  }
+  .wr-s-collage .wr-song-art:empty { background: rgba(245,240,240,0.05); }
+
+  /* The daily shape, which the panel already draws. Sized for a slide. */
+  .wr-s-chart { width: min(86vw, 440px); margin: 0.6rem auto 0; }
+  .wr-s-chart svg { width: 100%; height: auto; display: block; }
+
+  /* ── A COLOUR PER SLIDE ─────────────────────────────────────────────────
+     Same palette as the site, moved around. The transition is what makes it
+     read as one piece rather than ten unrelated screens -- and it is the
+     first thing to go under reduced motion, where a background sliding
+     between hues is exactly the complaint. */
+  .wr-story { transition: background 900ms ease; }
+  .wr-story[data-tone="rose"] {
+    background: radial-gradient(ellipse 90% 55% at 50% 12%, rgba(255,0,102,0.30) 0%, transparent 64%), #050505; }
+  .wr-story[data-tone="deep"] {
+    background: radial-gradient(ellipse 110% 70% at 50% 100%, rgba(255,0,102,0.16) 0%, transparent 60%), #050505; }
+  .wr-story[data-tone="violet"] {
+    background: radial-gradient(ellipse 95% 60% at 15% 10%, rgba(150,60,220,0.28) 0%, transparent 62%),
+                radial-gradient(ellipse 80% 50% at 85% 90%, rgba(255,0,102,0.18) 0%, transparent 60%), #050505; }
+  .wr-story[data-tone="gold"] {
+    background: radial-gradient(ellipse 90% 55% at 50% 15%, rgba(255,170,60,0.22) 0%, transparent 60%),
+                radial-gradient(ellipse 100% 60% at 50% 100%, rgba(255,0,102,0.16) 0%, transparent 62%), #050505; }
+  @media (prefers-reduced-motion: reduce) {
+    .wr-story { transition: none; }
+  }
+
   .wr-story canvas { max-width: min(78vw, 300px); height: auto; border: 1px solid var(--border); }
 
   /* Anything fixed to the viewport would otherwise float over the slides. */
@@ -26218,14 +26293,20 @@ function wrCommunitySlides(d) {
     kicker: `${_wrDate(d.window.from, true)} — ${_wrDate(d.window.to, true)}`,
     lede: 'BLINKS UNITED<br><span style="color:var(--pink)">WRAPPED</span>',
     sub: 'Everything this fandom has streamed since the first account was linked.',
+    tone: 'rose',
   });
   s.push({ kicker: 'Together we streamed', big: d.totalPlays, pink: true,
-           sub: 'times, and every one of them was counted here.' });
-  if (d.fans) s.push({ kicker: 'It took', big: d.fans, sub: 'blinks showing up, day after day.' });
+           sub: 'times, and every one of them was counted here.', tone: 'deep' });
+  if (d.fans) s.push({ kicker: 'It took', big: d.fans,
+                       sub: 'blinks showing up, day after day.', tone: 'violet' });
+  if ((d.daily || []).filter(x => x.plays > 0).length > 1) s.push({
+    kicker: 'Every day since the beginning', chart: d.daily, tone: 'deep',
+    sub: 'One bar for every day this fandom showed up.' });
   if (d.busiestDay) s.push({
     kicker: 'The loudest day',
     lede: _wrDate(d.busiestDay.day, true),
     sub: `${_wrFmt(d.busiestDay.plays)} streams in a single day.`,
+    tone: 'gold',
   });
   if (d.goal?.daysReached > 0) s.push({
     kicker: 'We hit the daily goal', big: d.goal.daysReached, suffix: ' days',
@@ -26237,14 +26318,18 @@ function wrCommunitySlides(d) {
   const top = wrSortSongs(d.songs);
   if (top[0]) {
     const m = _wrTrackMeta(top[0].id);
-    s.push({ kicker: 'Most played of all', lede: m.title,
-             sub: `${m.artist} · ${_wrFmt(_wrSort === 'perday' ? Math.round(top[0].perDay) : top[0].plays)} ${_wrSort === 'perday' ? 'a day' : 'plays'}` });
+    s.push({ kicker: 'Most played of all', art: top[0].id, lede: m.title,
+             sub: `${m.artist} · ${_wrFmt(_wrSort === 'perday' ? Math.round(top[0].perDay) : top[0].plays)} ${_wrSort === 'perday' ? 'a day' : 'plays'}`,
+             tone: 'rose' });
   }
-  if (top.length > 1) s.push({ kicker: 'The top five', list: top.slice(0, 5) });
+  if (top.length > 1) s.push({ kicker: 'The top five', list: top.slice(0, 5), tone: 'deep' });
+  if (top.length >= 4) s.push({
+    kicker: 'Everything we played', collage: top.slice(0, 6).map(t => t.id),
+    sub: `${top.length} song${top.length === 1 ? '' : 's'}, between all of us.`, tone: 'violet' });
   if (d.votes?.total > 0) s.push({
     kicker: 'And we voted', big: d.votes.total,
-    sub: 'times across every award we entered.' });
-  s.push({ kicker: 'That was our year', lede: 'SHARE IT', share: true });
+    sub: 'times across every award we entered.', tone: 'gold' });
+  s.push({ kicker: 'That was our year', lede: 'SHARE IT', share: true, tone: 'rose' });
   return s;
 }
 
@@ -26252,21 +26337,34 @@ function wrYouSlides(d) {
   const y = d.you, s = [];
   s.push({ kicker: `${_wrDate(d.window.from, true)} — ${_wrDate(d.window.to, true)}`,
            lede: 'YOUR<br><span style="color:var(--pink)">WRAPPED</span>',
-           sub: 'Everything you have streamed since you joined us.' });
-  s.push({ kicker: 'You streamed', big: y.plays, pink: true, sub: 'times, and we counted every one.' });
+           sub: 'Everything you have streamed since you joined us.', tone: 'rose' });
+  s.push({ kicker: 'You streamed', big: y.plays, pink: true,
+           sub: 'times, and we counted every one.', tone: 'deep' });
   if (y.daysActive) s.push({ kicker: 'You showed up on', big: y.daysActive, suffix: ' days',
-    sub: y.longestStreak > 1 ? `${y.longestStreak} of them in a row.` : '' });
+    sub: y.longestStreak > 1 ? `${y.longestStreak} of them in a row.` : '', tone: 'violet' });
+  // The shape of a year says something a total cannot: when you were loudest,
+  // and that you kept coming back. Drawn by the panel's own chart function.
+  if ((y.daily || []).filter(x => x.plays > 0).length > 1) s.push({
+    kicker: 'Your year, day by day', chart: y.daily, tone: 'deep',
+    sub: 'Every day you played something we counted.' });
   if (y.bestDay) s.push({ kicker: 'Your biggest day', lede: _wrDate(y.bestDay.day, true),
-    sub: `${_wrFmt(y.bestDay.plays)} streams, just from you.` });
+    sub: `${_wrFmt(y.bestDay.plays)} streams, just from you.`, tone: 'gold' });
   const top = wrSortSongs(y.songs);
   if (top[0]) {
     const m = _wrTrackMeta(top[0].id);
-    s.push({ kicker: 'Your song of the year', lede: m.title,
-             sub: `${m.artist} · ${_wrFmt(_wrSort === 'perday' ? Math.round(top[0].perDay) : top[0].plays)} ${_wrSort === 'perday' ? 'a day' : 'plays'}` });
+    s.push({ kicker: 'Your song of the year', art: top[0].id, lede: m.title,
+             sub: `${m.artist} · ${_wrFmt(_wrSort === 'perday' ? Math.round(top[0].perDay) : top[0].plays)} ${_wrSort === 'perday' ? 'a day' : 'plays'}`,
+             tone: 'rose' });
   }
-  if (top.length > 1) s.push({ kicker: 'Your top five', list: top.slice(0, 5) });
+  if (top.length > 1) s.push({ kicker: 'Your top five', list: top.slice(0, 5), tone: 'deep' });
+  // The wall. Six is what fits three-up without the sleeves going postage
+  // stamp, and it only earns a slide when there are enough to look like a
+  // wall rather than a gap.
+  if (top.length >= 4) s.push({
+    kicker: 'Everything you played', collage: top.slice(0, 6).map(t => t.id),
+    sub: `${top.length} song${top.length === 1 ? '' : 's'}, on repeat.`, tone: 'violet' });
   if (d.votes?.total > 0) s.push({
-    kicker: 'You voted', big: d.votes.total, sub: 'times. Every one of them counted.' });
+    kicker: 'You voted', big: d.votes.total, sub: 'times. Every one of them counted.', tone: 'gold' });
   // Only when they actually won one — "Times you were #1: 0" is a slide that
   // tells a fan they never got there, which is not a thing to put in a
   // year-in-review unprompted.
@@ -26276,8 +26374,8 @@ function wrYouSlides(d) {
     sub: 'first place, out of everyone.' });
   if (y.shareOfCommunity) s.push({
     kicker: 'Which is', lede: (y.shareOfCommunity * 100).toFixed(2) + '%',
-    sub: 'of everything the whole fandom logged.' });
-  s.push({ kicker: 'That was your year', lede: 'SHARE IT', share: true });
+    sub: 'of everything the whole fandom logged.', tone: 'violet' });
+  s.push({ kicker: 'That was your year', lede: 'SHARE IT', share: true, tone: 'rose' });
   return s;
 }
 
@@ -26345,8 +26443,20 @@ function wrStoryShow(i) {
     }
   });
 
+  // A COLOUR PER SLIDE. Set on the container rather than the stage so the
+  // whole screen washes, and defaulted so a slide without one still clears
+  // the previous slide's tone instead of inheriting it.
+  document.getElementById('wr-story').dataset.tone = s.tone || 'rose';
+
   const parts = [];
   if (s.kicker) parts.push(`<p class="wr-s-kicker">${escapeHtml(s.kicker)}</p>`);
+  // THE SLEEVE GOES ABOVE THE WORDS. Same class the page rows use, so
+  // wrFillArt finds it and the artwork cache is shared -- a fan who has
+  // scrolled the panel already has these and the story costs no request.
+  if (s.art) parts.push(`<span class="wr-song-art wr-s-sleeve" data-art="${escapeHtml(s.art)}"></span>`);
+  if (s.collage?.length) parts.push('<div class="wr-s-collage">' +
+    s.collage.map(id => `<span class="wr-song-art" data-art="${escapeHtml(id)}"></span>`).join('') +
+    '</div>');
   if (s.lede)   parts.push(`<h2 class="wr-s-lede">${s.lede}</h2>`);
   // The FINAL value is what goes into the DOM; wrCountUp then animates up to
   // it and lands on the same string. Rendering a literal 0 and waiting for the
@@ -26361,9 +26471,15 @@ function wrStoryShow(i) {
     parts.push('<div class="wr-s-list">' + s.list.map((t, n) => {
       const m = _wrTrackMeta(t.id);
       const v = _wrSort === 'perday' ? Math.round(t.perDay ?? 0) : t.plays;
-      return `<div class="wr-s-row"><b>${n + 1}</b><span>${escapeHtml(m.title)}</span><em>${_wrFmt(v)}</em></div>`;
+      return `<div class="wr-s-row"><b>${n + 1}</b>` +
+             `<span class="wr-song-art" data-art="${escapeHtml(t.id)}"></span>` +
+             `<span>${escapeHtml(m.title)}</span><em>${_wrFmt(v)}</em></div>`;
     }).join('') + '</div>');
   }
+  // The daily shape, drawn by the SAME function as the panel's chart rather
+  // than a second one -- two drawers would disagree about what a quiet day
+  // looks like, and this one already handles "not enough days yet".
+  if (s.chart) parts.push('<div class="wr-s-chart" id="wr-s-chart"></div>');
   if (s.note)  parts.push(`<p class="wr-s-note">${escapeHtml(s.note)}</p>`);
   if (s.share) parts.push(
     `<button class="gen-card-btn" style="max-width:260px;margin-top:1.6rem;" onclick="wrShareFromStory()">⬡ Generate Share Card</button>`);
@@ -26377,6 +26493,10 @@ function wrStoryShow(i) {
   requestAnimationFrame(() => box.classList.add('wr-s-on'));
 
   if (s.big != null) wrCountUp(document.getElementById('wr-s-num'), s.big, { suffix: s.suffix || '' });
+  if (s.chart) wrDrawChart('wr-s-chart', s.chart);
+  // Fire and forget: a slide reads perfectly well without its sleeves, and
+  // waiting on the network before showing it would make the story stutter.
+  if (s.art || s.collage?.length || s.list) wrFillArt(stage);
 
   document.getElementById('wr-story-hint').textContent =
     i === _wrSlides.length - 1 ? 'tap to close' : 'tap to continue';

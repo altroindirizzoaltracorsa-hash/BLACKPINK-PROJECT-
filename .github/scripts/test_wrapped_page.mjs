@@ -48,10 +48,16 @@ const MOCK_COMMUNITY = {
   // 8 Oct 2026 is index 100. Deliberately not the first or last day, so a
   // reader-zone date bug shows up as 7 October rather than as a plausible edge.
   busiestDay: { day: '2026-10-08', plays: 99999 },
+  // FOUR, NOT THREE. The story's sleeve collage only earns a slide once there
+  // are enough songs to look like a wall rather than a gap, so a three-song
+  // fixture skipped it entirely and left that slide untested -- the same
+  // fixture-hides-the-feature trap as mocking artwork with a 1x1 square.
+  // Live there are twenty.
   songs: [
     { id: 'jump',   plays: 900000, firstDay: '2026-08-13', daysAvailable: 115, perDay: 7826.09 },
     { id: 'ccety',  plays: 40000,  firstDay: '2026-12-04', daysAvailable: 2,   perDay: 20000 },
     { id: 'go',     plays: 30000,  firstDay: '2026-08-13', daysAvailable: 115, perDay: 260.87 },
+    { id: 'shutdown', plays: 21000, firstDay: '2026-08-13', daysAvailable: 115, perDay: 182.6 },
   ],
   goal: { daysReached: 2, days: ['2026-11-26', '2026-11-28'], bar: 15000,
           note: 'Only days that CROSSED the bar were ever recorded.' },
@@ -154,6 +160,20 @@ const MOCK_PERSONAL = {
 
 const server = createServer(async (req, res) => {
   const p = decodeURIComponent(req.url.split('?')[0]);
+  // ARTWORK, so the story's sleeves have something to put in them. A sleeve
+  // is hidden until an image lands (an empty grey square would be worse than
+  // none), so without this the hero slide has no picture and section 7d
+  // cannot tell "the sleeve is broken" from "there was nothing to show".
+  // A 2x2 PNG: the geometry under test is the SLOT's, and the slot must not
+  // take its size from the image -- which is exactly the bug 7d caught.
+  if (p === '/api/artwork') {
+    const ids = (new URL('http://x' + req.url).searchParams.get('ids') || '').split(',').filter(Boolean);
+    const px = 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGP8z8DAxIAEmJAYAB8gATsbfxH3AAAAAElFTkSuQmCC';
+    const art = {};
+    for (const id of ids) art[id] = 'data:image/png;base64,' + px;
+    res.writeHead(200, { 'content-type': 'application/json' });
+    return res.end(JSON.stringify({ art, missing: [] }));
+  }
   if (p === '/api/wrapped') {
     // Keyed on the parameter the page actually sends, so a request built
     // without it is served the community payload here exactly as in production.
@@ -668,6 +688,72 @@ console.log('\n--- 7b. signed in, every block on YOU is filled');
   await signedIn.close();
 }
 
+// ── 7d. the story has pictures in it ──────────────────────────────────────
+console.log('\n--- 7d. the story is not ten screens of centred text');
+{
+  // Every check here is on a RENDERED BOX, never on the markup existing. The
+  // sleeve shipped with its width computing correctly and doing nothing,
+  // because .wr-song-art sets no display of its own: on the page it is a flex
+  // item and gets blockified for free, in the story it stayed inline and an
+  // inline box ignores width and height. "The element is there" would have
+  // passed that, and did.
+  const look = await browser.newPage({ viewport: { width: 430, height: 950 } });
+  await look.addInitScript(() => {
+    try { localStorage.setItem('bu_tutorial_seen', '1'); localStorage.setItem('bu_vma_guide_seen', '1'); } catch (e) {}
+  });
+  await look.goto(base + '/wrapped', { waitUntil: 'domcontentloaded' });
+  await look.waitForTimeout(3800);
+
+  const seen = { sleeve: null, collage: 0, chart: 0, tones: new Set(), thumbs: null };
+  const total = await look.evaluate(() => document.querySelectorAll('.wr-story-bar').length);
+  for (let i = 0; i < total; i++) {
+    const f = await look.evaluate(() => {
+      const st = document.getElementById('wr-story');
+      const sl = document.querySelector('.wr-s-sleeve');
+      const r  = sl?.getBoundingClientRect();
+      return {
+        tone: st.dataset.tone || '',
+        sleeve: sl && r.width > 0 ? [Math.round(r.width), Math.round(r.height)] : null,
+        collage: [...document.querySelectorAll('.wr-s-collage .wr-song-art')]
+                   .filter(e => e.getBoundingClientRect().width > 20).length,
+        thumbs: [...document.querySelectorAll('.wr-s-row .wr-song-art')]
+                  .map(e => { const r = e.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; }),
+        chart: document.querySelectorAll('.wr-s-chart svg rect').length,
+      };
+    });
+    if (f.tone) seen.tones.add(f.tone);
+    if (f.sleeve) seen.sleeve = f.sleeve;
+    if (f.thumbs?.length) seen.thumbs = f.thumbs;
+    seen.collage = Math.max(seen.collage, f.collage);
+    seen.chart   = Math.max(seen.chart, f.chart);
+    if (i < total - 1) { await look.evaluate(() => wrStoryStep(1)); await look.waitForTimeout(700); }
+  }
+
+  check(!!seen.sleeve, 'a song slide shows its cover art at a real size',
+        seen.sleeve ? `${seen.sleeve[0]}x${seen.sleeve[1]}` : '(never laid out)');
+  // Square, and not the raw image's own size. 198 is min(46vw, 220px) at 430.
+  check(seen.sleeve && seen.sleeve[0] === seen.sleeve[1] && seen.sleeve[0] < 240,
+        'and it is a square that obeys the slot, not the image\'s own size',
+        seen.sleeve ? `${seen.sleeve[0]}x${seen.sleeve[1]}` : '-');
+  // THE TOP-FIVE THUMBNAILS, which shipped as wide bars. The row's own `span`
+  // rule sets `flex: 1`, that applies to the sleeve span too, and
+  // flex-basis:0% governs the main size however important the width is — so
+  // every thumbnail stretched and ate the title beside it. A check on the
+  // sleeve alone passed straight through it.
+  check(seen.thumbs?.length > 0, 'the top-five rows carry their sleeves',
+        `${seen.thumbs?.length || 0} thumbs`);
+  check(seen.thumbs?.every(([w, h]) => w === h && w > 10 && w < 60),
+        'and they are small squares, not stretched bars',
+        (seen.thumbs || []).map(t => t.join('x')).join(' '));
+  check(seen.collage >= 4, 'there is a wall of sleeves', `${seen.collage} tiles`);
+  check(seen.chart > 5, 'and the year is drawn as a shape, not described',
+        `${seen.chart} bars`);
+  // A story that is one colour throughout is the thing this replaced.
+  check(seen.tones.size >= 3, 'and the screen changes colour as it goes',
+        [...seen.tones].join(', '));
+  await look.close();
+}
+
 // ── 7c. the autoplay knows when not to ────────────────────────────────────
 console.log('\n--- 7c. the story does not play itself when it should not');
 {
@@ -898,7 +984,8 @@ console.log('\n--- 11. with reduced motion, nothing moves and nothing is lost');
   }));
   check(vals.total === '2,345,678', 'the total is shown in full', vals.total);
   check(vals.fans === '213', 'and the fan count', vals.fans);
-  check(vals.songs === 3, 'and every song row is present', `${vals.songs} rows`);
+  check(vals.songs === MOCK_COMMUNITY.songs.length, 'and every song row is present',
+        `${vals.songs} rows of ${MOCK_COMMUNITY.songs.length}`);
   check(vals.pending === 0, 'nothing is left waiting on a transition', `${vals.pending} unrevealed`);
 
   const adv = await rm.evaluate(async () => {
