@@ -324,5 +324,50 @@ console.log('\n--- 11. a 404 handle does not fail the run');
         'and 404 and 403 are not described as the same thing');
 }
 
+// ── 12. several handles on one account ────────────────────────────────────
+console.log('\n--- 12. a fan\'s own Last.fm accounts are summed, not max-ed');
+{
+  // MEASURED, NOT HYPOTHETICAL: the first live dry run found 353 handles
+  // across 181 accounts, with 33 accounts carrying 172 of them and one
+  // carrying 38. A fan's two Last.fm accounts are different listening, not
+  // duplicates of each other, and api/cron-scrobbles adds them for that
+  // reason -- so writing each handle separately max-merges the second against
+  // what the first just wrote and silently DISCARDS the smaller one.
+  const r = run({
+    ...BASE,
+    linked: [{ app_user_id: 'u1', source_username: 'handleA' },
+             { app_user_id: 'u1', source_username: 'handleB' }],
+    scrobbles: {
+      handleA: [[play('JUMP', 'BLACKPINK', '2026-07-01T10:00:00Z'),
+                 play('JUMP', 'BLACKPINK', '2026-07-01T11:00:00Z')]],
+      handleB: [[play('JUMP', 'BLACKPINK', '2026-07-01T12:00:00Z')]],
+    },
+  }, { FROM: '2026-07-01', TO: '2026-07-05', WRITE: '1' });
+  check(r.writes.length === 1, 'one write for the account, not one per handle',
+        `${r.writes.length} writes`);
+  // 3, not 2. A max would give 2 and look entirely plausible.
+  check(r.writes[0]?.jump === 3, 'and the two handles are added together',
+        `jump ${r.writes[0]?.jump}`);
+}
+
+console.log('\n--- 12b. one dead handle does not cost a fan their other one');
+{
+  // The exact failure api/cron-scrobbles shipped: a per-account loop with no
+  // try/catch, where the first unreachable handle threw out of the whole fan.
+  // A fifth of the board contributed nothing for days. The dead handle is
+  // listed FIRST here on purpose -- ordered the other way, a broken build
+  // passes.
+  const r = run({
+    ...BASE,
+    linked: [{ app_user_id: 'u1', source_username: 'ghost' },
+             { app_user_id: 'u1', source_username: 'handleA' }],
+    scrobbles: { handleA: [[play('JUMP', 'BLACKPINK', '2026-07-01T10:00:00Z')]] },
+    http404: ['ghost'],
+  }, { FROM: '2026-07-01', TO: '2026-07-05', WRITE: '1' });
+  check(r.writes[0]?.jump === 1, 'the working handle is still counted',
+        `jump ${r.writes[0]?.jump ?? '(no write at all)'}`);
+  check(r.status === 0, 'and the run succeeds', `exit ${r.status}`);
+}
+
 console.log(`\nFAILURES: ${fails}`);
 process.exit(fails ? 1 : 0);

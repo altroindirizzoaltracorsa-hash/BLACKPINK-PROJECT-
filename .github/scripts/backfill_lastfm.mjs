@@ -336,6 +336,24 @@ console.log(`  fans      : ${fans.length}${fans.length !== totalFans ? ` of ${to
 }
 console.log('');
 
+// ONE WRITE PER ACCOUNT, NOT PER HANDLE -- and this was a real bug until the
+// distribution above was measured. A fan's several Last.fm accounts are
+// different listening, not duplicates of each other, and api/cron-scrobbles
+// adds them into one total for exactly that reason. Writing each handle
+// separately max-merges the second against what the first just wrote, so the
+// smaller account's plays are DISCARDED rather than added -- silently, for
+// the 33 accounts that carry 172 of the 353 handles.
+//
+// So handles are summed within an account first, and the max-merge against
+// what is already stored happens ONCE, on the fan's combined total. The max
+// is still a max, so it still cannot double count against other sources.
+const accounts = new Map();
+for (const f of fans) {
+  if (!accounts.has(f.uid)) accounts.set(f.uid, []);
+  accounts.get(f.uid).push(f.handle);
+}
+const accountList = [...accounts.entries()].map(([uid, handles]) => ({ uid, handles }));
+
 let calls = 0, okFans = 0, rowsTotal = 0, playsTotal = 0, insTotal = 0, raiseTotal = 0, undatedTotal = 0;
 const capped = [], failures = [], unreadable = [];
 let proGated = false;
@@ -346,32 +364,61 @@ let proGated = false;
 // times and the loop stopping at 1 print exactly the same thing.
 let attempted = 0;
 
-for (let i = 0; i < fans.length; i++) {
-  const f = fans[i];
+outer:
+for (let i = 0; i < accountList.length; i++) {
+  const acct = accountList[i];
   attempted++;
   try {
-    const r = await fetchRange(f.handle);
-    calls += r.pages;
-    if (r.capped) capped.push(`${f.handle} (${r.totalPages} pages, read ${r.pages})`);
-    const { out, undated } = countByDay(r.scrobbles);
-    undatedTotal += undated;
-    const w = await writeFan(f.uid, out, cols);
+    // Sum this account's handles into one per-day map before writing.
+    const combined = new Map();
+    let scrobbleCount = 0, readAny = false;
+    for (const handle of acct.handles) {
+      let r;
+      try {
+        r = await fetchRange(handle);
+      } catch (e) {
+        const msg = String(e?.message || e);
+        if (e?.lfmError === cron.LASTFM_PRO_REQUIRED || /error 33/.test(msg)) { proGated = true; break outer; }
+        const m = msg.match(/HTTP (404|403)/);
+        // ONE DEAD HANDLE MUST NOT COST THE FAN THEIR OTHER ONES. This is the
+        // same failure api/cron-scrobbles shipped -- a per-account loop with
+        // no try/catch, where the first unreachable handle threw out of the
+        // whole fan and zeroed them. A fifth of the board contributed nothing
+        // for days because of it.
+        if (m) { unreadable.push(`${handle} (HTTP ${m[1]})`); continue; }
+        failures.push(`${handle}: ${msg.slice(0, 140)}`);
+        continue;
+      }
+      readAny = true;
+      calls += r.pages;
+      scrobbleCount += r.scrobbles.length;
+      if (r.capped) capped.push(`${handle} (${r.totalPages} pages, read ${r.pages})`);
+      const { out, undated } = countByDay(r.scrobbles);
+      undatedTotal += undated;
+      for (const [day, counts] of out) {
+        if (!combined.has(day)) combined.set(day, {});
+        const c = combined.get(day);
+        for (const [id, n] of Object.entries(counts)) c[id] = (c[id] || 0) + n;
+      }
+    }
+    // Nothing readable on this account: no row, rather than a fresh zero.
+    if (!readAny) continue;
+
+    const w = await writeFan(acct.uid, combined, cols);
     rowsTotal += w.rows; playsTotal += w.plays;
     insTotal += w.inserted; raiseTotal += w.raised; okFans++;
     if (VERBOSE) {
-      console.log(`  ${String(i + 1).padStart(4)}  ${f.handle.slice(0, 24).padEnd(24)}` +
-                  `${String(r.scrobbles.length).padStart(7)} scrobbles  ${String(out.size).padStart(4)} days  ` +
+      console.log(`  ${String(i + 1).padStart(4)}  ${acct.handles.join('+').slice(0, 30).padEnd(30)}` +
+                  `${String(scrobbleCount).padStart(7)} scrobbles  ${String(combined.size).padStart(4)} days  ` +
                   `${String(w.inserted).padStart(4)} new  ${String(w.raised).padStart(4)} raised  ` +
                   `${String(w.plays).padStart(6)} tracked plays`);
     } else if ((i + 1) % 10 === 0) {
-      process.stdout.write(`  ${i + 1}/${fans.length} fans, ${calls} calls\r`);
+      process.stdout.write(`  ${i + 1}/${accountList.length} accounts, ${calls} calls\r`);
     }
   } catch (e) {
-    // ERROR 33 STOPS THE WHOLE RUN, not just this fan. It is a fact about the
-    // KEY, so the second failure already knows the answer to the hundredth —
-    // the same reasoning as lfmKeyRefused in the cron, which took a run from
-    // 314 calls to 3. Grinding through 182 fans would also print the identical
-    // line 182 times and bury it.
+    // Reaches here only for a failure OUTSIDE the per-handle loop -- a
+    // Supabase read or the write itself. The Last.fm cases are handled per
+    // handle above, so that one bad handle cannot cost a fan their others.
     if (e?.lfmError === cron.LASTFM_PRO_REQUIRED || /error 33/.test(String(e?.message || ''))) {
       proGated = true;
       break;
@@ -389,8 +436,8 @@ for (let i = 0; i < fans.length; i++) {
     // 403 "no such account" is a mistake this repo has shipped twice.
     const msg = String(e?.message || e);
     const m = msg.match(/HTTP (404|403)/);
-    if (m) unreadable.push(`${f.handle} (HTTP ${m[1]})`);
-    else failures.push(`${f.handle}: ${msg.slice(0, 140)}`);
+    if (m) unreadable.push(`${acct.handles.join('+')} (HTTP ${m[1]})`);
+    else failures.push(`${acct.handles.join('+')}: ${msg.slice(0, 140)}`);
   }
 }
 
@@ -399,7 +446,7 @@ if (proGated) {
   console.log('');
   console.log('  LAST.FM IS STILL PRO-GATED (error 33). NOTHING WAS WRITTEN.');
   console.log('');
-  console.log(`  reached fan ${attempted} of ${fans.length} before the key was refused.`);
+  console.log(`  reached fan ${attempted} of ${accountList.length} before the key was refused.`);
   console.log('');
   console.log('  Not a fault in this script and nothing here needs changing. The key is');
   console.log('  refused at the application layer before any user lookup, so every call');
@@ -411,7 +458,7 @@ if (proGated) {
 
 console.log('');
 console.log('  ── summary ──');
-console.log(`  fans read       : ${okFans}`);
+console.log(`  accounts read   : ${okFans} of ${accountList.length}`);
 console.log(`  unreadable      : ${unreadable.length} handle(s) (404/403 - expected, see below)`);
 console.log(`  Last.fm calls   : ${calls}`);
 console.log(`  tracked plays   : ${playsTotal.toLocaleString('en-GB')}`);
