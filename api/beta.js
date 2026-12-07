@@ -18,29 +18,59 @@ export default async function handler(req, res) {
 
   // ── GET /api/beta?action=status&username=X ────────────────────
   if (req.method === 'GET' && action === 'status') {
-    const username = req.query.username?.trim();
-    if (!username) return res.status(400).json({ error: 'username required' });
+    // A FAN HAS SEVERAL NAMES AND THE BADGE IS RECORDED UNDER ONE OF THEM.
+    //
+    // beta_testers.lfm_username is the Last.fm name someone signed up with.
+    // This used to be asked only about the fan's BOARD KEY, so anyone whose
+    // key is not that name — `Alice9629` on the board, `demibandwout` on
+    // Last.fm — stopped being OG with nothing said. Measured by
+    // probe-og-badge.yml on 2026-12-07: 26 fans were OG and showing no
+    // badge, against 95 showing one.
+    //
+    // So `usernames` takes every identity the client knows for that fan
+    // (board key, display name, each linked handle) and the EARLIEST
+    // matching row wins — a fan who relinked has a second, later row from
+    // autoRegisterBeta, and taking the earliest is what keeps their original
+    // signup date rather than the day they happened to relink.
+    //
+    // `username` is still accepted so an older client keeps working.
+    const raw = (req.query.usernames || req.query.username || '').trim();
+    if (!raw) return res.status(400).json({ error: 'username(s) required' });
+    const names = [...new Set(
+      raw.split(',').map(s => s.trim()).filter(Boolean).map(s => s.slice(0, 100))
+    )].slice(0, 25);
+    if (!names.length) return res.status(400).json({ error: 'username(s) required' });
 
     const sb = supabase();
     if (!sb) return res.status(200).json({ isBeta: false, isOG: false });
 
+    // in() is case-sensitive where ilike was not, so the comparison is done
+    // on a lowered copy of both sides rather than by asking Postgres.
+    const wanted = new Set(names.map(n => n.toLowerCase()));
     const { data, error } = await sb.from('beta_testers')
-      .select('created_at')
-      .ilike('lfm_username', username)
-      .maybeSingle();
+      .select('lfm_username, created_at')
+      .limit(5000);
 
     if (error) {
       console.error('[beta status] supabase error:', error.message);
       return res.status(200).json({ isBeta: false, isOG: false, _error: error.message });
     }
-    if (!data) {
+
+    const mine = (data || []).filter(r => wanted.has(String(r.lfm_username || '').toLowerCase()));
+    if (!mine.length) {
       res.setHeader('Cache-Control', 'no-store');
       return res.status(200).json({ isBeta: false, isOG: false });
     }
+    mine.sort((x, y) => Date.parse(x.created_at) - Date.parse(y.created_at));
+    const first = mine[0];
 
-    const isOG = new Date(data.created_at) < OG_CUTOFF;
+    const isOG = new Date(first.created_at) < OG_CUTOFF;
     res.setHeader('Cache-Control', 'no-store');
-    return res.status(200).json({ isBeta: true, isOG, signedUpAt: data.created_at });
+    // matchedOn is the count, never the name: it answers "did this come from
+    // an identity other than the obvious one" without putting a handle in a
+    // response the page may log.
+    return res.status(200).json({ isBeta: true, isOG, signedUpAt: first.created_at,
+                                  matchedOn: mine.length });
   }
 
   // ── GET /api/beta?action=og-users ─────────────────────────────

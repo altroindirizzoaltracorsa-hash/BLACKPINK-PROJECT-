@@ -15547,7 +15547,8 @@ async function loadProfile(usernameOverride, silent = false) {
     // Auto-register as beta tester (once per device per username)
     autoRegisterBeta(username);
     if (!silent) {
-      fetchBetaStatus(username).then(status => {
+      // Every identity, not just the board key — same reason as isOgUser().
+      fetchBetaStatus(ogIdentities(username)).then(status => {
         console.log('[BU beta]', status);
         if (status.isOG) showOGBadge(status.signedUpAt);
       });
@@ -15816,9 +15817,22 @@ async function refreshProfile() {
 // Beta / OG badge
 async function fetchBetaStatus(username) {
   try {
-    const r = await fetch(`/api/beta?action=status&username=${encodeURIComponent(username)}`, { cache: 'no-store' });
+    const r = await fetch(`/api/beta?action=status&usernames=${encodeURIComponent(username)}`, { cache: 'no-store' });
     return await r.json();
   } catch { return { isBeta: false, isOG: false }; }
+}
+
+// The names to ask the beta endpoint about: the board key plus whatever
+// else this fan is known by. Deduped and comma-joined; the endpoint takes
+// the EARLIEST matching row, so a later relink cannot overwrite the real
+// signup date with the day they relinked.
+function ogIdentities(username) {
+  const low = (x) => String(x || '').toLowerCase();
+  const out = new Set([low(username)]);
+  const me = currentUser || {};
+  if (me.displayName) out.add(low(me.displayName));
+  for (const a of (me.linkedAccounts || [])) if (a?.username) out.add(low(a.username));
+  return [...out].filter(Boolean).join(',');
 }
 
 function showOGBadge(signedUpAt) {
@@ -17985,6 +17999,27 @@ let lbPeriod    = 'daily';
 let lbSong      = 'all';
 let ogUsers     = new Set(); // lowercase usernames who are OG beta testers
 
+// IS THIS FAN OG? CHECK EVERY NAME THEY HAVE, NOT JUST THE BOARD KEY.
+//
+// The OG list holds the Last.fm name each fan signed up with. The board key
+// is frequently something else — `Alice9629` on the board, `demibandwout` on
+// Last.fm — and a rename or a relink breaks the match too. Both renderers
+// used to test the board key alone, so 26 fans who ARE OG showed no badge
+// against 95 who did (probe-og-badge.yml, 2026-12-07).
+//
+// Board key, display name and linked handle are three different strings.
+// This repo has now been bitten by treating them as one three times — the
+// other being markMiss, which files under the display name while the prune
+// that outlives it keeps only handles.
+function isOgUser(e) {
+  if (!e || !ogUsers.size) return false;
+  const low = (x) => String(x || '').toLowerCase();
+  if (ogUsers.has(low(e.username)))    return true;
+  if (ogUsers.has(low(e.displayName))) return true;
+  for (const a of (e.linkedAccounts || [])) if (ogUsers.has(low(a.username))) return true;
+  return false;
+}
+
 async function fetchOgUsers() {
   try {
     const r = await fetch('/api/beta?action=og-users', { cache: 'no-store' });
@@ -18487,7 +18522,7 @@ function renderLeaderboard() {
               : `<span class="lb-avatar-placeholder">${e.username[0].toUpperCase()}</span>`;
             return `<tr class="${isMe ? 'me' : ''}" onclick="showLbUserProfile('${e.username.replace(/'/g,"\\'")}')">
               <td><span class="lb-rank ${rankClass}">${rankEmoji || (i+1)}</span></td>
-              <td>${avatarHtml}<span class="lb-user">${e.displayName || e.username}</span>${ogUsers.has(e.username.toLowerCase()) ? ' <span class="og-inline-badge" data-tip="Here from the start · OG Beta Tester">⭐ OG</span>' : ''}${isMe ? ' <span style="font-size:0.45rem;color:var(--pink);letter-spacing:0.1em;">YOU</span>' : ''}${e.badge ? ` <span class="lb-badge">${e.badge.icon}</span>` : ''}${leaderStreakBadge(i, e.username)}</td>
+              <td>${avatarHtml}<span class="lb-user">${e.displayName || e.username}</span>${isOgUser(e) ? ' <span class="og-inline-badge" data-tip="Here from the start · OG Beta Tester">⭐ OG</span>' : ''}${isMe ? ' <span style="font-size:0.45rem;color:var(--pink);letter-spacing:0.1em;">YOU</span>' : ''}${e.badge ? ` <span class="lb-badge">${e.badge.icon}</span>` : ''}${leaderStreakBadge(i, e.username)}</td>
               <td class="lb-score">${e.score > 0 ? e.score.toLocaleString() : '—'}</td>
             </tr>`;
           }).join('')}
@@ -18833,7 +18868,7 @@ function renderLeagues() {
       : `<span class="lb-avatar-placeholder">${e.username[0].toUpperCase()}</span>`;
     html += `<tr class="lg-row ${isMe ? 'me' : ''}" onclick="showLbUserProfile('${e.username.replace(/'/g,"\\'")}')">
       <td style="width:44px"><span class="lb-rank ${i===0?'top1':i===1?'top2':i===2?'top3':''}">${rankEmoji}</span></td>
-      <td><span class="lg-tierdot" style="background:${t.color}" title="${t.name}"></span>${avatarHtml}<span class="lb-user">${escapeHtml(e.displayName || e.username)}</span>${ogUsers.has(e.username.toLowerCase()) ? ' <span class="og-inline-badge" data-tip="Here from the start · OG Beta Tester">⭐ OG</span>' : ''}${isMe ? ' <span style="font-size:0.45rem;color:var(--pink);letter-spacing:0.1em;">YOU</span>' : ''}${leaderStreakBadge(i, e.username)}</td>
+      <td><span class="lg-tierdot" style="background:${t.color}" title="${t.name}"></span>${avatarHtml}<span class="lb-user">${escapeHtml(e.displayName || e.username)}</span>${isOgUser(e) ? ' <span class="og-inline-badge" data-tip="Here from the start · OG Beta Tester">⭐ OG</span>' : ''}${isMe ? ' <span style="font-size:0.45rem;color:var(--pink);letter-spacing:0.1em;">YOU</span>' : ''}${leaderStreakBadge(i, e.username)}</td>
       <td class="lb-score">${e.score > 0 ? e.score.toLocaleString() : '—'}</td>
     </tr>`;
   });

@@ -400,6 +400,14 @@ jobs:
         if: always()
         run: node .github/scripts/test_wrapped_art.mjs
 
+      # The OG badge is recorded under a fan's Last.fm name and was rendered
+      # by comparing it against their BOARD KEY — two strings that are often
+      # different and that diverge further on a rename or a relink. 26 fans
+      # were OG with no badge showing, against 95 with one.
+      - name: The OG badge finds a fan by any of their names
+        if: always()
+        run: node .github/scripts/test_og_badge.mjs
+
       # The canary hands its refresh to the chunked sweep. Every way that
       # handover breaks is quiet — above all a refused dispatch passing as
       # success, which looks just like a canary that found nothing to do.
