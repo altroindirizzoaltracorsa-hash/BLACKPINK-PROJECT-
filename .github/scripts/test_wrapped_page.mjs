@@ -758,6 +758,161 @@ console.log('\n--- 7d. the story is not ten screens of centred text');
   await look.close();
 }
 
+// ── 7g. the badges are shown, as badges ───────────────────────────────────
+console.log('\n--- 7g. the story shows the badges themselves');
+{
+  const bg = await browser.newPage({ viewport: { width: 430, height: 950 } });
+  await bg.addInitScript(() => {
+    try { localStorage.setItem('bu_tutorial_seen', '1'); localStorage.setItem('bu_vma_guide_seen', '1'); } catch (e) {}
+  });
+  await bg.goto(base + '/wrapped', { waitUntil: 'domcontentloaded' });
+  await bg.waitForTimeout(3800);
+
+  let found = false, shot = null;
+  for (let i = 0; i < 20; i++) {
+    shot = await bg.evaluate(() => {
+      const cards = [...document.querySelectorAll('.wr-s-badges .wr-flip')];
+      if (!cards.length) return null;
+      return {
+        n: cards.length,
+        // TURNED OVER. A badges-only slide matched none of the conditions
+        // that trigger the flip, so every card shipped invisible the first
+        // time -- visibility:hidden, grid laid out, nothing in it.
+        went: cards.filter(c => c.classList.contains('wr-flip-go')).length,
+        visible: cards.filter(c => getComputedStyle(c).visibility === 'visible').length,
+        // Real artwork, not a fallback glyph. These are <img> tags from
+        // SPECIAL_BADGES, the same markup the badges page uses.
+        imgs: cards.filter(c => c.querySelector('.wr-flip-front img')).length,
+        delays: cards.map(c => getComputedStyle(c.querySelector('.wr-flip-in')).animationDelay),
+        names: document.querySelector('.wr-s-badge-names')?.textContent.trim() || '',
+        tall: Math.round(cards[0].getBoundingClientRect().height),
+      };
+    });
+    if (shot) { found = true; break; }
+    await bg.evaluate(() => wrStoryStep(1)); await bg.waitForTimeout(200);
+  }
+  check(found, 'the story has a badge slide');
+  check(shot?.n >= 2, 'with the badges on it', `${shot?.n} cards`);
+  check(shot?.visible === shot?.n && shot?.went === shot?.n,
+        'every card is turned over and actually visible',
+        `${shot?.went} turned, ${shot?.visible} visible of ${shot?.n}`);
+  check(shot?.imgs >= 2, 'showing the real badge artwork, not a fallback glyph',
+        `${shot?.imgs} of ${shot?.n} carry an image`);
+  check(new Set(shot?.delays || []).size > 1, 'dealt in sequence like the song cards',
+        (shot?.delays || []).join(' '));
+  check(/SAWADIKA|CLICK|NEW TRICK/i.test(shot?.names || ''),
+        'and they are named underneath', (shot?.names || '').slice(0, 70));
+  // A wordmark is wider than it is tall; a card sized like the song sleeves
+  // would squash six of the ten badges into a smudge.
+  check(shot?.tall > 50 && shot?.tall < 110, 'on cards shaped for a wordmark',
+        `${shot?.tall}px tall`);
+
+  // THE OG COUNT GETS ITS OWN SLIDE. It is the one badge nobody can earn any
+  // more, so it is not one tile among four.
+  let og = null;
+  for (let i = 0; i < 20; i++) {
+    og = await bg.evaluate(() => {
+      const t = document.getElementById('wr-story-stage').innerText.replace(/\s+/g, ' ');
+      return /very start/i.test(t) ? t : null;
+    });
+    if (og) break;
+    await bg.evaluate(() => wrStoryStep(1)); await bg.waitForTimeout(200);
+  }
+  check(!!og, 'the OG count has a slide of its own', (og || '(not found)').slice(0, 90));
+  // READ AFTER THE COUNT-UP LANDS. The final figure goes into the DOM first
+  // and the animation then rewrites it from a lower number, so sampling the
+  // instant the slide appears catches it mid-flight -- this read 75 on its
+  // way to 168. That ordering is deliberate (a reader whose animation never
+  // runs still sees the real number); the test just has to wait for it.
+  await bg.waitForTimeout(1600);
+  const ogSettled = await bg.evaluate(() =>
+    document.getElementById('wr-story-stage').innerText.replace(/\s+/g, ' '));
+  check(/168/.test(ogSettled), 'naming every OG, not just the ones still listed',
+        ogSettled.slice(0, 90));
+  check(/121/.test(ogSettled), 'with how many are still on the board beside it',
+        ogSettled.slice(0, 90));
+  await bg.close();
+
+  // THE PERSONAL BADGE SLIDE. Which badges a fan holds is decided in the
+  // browser by each badge's own check(), so it is not in the payload and the
+  // story reads what the panel resolved. Driven directly here, because the
+  // fixture cannot make those checks pass.
+  const mine = await browser.newPage({ viewport: { width: 430, height: 950 } });
+  await mine.addInitScript(SIGNED_IN_STUB);
+  await mine.goto(base + '/wrapped', { waitUntil: 'domcontentloaded' });
+  await mine.waitForTimeout(3800);
+  const personal = await mine.evaluate(() => {
+    // null means "not resolved yet", which must NOT render as "no badges".
+    _wrEarnedSpecial = null;
+    const built = wrYouSlides(_wrYouData);
+    const before = built.some(s => s.badges?.length);
+    const beforeEmpty = built.filter(s => 'badges' in s && !s.badges?.length).length;
+    // THE FAN WHO EARNED NONE. Distinct from "not resolved yet" and the case
+    // a truthy guard gets wrong: [] is truthy, so `if (_wrEarnedSpecial)`
+    // pushes a headed slide with an empty grid under it. Checked with an
+    // array rather than null, because null makes the code throw and a crash
+    // is not the regression being guarded against.
+    _wrEarnedSpecial = [];
+    const noneBuilt = wrYouSlides(_wrYouData);
+    const none = noneBuilt.filter(s => 'badges' in s).length;
+    _wrEarnedSpecial = (typeof SPECIAL_BADGES !== 'undefined' ? SPECIAL_BADGES : []).slice(0, 2);
+    const after = wrYouSlides(_wrYouData).filter(s => s.badges?.length);
+    return { before, beforeEmpty, none, count: after.length, cards: after[0]?.badges?.length || 0,
+             kicker: after[0]?.kicker || '' };
+  });
+  check(personal.before === false,
+        'an unresolved badge list leaves the slide out rather than saying none');
+  // NOT MERELY "no slide with badges in it". A guard that pushes the slide
+  // with an EMPTY badges array satisfies that and renders a headed, empty
+  // grid -- which is how the first mutation of this passed against broken
+  // code. The property is that the key is absent, not that it is falsy.
+  check(personal.beforeEmpty === 0,
+        'and no empty badge grid is pushed either', `${personal.beforeEmpty} empty`);
+  check(personal.none === 0,
+        'a fan who earned none gets no badge slide at all, not a headed empty grid',
+        `${personal.none} badge slide(s)`);
+  check(personal.count === 1 && personal.cards === 2,
+        'and once resolved the fan gets their own badge slide',
+        `${personal.count} slide, ${personal.cards} cards`);
+  check(/badges you earned|earned a badge/i.test(personal.kicker),
+        'addressed to them', personal.kicker);
+  await mine.close();
+}
+
+// ── 7h. the share names what it is a share of ─────────────────────────────
+console.log('\n--- 7h. no percentage dangles off the slide before it');
+{
+  // REPORTED FROM THE LIVE SITE: "YOU TOPPED THE BOARD / 170 TIMES" followed
+  // by "WHICH IS / 8.81%", which reads as 8.81% of first places. It is the
+  // fan's share of the fandom's plays, and the slide had drifted eleven
+  // slides away from the number it refers to as others were inserted.
+  const sh = await browser.newPage({ viewport: { width: 430, height: 950 } });
+  await sh.addInitScript(SIGNED_IN_STUB);
+  await sh.goto(base + '/wrapped', { waitUntil: 'domcontentloaded' });
+  await sh.waitForTimeout(3800);
+
+  const seq = await sh.evaluate(() => {
+    const sl = wrYouSlides(_wrYouData);
+    const i = sl.findIndex(s => typeof s.lede === 'string' && /%$/.test(s.lede));
+    const plays = sl.findIndex(s => s.kicker === 'You streamed');
+    return { i, plays, kicker: sl[i]?.kicker || '', sub: sl[i]?.sub || '',
+             total: sl.length };
+  });
+  check(seq.i >= 0, 'the share slide exists', `at ${seq.i} of ${seq.total}`);
+  // IT NAMES ITS DENOMINATOR ITSELF. This is the half that survives somebody
+  // inserting a slide between the two next year.
+  check(/fandom/i.test(seq.kicker),
+        'and says what it is a share of, above the figure', seq.kicker);
+  check(!/^which is$/i.test(seq.kicker.trim()),
+        'rather than pointing at whatever slide came last', seq.kicker);
+  // AND IT SITS NEXT TO THAT NUMBER. Adjacency is what makes it read; the
+  // wording is what makes it safe.
+  check(seq.plays >= 0 && seq.i - seq.plays === 1,
+        'and it follows the fan\'s own play count directly',
+        `plays at ${seq.plays}, share at ${seq.i}`);
+  await sh.close();
+}
+
 // ── 7f. the cards turn over ───────────────────────────────────────────────
 console.log('\n--- 7f. the reveal flips, and rests face up');
 {

@@ -1639,6 +1639,33 @@
     .wr-flip-go .wr-flip-in { animation: none; }
   }
 
+  /* ── BADGE CARDS ────────────────────────────────────────────────────────
+     The badges a fan actually holds, as the artwork rather than a count.
+     Wider cells than the song collage: six of the ten badges are wordmarks
+     carrying max-width:96px inline, and at a square's width they are a
+     smudge. .wr-badge-art is reused on the face so the page's own
+     !important overrides apply here too, rather than a second copy of
+     them that drifts the next time a badge is added. */
+  .wr-s-badges {
+    display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px;
+    width: min(88vw, 360px); margin: 1.2rem auto 0;
+  }
+  .wr-s-badges .wr-flip { width: 100% !important; height: 72px !important; border-radius: 13px; }
+  .wr-s-badges .wr-flip-front {
+    background: rgba(245,240,240,0.05); border: 1px solid rgba(245,240,240,0.12);
+    border-radius: 13px; display: flex; align-items: center; justify-content: center;
+    padding: 0.5rem;
+  }
+  .wr-s-badges .wr-flip-back { border-radius: 13px; font-size: 1.5rem; }
+  /* Taller than the page's 28px cap: a card has the room, and these are the
+     point of the slide rather than a marker beside a row. */
+  .wr-s-badges .wr-flip-front img { max-height: 44px !important; max-width: 86% !important; }
+  .wr-s-badge-names {
+    font-family: var(--mono); font-size: 0.56rem; letter-spacing: 0.1em;
+    text-transform: uppercase; color: var(--muted); margin-top: 0.9rem;
+    line-height: 1.9; max-width: 22rem;
+  }
+
   /* A question is not a slide you wait out, so its bar does not fill on a
      timer. Held part-way: full would read as finished, empty as broken. */
   .wr-story-bar.hold i { width: 38%; }
@@ -25502,6 +25529,13 @@ let _wrSort      = 'total';
 let _wrLoading   = false;
 
 const _wrFmt = n => (n == null ? '—' : Number(n).toLocaleString());
+// 1st, 2nd, 3rd, 4th — and 11th/12th/13th, which the naive version gets
+// wrong and which are real ranks somebody holds.
+function _wrOrdinal(n) {
+  const v = Math.abs(Number(n) || 0) % 100;
+  if (v >= 11 && v <= 13) return 'th';
+  return ({ 1: 'st', 2: 'nd', 3: 'rd' })[v % 10] || 'th';
+}
 
 // 'YYYY-MM-DD' → '30 June 2026', in UTC. Never toLocaleDateString without the
 // timeZone, for the reason above.
@@ -26146,6 +26180,11 @@ function wrRenderYou() {
   const yBadges = document.getElementById('wr-y-badges');
   yBadges.innerHTML = wrStampBadgeRows(d.badges?.byTrack || []);
   wrEarnedSpecialBadges().then(earned => {
+    // Kept for the story, which is built from the payload and cannot await.
+    // The badges are decided in the BROWSER (each one's check() reads local
+    // state), so they are not in /api/wrapped and there is nothing to read
+    // them from but this.
+    _wrEarnedSpecial = earned;
     if (!earned.length) return;
     yBadges.insertAdjacentHTML('beforeend', wrSpecialBadgeRows(earned));
   });
@@ -26375,6 +26414,11 @@ let _wrSlides = [], _wrAt = 0, _wrTimer = null, _wrStoryScope = 'community';
 // What they guessed, and what they were asked. Cleared when a story opens, so
 // replaying it is a fresh go rather than a reveal that already knows.
 let _wrGuess = null, _wrGuessAsked = false;
+// Filled by the YOU panel once each badge's own check() has run in the
+// browser. null means "not resolved yet", which is not the same as "none" —
+// a story opened before the panel finished simply leaves the slide out
+// rather than telling a fan they have no badges.
+let _wrEarnedSpecial = null;
 
 // THE GUESS. Tapping an option records it and moves on; the reveal slide
 // reads it. Deliberately not a right/wrong gate: tapping anywhere else skips
@@ -26450,6 +26494,20 @@ function wrCommunitySlides(d) {
   if (top.length >= 4) s.push({
     kicker: 'Everything we played', collage: top.slice(0, 6).map(t => t.id),
     sub: `${top.length} song${top.length === 1 ? '' : 's'}, between all of us.`, tone: 'violet' });
+  // Ranked by how many pre-saved, which is the interesting figure across a
+  // fandom even though it is one-each for any individual.
+  const held = (d.specialBadges?.list || []).filter(b => b.holders > 0).slice(0, 4);
+  if (held.length) s.push({
+    kicker: 'The badges we earned',
+    badges: held.map(b => ({ icon: wrSpecialBadgeIcon(b.id), name: b.song })),
+    sub: `${_wrFmt(held[0].holders)} of us got there first on ${_wrTrackMeta(held[0].id).title !== held[0].id ? _wrTrackMeta(held[0].id).title : held[0].song}.`,
+    tone: 'violet' });
+  if (d.og?.members) s.push({
+    kicker: 'Here from the very start', big: d.og.members,
+    sub: d.og.onBoard != null
+      ? `OG beta testers, ${_wrFmt(d.og.onBoard)} of them still on the board.`
+      : 'OG beta testers.',
+    tone: 'gold' });
   if (d.votes?.total > 0) s.push({
     kicker: 'And we voted', big: d.votes.total,
     sub: 'times across every award we entered.', tone: 'gold' });
@@ -26464,6 +26522,21 @@ function wrYouSlides(d) {
            sub: 'Everything you have streamed since you joined us.', tone: 'rose' });
   s.push({ kicker: 'You streamed', big: y.plays, pink: true,
            sub: 'times, and we counted every one.', tone: 'deep' });
+  // RIGHT HERE, NEXT TO THE NUMBER IT IS A SHARE OF, and saying so in its own
+  // kicker. It used to read "Which is — 8.81% — of everything the whole
+  // fandom logged" and sat wherever the list happened to end up: "which"
+  // points at the slide before, and once the badge, OG, votes and board-wins
+  // slides were added that was "You topped the board 170 times". A reader
+  // then has 8.81% of first places, which is not a thing.
+  //
+  // Two fixes, because only one of them lasts. Moving it next to the plays
+  // makes the sequence read; naming the denominator above the figure makes it
+  // survive the next slide inserted between them. CLAUDE.md already records
+  // two rewrites of this same fault on the ranking rows.
+  if (y.shareOfCommunity) s.push({
+    kicker: 'Of everything the fandom streamed',
+    lede: (y.shareOfCommunity * 100).toFixed(2) + '%', sub: 'was you.',
+    tone: 'violet' });
   if (y.daysActive) s.push({ kicker: 'You showed up on', big: y.daysActive, suffix: ' days',
     sub: y.longestStreak > 1 ? `${y.longestStreak} of them in a row.` : '', tone: 'violet' });
   // The shape of a year says something a total cannot: when you were loudest,
@@ -26494,6 +26567,25 @@ function wrYouSlides(d) {
   if (top.length >= 4) s.push({
     kicker: 'Everything you played', collage: top.slice(0, 6).map(t => t.id),
     sub: `${top.length} song${top.length === 1 ? '' : 's'}, on repeat.`, tone: 'violet' });
+  // THE BADGES, AS THE BADGES. A count of them is a fact; the artwork is the
+  // thing a fan recognises. Four at most, or the grid stops being a grid --
+  // the rest are on the panel, which the slide says.
+  if (_wrEarnedSpecial?.length) {
+    const show = _wrEarnedSpecial.slice(0, 4);
+    s.push({
+      kicker: _wrEarnedSpecial.length === 1 ? 'You earned a badge' : 'The badges you earned',
+      badges: show.map(b => ({ icon: b.icon, name: b.song })),
+      sub: _wrEarnedSpecial.length > show.length
+        ? `${_wrEarnedSpecial.length} in all — the rest are on your page.`
+        : 'Each one for being there when it dropped.',
+      tone: 'violet' });
+  }
+  // OG is its own slide, not one badge among several: it is the only one that
+  // can no longer be earned by anyone.
+  if (d.og?.rank && d.og?.total) s.push({
+    kicker: 'And before any of it', lede: `#${_wrFmt(d.og.rank)}`,
+    sub: `You were the ${_wrFmt(d.og.rank)}${_wrOrdinal(d.og.rank)} of ${_wrFmt(d.og.total)} blinks to sign up. Nobody can earn that one now.`,
+    tone: 'gold' });
   if (d.votes?.total > 0) s.push({
     kicker: 'You voted', big: d.votes.total, sub: 'times. Every one of them counted.', tone: 'gold' });
   // Only when they actually won one — "Times you were #1: 0" is a slide that
@@ -26503,9 +26595,6 @@ function wrYouSlides(d) {
   if (wins > 0) s.push({
     kicker: 'You topped the board', big: wins, suffix: wins === 1 ? ' time' : ' times',
     sub: 'first place, out of everyone.' });
-  if (y.shareOfCommunity) s.push({
-    kicker: 'Which is', lede: (y.shareOfCommunity * 100).toFixed(2) + '%',
-    sub: 'of everything the whole fandom logged.', tone: 'violet' });
   s.push({ kicker: 'That was your year', lede: 'SHARE IT', share: true, tone: 'rose' });
   return s;
 }
@@ -26567,12 +26656,25 @@ function wrFlipCard(id, wrapClass = '', delayMs = 0, back = '?') {
            `</div></div>`;
 }
 
+// A card whose face is ready the moment it is built. Badge art is inline
+// markup from SPECIAL_BADGES, not something fetched, so it has nothing to
+// wait for — wr-flip-ready says so and wrStartFlips turns it on sight.
+function wrFlipFace(html, wrapClass = '', delayMs = 0, back = '★') {
+  return `<div class="wr-flip ${wrapClass}"${delayMs ? ` style="--wr-flip-delay:${delayMs}ms"` : ''}>` +
+           `<div class="wr-flip-in">` +
+             `<div class="wr-flip-face wr-flip-back">${escapeHtml(back)}</div>` +
+             `<div class="wr-flip-face wr-flip-front wr-flip-ready wr-badge-art">${html}</div>` +
+           `</div></div>`;
+}
+
 // Turned over only once the artwork is in, so a card never flips to an empty
 // box. wrFillArt resolves after it has painted whatever it could get -- both
 // from cache and from the network -- so this is the one place that knows.
 function wrStartFlips(root) {
   for (const f of (root || document).querySelectorAll('.wr-flip')) {
-    if (f.querySelector('.wr-flip-front img')) f.classList.add('wr-flip-go');
+    if (f.querySelector('.wr-flip-front img') || f.querySelector('.wr-flip-ready')) {
+      f.classList.add('wr-flip-go');
+    }
   }
 }
 
@@ -26619,7 +26721,19 @@ function wrStoryShow(i) {
   // sweep in test_wrapped_page.mjs reading "We hit the daily goal / 0 days".
   if (s.big != null) parts.push(
     `<p class="wr-s-big${s.pink ? ' pink' : ''}" id="wr-s-num">${_wrFmt(s.big)}${s.suffix || ''}</p>`);
+  // The cards come before the caption: the pictures are the slide and the
+  // line underneath is what they add up to.
+  if (s.badges?.length) {
+    parts.push('<div class="wr-s-badges">' +
+      s.badges.map((b, n) => wrFlipFace(b.icon || '🏅', '', n * 120, '★')).join('') +
+      '</div>');
+  }
   if (s.sub)    parts.push(`<p class="wr-s-sub">${escapeHtml(s.sub)}</p>`);
+  if (s.badges?.length) {
+    const names = s.badges.map(b => b.name).filter(Boolean);
+    if (names.length) parts.push(
+      `<p class="wr-s-badge-names">${escapeHtml(names.join(' · '))}</p>`);
+  }
   if (s.list) {
     parts.push('<div class="wr-s-list">' + s.list.map((t, n) => {
       const m = _wrTrackMeta(t.id);
@@ -26669,7 +26783,11 @@ function wrStoryShow(i) {
   if (s.chart) wrDrawChart('wr-s-chart', s.chart);
   // Fire and forget: a slide reads perfectly well without its sleeves, and
   // waiting on the network before showing it would make the story stutter.
-  if (s.art || s.collage?.length || s.list || s.quiz?.length) {
+  // s.badges included, or a slide made only of badge cards never gets
+  // wrStartFlips called on it and every card stays invisible -- which is
+  // exactly what shipped the first time. wrFillArt no-ops when there is
+  // nothing with a data-art to fill.
+  if (s.art || s.collage?.length || s.list || s.quiz?.length || s.badges?.length) {
     // .then, not await: the slide is already on screen and a card that turns
     // over a moment later is the effect. Catching too -- a failed artwork
     // fetch must leave the cards unturned, never throw out of the renderer.
