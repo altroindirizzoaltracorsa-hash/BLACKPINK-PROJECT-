@@ -1,4 +1,5 @@
 import { Redis } from '@upstash/redis';
+import { OG_CUTOFF } from './beta.js';
 import { createClient } from '@supabase/supabase-js';
 
 // BLINKS UNITED WRAPPED — the year-in-review data layer.
@@ -49,7 +50,7 @@ const GOAL_HISTORY_KEY = 'bu_goal_history_v1';
 // v2 = + artists, albums, votes, badges, leaderboard.
 // v3 = the album span fixed; v2's album figures were inflated and must not
 // be served from cache for six hours after the fix lands.
-const CACHE_SHAPE      = 'v11';
+const CACHE_SHAPE      = 'v12';
 const CACHE_KEY        = `bu_wrapped_community_${CACHE_SHAPE}`;
 
 // The community aggregate walks the whole user_daily_counts table (~15.5k rows,
@@ -567,26 +568,67 @@ async function leaderboardWins(sb, from, appUserId = null, windowTo = null, fres
 //
 // A fan with no board entry is skipped rather than shown as a raw uuid — an
 // id is both meaningless and more identifying than a chosen name.
-let _nameMapPromise = null;
-async function boardNameMap() {
-  // One Redis read per invocation, shared by both rankings. The board is 235 KB
-  // and CLAUDE.md is explicit that every reader of it pays for its size.
-  if (!_nameMapPromise) {
-    _nameMapPromise = (async () => {
-      const out = new Map();
+let _boardPromise = null;
+// ONE read of the board per invocation, shared by everything that needs it.
+// It is 235 KB and CLAUDE.md is explicit that every reader pays for its size,
+// so the rankings and the OG count must not fetch it twice.
+async function boardEntries() {
+  if (!_boardPromise) {
+    _boardPromise = (async () => {
       try {
         const lb = redis ? await redis.get(LB_KEY) : null;
-        for (const u of Object.values((lb && lb.users) || {})) {
-          const id = u && (u.appUserId || u.app_user_id);
-          if (!id) continue;
-          const name = (u.displayName || u.username || '').trim();
-          if (name) out.set(id, { name, avatar: u.avatar || null });
-        }
-      } catch { /* a ranking with no names is dropped, not guessed at */ }
-      return out;
+        return Object.values((lb && lb.users) || {}).filter(Boolean);
+      } catch { return []; }   // a ranking with no names is dropped, not guessed at
     })();
   }
-  return _nameMapPromise;
+  return _boardPromise;
+}
+
+async function boardNameMap() {
+  const out = new Map();
+  for (const u of await boardEntries()) {
+    const id = u.appUserId || u.app_user_id;
+    if (!id) continue;
+    const name = (u.displayName || u.username || '').trim();
+    if (name) out.set(id, { name, avatar: u.avatar || null });
+  }
+  return out;
+}
+
+// HOW MANY OF US HAVE BEEN HERE FROM THE START.
+//
+// beta_testers holds the Last.fm name each fan signed up with, and a fan is
+// OG if that signup predates OG_CUTOFF — imported from api/beta.js rather
+// than copied, so the Wrapped cannot disagree with the badge about who
+// qualifies.
+//
+// MATCHED ON EVERY IDENTITY, for the reason the badge itself had to be
+// fixed on 2026-12-07: the signup name is often not the board key
+// (`Alice9629` on the board, `demibandwout` on Last.fm), and a rename or a
+// relink parts them further. Keying on the board key alone counted 95 of
+// the 121 who qualify.
+async function ogMembers(sb) {
+  try {
+    const { data, error } = await sb.from('beta_testers')
+      .select('lfm_username')
+      .lt('created_at', OG_CUTOFF.toISOString())
+      .limit(5000);
+    if (error) return null;
+    const og = new Set((data || []).map(r => String(r.lfm_username || '').toLowerCase()).filter(Boolean));
+    if (!og.size) return null;
+
+    const low = (x) => String(x || '').toLowerCase();
+    let members = 0;
+    const entries = await boardEntries();
+    for (const u of entries) {
+      const names = [low(u.username), low(u.displayName),
+                     ...(u.linkedAccounts || []).map(a => low(a && a.username))];
+      if (names.some(n => n && og.has(n))) members++;
+    }
+    // `of` is the board size, so the page can say "N of us" rather than
+    // leaving a bare count with no scale.
+    return { members, of: entries.length };
+  } catch { return null; }
 }
 
 async function namesFor(_sb, ids) {
@@ -662,13 +704,14 @@ async function communityWrapped(sb, windowTo, fresh = false) {
 
   // Fetched together: five independent reads, and the whole response is
   // cached for six hours, so the cost is five commands twice a day.
-  const [votes, badges, wins, streamers, voters, special] = await Promise.all([
+  const [votes, badges, wins, streamers, voters, special, og] = await Promise.all([
     votesFor(sb, WINDOW_FROM).catch(() => null),
     badgesFor(sb, WINDOW_FROM).catch(() => null),
     leaderboardWins(sb, WINDOW_FROM, null, windowTo, fresh).catch(() => null),
     topStreamers(sb, rows).catch(() => ({ top: [], unnamed: 0 })),
     topVoters(sb, WINDOW_FROM).catch(() => ({ top: [], unnamed: 0 })),
     specialBadgeCounts(sb).catch(e => ({ list: [], accounts: 0, ok: false, err: e?.message })),
+    ogMembers(sb).catch(() => null),
   ]);
 
   return {
@@ -688,6 +731,7 @@ async function communityWrapped(sb, windowTo, fresh = false) {
     // it is invisible from the rendered list.
     namesMissing: { streamers: streamers.unnamed, voters: voters.unnamed },
     specialBadges: special,
+    og,
     totalPlays: agg.totalPlays,
     fans: agg.fans.size,
     daily: agg.daily,
@@ -715,7 +759,7 @@ export default async function handler(req, res) {
   // Per invocation, not per warm container: a module-level promise would pin
   // the board's names for as long as the lambda lives, so a fan who renamed
   // themselves would keep seeing the old one with nothing to explain it.
-  _nameMapPromise = null;
+  _boardPromise = null;
   const windowTo  = wrappedDayKey(0);
 
   const sb = supabase();

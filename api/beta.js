@@ -1,7 +1,11 @@
 import { Redis } from '@upstash/redis';
 import { createClient } from '@supabase/supabase-js';
 
-const OG_CUTOFF = new Date('2026-09-01T00:00:00Z');
+// Exported so api/wrapped.js can count OG members against the SAME date.
+// A second copy of this constant is the drift this repo keeps paying for —
+// the Wrapped would quietly disagree with the badge about who is OG, and
+// nothing would say so.
+export const OG_CUTOFF = new Date('2026-09-01T00:00:00Z');
 
 function supabase() {
   if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_KEY) return null;

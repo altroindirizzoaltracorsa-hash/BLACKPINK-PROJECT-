@@ -25582,6 +25582,19 @@ async function wrEarnedSpecialBadges() {
   } catch { return []; }
 }
 
+// Is the signed-in fan OG, and since when. Uses the same multi-identity
+// lookup the leaderboard badge uses — the board key alone misses 26 of them.
+async function wrOgStatus() {
+  try {
+    const names = ogIdentities((currentUser && (currentUser.username || currentUser.displayName)) || '');
+    if (!names) return null;
+    const r = await fetch('/api/beta?action=status&usernames=' + encodeURIComponent(names),
+                          { cache: 'no-store' });
+    if (!r.ok) return null;
+    return await r.json();
+  } catch { return null; }
+}
+
 function wrSpecialBadgeRows(badges) {
   if (!badges?.length) return '';
   return badges.map(b => `<div class="wr-song">
@@ -25757,6 +25770,11 @@ function wrRender() {
            d.votes?.byAward?.length ? d.votes.byAward.map(a => a.award).join(' · ') : ''),
     wrTile('Badges earned', d.badges?.stamps ?? null, d.badges?.reason || ''),
     wrTile('Boards finished', d.leaderboard?.periods ?? null, 'daily + weekly, archived'),
+    // Counted across every identity a fan has, the same way the badge is.
+    // null rather than 0 when it could not be read: nobody being OG and the
+    // lookup having failed are different facts and must not share a figure.
+    wrTile('Here from the start', d.og?.members ?? null,
+           d.og?.of ? `of ${_wrFmt(d.og.of)} on the board · OG beta testers` : ''),
   ].join('');
 
   // Song rows rise as they come into view. Added after the innerHTML above,
@@ -25828,6 +25846,24 @@ function wrRenderYou() {
   wrEarnedSpecialBadges().then(earned => {
     if (!earned.length) return;
     yBadges.insertAdjacentHTML('beforeend', wrSpecialBadgeRows(earned));
+  });
+  // ⭐ OG, first in the list — the oldest thing a fan can have here, and the
+  // only badge that cannot be earned any more. Asked for by the owner right
+  // after the badge itself was fixed, which is the reason it can be shown at
+  // all: it is resolved from EVERY name the fan has, not the board key, so
+  // the 26 whose key drifted off their Last.fm handle get it here too.
+  wrOgStatus().then(og => {
+    if (!og?.isOG) return;
+    const since = og.signedUpAt ? _wrDate(og.signedUpAt.slice(0, 10)) : '';
+    yBadges.insertAdjacentHTML('afterbegin', `<div class="wr-song">
+      <span class="wr-song-rank">★</span>
+      ${wrBadgeArt('⭐')}
+      <span class="wr-song-main">
+        <span class="wr-song-title">OG Beta Tester</span>
+        <span class="wr-song-artist">${since ? `HERE SINCE ${escapeHtml(since)}` : 'HERE FROM THE START'}</span>
+      </span>
+      <span class="wr-song-value">✓<span class="wr-song-unit">earned</span></span>
+    </div>`);
   });
 
   // WHICH board. Topping Fallen Angel forty times and the general board

@@ -120,6 +120,25 @@ const createClient = () => ({
 });
 `;
 const dir = mkdtempSync(join(tmpdir(), 'bu-wrapped-'));
+
+// api/wrapped.js imports OG_CUTOFF from api/beta.js, and the module is built
+// in a temp dir so that relative import has nothing to resolve. beta.js
+// cannot simply be copied either — it pulls in the same npm packages this
+// harness exists to stub.
+//
+// So a shim is written beside it exporting ONLY that constant, with the
+// value READ OUT OF THE REAL FILE. Hardcoding the date here would recreate
+// exactly the drift the export was added to prevent: the test would keep
+// passing while the Wrapped and the badge disagreed about who is OG.
+const betaSrc = readFileSync(SRC.replace('wrapped.js', 'beta.js'), 'utf8');
+const cutoff = betaSrc.match(/export const OG_CUTOFF = new Date\('([^']+)'\)/);
+if (!cutoff) {
+  console.log('FAIL harness: OG_CUTOFF is no longer exported from api/beta.js in the');
+  console.log('     expected form. Fix this read rather than inventing a date here.');
+  process.exit(1);
+}
+writeFileSync(join(dir, 'beta.js'), `export const OG_CUTOFF = new Date('${cutoff[1]}');\n`);
+
 const modPath = join(dir, 'wrapped.mjs');
 writeFileSync(modPath, prelude + built);
 globalThis.__store = new Map();

@@ -74,6 +74,7 @@ const MOCK_COMMUNITY = {
   // Early Supporter badges: not in user_stamps, counted off the auth records.
   // Deliberately out of holder order in the fixture so a renderer that just
   // prints the array cannot pass a ranking check by accident.
+  og: { members: 121, of: 213 },
   specialBadges: { ok: true, accounts: 553, list: [
     { id: 'lisa-ccety-presave', song: 'Christmas Came Early This Year — LISA', holders: 141 },
     { id: 'jisoo-click',        song: 'CLICK — JISOO',                         holders: 92 },
@@ -862,6 +863,15 @@ console.log('\n--- 13b. counts name the thing they counted');
     document.getElementById('wr-c-badges')?.textContent || '');
   check(/floors?\./.test(note) && /never signed in/.test(note),
         'and the page says the count is a floor');
+
+  // ⭐ OG on the fandom panel: a count of the people who were here first.
+  // Checked for the SCALE as well as the number — a bare "121" says nothing,
+  // and the denominator is what makes it mean something.
+  const extras = await page.evaluate(() =>
+    (document.getElementById('wr-c-extras')?.textContent || '').replace(/\s+/g, ' '));
+  check(/Here from the start/.test(extras), 'the fandom panel counts the OG members');
+  check(/121/.test(extras), 'with the figure', extras.slice(0, 120));
+  check(/213/.test(extras), 'and the board size, so the count has a scale');
 
   // Cover art on the song ranking, one slot per row, drawn whether or not
   // the image arrives so the list cannot reflow as twenty covers resolve.
