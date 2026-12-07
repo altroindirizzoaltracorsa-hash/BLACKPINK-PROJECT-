@@ -315,7 +315,25 @@ const totalFans = fans.length;
 if (ONLY)    fans = fans.filter(f => f.handle.toLowerCase() === ONLY);
 if (START_AT) fans = fans.slice(START_AT);
 if (LIMIT)    fans = fans.slice(0, LIMIT);
-console.log(`  fans      : ${fans.length}${fans.length !== totalFans ? ` of ${totalFans}` : ''} Last.fm handle(s)`);
+// HANDLES, NOT PEOPLE -- and the gap is worth printing rather than
+// discovering in a summary later. The first live run reported 353 where the
+// estimate said ~182 fans, because one account can link several Last.fm
+// handles (CLAUDE.md records a single board row carrying 38 of them) and
+// because linked_accounts covers everyone who ever linked, not just the 213
+// who are on the board.
+const byAccount = new Map();
+for (const f of fans) byAccount.set(f.uid, (byAccount.get(f.uid) || 0) + 1);
+const most = Math.max(0, ...byAccount.values());
+console.log(`  fans      : ${fans.length}${fans.length !== totalFans ? ` of ${totalFans}` : ''} Last.fm handle(s)` +
+            ` across ${byAccount.size} account(s); most on one account: ${most}`);
+{
+  const multi = [...byAccount.values()].filter(n => n > 1).length;
+  if (multi) {
+    const extra = fans.length - byAccount.size;
+    console.log(`              ${multi} account(s) link more than one handle, ` +
+                `which is ${extra} of the handles above`);
+  }
+}
 console.log('');
 
 let calls = 0, okFans = 0, rowsTotal = 0, playsTotal = 0, insTotal = 0, raiseTotal = 0, undatedTotal = 0;
