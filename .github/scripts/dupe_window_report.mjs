@@ -39,12 +39,18 @@ const ext = readFileSync(extPath, 'utf8').split('\n').filter(Boolean).map(line =
 });
 
 // ── the scrobbler side ───────────────────────────────────────────────
-const lbRaw = JSON.parse(readFileSync(lbPath, 'utf8'));
-const listens = (lbRaw?.payload?.listens || []).map(l => ({
-  title: l.track_metadata?.track_name || '',
-  artist: l.track_metadata?.artist_name || '',
-  ts: Number(l.listened_at),
-}));
+// Either shape: ListenBrainz's own payload, or a pre-normalised array that
+// the workflow builds for other sources. Normalising in one place would be
+// tidier, but ListenBrainz is read verbatim so a malformed response is
+// visible here rather than hidden behind a transform.
+const raw = JSON.parse(readFileSync(lbPath, 'utf8'));
+const listens = Array.isArray(raw)
+  ? raw.map(l => ({ title: l.title || '', artist: l.artist || '', ts: Number(l.ts) }))
+  : (raw?.payload?.listens || []).map(l => ({
+      title: l.track_metadata?.track_name || '',
+      artist: l.track_metadata?.artist_name || '',
+      ts: Number(l.listened_at),
+    }));
 
 console.log(`\n  extension plays: ${ext.length} · scrobbler listens: ${listens.length}`);
 if (!ext.length || !listens.length) {

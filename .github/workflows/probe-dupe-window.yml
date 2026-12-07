@@ -39,9 +39,18 @@ name: Do the extension and a scrobbler see the same play? (read-only)
 on:
   workflow_dispatch:
     inputs:
+      source:
+        description: 'Which scrobbler to compare against: statsfm or listenbrainz'
+        required: false
+        default: 'statsfm'
+      sfm_user:
+        description: 'Stats.fm username (when source=statsfm)'
+        required: false
+        default: ''
       lb_user:
-        description: 'ListenBrainz username of the TEST account (not echoed into the log)'
-        required: true
+        description: 'ListenBrainz username (when source=listenbrainz)'
+        required: false
+        default: ''
       bu_handle:
         description: 'Any handle linked on blinksunited for the same fan (e.g. their Last.fm name) — used only to resolve which account to scope to'
         required: false
@@ -126,12 +135,57 @@ jobs:
 
       - name: Pull the scrobbler side and sweep the tolerance
         env:
+          SOURCE: ${{ inputs.source }}
+          SFM_USER: ${{ inputs.sfm_user }}
           LB_USER: ${{ inputs.lb_user }}
           MINUTES: ${{ inputs.minutes }}
         run: |
           set -uo pipefail
           M="${MINUTES:-180}"; case "$M" in ''|*[!0-9]*) M=180 ;; esac
           MIN_TS=$(( $(date -u +%s) - M*60 ))
+          SRC="${SOURCE:-statsfm}"
+
+          if [ "$SRC" = "statsfm" ]; then
+            if [ -z "${SFM_USER:-}" ]; then
+              echo "::error::source=statsfm needs sfm_user."; exit 1
+            fi
+            # STATS.FM STAMPS endTime, THE MOMENT THE PLAY ENDED. The extension
+            # stamps the START. Comparing them raw shows an offset of about a
+            # track length and would send us hunting a tolerance that does not
+            # exist — so the start is reconstructed as endTime - playedMs,
+            # which the same response carries.
+            code=$(curl -sS --max-time 40 -o /tmp/sfm.json -w '%{http_code}' \
+              -H 'Accept: application/json' \
+              -H 'Origin: https://stats.fm' -H 'Referer: https://stats.fm/' \
+              -H 'User-Agent: Mozilla/5.0' \
+              --get --data-urlencode "after=$((MIN_TS*1000))" \
+                    --data-urlencode "before=$(( $(date -u +%s) * 1000 ))" \
+                    --data-urlencode "limit=200" \
+              "https://api.stats.fm/api/v1/users/${SFM_USER}/streams" || echo 000)
+            echo "Stats.fm HTTP $code"
+            if [ "$code" != "200" ]; then
+              echo "::error::Stats.fm did not answer 200 — nothing to compare against."
+              head -c 400 /tmp/sfm.json; exit 1
+            fi
+            node -e "
+              const d = require('/tmp/sfm.json');
+              const items = d.items || d.data || [];
+              const out = items.map(i => ({
+                title: i.track?.name || i.trackName || '',
+                artist: (i.track?.artists || []).map(a => a.name).join(', '),
+                // endTime minus how long it played = when it started.
+                ts: Math.round((Date.parse(i.endTime) - (i.playedMs || 0)) / 1000),
+              })).filter(x => x.title && Number.isFinite(x.ts));
+              require('fs').writeFileSync('/tmp/lb.json', JSON.stringify(out));
+              console.log('  Stats.fm plays normalised to start times: ' + out.length);
+            "
+            node .github/scripts/dupe_window_report.mjs /tmp/ext.psv /tmp/lb.json
+            exit $?
+          fi
+
+          if [ -z "${LB_USER:-}" ]; then
+            echo "::error::source=listenbrainz needs lb_user."; exit 1
+          fi
           # Public read; no key. count=1000 is well past a test session.
           code=$(curl -sS --max-time 40 -o /tmp/lb.json -w '%{http_code}' \
             --get --data-urlencode "min_ts=$MIN_TS" --data-urlencode "count=1000" \
