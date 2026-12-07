@@ -50,6 +50,7 @@ globalThis.fetch = async (url, opts = {}) => {
     lfmCalls.push({ method: q.get('method'), user: q.get('user'), page: q.get('page'),
                     from: q.get('from'), to: q.get('to') });
     if (F.lastfmError) return json({ error: F.lastfmError, message: 'scripted' }, 403);
+    if ((F.http404 || []).includes(q.get('user'))) return json({ error: 6, message: 'User not found' }, 404);
     const pages = F.scrobbles[q.get('user')] || [[]];
     const p = Math.max(1, parseInt(q.get('page') || '1', 10));
     const page = pages[p - 1] || [];
@@ -297,6 +298,30 @@ console.log('\n--- 10. it counts what the cron counts');
   const w = r.writes.find(x => x.day_key === '2026-07-01') || {};
   check(w.ddududu === 2, 'the remix is excluded and the alternate spelling is not',
         `ddududu ${w.ddududu}`);
+}
+
+// ── 11. a dead handle is not a failed run ─────────────────────────────────
+console.log('\n--- 11. a 404 handle does not fail the run');
+{
+  // 83 of the 353 linked Last.fm handles answer 404 or 403 -- mistyped names,
+  // deleted accounts, private profiles. If each one counted as a failure the
+  // script would exit 1 on every healthy run and the workflow would be
+  // permanently red, which is how a red build stops meaning anything.
+  const r = run({
+    ...BASE,
+    linked: [{ app_user_id: 'u1', source_username: 'fanone' },
+             { app_user_id: 'u2', source_username: 'ghost' }],
+    scrobbles: { fanone: [[play('JUMP', 'BLACKPINK', '2026-07-01T10:00:00Z')]] },
+    http404: ['ghost'],
+  }, { FROM: '2026-07-01', TO: '2026-07-05', WRITE: '1' });
+  check(r.status === 0, 'the run succeeds', `exit ${r.status}`);
+  check(r.writes.length === 1, 'the readable fan is still written', `${r.writes.length} writes`);
+  check(/unreadable\s*:\s*1 handle/.test(r.out), 'and the dead handle is counted, not hidden',
+        (r.out.match(/unreadable[^\n]*/) || ['(not reported)'])[0]);
+  // The wording matters: a 403 is a refusal, not an absence, and this repo has
+  // twice shipped a label asserting "no such account" for one.
+  check(/404 = no such account, 403 = refused/.test(r.out),
+        'and 404 and 403 are not described as the same thing');
 }
 
 console.log(`\nFAILURES: ${fails}`);

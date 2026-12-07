@@ -319,7 +319,7 @@ console.log(`  fans      : ${fans.length}${fans.length !== totalFans ? ` of ${to
 console.log('');
 
 let calls = 0, okFans = 0, rowsTotal = 0, playsTotal = 0, insTotal = 0, raiseTotal = 0, undatedTotal = 0;
-const capped = [], failures = [];
+const capped = [], failures = [], unreadable = [];
 let proGated = false;
 // How far the walk got. Reported on the Pro-gated path so "it stopped at the
 // first fan" is visible rather than inferred -- and so that stopping is an
@@ -358,7 +358,21 @@ for (let i = 0; i < fans.length; i++) {
       proGated = true;
       break;
     }
-    failures.push(`${f.handle}: ${String(e?.message || e).slice(0, 140)}`);
+    // A HANDLE THAT 404s IS NOT A FAILED RUN. 83 of the 353 linked Last.fm
+    // handles answer 404 or 403 -- measured by probe-dead-handles.yml -- and
+    // they are mistyped names, deleted accounts and private profiles, not
+    // something this script can or should fix. Counting them as failures
+    // would exit 1 and paint a healthy run red, every time, which is how a
+    // red build stops meaning anything.
+    //
+    // 404 and 403 are kept apart in the WORDING even though both are
+    // tolerated here: 404 is a fact about the account (no such user), 403 is
+    // a fact about the request (private, or an edge refusing us). Calling a
+    // 403 "no such account" is a mistake this repo has shipped twice.
+    const msg = String(e?.message || e);
+    const m = msg.match(/HTTP (404|403)/);
+    if (m) unreadable.push(`${f.handle} (HTTP ${m[1]})`);
+    else failures.push(`${f.handle}: ${msg.slice(0, 140)}`);
   }
 }
 
@@ -380,6 +394,7 @@ if (proGated) {
 console.log('');
 console.log('  ── summary ──');
 console.log(`  fans read       : ${okFans}`);
+console.log(`  unreadable      : ${unreadable.length} handle(s) (404/403 - expected, see below)`);
 console.log(`  Last.fm calls   : ${calls}`);
 console.log(`  tracked plays   : ${playsTotal.toLocaleString('en-GB')}`);
 console.log(`  new day rows    : ${insTotal.toLocaleString('en-GB')}`);
@@ -394,9 +409,17 @@ if (capped.length) {
   console.log(`  TRUNCATED at the ${PAGE_CAP}-page cap — these fans are UNDER-COUNTED:`);
   for (const c of capped) console.log(`    ${c}`);
 }
+if (unreadable.length) {
+  console.log('');
+  // Counted, not itemised past a sample: 83 identical lines is not a report,
+  // and this list barely changes between runs.
+  console.log(`  ${unreadable.length} handle(s) could not be read (404 = no such account, 403 = refused).`);
+  console.log(`  Expected, not a failure. Sample: ${unreadable.slice(0, 5).join(', ')}` +
+              (unreadable.length > 5 ? `, ... and ${unreadable.length - 5} more` : ''));
+}
 if (failures.length) {
   console.log('');
-  console.log(`  ${failures.length} fan(s) failed and were skipped:`);
+  console.log(`  ${failures.length} fan(s) failed for some OTHER reason and were skipped:`);
   for (const f of failures.slice(0, 20)) console.log(`    ${f}`);
   if (failures.length > 20) console.log(`    ... and ${failures.length - 20} more`);
 }
