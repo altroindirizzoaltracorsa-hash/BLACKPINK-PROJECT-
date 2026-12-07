@@ -969,10 +969,21 @@ console.log('\n--- 7f. the reveal flips, and rests face up');
   }
   const rows = await fp.evaluate(() => {
     const f = [...document.querySelectorAll('.wr-s-row .wr-flip')];
+    const r = [...document.querySelectorAll('.wr-s-list .wr-s-row')];
+    const ms = (v) => Math.round(parseFloat(v) * (/\dms$/.test(v) ? 1 : 1000));
     return {
       n: f.length,
       delays: f.map(e => getComputedStyle(e.querySelector('.wr-flip-in')).animationDelay),
       backs: f.map(e => e.querySelector('.wr-flip-back')?.textContent.trim()),
+      // The ROW's own entrance, not the card's. These must match, or the
+      // title and number sit there announcing the answer while the sleeve
+      // coyly turns over.
+      rowAnim: r.map(e => getComputedStyle(e).animationName),
+      rowDelays: r.map(e => ms(getComputedStyle(e).animationDelay)),
+      size: Math.round(f[0]?.getBoundingClientRect().width || 0),
+      // What the slide is given to run for, read off the progress bar so it
+      // is the figure the reader actually experiences.
+      barDur: getComputedStyle(document.querySelector('.wr-story-bar.live i')).animationDuration,
     };
   });
   check(rows.n >= 3, 'the top-five rows are cards too', `${rows.n} cards`);
@@ -982,6 +993,33 @@ console.log('\n--- 7f. the reveal flips, and rests face up');
   // countdown rather than as five identical blanks.
   check(rows.backs?.[0] === '1' && rows.backs?.[1] === '2',
         'and each card back carries its position', rows.backs.join(','));
+
+  // BIGGER. At 34px these were thumbnails beside the numbers rather than
+  // part of the slide people stop on and screenshot.
+  check(rows.size >= 45, 'the sleeves are big enough to be the point', `${rows.size}px`);
+  // SLOWER, and measured as the gap between consecutive rows rather than as
+  // "the delays differ" -- 110ms apart also differs, and that is the pacing
+  // this replaced.
+  const gaps = rows.rowDelays.slice(1).map((d, i) => d - rows.rowDelays[i]);
+  check(gaps.length > 0 && gaps.every(g => g >= 300),
+        'and they arrive one at a time, not almost together',
+        `${gaps.join('/')}ms apart`);
+  // THE WHOLE ROW WAITS. If only the card animates, the title and the figure
+  // are already on screen and the flip reveals nothing.
+  check(rows.rowAnim.every(n => n === 'wrRowIn'), 'the whole row arrives, not just its card',
+        rows.rowAnim.join(','));
+  check(String(rows.rowDelays) === String(rows.delays.map(d => Math.round(parseFloat(d) * 1000))),
+        'and the row and its card move together',
+        `${rows.rowDelays.join('/')} vs ${rows.delays.join('/')}`);
+  // AND THE SLIDE LASTS LONGER THAN IT TAKES TO DEAL. The last row lands
+  // around 2.2s in; on the default 5.2s that leaves half the slide, and the
+  // bar must carry the same figure or it empties early and the slide looks
+  // stuck.
+  const barMs = Math.round(parseFloat(rows.barDur) * 1000);
+  const lastRow = rows.rowDelays[rows.rowDelays.length - 1] + 560;
+  check(barMs > 6000 && barMs - lastRow > 3000,
+        'and the slide holds long enough to read after the last one lands',
+        `${barMs}ms total, last row at ${lastRow}ms`);
   await fp.close();
 
   // REDUCED MOTION GETS NO ROTATION, but still gets the artwork.

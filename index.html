@@ -1496,13 +1496,31 @@
   .wr-s-lede { font-family: var(--display); font-size: clamp(2rem, 9vw, 3.4rem); line-height: 1.02; letter-spacing: 0.03em; }
   .wr-s-sub { font-family: var(--light-serif); font-style: italic; font-size: 1.05rem; color: var(--muted); margin-top: 1.1rem; max-width: 24rem; }
   .wr-s-note { font-family: var(--mono); font-size: 0.62rem; letter-spacing: 0.1em; color: var(--muted); margin-top: 1.4rem; line-height: 1.8; max-width: 22rem; }
-  .wr-s-list { width: 100%; max-width: 24rem; margin-top: 1.4rem; display: flex; flex-direction: column; gap: 0.55rem; }
-  .wr-s-row { display: flex; align-items: baseline; gap: 0.8rem; text-align: left; }
-  .wr-s-row b { font-family: var(--display); font-size: 1.5rem; color: var(--pink); width: 1.6rem; flex-shrink: 0; font-weight: 400; }
-  .wr-s-row span { font-family: var(--mono); font-size: 0.82rem; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* Bigger than the other lists on purpose: this is the slide people stop on
+     and screenshot, and at 34px the sleeves were thumbnails beside the
+     numbers rather than part of the thing. */
+  .wr-s-list { width: 100%; max-width: 27rem; margin-top: 1.5rem; display: flex; flex-direction: column; gap: 0.95rem; }
+  .wr-s-row { display: flex; align-items: center; gap: 0.95rem; text-align: left; }
+  .wr-s-row b { font-family: var(--display); font-size: 2rem; color: var(--pink); width: 1.7rem; flex-shrink: 0; font-weight: 400; }
+  .wr-s-row span { font-family: var(--mono); font-size: 0.95rem; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* EACH ROW ARRIVES IN TURN, not just its sleeve. Turning the card while the
+     title and the number were already sitting there gave away the answer
+     before the reveal. The whole row waits.
+     Resting state is visible, as everywhere else here: the keyframe ends at
+     opacity 1 and no animation at all leaves it there, so a reader whose
+     animations never run gets the list rather than five blanks. */
+  .wr-s-list .wr-s-row { animation: wrRowIn 560ms cubic-bezier(.2,.75,.3,1) both;
+                         animation-delay: var(--wr-row-delay, 0ms); }
+  @keyframes wrRowIn {
+    from { opacity: 0; transform: translateY(14px); }
+    to   { opacity: 1; transform: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .wr-s-list .wr-s-row { animation: none; }
+  }
   /* Right-aligned in its own column so the figures line up however long the
      titles are — ragged numbers read as a list of unrelated facts. */
-  .wr-s-row em { font-family: var(--display); font-size: 1.3rem; font-style: normal; color: var(--white); text-align: right; min-width: 5.2rem; flex-shrink: 0; }
+  .wr-s-row em { font-family: var(--display); font-size: 1.75rem; font-style: normal; color: var(--white); text-align: right; min-width: 5.6rem; flex-shrink: 0; }
 
   /* Each slide fades up as it mounts. Keyed off a class added one frame after
      insertion rather than an animation on mount, so re-entering a slide you
@@ -1543,9 +1561,9 @@
      matter how important the width is, so the thumbnails stretched into wide
      bars. Pinning the shorthand is what actually holds them square. */
   .wr-s-row .wr-flip, .wr-s-row .wr-song-art {
-    flex: 0 0 34px !important;
-    width: 34px !important; height: 34px !important;
-    border-radius: 7px; overflow: hidden; align-self: center;
+    flex: 0 0 54px !important;
+    width: 54px !important; height: 54px !important;
+    border-radius: 10px; overflow: hidden; align-self: center;
   }
   .wr-s-row .wr-song-art:empty { background: rgba(245,240,240,0.06); }
 
@@ -26450,6 +26468,11 @@ function wrQuizOptions(songs, answerId) {
   return out;
 }
 const WR_SLIDE_MS = 5200;
+// How long between one song in the top five appearing and the next. Four
+// times the old 110ms: at that speed the five arrived almost together, which
+// is a list appearing rather than a countdown. Five rows now take ~1.7s to
+// deal and the slide holds long enough to read them afterwards.
+const WR_ROW_STEP_MS = 420;
 
 function wrCommunitySlides(d) {
   const s = [];
@@ -26490,7 +26513,7 @@ function wrCommunitySlides(d) {
              sub: `${m.artist} · ${_wrFmt(_wrSort === 'perday' ? Math.round(top[0].perDay) : top[0].plays)} ${_wrSort === 'perday' ? 'a day' : 'plays'}`,
              tone: 'rose' });
   }
-  if (top.length > 1) s.push({ kicker: 'The top five', list: top.slice(0, 5), tone: 'deep' });
+  if (top.length > 1) s.push({ kicker: 'The top five', list: top.slice(0, 5), tone: 'deep', hold: 8200 });
   if (top.length >= 4) s.push({
     kicker: 'Everything we played', collage: top.slice(0, 6).map(t => t.id),
     sub: `${top.length} song${top.length === 1 ? '' : 's'}, between all of us.`, tone: 'violet' });
@@ -26560,7 +26583,7 @@ function wrYouSlides(d) {
              sub: `${m.artist} · ${_wrFmt(_wrSort === 'perday' ? Math.round(top[0].perDay) : top[0].plays)} ${_wrSort === 'perday' ? 'a day' : 'plays'}`,
              tone: 'rose' });
   }
-  if (top.length > 1) s.push({ kicker: 'Your top five', list: top.slice(0, 5), tone: 'deep' });
+  if (top.length > 1) s.push({ kicker: 'Your top five', list: top.slice(0, 5), tone: 'deep', hold: 8200 });
   // The wall. Six is what fits three-up without the sleeves going postage
   // stamp, and it only earns a slide when there are enough to look like a
   // wall rather than a gap.
@@ -26690,7 +26713,7 @@ function wrStoryShow(i) {
     b.classList.remove('hold');
     if (n === i && s.quiz?.length) { b.classList.add('hold'); return; }
     if (n === i) {
-      b.style.setProperty('--wr-dur', WR_SLIDE_MS + 'ms');
+      b.style.setProperty('--wr-dur', (s.hold || WR_SLIDE_MS) + 'ms');
       // Reflow between remove and add, or re-entering a slide leaves the
       // animation in its finished state and the bar never refills.
       void b.offsetWidth;
@@ -26738,10 +26761,12 @@ function wrStoryShow(i) {
     parts.push('<div class="wr-s-list">' + s.list.map((t, n) => {
       const m = _wrTrackMeta(t.id);
       const v = _wrSort === 'perday' ? Math.round(t.perDay ?? 0) : t.plays;
-      // Staggered down the list, so it reads as a hand being turned over
-      // rather than five cards snapping at once.
-      return `<div class="wr-s-row"><b>${n + 1}</b>` +
-             wrFlipCard(t.id, '', n * 110, String(n + 1)) +
+      // THE WHOLE ROW WAITS ITS TURN, not just the card. Flipping a sleeve
+      // while its title and number already sat there gave the answer away
+      // before the reveal, so the row carries the same delay as its card.
+      const delay = n * WR_ROW_STEP_MS;
+      return `<div class="wr-s-row" style="--wr-row-delay:${delay}ms"><b>${n + 1}</b>` +
+             wrFlipCard(t.id, '', delay, String(n + 1)) +
              `<span>${escapeHtml(m.title)}</span><em>${_wrFmt(v)}</em></div>`;
     }).join('') + '</div>');
   }
@@ -26806,7 +26831,11 @@ function wrStoryShow(i) {
   // A question waits for an answer. Timing one out would answer it for them,
   // and on the slowest reader's behalf every time.
   if (i < _wrSlides.length - 1 && !wrReduced() && !s.quiz?.length) {
-    _wrTimer = setTimeout(() => wrStoryStep(1), WR_SLIDE_MS);
+    // `hold` where a slide needs longer than the rest -- the top five spends
+    // its first ~2.5s dealing itself out, so the default would leave barely
+    // half the slide to actually read it. The bar above uses the same figure,
+    // or it would finish early and the slide would sit there looking stuck.
+    _wrTimer = setTimeout(() => wrStoryStep(1), s.hold || WR_SLIDE_MS);
   }
 }
 
