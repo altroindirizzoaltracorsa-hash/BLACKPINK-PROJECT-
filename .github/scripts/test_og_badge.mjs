@@ -162,5 +162,61 @@ console.log('\n--- 4. both renderers use the shared matcher');
         'and sends them as `usernames`, which the endpoint reads');
 }
 
+// ── 5. a PROJECTED row still resolves ───────────────────────────────────
+console.log('\n--- 5. the renderer sees a projection, not the raw entry');
+{
+  // THIS IS THE BUG THE FIRST FIX SHIPPED. /api/leaderboard does send
+  // linkedAccounts, so checking identities on the row looked right — but the
+  // client rebuilds every row as
+  //   { username, displayName, avatar, score, badge, inactive }
+  // before rendering, and 25 of the 26 affected fans need exactly the
+  // handles that projection drops. The fix recovered 1 of 26 and the owner
+  // reported the badges still missing.
+  //
+  // So the real functions are pulled out of index.html and run against a
+  // board whose rows are projected the same way the page projects them.
+  const page = readFileSync(root + 'index.html', 'utf8');
+  const from = page.indexOf('let ogKeys = new Set();');
+  const end  = page.indexOf('\n}', page.indexOf('function isOgUser(')) + 2;
+  check(from > 0 && end > from, 'the OG resolver was found in index.html');
+  const code = page.slice(from, end);
+
+  const board = {
+    // Board key is nothing like the Last.fm name they signed up with.
+    'Alice9629': { displayName: '_demibandwout',
+                   linkedAccounts: [{ type: 'lastfm', username: 'demibandwout' }] },
+    // Key matches directly — the case that already worked.
+    'plainog':   { displayName: 'plainog', linkedAccounts: [] },
+    // Nobody.
+    'stranger':  { displayName: 'stranger',
+                   linkedAccounts: [{ type: 'lastfm', username: 'someoneelse' }] },
+  };
+  const sandbox = {
+    ogUsers: new Set(['demibandwout', 'plainog']),
+    getActiveLbUsers: () => board,
+  };
+  const fn = new Function('ctx', `
+    with (ctx) { ${code}
+      rebuildOgKeys();
+      return { isOgUser, ogKeys };
+    }`);
+  const { isOgUser, ogKeys } = fn(sandbox);
+
+  // Exactly what the page hands a renderer: no linkedAccounts.
+  const projected = (username, displayName) => ({ username, displayName, score: 0 });
+
+  check(ogKeys.size === 2, 'two of the three board rows resolve as OG', `${ogKeys.size}`);
+  check(isOgUser(projected('Alice9629', '_demibandwout')) === true,
+        'a fan whose OG name is only on a LINKED HANDLE still gets the badge');
+  check(isOgUser(projected('plainog', 'plainog')) === true,
+        'and so does one whose board key matches directly');
+  check(isOgUser(projected('stranger', 'stranger')) === false,
+        'while a stranger does not');
+
+  // The resolver must run after BOTH the board and the OG list have loaded.
+  check(/await Promise\.all\(\[fetchLbData\(force\), fetchOgUsers\(\)\]\);\s*\n[^\n]*\n\s*rebuildOgKeys\(\);/.test(page),
+        'and it is rebuilt right after both of them load');
+}
+
 console.log(`\nFAILURES: ${fails}`);
 process.exit(fails ? 1 : 0);

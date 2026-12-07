@@ -18011,9 +18011,42 @@ let ogUsers     = new Set(); // lowercase usernames who are OG beta testers
 // This repo has now been bitten by treating them as one three times — the
 // other being markMiss, which files under the display name while the prune
 // that outlives it keeps only handles.
-function isOgUser(e) {
-  if (!e || !ogUsers.size) return false;
+// Board keys whose owner is OG, resolved ONCE from the raw board.
+//
+// THE ROW HANDED TO A RENDERER IS A PROJECTION, and that is why the first
+// version of this fix recovered 1 fan instead of 26. /api/leaderboard does
+// send linkedAccounts, but the client rebuilds each row as
+// `{ username, displayName, avatar, score, badge, inactive }` before
+// rendering — the handles are gone by the time any renderer sees them, and
+// 25 of the 26 need exactly those handles.
+//
+// Checking identities at render time therefore depends on every projection
+// remembering to carry a field, which is the same fragility that caused the
+// bug. Resolving against the RAW board once and keying the answer on the
+// board key — the one field a row cannot lose, since it identifies it —
+// means a renderer only has to know who it is drawing.
+let ogKeys = new Set();
+
+function rebuildOgKeys() {
+  ogKeys = new Set();
+  if (!ogUsers.size) return;
+  let src = {};
+  try { src = getActiveLbUsers() || {}; } catch { return; }
   const low = (x) => String(x || '').toLowerCase();
+  for (const [username, d] of Object.entries(src)) {
+    const names = [low(username), low(d && d.displayName),
+                   ...((d && d.linkedAccounts) || []).map(a => low(a && a.username))];
+    if (names.some(n => n && ogUsers.has(n))) ogKeys.add(low(username));
+  }
+}
+
+function isOgUser(e) {
+  if (!e) return false;
+  const low = (x) => String(x || '').toLowerCase();
+  if (ogKeys.has(low(e.username))) return true;
+  // Direct check too, for any caller holding a full entry rather than a
+  // projected row — and so this still answers before the board has loaded.
+  if (!ogUsers.size) return false;
   if (ogUsers.has(low(e.username)))    return true;
   if (ogUsers.has(low(e.displayName))) return true;
   for (const a of (e.linkedAccounts || [])) if (ogUsers.has(low(a.username))) return true;
@@ -19042,6 +19075,8 @@ async function refreshLeaderboard(force = false) {
       await tryAutoLoad().catch(() => {});
     }
     await Promise.all([fetchLbData(force), fetchOgUsers()]);
+    // Both halves are in now: resolve who is OG before anything renders.
+    rebuildOgKeys();
     renderLeaderboard();
   } catch(e) {
     if (wrap) wrap.innerHTML = '<div class="lb-empty">Could not load leaderboard. Try again shortly.</div>';
