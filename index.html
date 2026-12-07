@@ -25443,18 +25443,33 @@ function wrSetSort(sort, btn) {
 //
 // The short delay is for the paint: the panel behind renders first, so
 // pressing Escape reveals a finished page instead of an empty frame.
+// A SIGNED-OUT VISITOR GETS THE FANDOM'S YEAR INSTEAD OF A WALL. There is no
+// `you` to animate for them, and landing a first-time visitor on a sign-in
+// form is the worst version of this page. The fandom story needs no account,
+// and closing it drops them on the gate, which is then an invitation rather
+// than a toll booth.
+//
+// ONE flag for both, deliberately: the question is "has this page load
+// already played something", and two flags could answer it twice and open two
+// stories over each other.
 let _wrAutoStoryDone = false;
-function wrMaybeAutoStory() {
+function wrMaybeAutoStory(scope) {
   if (_wrAutoStoryDone) return;
   _wrAutoStoryDone = true;              // set first: two loads cannot queue two
-  if (_wrScope !== 'you' || !_wrYouData) return;
+  const ready = () => (scope === 'you' ? !!_wrYouData : !!_wrData);
+  if (!ready()) return;
   try {
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return;
   } catch { /* no matchMedia: treat as no preference */ }
   if (document.getElementById('wr-story')?.style.display === 'flex') return;
   setTimeout(() => {
     // Re-checked, not assumed: half a second is long enough to change tabs.
-    if (_wrScope === 'you' && _wrYouData) wrOpenStory('you');
+    // The scope check applies only to `you` — a signed-out visitor is on the
+    // YOU tab looking at the gate, and if they switch to THE FANDOM in the
+    // meantime the fandom story is still exactly what they should get.
+    if (!ready()) return;
+    if (scope === 'you' && _wrScope !== 'you') return;
+    wrOpenStory(scope);
   }, 450);
 }
 
@@ -25463,9 +25478,15 @@ async function loadWrappedYou() {
   const body = document.getElementById('wr-you-body');
   let uid = null;
   try { uid = (await sb.auth.getSession())?.data?.session?.user?.id || null; } catch {}
-  if (!uid) { gate.style.display = 'block'; body.style.display = 'none'; return; }
+  if (!uid) {
+    gate.style.display = 'block'; body.style.display = 'none';
+    // _wrData is already in hand: loadWrappedPage fetches it before applying
+    // the scope, so the fandom story can play without another request.
+    wrMaybeAutoStory('community');
+    return;
+  }
   gate.style.display = 'none';
-  if (_wrYouData) { body.style.display = 'block'; wrRenderYou(); wrMaybeAutoStory(); return; }
+  if (_wrYouData) { body.style.display = 'block'; wrRenderYou(); wrMaybeAutoStory('you'); return; }
 
   const loading = document.getElementById('wr-loading');
   loading.style.display = 'block';
@@ -25475,7 +25496,7 @@ async function loadWrappedYou() {
     _wrYouData = await r.json();
     body.style.display = 'block';
     wrRenderYou();
-    wrMaybeAutoStory();
+    wrMaybeAutoStory('you');
   } catch (e) {
     document.getElementById('wr-error').style.display = 'block';
     document.getElementById('wr-error').textContent = 'Could not load your Wrapped. ' + (e.message || '');

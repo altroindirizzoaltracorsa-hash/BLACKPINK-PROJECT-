@@ -206,9 +206,42 @@ check(spaPaths.has('/wrapped'),
       'vercel.json rewrites /wrapped to index.html',
       spaPaths.has('/wrapped') ? '' : 'a shared link would 404 for every fan');
 
+// EVERY /wrapped PAGE IN THIS FILE NOW OPENS WITH A STORY OVER IT.
+//
+// Signed out it plays the fandom's year, signed in it plays the fan's own —
+// that is the feature, and sections 7b and 7c are where it is tested. But it
+// is a modal with full-bleed tap zones, so any click elsewhere in this file
+// lands on "next slide" instead. Playwright calls that "subtree intercepts
+// pointer events", which reads like a layout bug and is not one.
+//
+// So every page that goes on to interact dismisses it here, and ASSERTS it
+// was there on the way past. Dismissing blindly would mean that if the
+// autoplay ever stopped firing, these lines would quietly protect nothing and
+// 7c would be the only witness left.
+async function dismissAutoStory(p, label) {
+  const was = await p.evaluate(() =>
+    getComputedStyle(document.getElementById('wr-story')).display !== 'none');
+  check(was, `the story autoplays on ${label} (dismissed so the rest can click)`);
+  if (was) { await p.keyboard.press('Escape'); await p.waitForTimeout(250); }
+}
+
 const resp = await page.goto(base + '/wrapped', { waitUntil: 'domcontentloaded' });
 check(resp.status() === 200, 'a direct visit to /wrapped serves the app', `HTTP ${resp.status()}`);
 await page.waitForTimeout(3500);
+
+// THE AUTOPLAYED STORY IS DISMISSED BEFORE THE REST OF THIS FILE RUNS.
+//
+// This page is signed out, which now means the fandom story opens over it by
+// itself. That is the feature, and section 7c is where it is tested — but it
+// is a modal with full-bleed tap zones, so every click below would land on
+// "next slide" instead of the thing it meant to click. Playwright reports it
+// as "subtree intercepts pointer events", which reads like a layout bug and
+// is not one.
+//
+// Asserted on the way past rather than dismissed blindly: if the autoplay
+// ever stops firing, this says so here instead of leaving 7c as the only
+// witness and this line as dead weight that silently protects nothing.
+await dismissAutoStory(page, 'the main signed-out page');
 
 // ── 2. the page is actually showing ─────────────────────────────────────
 console.log('\n--- 2. the panel renders from the API');
@@ -638,18 +671,37 @@ console.log('\n--- 7b. signed in, every block on YOU is filled');
 // ── 7c. the autoplay knows when not to ────────────────────────────────────
 console.log('\n--- 7c. the story does not play itself when it should not');
 {
-  // SIGNED OUT. There is no `you` to animate, so the gate is what shows. This
-  // page has no supabase stub at all, which is the signed-out path.
+  // SIGNED OUT. There is no `you` to animate, so they get THE FANDOM'S year
+  // rather than a sign-in wall as a first impression. This page has no
+  // supabase stub at all, which is the signed-out path.
   const out = await browser.newPage({ viewport: { width: 430, height: 950 } });
   await out.addInitScript(() => {
     try { localStorage.setItem('bu_tutorial_seen', '1'); localStorage.setItem('bu_vma_guide_seen', '1'); } catch (e) {}
   });
   await out.goto(base + '/wrapped', { waitUntil: 'domcontentloaded' });
   await out.waitForTimeout(3500);
-  check(await out.evaluate(() => getComputedStyle(document.getElementById('wr-story')).display === 'none'),
-        'a signed-out visitor gets no story');
-  check(await out.evaluate(() => document.getElementById('wr-signin')?.offsetParent !== null),
-        'they get the sign-in gate instead');
+  const anon = await out.evaluate(() => {
+    const st = document.getElementById('wr-story');
+    return {
+      open: st ? getComputedStyle(st).display !== 'none' : false,
+      text: (st?.innerText || '').replace(/\s+/g, ' ').slice(0, 160),
+      gate: document.getElementById('wr-signin')?.offsetParent !== null,
+    };
+  });
+  check(anon.open, 'a signed-out visitor gets the fandom story, not a wall');
+  // IT MUST BE THE FANDOM'S, NOT A HALF-EMPTY PERSONAL ONE. Asserted on the
+  // content, because "a story opened" is satisfied by one built from the
+  // `you` payload that nobody has — which would render as a column of
+  // dashes and look like a bug rather than a welcome.
+  check(/fandom|we |us\b/i.test(anon.text), 'and it is the fandom\'s year',
+        anon.text.slice(0, 90));
+  check(anon.gate, 'with the sign-in gate waiting behind it');
+  // Closing it leaves them somewhere useful rather than nowhere.
+  await out.keyboard.press('Escape');
+  await out.waitForTimeout(250);
+  check(await out.evaluate(() => getComputedStyle(document.getElementById('wr-story')).display === 'none'
+                              && document.getElementById('wr-signin')?.offsetParent !== null),
+        'and closing it leaves them on the gate, which is now an invitation');
   await out.close();
 
   // REDUCED MOTION. The story advances on a timer and cannot be read at the
@@ -823,6 +875,10 @@ console.log('\n--- 11. with reduced motion, nothing moves and nothing is lost');
   await rm.addInitScript(() => { try { localStorage.setItem('bu_tutorial_seen', '1'); } catch (e) {} });
   await rm.goto(base + '/wrapped', { waitUntil: 'domcontentloaded' });
   await rm.waitForTimeout(3500);
+  // No dismissal here: this page asks for reduced motion, so the autoplay
+  // correctly never fires. Adding one was tried and the helper's own
+  // assertion caught it, which is the argument for asserting rather than
+  // pressing Escape and hoping.
   // This section inspects the fandom panel, which is no longer the default.
   // Without the switch the chart does not exist and getComputedStyle(null)
   // throws — a crash, which the suite runner reports the same way as a
@@ -871,6 +927,7 @@ console.log('\n--- 12. anyone with the URL gets in; nothing points them at it');
   await vis.addInitScript(() => { try { localStorage.setItem('bu_tutorial_seen', '1'); } catch (e) {} });
   await vis.goto(base + '/wrapped', { waitUntil: 'domcontentloaded' });
   await vis.waitForTimeout(3000);
+  await dismissAutoStory(vis, 'the direct-URL page');
   // The figure checked here lives on the fandom panel, which is no longer
   // the default — switch first, or this reads the markup's placeholder dash
   // and calls an open page gated.
