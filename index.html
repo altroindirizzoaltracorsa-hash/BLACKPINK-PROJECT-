@@ -1562,6 +1562,44 @@
   .wr-s-collage .wr-song-art:empty { background: rgba(245,240,240,0.05); }
 
   /* The daily shape, which the panel already draws. Sized for a slide. */
+  /* ── THE GUESS ──────────────────────────────────────────────────────────
+     Asked before the top song is shown. Buttons, not decoration: the stage
+     is pointer-events:none so the tap zones underneath drive the story, and
+     .wr-story-stage button re-enables it for exactly these. */
+  .wr-s-quiz {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 10px;
+    width: min(88vw, 360px); margin: 1.3rem auto 0;
+  }
+  .wr-s-opt {
+    display: flex; flex-direction: column; align-items: center; gap: 0.5rem;
+    padding: 0.7rem 0.5rem; border-radius: 14px; cursor: crosshair;
+    background: rgba(245,240,240,0.05); border: 1px solid rgba(245,240,240,0.12);
+    color: var(--white); font-family: var(--mono); font-size: 0.66rem;
+    letter-spacing: 0.08em; text-transform: uppercase; line-height: 1.35;
+    transition: background 0.18s ease, border-color 0.18s ease, transform 0.18s ease;
+  }
+  .wr-s-opt:hover { background: rgba(255,0,102,0.14); border-color: var(--pink); transform: translateY(-2px); }
+  .wr-s-opt .wr-song-art {
+    flex: 0 0 auto !important; width: 100% !important; height: auto !important;
+    aspect-ratio: 1; border-radius: 9px; overflow: hidden;
+  }
+  .wr-s-opt .wr-song-art:empty { background: rgba(245,240,240,0.07); }
+  .wr-s-opt span { display: block; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  @media (prefers-reduced-motion: reduce) {
+    .wr-s-opt { transition: none; }
+    .wr-s-opt:hover { transform: none; }
+  }
+
+  /* A question is not a slide you wait out, so its bar does not fill on a
+     timer. Held part-way: full would read as finished, empty as broken. */
+  .wr-story-bar.hold i { width: 38%; }
+
+  /* The verdict, once they have answered. */
+  .wr-s-verdict { font-family: var(--mono); font-size: 0.68rem; letter-spacing: 0.16em;
+                  text-transform: uppercase; margin-top: 0.9rem; }
+  .wr-s-verdict.right { color: #18c964; }
+  .wr-s-verdict.wrong { color: var(--muted); }
+
   .wr-s-chart { width: min(86vw, 440px); margin: 0.6rem auto 0; }
   .wr-s-chart svg { width: 100%; height: auto; display: block; }
 
@@ -26285,6 +26323,39 @@ function wrObserveIn(root) {
 // optional, and a slide whose figure is missing is never built — an empty
 // "YOUR BIGGEST DAY" with a dash under it is worse than one slide fewer.
 let _wrSlides = [], _wrAt = 0, _wrTimer = null, _wrStoryScope = 'community';
+// What they guessed, and what they were asked. Cleared when a story opens, so
+// replaying it is a fresh go rather than a reveal that already knows.
+let _wrGuess = null, _wrGuessAsked = false;
+
+// THE GUESS. Tapping an option records it and moves on; the reveal slide
+// reads it. Deliberately not a right/wrong gate: tapping anywhere else skips
+// to the reveal with no guess recorded, which the reveal handles.
+function wrGuessPick(id) {
+  _wrGuess = id;
+  wrStoryStep(1);
+}
+
+// Four options, the real answer always among them, in a stable shuffle.
+//
+// SEEDED, NOT Math.random. The slides are built once at open, but a slide is
+// re-rendered every time it is shown -- stepping back and forward would
+// reshuffle the options under someone mid-decision, and the answer could move
+// to where their finger already was. Seeding off the answer id also means the
+// arrangement is the same if they replay, which reads as one fixed question
+// rather than a new one each time.
+function wrQuizOptions(songs, answerId) {
+  const pool = songs.slice(0, 4).map(t => t.id);
+  if (!pool.includes(answerId)) { pool.pop(); pool.push(answerId); }
+  let h = 0;
+  for (const c of String(answerId)) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  const out = pool.slice();
+  for (let i = out.length - 1; i > 0; i--) {
+    h = (h * 1103515245 + 12345) >>> 0;
+    const j = h % (i + 1);
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
 const WR_SLIDE_MS = 5200;
 
 function wrCommunitySlides(d) {
@@ -26316,9 +26387,13 @@ function wrCommunitySlides(d) {
     note: 'Only days that crossed the bar were ever recorded — so this is a count of the days we made it, not a mark out of ' + _wrFmt(d.window.daysWithPlays) + '.',
   });
   const top = wrSortSongs(d.songs);
+  if (top.length >= 3) s.push({
+    kicker: 'Before we tell you', lede: 'WHICH ONE<br><span style="color:var(--pink)">DID WE PLAY MOST?</span>',
+    quiz: wrQuizOptions(top, top[0].id), tone: 'violet' });
   if (top[0]) {
     const m = _wrTrackMeta(top[0].id);
     s.push({ kicker: 'Most played of all', art: top[0].id, lede: m.title,
+             reveal: top[0].id,
              sub: `${m.artist} · ${_wrFmt(_wrSort === 'perday' ? Math.round(top[0].perDay) : top[0].plays)} ${_wrSort === 'perday' ? 'a day' : 'plays'}`,
              tone: 'rose' });
   }
@@ -26350,9 +26425,16 @@ function wrYouSlides(d) {
   if (y.bestDay) s.push({ kicker: 'Your biggest day', lede: _wrDate(y.bestDay.day, true),
     sub: `${_wrFmt(y.bestDay.plays)} streams, just from you.`, tone: 'gold' });
   const top = wrSortSongs(y.songs);
+  // ASKED BEFORE IT IS SHOWN. A fan guessing their own top song is the part
+  // of a Wrapped people actually screenshot, and it costs nothing we do not
+  // already have. Three songs minimum: with two it is a coin toss.
+  if (top.length >= 3) s.push({
+    kicker: 'Before we tell you', lede: 'WHICH ONE<br><span style="color:var(--pink)">DID YOU PLAY MOST?</span>',
+    quiz: wrQuizOptions(top, top[0].id), tone: 'violet' });
   if (top[0]) {
     const m = _wrTrackMeta(top[0].id);
     s.push({ kicker: 'Your song of the year', art: top[0].id, lede: m.title,
+             reveal: top[0].id,
              sub: `${m.artist} · ${_wrFmt(_wrSort === 'perday' ? Math.round(top[0].perDay) : top[0].plays)} ${_wrSort === 'perday' ? 'a day' : 'plays'}`,
              tone: 'rose' });
   }
@@ -26383,6 +26465,7 @@ function wrOpenStory(scope) {
   const src = scope === 'you' ? _wrYouData : _wrData;
   if (!src) return;
   _wrStoryScope = scope;
+  _wrGuess = null; _wrGuessAsked = false;
   _wrSlides = scope === 'you' ? wrYouSlides(src) : wrCommunitySlides(src);
   if (!_wrSlides.length) return;
 
@@ -26434,6 +26517,8 @@ function wrStoryShow(i) {
   bars.forEach((b, n) => {
     b.classList.toggle('done', n < i);
     b.classList.remove('live');
+    b.classList.remove('hold');
+    if (n === i && s.quiz?.length) { b.classList.add('hold'); return; }
     if (n === i) {
       b.style.setProperty('--wr-dur', WR_SLIDE_MS + 'ms');
       // Reflow between remove and add, or re-entering a slide leaves the
@@ -26480,6 +26565,24 @@ function wrStoryShow(i) {
   // than a second one -- two drawers would disagree about what a quiet day
   // looks like, and this one already handles "not enough days yet".
   if (s.chart) parts.push('<div class="wr-s-chart" id="wr-s-chart"></div>');
+  if (s.quiz?.length) {
+    parts.push('<div class="wr-s-quiz">' + s.quiz.map(id => {
+      const m = _wrTrackMeta(id);
+      return `<button class="wr-s-opt" onclick="wrGuessPick('${escapeHtml(id)}')">` +
+             `<span class="wr-song-art" data-art="${escapeHtml(id)}"></span>` +
+             `<span>${escapeHtml(m.title)}</span></button>`;
+    }).join('') + '</div>');
+  }
+  // THE VERDICT IS BUILT HERE, NOT IN THE SLIDE. The slides are made once when
+  // the story opens and the guess happens afterwards, so a line baked in at
+  // build time would always say they had not answered.
+  if (s.reveal && _wrGuess) {
+    const right = _wrGuess === s.reveal;
+    const said  = _wrTrackMeta(_wrGuess).title;
+    parts.push(`<p class="wr-s-verdict ${right ? 'right' : 'wrong'}">` +
+      (right ? `You called it — you said ${escapeHtml(said)}`
+             : `You said ${escapeHtml(said)}`) + '</p>');
+  }
   if (s.note)  parts.push(`<p class="wr-s-note">${escapeHtml(s.note)}</p>`);
   if (s.share) parts.push(
     `<button class="gen-card-btn" style="max-width:260px;margin-top:1.6rem;" onclick="wrShareFromStory()">⬡ Generate Share Card</button>`);
@@ -26496,17 +26599,20 @@ function wrStoryShow(i) {
   if (s.chart) wrDrawChart('wr-s-chart', s.chart);
   // Fire and forget: a slide reads perfectly well without its sleeves, and
   // waiting on the network before showing it would make the story stutter.
-  if (s.art || s.collage?.length || s.list) wrFillArt(stage);
+  if (s.art || s.collage?.length || s.list || s.quiz?.length) wrFillArt(stage);
 
   document.getElementById('wr-story-hint').textContent =
-    i === _wrSlides.length - 1 ? 'tap to close' : 'tap to continue';
+    s.quiz?.length ? 'pick one — or tap past to skip'
+    : i === _wrSlides.length - 1 ? 'tap to close' : 'tap to continue';
 
   clearTimeout(_wrTimer);
   // The last slide holds: it carries the share button, and auto-closing out
   // from under someone reaching for it is the whole point missed. Auto-advance
   // is also off under reduced motion, where a screen changing on a timer is
   // the same complaint as a screen that moves.
-  if (i < _wrSlides.length - 1 && !wrReduced()) {
+  // A question waits for an answer. Timing one out would answer it for them,
+  // and on the slowest reader's behalf every time.
+  if (i < _wrSlides.length - 1 && !wrReduced() && !s.quiz?.length) {
     _wrTimer = setTimeout(() => wrStoryStep(1), WR_SLIDE_MS);
   }
 }

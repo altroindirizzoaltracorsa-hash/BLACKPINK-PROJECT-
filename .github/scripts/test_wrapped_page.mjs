@@ -754,6 +754,84 @@ console.log('\n--- 7d. the story is not ten screens of centred text');
   await look.close();
 }
 
+// ── 7e. the guess ─────────────────────────────────────────────────────────
+console.log('\n--- 7e. it asks before it tells');
+{
+  const q = await browser.newPage({ viewport: { width: 430, height: 950 } });
+  await q.addInitScript(() => {
+    try { localStorage.setItem('bu_tutorial_seen', '1'); localStorage.setItem('bu_vma_guide_seen', '1'); } catch (e) {}
+  });
+  await q.goto(base + '/wrapped', { waitUntil: 'domcontentloaded' });
+  await q.waitForTimeout(3800);
+
+  // Walk to the question.
+  const total = await q.evaluate(() => document.querySelectorAll('.wr-story-bar').length);
+  let found = -1;
+  for (let i = 0; i < total; i++) {
+    if (await q.evaluate(() => document.querySelectorAll('.wr-s-opt').length > 0)) { found = i; break; }
+    await q.evaluate(() => wrStoryStep(1));
+    await q.waitForTimeout(220);
+  }
+  check(found >= 0, 'the story asks which song they played most', `slide ${found}`);
+
+  const opts = await q.evaluate(() =>
+    [...document.querySelectorAll('.wr-s-opt')].map(b => b.textContent.trim()));
+  check(opts.length >= 3, 'with enough options to be a question', `${opts.length} options`);
+  // THE RIGHT ANSWER HAS TO BE AMONG THEM. A shuffle that drops it turns the
+  // question into one nobody can get right, and it would look completely
+  // normal.
+  check(opts.some(t => /JUMP/i.test(t)), 'and the real answer is one of them', opts.join(' | '));
+
+  // IT MUST WAIT. The rest of the story advances on a timer; timing a
+  // question out answers it for the reader, on the slowest one's behalf every
+  // time. Six seconds is longer than the slide interval.
+  const before = await q.evaluate(() => _wrAt);
+  await q.waitForTimeout(6200);
+  const after = await q.evaluate(() => _wrAt);
+  check(before === after, 'and it waits for an answer instead of timing out',
+        `slide ${before} -> ${after}`);
+
+  // Answer WRONG on purpose: the interesting branch is the one that has to
+  // name what they said without claiming they were right.
+  const wrongIdx = await q.evaluate(() =>
+    [...document.querySelectorAll('.wr-s-opt')].findIndex(b => !/JUMP/i.test(b.textContent)));
+  await q.evaluate((i) => document.querySelectorAll('.wr-s-opt')[i].click(), wrongIdx);
+  await q.waitForTimeout(500);
+  const rev = await q.evaluate(() => ({
+    text: document.getElementById('wr-story-stage').innerText.replace(/\s+/g, ' '),
+    verdict: document.querySelector('.wr-s-verdict')?.className || '',
+  }));
+  check(/You said/i.test(rev.text), 'answering moves straight to the reveal and names the guess',
+        rev.text.slice(0, 110));
+  check(/wrong/.test(rev.verdict) && !/right/.test(rev.verdict),
+        'a wrong guess is not congratulated', rev.verdict || '(no verdict)');
+  check(/JUMP/i.test(rev.text), 'and the real answer is still the headline', rev.text.slice(0, 80));
+  await q.close();
+
+  // SKIPPING IS ALLOWED. Tapping past without answering must reach the same
+  // reveal with no verdict at all, rather than a line about a guess nobody
+  // made.
+  const sk = await browser.newPage({ viewport: { width: 430, height: 950 } });
+  await sk.addInitScript(() => {
+    try { localStorage.setItem('bu_tutorial_seen', '1'); localStorage.setItem('bu_vma_guide_seen', '1'); } catch (e) {}
+  });
+  await sk.goto(base + '/wrapped', { waitUntil: 'domcontentloaded' });
+  await sk.waitForTimeout(3800);
+  for (let i = 0; i < 20; i++) {
+    if (await sk.evaluate(() => document.querySelectorAll('.wr-s-opt').length > 0)) break;
+    await sk.evaluate(() => wrStoryStep(1)); await sk.waitForTimeout(200);
+  }
+  await sk.evaluate(() => wrStoryStep(1));
+  await sk.waitForTimeout(400);
+  const skipped = await sk.evaluate(() => ({
+    verdict: !!document.querySelector('.wr-s-verdict'),
+    text: document.getElementById('wr-story-stage').innerText.replace(/\s+/g, ' ').slice(0, 80),
+  }));
+  check(!skipped.verdict, 'skipping the question says nothing about a guess', skipped.text);
+  check(/JUMP/i.test(skipped.text), 'and still reveals the song', skipped.text);
+  await sk.close();
+}
+
 // ── 7c. the autoplay knows when not to ────────────────────────────────────
 console.log('\n--- 7c. the story does not play itself when it should not');
 {
