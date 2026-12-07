@@ -1,0 +1,94 @@
+name: Who lost their OG badge? (read-only)
+
+# THE BADGE IS KEYED ON ONE NAME, AND FANS HAVE SEVERAL.
+#
+# `beta_testers.lfm_username` holds the Last.fm name a fan signed up with.
+# Both places that show the badge compare it against the fan's BOARD KEY:
+#
+#   leaderboard   ogUsers.has(e.username.toLowerCase())
+#   profile       fetchBetaStatus(username) -> ilike('lfm_username', username)
+#
+# A fan whose board key is no longer that Last.fm name silently stops being
+# OG. That happens on a rename, on relinking under a different handle, or
+# simply by having signed up under one name and being keyed on another —
+# `Alice9629` on the board, `demibandwout` on Last.fm. Worse, the client
+# calls autoRegisterBeta() with the CURRENT name, so relinking writes a NEW
+# beta_testers row dated today, which is after the OG cutoff: the fan is
+# re-registered as a non-OG tester while their real OG row sits orphaned
+# under the old name.
+#
+# Reported by the owner for two accounts they knew had it. This counts how
+# many more.
+#
+# THE SAME SHAPE HAS BITTEN THIS REPO BEFORE, which is why it is worth a
+# probe rather than a guess: markMiss files under the display name while the
+# prune keeps linked handles, so the skip list never accumulates for anyone
+# whose two differ. Board key, display name and linked handle are three
+# different strings and code keeps assuming they are one.
+#
+# COUNTS ONLY. It reads the public OG list and the public board and reports
+# how many fall in each bucket — never a name. An Actions log is readable by
+# anyone who can see the repo.
+on:
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: 'Base URL (blank = production)'
+        required: false
+        default: ''
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+
+      - name: Compare the OG list against the board
+        env:
+          BASE: ${{ inputs.base_url }}
+        run: |
+          set -uo pipefail
+          B="${BASE:-https://www.blinksunited.com}"
+          curl -sS --max-time 60 "$B/api/beta?action=og-users" -o /tmp/og.json
+          curl -sS --max-time 90 "$B/api/leaderboard"          -o /tmp/lb.json
+          node -e "
+            const og = new Set((require('/tmp/og.json').og || []).map(s => String(s).toLowerCase()));
+            const lb = require('/tmp/lb.json');
+            const users = Object.values(lb.users || lb.data?.users || {});
+            const low = (s) => String(s || '').toLowerCase();
+
+            let byKey = 0, byDisplay = 0, byLinked = 0, nowhere = 0;
+            const seen = new Set();
+            for (const u of users) {
+              const key     = low(u.username);
+              const display = low(u.displayName);
+              const handles = (u.linkedAccounts || []).map(a => low(a.username));
+              const hit = [key, display, ...handles].find(n => n && og.has(n));
+              if (!hit) continue;
+              seen.add(hit);
+              if (og.has(key))                        byKey++;
+              else if (display && og.has(display))    byDisplay++;
+              else                                    byLinked++;
+            }
+            for (const n of og) if (!seen.has(n)) nowhere++;
+
+            console.log('');
+            console.log('  OG names on record:            ' + og.size);
+            console.log('  board rows:                    ' + users.length);
+            console.log('');
+            console.log('  SHOWING the badge today');
+            console.log('    board key matches the OG name: ' + byKey);
+            console.log('');
+            console.log('  SILENTLY LOST — the fan is OG and the badge does not show');
+            console.log('    only their DISPLAY NAME matches: ' + byDisplay);
+            console.log('    only a LINKED HANDLE matches:    ' + byLinked);
+            console.log('    -> recoverable right now:        ' + (byDisplay + byLinked));
+            console.log('');
+            console.log('  OG names matching no board row at all: ' + nowhere);
+            console.log('    (left the board, renamed beyond recognition, or never joined it —');
+            console.log('     this probe cannot tell those apart and does not guess)');
+            console.log('');
+            console.log('  Counts only; no names printed.');
+          "
