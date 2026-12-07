@@ -631,29 +631,71 @@ function ogStandings(sb) {
     }
     if (!at.size) return null;
 
-    // COUNTED AS BOARD ENTRIES, NEVER AS HANDLES -- the unit this repo keeps
-    // getting wrong (markMiss files under the display name, the first
-    // dead-handle probe reported handles and read as minor). Measured by
-    // probe-og-badge.yml on 2026-12-07: 222 OG handles on record against 121
-    // entries holding one, because a fan with several linked accounts can
-    // hold several OG rows. The other 101 match no entry at all -- left the
-    // board, renamed, or never joined it, and nothing here can tell those
-    // apart. So 222 is not a number of people and must never be shown as one,
-    // and 121 is a floor on the board rather than a census of the fandom.
+    // COUNTED IN PEOPLE, NEVER IN HANDLES -- the unit this repo keeps getting
+    // wrong (markMiss files under the display name; the first dead-handle
+    // probe counted handles and read as minor). Measured by
+    // probe-og-badge.yml on 2026-12-07: 222 OG handles on record, of which
+    // 121 reach a board entry. A fan who relinked holds a row under each of
+    // their names, so 222 is not a number of people and must never be shown
+    // as one.
+    //
+    // EVERY OG, NOT ONLY THE ONES STILL ON THE BOARD. Asked for by the owner:
+    // the club is everyone who signed up before the cutoff, and leaving the
+    // board does not undo that. So a handle is resolved to a PERSON by three
+    // steps, each narrower than a guess:
+    //
+    //   1. a board entry claiming it under any of its names -- the same
+    //      resolution the badge itself uses;
+    //   2. failing that, a linked_accounts row, which reaches fans who have
+    //      an account but no board entry (434 links against 213 rows);
+    //   3. failing that, the handle stands as its own person.
+    //
+    // Step 3 is where the residual uncertainty lives, and it only ever
+    // OVERSTATES: two orphan handles belonging to one person who never linked
+    // either of them count as two. There is no data anywhere that could merge
+    // them, so the count is an upper bound on people and a lower bound on
+    // nothing. It is still far closer than 222, which assumes every handle is
+    // a different person including the ones we can prove are not.
     const low = (x) => String(x || '').toLowerCase();
     const entries = await boardEntries();
-    const ranked = [];
+
+    // name -> the board entry that claims it. Built once; the alternative is
+    // re-walking every entry for each of 222 handles.
+    const entryByName = new Map();
     for (const u of entries) {
-      const names = [low(u.username), low(u.displayName),
-                     ...(u.linkedAccounts || []).map(a => low(a && a.username))];
-      let first = Infinity;
-      for (const n of names) if (n && at.has(n)) first = Math.min(first, at.get(n));
-      if (first < Infinity) {
-        ranked.push({ id: u.appUserId || u.app_user_id || null, at: first });
+      const id = u.appUserId || u.app_user_id || ('board:' + low(u.username));
+      for (const n of [low(u.username), low(u.displayName),
+                       ...(u.linkedAccounts || []).map(a => low(a && a.username))]) {
+        if (n && !entryByName.has(n)) entryByName.set(n, id);
       }
     }
-    ranked.sort((a, b) => a.at - b.at);
-    return { ranked, of: entries.length };
+
+    // Step 2. Not fatal if it fails: without it a fan off the board is still
+    // counted, just possibly more than once, so a dead query degrades the
+    // precision of the number and never its presence.
+    const linkByName = new Map();
+    try {
+      const { data: links } = await sb.from('linked_accounts')
+        .select('source_username, app_user_id').limit(20000);
+      for (const r of links || []) {
+        const n = low(r.source_username);
+        if (n && r.app_user_id && !linkByName.has(n)) linkByName.set(n, r.app_user_id);
+      }
+    } catch { /* precision, not presence */ }
+
+    const firstAt = new Map();     // person -> their earliest signup
+    const onBoard = new Set();     // of those people, the ones still listed
+    for (const [handle, ts] of at) {
+      const seated = entryByName.get(handle);
+      const pid = seated || linkByName.get(handle) || ('handle:' + handle);
+      if (seated) onBoard.add(pid);
+      const cur = firstAt.get(pid);
+      if (cur === undefined || ts < cur) firstAt.set(pid, ts);
+    }
+
+    const ranked = [...firstAt].map(([id, t]) => ({ id, at: t }))
+                               .sort((a, b) => a.at - b.at);
+    return { ranked, onBoard: onBoard.size, of: entries.length };
   })().catch(() => null);
   return _ogPromise;
 }
@@ -661,9 +703,10 @@ function ogStandings(sb) {
 async function ogMembers(sb) {
   const s = await ogStandings(sb);
   if (!s || !s.ranked.length) return null;
-  // `of` is the board size, so the page can say "N of us" rather than
-  // leaving a bare count with no scale.
-  return { members: s.ranked.length, of: s.of };
+  // `members` is every OG; `onBoard` is how many of them are still listed,
+  // which is the scale that makes the figure mean something. `of` is the
+  // board size, kept so the page can phrase that comparison.
+  return { members: s.ranked.length, onBoard: s.onBoard, of: s.of };
 }
 
 // This fan's place in that queue. Ordered by when they signed up, so #1 is

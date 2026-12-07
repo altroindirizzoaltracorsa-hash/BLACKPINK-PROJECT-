@@ -74,7 +74,11 @@ const MOCK_COMMUNITY = {
   // Early Supporter badges: not in user_stamps, counted off the auth records.
   // Deliberately out of holder order in the fixture so a renderer that just
   // prints the array cannot pass a ranking check by accident.
-  og: { members: 121, of: 213 },
+  // EVERY OG, with how many are still listed beside it. members > onBoard on
+  // purpose: the club is everyone who signed up, and the board is only where
+  // some of them still are, so a fixture where the two matched would let a
+  // board-scoped count pass.
+  og: { members: 168, onBoard: 121, of: 213 },
   // THE TWO WORDMARKS ARE IN HERE ON PURPOSE. Six of the ten badges are wide
   // logos carrying max-width:96px inline, and they are the only ones that can
   // overflow a 72px slot — a fixture of square icons made that bug invisible
@@ -118,10 +122,11 @@ const MOCK_PERSONAL = {
                       { id: 'go', times: 15, bestMult: 1 }] },
   leaderboard: { daily: 9, weekly: 2, periods: 188,
                  byBoard: [{ id: 'all', times: 7 }, { id: 'jump', times: 4 }] },
-  // A rank among the OG ON THE BOARD. 121 is the live figure for that
-  // population; 222 is the number of OG handles on record and is NOT a
-  // number of people, which is the mistake this fixture's shape guards.
-  og: { rank: 7, total: 121, signedUpAt: '2026-07-12T09:14:00.000Z' },
+  // A rank among ALL the OG, matching the fandom tile's `members` above --
+  // the two must be the same population or the page tells a fan they are one
+  // of a number it never shows them. 222 is the count of OG HANDLES and is
+  // not a number of people, which is what the "not 222" check below guards.
+  og: { rank: 7, total: 168, signedUpAt: '2026-07-12T09:14:00.000Z' },
   you: {
     plays: 7531,
     daysActive: 96,
@@ -550,7 +555,7 @@ console.log('\n--- 7b. signed in, every block on YOU is filled');
   // be rendered as a bare ordinal with no scale, and the date can be read in
   // the reader's zone (this page is pinned to Sao Paulo, so a UTC-morning
   // stamp slipping back a day shows as 11 July).
-  check(/one of 121 OG/i.test(S.badges), 'the OG row says how many OG there are',
+  check(/one of 168 OG/i.test(S.badges), 'the OG row says how many OG there are',
         (S.badges.match(/[Oo]ne of[^·\n]{0,24}/) || ['(no "one of" anywhere)'])[0]);
   // (?!\d), not \b: the value and its unit run together in textContent
   // ("#7to sign up"), and 7 and t are both word characters, so \b never
@@ -923,8 +928,20 @@ console.log('\n--- 13b. counts name the thing they counted');
   const extras = await page.evaluate(() =>
     (document.getElementById('wr-c-extras')?.textContent || '').replace(/\s+/g, ' '));
   check(/Here from the start/.test(extras), 'the fandom panel counts the OG members');
-  check(/121/.test(extras), 'with the figure', extras.slice(0, 120));
-  check(/213/.test(extras), 'and the board size, so the count has a scale');
+  // THE TILE AND THE FAN'S OWN ROW MUST NAME THE SAME POPULATION. They are
+  // built from different fields on different payloads, so nothing but this
+  // stops one counting every OG while the other counts the board's share --
+  // and a fan told "one of 168" beside a tile reading 121 has no way to tell
+  // which is the club. The subtitle carries the board figure instead.
+  check(/\b168\b/.test(extras), 'with every OG, not just the ones still listed',
+        (extras.match(/Here from the start[^A-Z]{0,40}/) || ['(not found)'])[0].replace(/\s+/g, ' '));
+  check(/121 still on the board/.test(extras),
+        'and says how many of them are still on the board',
+        (extras.match(/\d+ still on the board/) || ['(no board figure)'])[0]);
+  // The board SIZE (213) is no longer the scale on this tile: once the count
+  // became every OG rather than the board's share, "N of 213" was comparing
+  // two different populations. The overlap figure above is the scale now, and
+  // the two checks it replaced are gone rather than loosened.
 
   // Cover art on the song ranking, one slot per row, drawn whether or not
   // the image arrives so the list cannot reflow as twenty covers resolve.

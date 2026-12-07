@@ -25844,11 +25844,18 @@ function wrRender() {
            d.votes?.byAward?.length ? d.votes.byAward.map(a => a.award).join(' · ') : ''),
     wrTile('Badges earned', d.badges?.stamps ?? null, d.badges?.reason || ''),
     wrTile('Boards finished', d.leaderboard?.periods ?? null, 'daily + weekly, archived'),
+    // EVERY OG, not only the ones still listed — leaving the board does not
+    // undo having been here first. The subtitle carries how many are still
+    // on it, because a bare count of a club nobody can see the edges of says
+    // less than the same count next to its overlap with today's board.
+    //
     // Counted across every identity a fan has, the same way the badge is.
     // null rather than 0 when it could not be read: nobody being OG and the
     // lookup having failed are different facts and must not share a figure.
     wrTile('Here from the start', d.og?.members ?? null,
-           d.og?.of ? `of ${_wrFmt(d.og.of)} on the board · OG beta testers` : ''),
+           d.og?.onBoard != null
+             ? `OG beta testers · ${_wrFmt(d.og.onBoard)} still on the board`
+             : 'OG beta testers'),
   ].join('');
 
   // Song rows rise as they come into view. Added after the innerHTML above,

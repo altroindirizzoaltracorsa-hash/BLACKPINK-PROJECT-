@@ -104,6 +104,7 @@ const createClient = () => ({
       // Empty by default, which is what every other section wants: no OG
       // rows means no OG tile and no rank, and nothing else changes.
       if (table === 'beta_testers') return globalThis.__betaRows || [];
+      if (table === 'linked_accounts') return globalThis.__linkRows || [];
       return [{
         app_user_id: 'u1', day_key: '2026-12-01', updated_at: null,
         by_source: null, jump: 5, ccety: 0,
@@ -695,6 +696,11 @@ console.log('\n--- 10d. "one of N" counts entries, not handles');
   // and `bea` holds two rows under ONE handle with the later one first — so
   // both halves of "earliest wins" (across handles, and within a handle) fail
   // when they are dropped.
+  //
+  // THREE OF THE SIX FANS ARE NOT ON THE BOARD, which is the case the owner
+  // asked for: the club is everyone who signed up, and leaving the board does
+  // not undo that. `dot` and `dot-alt` are one person reachable through
+  // linked_accounts; `eve` is an orphan handle reachable nowhere.
   globalThis.__betaRows = [
     { lfm_username: 'ana-relinked-again', created_at: '2026-08-20T00:00:00Z' },
     { lfm_username: 'ana',                created_at: '2026-07-01T00:00:00Z' },
@@ -702,6 +708,21 @@ console.log('\n--- 10d. "one of N" counts entries, not handles');
     { lfm_username: 'bea',                created_at: '2026-08-05T00:00:00Z' },
     { lfm_username: 'bea',                created_at: '2026-06-15T00:00:00Z' },
     { lfm_username: 'cal',                created_at: '2026-07-20T00:00:00Z' },
+    { lfm_username: 'dot',                created_at: '2026-06-20T00:00:00Z' },
+    { lfm_username: 'dot-alt',            created_at: '2026-08-10T00:00:00Z' },
+    { lfm_username: 'eve',                created_at: '2026-07-05T00:00:00Z' },
+  ];
+  // Both of dot's handles point at ONE account, so she is one OG, not two.
+  // eve appears here under no account at all and stands as her own person.
+  globalThis.__linkRows = [
+    { source_username: 'dot',     app_user_id: 'u9' },
+    { source_username: 'DOT-ALT', app_user_id: 'u9' },   // case differs on purpose
+    // ana's THIRD handle, which her board entry does not list. Step 2 has to
+    // reach it even for a fan who is on the board, or she splits in two --
+    // which is what the first run of this fixture did, and it is the real
+    // shape: the board carries the accounts a fan currently has linked, and
+    // beta_testers carries every name they ever signed up under.
+    { source_username: 'ana-relinked', app_user_id: 'u1' },
   ];
   globalThis.__store.set('bu_leaderboard_v1', { users: {
     // ana is reachable only through a LINKED HANDLE, which is the case the
@@ -716,10 +737,16 @@ console.log('\n--- 10d. "one of N" counts entries, not handles');
 
   const rc = mkRes();
   await m.default({ method: 'GET', query: { fresh: '1' }, headers: {} }, rc);
-  check(rc.body?.og?.members === 3,
-        `${globalThis.__betaRows.length} OG rows over three fans count as three`,
+  // 9 rows -> 5 people: ana (3 handles, one board entry), bea (2 rows, one
+  // handle), cal, dot (2 handles, one account, no board entry), eve (orphan).
+  check(rc.body?.og?.members === 5,
+        `${globalThis.__betaRows.length} OG rows over five people count as five`,
         `members ${rc.body?.og?.members}`);
-  check(rc.body?.og?.of === 4, 'and the scale is the whole board', `of ${rc.body?.og?.of}`);
+  // AND THE OFF-BOARD TWO ARE IN IT. 3 would mean the count is still
+  // board-scoped; 6 would mean dot was counted under each of her handles.
+  check(rc.body?.og?.onBoard === 3, 'three of the five are still on the board',
+        `onBoard ${rc.body?.og?.onBoard}`);
+  check(rc.body?.og?.of === 4, 'and the board itself is four rows', `of ${rc.body?.og?.of}`);
 
   // RANKED BY ARRIVAL. bea 15 Jun, ana 1 Jul, cal 20 Jul -> 1, 2, 3.
   const rankOf = async (uid) => {
@@ -727,11 +754,17 @@ console.log('\n--- 10d. "one of N" counts entries, not handles');
     await m.default({ method: 'GET', query: { appUserId: uid, fresh: '1' }, headers: {} }, r);
     return r.body?.og;
   };
+  // bea 15 Jun, dot 20 Jun, ana 1 Jul, eve 5 Jul, cal 20 Jul.
   const bea = await rankOf('u2'), ana = await rankOf('u1'), cal = await rankOf('u3');
-  check(bea?.rank === 1 && ana?.rank === 2 && cal?.rank === 3,
+  const dot = await rankOf('u9');
+  check(bea?.rank === 1 && ana?.rank === 3 && cal?.rank === 5,
         'the queue is ordered by when each fan signed up',
         `bea ${bea?.rank}, ana ${ana?.rank}, cal ${cal?.rank}`);
-  check(ana?.total === 3, 'and the total a fan is told matches the tile',
+  // THE OFF-BOARD FANS TAKE THEIR PLACES IN THE QUEUE rather than being
+  // skipped over: dot signed up before ana and comes before her.
+  check(dot?.rank === 2, 'a fan with no board entry still holds their place',
+        `dot ${dot?.rank}`);
+  check(ana?.total === 5, 'and the total a fan is told matches the tile',
         `total ${ana?.total}`);
   // Her EARLIEST row, not the one her board key happens to reach: a fan who
   // relinked keeps the date they actually arrived.
@@ -745,6 +778,7 @@ console.log('\n--- 10d. "one of N" counts entries, not handles');
   check(nobody == null, 'a fan who is not OG gets no rank at all', JSON.stringify(nobody));
 
   globalThis.__betaRows = [];
+  globalThis.__linkRows = [];
 }
 
 console.log(`\nFAILURES: ${fails}`);
