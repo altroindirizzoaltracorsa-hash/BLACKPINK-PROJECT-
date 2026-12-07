@@ -1,0 +1,95 @@
+name: Backfill Last.fm history
+
+# Rebuilds per-fan, per-day, per-track play counts from Last.fm history.
+#
+# TWO HOLES, ONE PASS. user_daily_counts starts 2026-08-13 while fans have
+# been linked since 2026-06-30, so anything dated on the Wrapped silently
+# begins mid-August; and since 2026-12-01 Last.fm answers error 33 to our key,
+# so ~119 fans per run come back gated and their December days are short or
+# missing. user.getRecentTracks takes from/to and returns DATED plays, which
+# reconstructs both — it is the only method we use that carries dates at all.
+#
+# IT CANNOT RUN WHILE THE KEY IS PRO-GATED. Today every call answers 33 and
+# the script exits 2 after one request, saying so. That is the expected result
+# until the key's account holds Pro or the exemption lands; nothing in the
+# repo needs changing first. It was written ahead of time so that subscribing
+# is the only remaining step rather than the start of a day's work.
+#
+# DRY BY DEFAULT. Run with write unset, read the summary, then again with
+# write: 1. Safe to re-run either way: every value is max-merged, so a second
+# pass changes nothing and a failed fetch can only under-recover, never
+# corrupt. It can never double count, because a max is not a sum.
+#
+# Manual only. This is a recovery, not a schedule.
+
+on:
+  workflow_dispatch:
+    inputs:
+      from:
+        description: 'First day, YYYY-MM-DD. Default 2026-06-30, the first linked account.'
+        required: false
+        default: '2026-06-30'
+      to:
+        description: 'Last day, YYYY-MM-DD, counted whole. Default today.'
+        required: false
+        default: ''
+      write:
+        description: 'Set to 1 to actually write. Anything else is a dry run.'
+        required: false
+        default: ''
+      only:
+        description: 'Optional: a single Last.fm handle, to check one fan first.'
+        required: false
+        default: ''
+      limit:
+        description: 'Optional: stop after N fans, as a smoke test against the real API.'
+        required: false
+        default: ''
+      start_at:
+        description: 'Optional: skip the first N fans, to resume after a crash.'
+        required: false
+        default: ''
+      verbose:
+        description: 'Set to 1 for a line per fan instead of a progress counter.'
+        required: false
+        default: ''
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    # ~3,600 requests over ~182 fans at the module's own 4/s is about 15
+    # minutes. The ceiling is generous because a six-month window on a heavy
+    # listener is the slow case and nobody wants it killed at minute 59.
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      # No npm install: the script talks to PostgREST over fetch and builds the
+      # cron's matcher from source with its two imports stubbed, so it needs
+      # nothing from node_modules. Same arrangement as backfill_statsfm_days.
+      - name: Backfill
+        env:
+          SUPABASE_URL:         ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          FROM:     ${{ inputs.from }}
+          TO:       ${{ inputs.to }}
+          WRITE:    ${{ inputs.write }}
+          ONLY:     ${{ inputs.only }}
+          LIMIT:    ${{ inputs.limit }}
+          START_AT: ${{ inputs.start_at }}
+          VERBOSE:  ${{ inputs.verbose }}
+        run: |
+          set +e
+          node .github/scripts/backfill_lastfm.mjs
+          code=$?
+          # Exit 2 is "the key is still Pro-gated", which is a status report
+          # rather than a broken run. Surfaced as a notice so the run is not a
+          # red X that invites someone to go looking for a bug in the script.
+          if [ "$code" = "2" ]; then
+            echo "::notice title=backfill::Last.fm is still Pro-gated (error 33). Nothing was written; nothing is broken."
+            exit 0
+          fi
+          exit $code

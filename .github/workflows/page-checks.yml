@@ -408,6 +408,15 @@ jobs:
         if: always()
         run: node .github/scripts/test_og_badge.mjs
 
+      # The Last.fm backfill writes six months of history nobody will
+      # re-derive, so the failures that matter are quiet: a day bucketed in a
+      # local timezone, a value lowered because another source wrote it, a
+      # second page never read. It cannot run until the key clears, which is
+      # exactly why it is tested now rather than debugged on the day.
+      - name: The Last.fm backfill fills days without destroying them
+        if: always()
+        run: node .github/scripts/test_backfill_lastfm.mjs
+
       # The canary hands its refresh to the chunked sweep. Every way that
       # handover breaks is quiet — above all a refused dispatch passing as
       # success, which looks just like a canary that found nothing to do.
