@@ -716,7 +716,11 @@ console.log('\n--- 7d. the story is not ten screens of centred text');
         sleeve: sl && r.width > 0 ? [Math.round(r.width), Math.round(r.height)] : null,
         collage: [...document.querySelectorAll('.wr-s-collage .wr-song-art')]
                    .filter(e => e.getBoundingClientRect().width > 20).length,
-        thumbs: [...document.querySelectorAll('.wr-s-row .wr-song-art')]
+        // THE LAYOUT BOX, which is the row's direct child -- the sleeve
+        // inside it is a flip card and is mid-rotation half the time, so
+        // measuring that reports 32px wide and fails on the animation
+        // rather than on the geometry.
+        thumbs: [...document.querySelectorAll('.wr-s-row > .wr-flip, .wr-s-row > .wr-song-art')]
                   .map(e => { const r = e.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; }),
         chart: document.querySelectorAll('.wr-s-chart svg rect').length,
       };
@@ -752,6 +756,101 @@ console.log('\n--- 7d. the story is not ten screens of centred text');
   check(seen.tones.size >= 3, 'and the screen changes colour as it goes',
         [...seen.tones].join(', '));
   await look.close();
+}
+
+// ── 7f. the cards turn over ───────────────────────────────────────────────
+console.log('\n--- 7f. the reveal flips, and rests face up');
+{
+  const fp = await browser.newPage({ viewport: { width: 430, height: 950 } });
+  await fp.addInitScript(() => {
+    try { localStorage.setItem('bu_tutorial_seen', '1'); localStorage.setItem('bu_vma_guide_seen', '1'); } catch (e) {}
+  });
+  await fp.goto(base + '/wrapped', { waitUntil: 'domcontentloaded' });
+  await fp.waitForTimeout(3800);
+
+  // Walk to the reveal (the slide with the hero sleeve).
+  let at = -1;
+  for (let i = 0; i < 20; i++) {
+    if (await fp.evaluate(() => !!document.querySelector('.wr-s-sleeve'))) { at = i; break; }
+    await fp.evaluate(() => wrStoryStep(1)); await fp.waitForTimeout(200);
+  }
+  check(at >= 0, 'the reveal slide is reached', `slide ${at}`);
+  await fp.waitForTimeout(1400);   // let the flip finish
+
+  const card = await fp.evaluate(() => {
+    const w = document.querySelector('.wr-s-sleeve');
+    const inner = w?.querySelector('.wr-flip-in');
+    const front = w?.querySelector('.wr-flip-front');
+    const back  = w?.querySelector('.wr-flip-back');
+    const cs = inner ? getComputedStyle(inner) : null;
+    return {
+      went:  w?.classList.contains('wr-flip-go') || false,
+      anim:  cs?.animationName || '',
+      // The settled transform. A finished flip is the identity matrix.
+      xform: cs?.transform || '',
+      hasImg: !!w?.querySelector('.wr-flip-front img'),
+      frontHidden: front ? getComputedStyle(front).backfaceVisibility : '',
+      backHidden:  back  ? getComputedStyle(back).backfaceVisibility  : '',
+      w: Math.round(w?.getBoundingClientRect().width || 0),
+    };
+  });
+  check(card.went, 'the card turned over once its artwork arrived');
+  check(card.anim === 'wrFlipCard', 'using the flip animation', card.anim || '(none)');
+  check(card.hasImg, 'and the front face holds the cover');
+  // THE RESTING STATE IS FACE UP. If the animation never runs -- blocked,
+  // throttled, a reader arriving late -- the cover must be what is there.
+  // "matrix(1, 0, 0, 1, 0, 0)" or "none" both mean settled at 0 degrees.
+  check(card.xform === 'none' || /^matrix\(1,\s*0,\s*0,\s*1,/.test(card.xform),
+        'and it rests face up, not mid-rotation', card.xform);
+  check(card.backHidden === 'hidden' && card.frontHidden === 'hidden',
+        'both faces hide their backs, so the card never shows through itself',
+        `front ${card.frontHidden} / back ${card.backHidden}`);
+  check(card.w > 150, 'and the card is still the full sleeve size', `${card.w}px`);
+
+  // THE TOP FIVE TURN TOO, AND NOT ALL AT ONCE.
+  for (let i = 0; i < 6; i++) {
+    if (await fp.evaluate(() => document.querySelectorAll('.wr-s-row .wr-flip').length > 1)) break;
+    await fp.evaluate(() => wrStoryStep(1)); await fp.waitForTimeout(200);
+  }
+  const rows = await fp.evaluate(() => {
+    const f = [...document.querySelectorAll('.wr-s-row .wr-flip')];
+    return {
+      n: f.length,
+      delays: f.map(e => getComputedStyle(e.querySelector('.wr-flip-in')).animationDelay),
+      backs: f.map(e => e.querySelector('.wr-flip-back')?.textContent.trim()),
+    };
+  });
+  check(rows.n >= 3, 'the top-five rows are cards too', `${rows.n} cards`);
+  check(new Set(rows.delays).size > 1, 'dealt in sequence, not snapped at once',
+        rows.delays.join(' '));
+  // The back of each row card shows its rank, so the stagger reads as a
+  // countdown rather than as five identical blanks.
+  check(rows.backs?.[0] === '1' && rows.backs?.[1] === '2',
+        'and each card back carries its position', rows.backs.join(','));
+  await fp.close();
+
+  // REDUCED MOTION GETS NO ROTATION, but still gets the artwork.
+  const still = await browser.newPage({ viewport: { width: 430, height: 950 }, reducedMotion: 'reduce' });
+  await still.addInitScript(() => {
+    try { localStorage.setItem('bu_tutorial_seen', '1'); localStorage.setItem('bu_vma_guide_seen', '1'); } catch (e) {}
+  });
+  await still.goto(base + '/wrapped', { waitUntil: 'domcontentloaded' });
+  await still.waitForTimeout(3000);
+  await still.evaluate(() => wrOpenStory('community'));
+  await still.waitForTimeout(400);
+  for (let i = 0; i < 20; i++) {
+    if (await still.evaluate(() => !!document.querySelector('.wr-s-sleeve'))) break;
+    await still.evaluate(() => wrStoryStep(1)); await still.waitForTimeout(150);
+  }
+  await still.waitForTimeout(900);
+  const calm = await still.evaluate(() => {
+    const inner = document.querySelector('.wr-s-sleeve .wr-flip-in');
+    return { anim: inner ? getComputedStyle(inner).animationName : '(no card)',
+             img: !!document.querySelector('.wr-s-sleeve .wr-flip-front img') };
+  });
+  check(calm.anim === 'none', 'reduced motion gets no rotation', calm.anim);
+  check(calm.img, 'but still gets the cover');
+  await still.close();
 }
 
 // ── 7e. the guess ─────────────────────────────────────────────────────────

@@ -1542,7 +1542,7 @@
      applies to this span too -- and flex-basis:0% governs the main size no
      matter how important the width is, so the thumbnails stretched into wide
      bars. Pinning the shorthand is what actually holds them square. */
-  .wr-s-row .wr-song-art {
+  .wr-s-row .wr-flip, .wr-s-row .wr-song-art {
     flex: 0 0 34px !important;
     width: 34px !important; height: 34px !important;
     border-radius: 7px; overflow: hidden; align-self: center;
@@ -1588,6 +1588,55 @@
   @media (prefers-reduced-motion: reduce) {
     .wr-s-opt { transition: none; }
     .wr-s-opt:hover { transform: none; }
+  }
+
+  /* ── FLIP CARDS ─────────────────────────────────────────────────────────
+     The answer turns over rather than appearing. Three rules keep it honest:
+
+     RESTING STATE IS THE COVER. The keyframe runs FROM the back face TO the
+     front, and the front is what the element looks like with no animation at
+     all -- so a reader whose animations never run, or who arrives mid-flip,
+     sees the artwork and not a question mark. This is the same rule the
+     count-up numbers follow, and for the same reason.
+
+     IT ONLY APPEARS ONCE THERE IS ART. wr-flip-go is added when the image has
+     actually landed, so a sleeve that never loads never flips to an empty
+     box. The hero collapses in that case; a row keeps its space, because
+     collapsing one mid-list shifts every title beside it.
+
+     THE BACK FACE IS NOT A SPINNER. It is a card back -- if the art is slow,
+     nothing is shown rather than something that looks like it is loading. */
+  .wr-flip { perspective: 900px; visibility: hidden; }
+  .wr-flip.wr-flip-go { visibility: visible; }
+  .wr-s-sleeve:not(.wr-flip-go) { display: none; }
+  .wr-flip-in {
+    position: relative; width: 100%; height: 100%;
+    transform-style: preserve-3d;
+  }
+  .wr-flip-go .wr-flip-in {
+    animation: wrFlipCard 880ms cubic-bezier(.2,.75,.25,1) both;
+    animation-delay: var(--wr-flip-delay, 0ms);
+  }
+  @keyframes wrFlipCard {
+    from { transform: rotateY(180deg); }
+    to   { transform: rotateY(0deg); }
+  }
+  .wr-flip-face {
+    position: absolute; inset: 0; border-radius: inherit; overflow: hidden;
+    backface-visibility: hidden; -webkit-backface-visibility: hidden;
+  }
+  .wr-flip-back {
+    transform: rotateY(180deg);
+    display: flex; align-items: center; justify-content: center;
+    background: linear-gradient(145deg, rgba(255,0,102,0.85), rgba(150,40,190,0.75));
+    color: var(--white); font-family: var(--display);
+    font-size: clamp(1.4rem, 7vw, 3rem); line-height: 1;
+  }
+  .wr-flip-front { width: 100% !important; height: 100% !important; }
+  /* A flip is a rotation, which is exactly what someone asking for reduced
+     motion asked not to have. They get the finished card. */
+  @media (prefers-reduced-motion: reduce) {
+    .wr-flip-go .wr-flip-in { animation: none; }
   }
 
   /* A question is not a slide you wait out, so its bar does not fill on a
@@ -26508,6 +26557,25 @@ function wrStoryStep(dir) {
   wrStoryShow(next);
 }
 
+// A sleeve that turns over. The front face carries wr-song-art so wrFillArt
+// fills it exactly as it fills any other, and the wrapper carries the size.
+function wrFlipCard(id, wrapClass = '', delayMs = 0, back = '?') {
+  return `<div class="wr-flip ${wrapClass}"${delayMs ? ` style="--wr-flip-delay:${delayMs}ms"` : ''}>` +
+           `<div class="wr-flip-in">` +
+             `<div class="wr-flip-face wr-flip-back">${escapeHtml(back)}</div>` +
+             `<span class="wr-song-art wr-flip-face wr-flip-front" data-art="${escapeHtml(id)}"></span>` +
+           `</div></div>`;
+}
+
+// Turned over only once the artwork is in, so a card never flips to an empty
+// box. wrFillArt resolves after it has painted whatever it could get -- both
+// from cache and from the network -- so this is the one place that knows.
+function wrStartFlips(root) {
+  for (const f of (root || document).querySelectorAll('.wr-flip')) {
+    if (f.querySelector('.wr-flip-front img')) f.classList.add('wr-flip-go');
+  }
+}
+
 function wrStoryShow(i) {
   _wrAt = i;
   const s = _wrSlides[i];
@@ -26538,7 +26606,7 @@ function wrStoryShow(i) {
   // THE SLEEVE GOES ABOVE THE WORDS. Same class the page rows use, so
   // wrFillArt finds it and the artwork cache is shared -- a fan who has
   // scrolled the panel already has these and the story costs no request.
-  if (s.art) parts.push(`<span class="wr-song-art wr-s-sleeve" data-art="${escapeHtml(s.art)}"></span>`);
+  if (s.art) parts.push(wrFlipCard(s.art, 'wr-s-sleeve'));
   if (s.collage?.length) parts.push('<div class="wr-s-collage">' +
     s.collage.map(id => `<span class="wr-song-art" data-art="${escapeHtml(id)}"></span>`).join('') +
     '</div>');
@@ -26556,8 +26624,10 @@ function wrStoryShow(i) {
     parts.push('<div class="wr-s-list">' + s.list.map((t, n) => {
       const m = _wrTrackMeta(t.id);
       const v = _wrSort === 'perday' ? Math.round(t.perDay ?? 0) : t.plays;
+      // Staggered down the list, so it reads as a hand being turned over
+      // rather than five cards snapping at once.
       return `<div class="wr-s-row"><b>${n + 1}</b>` +
-             `<span class="wr-song-art" data-art="${escapeHtml(t.id)}"></span>` +
+             wrFlipCard(t.id, '', n * 110, String(n + 1)) +
              `<span>${escapeHtml(m.title)}</span><em>${_wrFmt(v)}</em></div>`;
     }).join('') + '</div>');
   }
@@ -26599,7 +26669,12 @@ function wrStoryShow(i) {
   if (s.chart) wrDrawChart('wr-s-chart', s.chart);
   // Fire and forget: a slide reads perfectly well without its sleeves, and
   // waiting on the network before showing it would make the story stutter.
-  if (s.art || s.collage?.length || s.list || s.quiz?.length) wrFillArt(stage);
+  if (s.art || s.collage?.length || s.list || s.quiz?.length) {
+    // .then, not await: the slide is already on screen and a card that turns
+    // over a moment later is the effect. Catching too -- a failed artwork
+    // fetch must leave the cards unturned, never throw out of the renderer.
+    Promise.resolve(wrFillArt(stage)).then(() => wrStartFlips(stage)).catch(() => {});
+  }
 
   document.getElementById('wr-story-hint').textContent =
     s.quiz?.length ? 'pick one — or tap past to skip'
