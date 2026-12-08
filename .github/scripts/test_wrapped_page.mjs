@@ -975,11 +975,17 @@ console.log('\n--- 7f. the reveal flips, and rests face up');
       n: f.length,
       delays: f.map(e => getComputedStyle(e.querySelector('.wr-flip-in')).animationDelay),
       backs: f.map(e => e.querySelector('.wr-flip-back')?.textContent.trim()),
-      // The ROW's own entrance, not the card's. These must match, or the
-      // title and number sit there announcing the answer while the sleeve
-      // coyly turns over.
-      rowAnim: r.map(e => getComputedStyle(e).animationName),
-      rowDelays: r.map(e => ms(getComputedStyle(e).animationDelay)),
+      // THE THREE BEATS INSIDE EACH ROW, in the order they are meant to
+      // land: rank, then the count, then the title (and the card, which
+      // turns on the title's beat).
+      beats: r.map(e => ({
+        rank:  ms(getComputedStyle(e.querySelector(':scope > b')).animationDelay),
+        count: ms(getComputedStyle(e.querySelector(':scope > em')).animationDelay),
+        title: ms(getComputedStyle(e.querySelector(':scope > span')).animationDelay),
+        anim:  getComputedStyle(e.querySelector(':scope > b')).animationName,
+        card:  ms(getComputedStyle(e.querySelector('.wr-flip-in')).animationDelay),
+      })),
+      rowDelays: r.map(e => ms(getComputedStyle(e.querySelector(':scope > b')).animationDelay)),
       size: Math.round(f[0]?.getBoundingClientRect().width || 0),
       // What the slide is given to run for, read off the progress bar so it
       // is the figure the reader actually experiences.
@@ -1001,25 +1007,37 @@ console.log('\n--- 7f. the reveal flips, and rests face up');
   // "the delays differ" -- 110ms apart also differs, and that is the pacing
   // this replaced.
   const gaps = rows.rowDelays.slice(1).map((d, i) => d - rows.rowDelays[i]);
-  check(gaps.length > 0 && gaps.every(g => g >= 300),
+  check(gaps.length > 0 && gaps.every(g => g >= 700),
         'and they arrive one at a time, not almost together',
         `${gaps.join('/')}ms apart`);
-  // THE WHOLE ROW WAITS. If only the card animates, the title and the figure
-  // are already on screen and the flip reveals nothing.
-  check(rows.rowAnim.every(n => n === 'wrRowIn'), 'the whole row arrives, not just its card',
-        rows.rowAnim.join(','));
-  check(String(rows.rowDelays) === String(rows.delays.map(d => Math.round(parseFloat(d) * 1000))),
-        'and the row and its card move together',
-        `${rows.rowDelays.join('/')} vs ${rows.delays.join('/')}`);
+  // THE ORDER WITHIN A ROW: rank, then how many times, then the title with
+  // its cover. The count landing while the song is still unknown is the
+  // whole trick, and showing the title first throws it away.
+  check(rows.beats.every(b => b.anim === 'wrPartIn'),
+        'each part of a row arrives on its own beat',
+        rows.beats.map(b => b.anim).join(','));
+  check(rows.beats.every(b => b.rank < b.count && b.count < b.title),
+        'rank first, then the count, then the title',
+        rows.beats.map(b => `${b.rank}/${b.count}/${b.title}`).join(' '));
+  // THE CARD TURNS ON THE TITLE'S BEAT. Earlier and the cover names the song
+  // before the title does; later and the song is named twice.
+  check(rows.beats.every(b => b.card === b.title),
+        'and the cover turns over with the title, not before it',
+        rows.beats.map(b => `card ${b.card} vs title ${b.title}`).join(' '));
+  // The beats must be far enough apart to be read as separate.
+  check(rows.beats.every(b => b.count - b.rank >= 200 && b.title - b.count >= 200),
+        'with enough between the beats to see them land',
+        rows.beats.map(b => `${b.count - b.rank}/${b.title - b.count}`).join(' '));
   // AND THE SLIDE LASTS LONGER THAN IT TAKES TO DEAL. The last row lands
   // around 2.2s in; on the default 5.2s that leaves half the slide, and the
   // bar must carry the same figure or it empties early and the slide looks
   // stuck.
   const barMs = Math.round(parseFloat(rows.barDur) * 1000);
-  const lastRow = rows.rowDelays[rows.rowDelays.length - 1] + 560;
-  check(barMs > 6000 && barMs - lastRow > 3000,
+  // The last thing to settle is the final row's card, 880ms after its title.
+  const lastSettled = rows.beats[rows.beats.length - 1].title + 880;
+  check(barMs - lastSettled > 3000,
         'and the slide holds long enough to read after the last one lands',
-        `${barMs}ms total, last row at ${lastRow}ms`);
+        `${barMs}ms total, last settles at ${lastSettled}ms`);
   await fp.close();
 
   // REDUCED MOTION GETS NO ROTATION, but still gets the artwork.

@@ -1503,20 +1503,33 @@
   .wr-s-row { display: flex; align-items: center; gap: 0.95rem; text-align: left; }
   .wr-s-row b { font-family: var(--display); font-size: 2rem; color: var(--pink); width: 1.7rem; flex-shrink: 0; font-weight: 400; }
   .wr-s-row span { font-family: var(--mono); font-size: 0.95rem; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  /* EACH ROW ARRIVES IN TURN, not just its sleeve. Turning the card while the
-     title and the number were already sitting there gave away the answer
-     before the reveal. The whole row waits.
-     Resting state is visible, as everywhere else here: the keyframe ends at
+  /* ── A ROW ARRIVES IN THREE BEATS ───────────────────────────────────────
+     Rank, then how many times, and only then the title and its cover
+     together. The point is that the figure lands while the song is still
+     unknown -- "thirty thousand plays of... " is a held breath, and showing
+     the title first throws it away.
+
+     DIRECT CHILDREN ONLY. `.wr-s-row span` would also match the flip card's
+     own front face, which is a span inside the card, and animating that
+     fights the rotation it sits in.
+
+     Resting state is visible, as everywhere else here: each keyframe ends at
      opacity 1 and no animation at all leaves it there, so a reader whose
-     animations never run gets the list rather than five blanks. */
-  .wr-s-list .wr-s-row { animation: wrRowIn 560ms cubic-bezier(.2,.75,.3,1) both;
-                         animation-delay: var(--wr-row-delay, 0ms); }
-  @keyframes wrRowIn {
-    from { opacity: 0; transform: translateY(14px); }
+     animations never run gets the whole list rather than five blanks. */
+  .wr-s-list .wr-s-row > b,
+  .wr-s-list .wr-s-row > em,
+  .wr-s-list .wr-s-row > span { animation: wrPartIn 520ms cubic-bezier(.2,.75,.3,1) both; }
+  .wr-s-list .wr-s-row > b    { animation-delay: var(--wr-d0, 0ms); }
+  .wr-s-list .wr-s-row > em   { animation-delay: var(--wr-d1, 0ms); }
+  .wr-s-list .wr-s-row > span { animation-delay: var(--wr-d2, 0ms); }
+  @keyframes wrPartIn {
+    from { opacity: 0; transform: translateY(12px); }
     to   { opacity: 1; transform: none; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .wr-s-list .wr-s-row { animation: none; }
+    .wr-s-list .wr-s-row > b,
+    .wr-s-list .wr-s-row > em,
+    .wr-s-list .wr-s-row > span { animation: none; }
   }
   /* Right-aligned in its own column so the figures line up however long the
      titles are — ragged numbers read as a list of unrelated facts. */
@@ -26468,11 +26481,24 @@ function wrQuizOptions(songs, answerId) {
   return out;
 }
 const WR_SLIDE_MS = 5200;
-// How long between one song in the top five appearing and the next. Four
-// times the old 110ms: at that speed the five arrived almost together, which
-// is a list appearing rather than a countdown. Five rows now take ~1.7s to
-// deal and the slide holds long enough to read them afterwards.
-const WR_ROW_STEP_MS = 420;
+// Between one song in the top five and the next. Started at 110ms, where the
+// five arrived almost together and read as a list appearing rather than a
+// countdown; 420 was still quick, so 820.
+const WR_ROW_STEP_MS = 820;
+// Between the three beats WITHIN a row: the rank, then how many times, then
+// the title and its cover together. The figure landing while the song is
+// still unknown is the whole trick.
+const WR_ROW_PART_MS = 300;
+// What a list slide needs, DERIVED rather than written down. The last row
+// starts at (n-1) steps, its title two beats after that, and the card takes
+// another 880ms to turn -- then there has to be time left to actually read
+// it. A literal here goes stale the first time any of those change, and the
+// symptom is a slide that cuts away mid-reveal.
+function wrListHold(rows) {
+  const lastSettled = (Math.max(1, rows) - 1) * WR_ROW_STEP_MS
+                    + 2 * WR_ROW_PART_MS + 520 + 880;
+  return Math.max(WR_SLIDE_MS, Math.round(lastSettled + 4200));
+}
 
 function wrCommunitySlides(d) {
   const s = [];
@@ -26513,7 +26539,10 @@ function wrCommunitySlides(d) {
              sub: `${m.artist} · ${_wrFmt(_wrSort === 'perday' ? Math.round(top[0].perDay) : top[0].plays)} ${_wrSort === 'perday' ? 'a day' : 'plays'}`,
              tone: 'rose' });
   }
-  if (top.length > 1) s.push({ kicker: 'The top five', list: top.slice(0, 5), tone: 'deep', hold: 8200 });
+  if (top.length > 1) {
+    const five = top.slice(0, 5);
+    s.push({ kicker: 'The top five', list: five, tone: 'deep', hold: wrListHold(five.length) });
+  }
   if (top.length >= 4) s.push({
     kicker: 'Everything we played', collage: top.slice(0, 6).map(t => t.id),
     sub: `${top.length} song${top.length === 1 ? '' : 's'}, between all of us.`, tone: 'violet' });
@@ -26583,7 +26612,10 @@ function wrYouSlides(d) {
              sub: `${m.artist} · ${_wrFmt(_wrSort === 'perday' ? Math.round(top[0].perDay) : top[0].plays)} ${_wrSort === 'perday' ? 'a day' : 'plays'}`,
              tone: 'rose' });
   }
-  if (top.length > 1) s.push({ kicker: 'Your top five', list: top.slice(0, 5), tone: 'deep', hold: 8200 });
+  if (top.length > 1) {
+    const five = top.slice(0, 5);
+    s.push({ kicker: 'Your top five', list: five, tone: 'deep', hold: wrListHold(five.length) });
+  }
   // The wall. Six is what fits three-up without the sleeves going postage
   // stamp, and it only earns a slide when there are enough to look like a
   // wall rather than a gap.
@@ -26761,12 +26793,15 @@ function wrStoryShow(i) {
     parts.push('<div class="wr-s-list">' + s.list.map((t, n) => {
       const m = _wrTrackMeta(t.id);
       const v = _wrSort === 'perday' ? Math.round(t.perDay ?? 0) : t.plays;
-      // THE WHOLE ROW WAITS ITS TURN, not just the card. Flipping a sleeve
-      // while its title and number already sat there gave the answer away
-      // before the reveal, so the row carries the same delay as its card.
-      const delay = n * WR_ROW_STEP_MS;
-      return `<div class="wr-s-row" style="--wr-row-delay:${delay}ms"><b>${n + 1}</b>` +
-             wrFlipCard(t.id, '', delay, String(n + 1)) +
+      // Three beats: the rank, the count, then the title and the cover
+      // together. The card turns on the same beat as the title -- they are
+      // the same reveal, and splitting them would name the song twice.
+      const d0 = n * WR_ROW_STEP_MS;
+      const d1 = d0 + WR_ROW_PART_MS;
+      const d2 = d1 + WR_ROW_PART_MS;
+      return `<div class="wr-s-row" style="--wr-d0:${d0}ms;--wr-d1:${d1}ms;--wr-d2:${d2}ms">` +
+             `<b>${n + 1}</b>` +
+             wrFlipCard(t.id, '', d2, String(n + 1)) +
              `<span>${escapeHtml(m.title)}</span><em>${_wrFmt(v)}</em></div>`;
     }).join('') + '</div>');
   }
