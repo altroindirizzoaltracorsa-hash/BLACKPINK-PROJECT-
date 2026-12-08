@@ -1681,6 +1681,13 @@
     display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px;
     width: min(88vw, 360px); margin: 1.2rem auto 0;
   }
+  /* Three-up once the grid holds more than four, so every pre-save fits on
+     one slide instead of running off the bottom. By COUNT, not by auto-fit:
+     auto-fit would also reflow the two- and three-badge cases into something
+     narrower than they need, which is the trade the stat tiles already got
+     wrong once. */
+  .wr-s-badges:has(> :nth-child(5)) { grid-template-columns: repeat(3, 1fr); }
+  .wr-s-badges:has(> :nth-child(5)) .wr-flip { height: 60px !important; }
   .wr-s-badges .wr-flip { width: 100% !important; height: 72px !important; border-radius: 13px; }
   .wr-s-badges .wr-flip-front {
     background: rgba(245,240,240,0.05); border: 1px solid rgba(245,240,240,0.12);
@@ -26548,7 +26555,7 @@ function wrCommunitySlides(d) {
     sub: `${top.length} song${top.length === 1 ? '' : 's'}, between all of us.`, tone: 'violet' });
   // Ranked by how many pre-saved, which is the interesting figure across a
   // fandom even though it is one-each for any individual.
-  const held = (d.specialBadges?.list || []).filter(b => b.holders > 0).slice(0, 4);
+  const held = (d.specialBadges?.list || []).filter(b => b.holders > 0);
   if (held.length) s.push({
     kicker: 'The badges we earned',
     badges: held.map(b => ({ icon: wrSpecialBadgeIcon(b.id), name: b.song })),
@@ -26622,24 +26629,57 @@ function wrYouSlides(d) {
   if (top.length >= 4) s.push({
     kicker: 'Everything you played', collage: top.slice(0, 6).map(t => t.id),
     sub: `${top.length} song${top.length === 1 ? '' : 's'}, on repeat.`, tone: 'violet' });
-  // THE BADGES, AS THE BADGES. A count of them is a fact; the artwork is the
-  // thing a fan recognises. Four at most, or the grid stops being a grid --
-  // the rest are on the panel, which the slide says.
+  // ── BADGES: HOW MANY, WHICH ONES MOST, AND EVERY PRE-SAVE ───────────────
+  //
+  // THREE DIFFERENT THINGS, AND THEY ARE NOT INTERCHANGEABLE. A daily stamp
+  // is collected again every day a song is played, so it HAS a count; an
+  // Early Supporter badge is one per fan per release and counting them is
+  // just counting releases. Putting both under one "badges" figure is how a
+  // number ends up meaning two things at once.
+  const stampRows = (d.badges?.byTrack || [])
+    .filter(r => (r.times || 0) > 0)
+    .slice().sort((a, b) => (b.times || 0) - (a.times || 0));
+
+  if (d.badges?.stamps > 0) s.push({
+    kicker: 'You collected', big: d.badges.stamps, pink: true,
+    // Named on the slide: "badges" alone would read as the pre-save ones
+    // sitting two slides later, which are a different thing entirely.
+    suffix: d.badges.stamps === 1 ? ' stamp' : ' stamps',
+    sub: d.badges?.days
+      ? `daily badges, across ${_wrFmt(d.badges.days)} day${d.badges.days === 1 ? '' : 's'} of showing up.`
+      : 'daily badges, one for every day you showed up to a song.',
+    tone: 'violet' });
+
+  // The ones earned most, as a dealt list like the songs -- same renderer,
+  // so a badge row and a song row cannot drift apart in how they look.
+  if (stampRows.length > 1) {
+    const five = stampRows.slice(0, 5).map(r => ({ id: r.id, value: r.times }));
+    s.push({ kicker: 'The badges you earned most', list: five, tone: 'deep',
+             hold: wrListHold(five.length) });
+  }
+
+  // EVERY pre-save, not the first four. They are the ones that cannot be
+  // earned late -- a fan either was there on release day or was not -- so
+  // the set is the point and a truncated grid undersells it.
   if (_wrEarnedSpecial?.length) {
-    const show = _wrEarnedSpecial.slice(0, 4);
     s.push({
-      kicker: _wrEarnedSpecial.length === 1 ? 'You earned a badge' : 'The badges you earned',
-      badges: show.map(b => ({ icon: b.icon, name: b.song })),
-      sub: _wrEarnedSpecial.length > show.length
-        ? `${_wrEarnedSpecial.length} in all — the rest are on your page.`
-        : 'Each one for being there when it dropped.',
+      kicker: _wrEarnedSpecial.length === 1 ? 'And a pre-save badge' : 'And every pre-save badge',
+      badges: _wrEarnedSpecial.map(b => ({ icon: b.icon, name: b.song })),
+      sub: _wrEarnedSpecial.length === 1
+        ? 'For being there when it dropped.'
+        : `${_wrFmt(_wrEarnedSpecial.length)} of them — one for each release you were there for.`,
       tone: 'violet' });
   }
-  // OG is its own slide, not one badge among several: it is the only one that
-  // can no longer be earned by anyone.
+
+  // THE OG BADGE, NAMED. It used to open "And before any of it" over a bare
+  // "#7", which is a rank on a slide with no badge in sight -- a fan has no
+  // way to know it is the ⭐ OG badge their row on the leaderboard carries.
+  // It gets the badge itself, and the words.
   if (d.og?.rank && d.og?.total) s.push({
-    kicker: 'And before any of it', lede: `#${_wrFmt(d.og.rank)}`,
-    sub: `You were the ${_wrFmt(d.og.rank)}${_wrOrdinal(d.og.rank)} of ${_wrFmt(d.og.total)} blinks to sign up. Nobody can earn that one now.`,
+    kicker: 'Your OG badge',
+    badges: [{ icon: '⭐', name: 'OG beta tester' }],
+    lede: `#${_wrFmt(d.og.rank)} of ${_wrFmt(d.og.total)}`,
+    sub: `You were the ${_wrFmt(d.og.rank)}${_wrOrdinal(d.og.rank)} blink ever to sign up. Nobody can earn the OG badge now.`,
     tone: 'gold' });
   if (d.votes?.total > 0) s.push({
     kicker: 'You voted', big: d.votes.total, sub: 'times. Every one of them counted.', tone: 'gold' });
@@ -26792,7 +26832,12 @@ function wrStoryShow(i) {
   if (s.list) {
     parts.push('<div class="wr-s-list">' + s.list.map((t, n) => {
       const m = _wrTrackMeta(t.id);
-      const v = _wrSort === 'perday' ? Math.round(t.perDay ?? 0) : t.plays;
+      // `value` where the row is not a play count -- the stamp badges are
+      // counted in times collected, and running those through the plays/
+      // per-day switch would show 0 on the per-day sort.
+      const v = t.value != null
+        ? t.value
+        : (_wrSort === 'perday' ? Math.round(t.perDay ?? 0) : t.plays);
       // Three beats: the rank, the count, then the title and the cover
       // together. The card turns on the same beat as the title -- they are
       // the same reveal, and splitting them would name the song twice.

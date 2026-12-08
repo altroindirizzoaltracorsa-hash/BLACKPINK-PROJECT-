@@ -842,40 +842,71 @@ console.log('\n--- 7g. the story shows the badges themselves');
   await mine.goto(base + '/wrapped', { waitUntil: 'domcontentloaded' });
   await mine.waitForTimeout(3800);
   const personal = await mine.evaluate(() => {
-    // null means "not resolved yet", which must NOT render as "no badges".
+    // COMPARED, NOT COUNTED. Two slides now carry badges -- the pre-saves
+    // and the OG one -- so "how many slides have badges" no longer isolates
+    // the thing under test. The difference between the same story built with
+    // and without a resolved list is exactly the pre-save slide, whatever
+    // else is on either side of it.
+    const withBadges = (ls) => ls.filter(s => 'badges' in s);
     _wrEarnedSpecial = null;
-    const built = wrYouSlides(_wrYouData);
-    const before = built.some(s => s.badges?.length);
-    const beforeEmpty = built.filter(s => 'badges' in s && !s.badges?.length).length;
-    // THE FAN WHO EARNED NONE. Distinct from "not resolved yet" and the case
-    // a truthy guard gets wrong: [] is truthy, so `if (_wrEarnedSpecial)`
-    // pushes a headed slide with an empty grid under it. Checked with an
-    // array rather than null, because null makes the code throw and a crash
-    // is not the regression being guarded against.
+    const unresolved = withBadges(wrYouSlides(_wrYouData)).length;
+    // [] is the fan who earned none, and it is truthy -- `if (_wrEarnedSpecial)`
+    // pushes a headed, empty grid for them.
     _wrEarnedSpecial = [];
-    const noneBuilt = wrYouSlides(_wrYouData);
-    const none = noneBuilt.filter(s => 'badges' in s).length;
-    _wrEarnedSpecial = (typeof SPECIAL_BADGES !== 'undefined' ? SPECIAL_BADGES : []).slice(0, 2);
-    const after = wrYouSlides(_wrYouData).filter(s => s.badges?.length);
-    return { before, beforeEmpty, none, count: after.length, cards: after[0]?.badges?.length || 0,
-             kicker: after[0]?.kicker || '' };
+    const none = withBadges(wrYouSlides(_wrYouData)).length;
+    // SIX, not two. The ask is "all the pre-saves", and a two-badge fixture
+    // cannot tell a slide that shows every one from a slide that caps at
+    // four -- the cap was invisible here until the fixture outgrew it. Six
+    // also puts the grid into its three-column form.
+    const WANT = 6;
+    _wrEarnedSpecial = (typeof SPECIAL_BADGES !== 'undefined' ? SPECIAL_BADGES : []).slice(0, WANT);
+    const two = wrYouSlides(_wrYouData);
+    const added = withBadges(two).find(s => s.badges.length > 1 && !/og/i.test(s.kicker || ''));
+    const og    = withBadges(two).find(s => /og/i.test(s.kicker || ''));
+    const all = wrYouSlides(_wrYouData);
+    return {
+      want: WANT, unresolved, none, resolved: withBadges(two).length,
+      cards: added?.badges?.length || 0, kicker: added?.kicker || '',
+      ogKicker: og?.kicker || '', ogSub: og?.sub || '', ogCards: og?.badges?.length || 0,
+      // The stamp count and the most-earned list, which are new.
+      stampBig: all.find(s => /collected/i.test(s.kicker || '')) || null,
+      mostList: all.find(s => /earned most/i.test(s.kicker || '')) || null,
+    };
   });
-  check(personal.before === false,
-        'an unresolved badge list leaves the slide out rather than saying none');
-  // NOT MERELY "no slide with badges in it". A guard that pushes the slide
-  // with an EMPTY badges array satisfies that and renders a headed, empty
-  // grid -- which is how the first mutation of this passed against broken
-  // code. The property is that the key is absent, not that it is falsy.
-  check(personal.beforeEmpty === 0,
-        'and no empty badge grid is pushed either', `${personal.beforeEmpty} empty`);
-  check(personal.none === 0,
-        'a fan who earned none gets no badge slide at all, not a headed empty grid',
-        `${personal.none} badge slide(s)`);
-  check(personal.count === 1 && personal.cards === 2,
-        'and once resolved the fan gets their own badge slide',
-        `${personal.count} slide, ${personal.cards} cards`);
-  check(/badges you earned|earned a badge/i.test(personal.kicker),
-        'addressed to them', personal.kicker);
+  check(personal.unresolved === personal.none,
+        'an unresolved badge list and an empty one add no pre-save slide',
+        `${personal.unresolved} vs ${personal.none}`);
+  check(personal.resolved === personal.unresolved + 1,
+        'and a resolved one adds exactly one',
+        `${personal.unresolved} -> ${personal.resolved}`);
+  check(personal.cards === personal.want,
+        'carrying EVERY pre-save, not the first few',
+        `${personal.cards} of ${personal.want}`);
+  check(/pre-save/i.test(personal.kicker), 'named as pre-saves', personal.kicker);
+
+  // THE OG BADGE SAYS IT IS THE OG BADGE. It used to open "And before any of
+  // it" over a bare "#7" -- a rank on a slide with no badge in sight, which
+  // a fan has no way to connect to the star on their leaderboard row.
+  check(/og badge/i.test(personal.ogKicker), 'the OG slide names the badge',
+        personal.ogKicker || '(no OG slide)');
+  check(personal.ogCards === 1, 'and shows it', `${personal.ogCards} card`);
+  check(/og badge/i.test(personal.ogSub), 'and says so again where it explains itself',
+        personal.ogSub.slice(0, 80));
+
+  // THE COUNT, and it is stamps -- a daily stamp is collected again every
+  // day, a pre-save badge is one per release. One figure covering both would
+  // mean two different things at once.
+  check(!!personal.stampBig && personal.stampBig.big > 0,
+        'the stamp count gets its own slide', `${personal.stampBig?.big}`);
+  check(/stamp/i.test(personal.stampBig?.suffix || '') || /stamp/i.test(personal.stampBig?.sub || ''),
+        'and says stamps, not just "badges"',
+        `${personal.stampBig?.suffix} / ${personal.stampBig?.sub}`.slice(0, 80));
+  check(!!personal.mostList && personal.mostList.list?.length > 1,
+        'and the ones earned most are listed', `${personal.mostList?.list?.length} rows`);
+  // Ordered, and by the stamp count rather than left in payload order.
+  const mv = (personal.mostList?.list || []).map(r => r.value);
+  check(mv.length > 1 && mv.every((v, i) => i === 0 || mv[i - 1] >= v),
+        'most-earned first', mv.join(' > '));
   await mine.close();
 }
 
