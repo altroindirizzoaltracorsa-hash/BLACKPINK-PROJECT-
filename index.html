@@ -26483,12 +26483,12 @@ function wrQuizOptions(songs, answerId) {
 const WR_SLIDE_MS = 5200;
 // Between one song in the top five and the next. Started at 110ms, where the
 // five arrived almost together and read as a list appearing rather than a
-// countdown; 420 was still quick, so 820.
-const WR_ROW_STEP_MS = 820;
+// countdown; then 420, then 820, each still quick on the owner's screen.
+const WR_ROW_STEP_MS = 1000;
 // Between the three beats WITHIN a row: the rank, then how many times, then
 // the title and its cover together. The figure landing while the song is
-// still unknown is the whole trick.
-const WR_ROW_PART_MS = 300;
+// still unknown is the whole trick, and it needs a moment to land in.
+const WR_ROW_PART_MS = 380;
 // What a list slide needs, DERIVED rather than written down. The last row
 // starts at (n-1) steps, its title two beats after that, and the card takes
 // another 880ms to turn -- then there has to be time left to actually read
