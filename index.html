@@ -1536,6 +1536,20 @@
   .wr-s-row em { font-family: var(--display); font-size: 1.75rem; font-style: normal; color: var(--white); text-align: right; min-width: 5.6rem; flex-shrink: 0; }
   /* A bare number on a badge row is unreadable: "24" of what? The unit rides
      under the figure, the way the panel's own rows carry theirs. */
+  /* A second line under a row's title, for what the row is beyond its name.
+     Block inside the ellipsised span so a long one still clips cleanly. */
+  .wr-s-row > span i { display: block; font-family: var(--mono); font-style: normal;
+                       font-size: 0.56rem; letter-spacing: 0.12em; text-transform: uppercase;
+                       color: var(--muted); margin-top: 0.2rem;
+                       white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* The badge rows show the badge, not a sleeve, so the face is an emoji and
+     wants to fill the card rather than sit in it. */
+  .wr-s-row .wr-flip-front.wr-flip-ready {
+    display: flex; align-items: center; justify-content: center;
+    font-size: 1.9rem; line-height: 1;
+    background: rgba(245,240,240,0.05); border: 1px solid rgba(245,240,240,0.12);
+    border-radius: 10px;
+  }
   .wr-s-row em i { display: block; font-family: var(--mono); font-style: normal;
                    font-size: 0.5rem; letter-spacing: 0.14em; text-transform: uppercase;
                    color: var(--muted); margin-top: 0.1rem; }
@@ -26704,12 +26718,21 @@ function wrYouSlides(d) {
   // The ones earned most, as a dealt list like the songs -- same renderer,
   // so a badge row and a song row cannot drift apart in how they look.
   if (stampRows.length > 1) {
-    const five = stampRows.slice(0, 5).map(r => ({ id: r.id, value: r.times }));
-    // "24" ON ITS OWN MEANS NOTHING, and the owner read it as 24 top-tier
-    // badges. It is the number of DAYS that song earned its daily stamp, so
-    // the row carries the unit and the slide says it in words underneath.
+    // SHOW THE BADGE, NOT THE SLEEVE. With album covers this was a second
+    // song list carrying different numbers, and read as one -- reported
+    // twice. The badges page shows these rows as the TIER ICON the fan
+    // reached, so the story shows the same thing, and each row says which
+    // tier it is rather than leaving the icon to be decoded.
+    const five = stampRows.slice(0, 5).map(r => {
+      const mult = Math.max(1, Math.min(TIER_ICONS.length, r.bestMult || 1));
+      return {
+        id: r.id, value: r.times,
+        face: TIER_ICONS[mult - 1],
+        note: mult > 1 ? `best tier ×${mult}` : 'daily badge',
+      };
+    });
     s.push({ kicker: 'The badges you earned most', list: five, listUnit: 'days',
-             sub: 'One daily badge per song per day — these are the songs you came back to.',
+             sub: 'A daily badge for each day you played a song — this is how many days each one came back.',
              tone: 'deep', hold: wrListHold(five.length) });
   }
 
@@ -26893,10 +26916,17 @@ function wrStoryShow(i) {
       const d1 = d0 + WR_ROW_PART_MS;
       const d2 = d1 + WR_ROW_PART_MS;
       const unit = s.listUnit ? `<i>${escapeHtml(s.listUnit)}</i>` : '';
+      // `face` where the row is about a BADGE rather than a song: the card
+      // then shows the badge the fan actually earned instead of the album
+      // sleeve. Without it the slide was a second song list with different
+      // numbers on it, which is exactly how it read.
+      const card = t.face
+        ? wrFlipFace(t.face, '', d2, String(n + 1))
+        : wrFlipCard(t.id, '', d2, String(n + 1));
+      const note = t.note ? `<i>${escapeHtml(t.note)}</i>` : '';
       return `<div class="wr-s-row" style="--wr-d0:${d0}ms;--wr-d1:${d1}ms;--wr-d2:${d2}ms">` +
-             `<b>${n + 1}</b>` +
-             wrFlipCard(t.id, '', d2, String(n + 1)) +
-             `<span>${escapeHtml(m.title)}</span><em>${_wrFmt(v)}${unit}</em></div>`;
+             `<b>${n + 1}</b>` + card +
+             `<span>${escapeHtml(m.title)}${note}</span><em>${_wrFmt(v)}${unit}</em></div>`;
     }).join('') + '</div>');
   }
   // The daily shape, drawn by the SAME function as the panel's chart rather

@@ -932,6 +932,20 @@ console.log('\n--- 7g. the story shows the badges themselves');
         'and each figure says what it counts', personal.mostList?.listUnit || '(no unit)');
   check(/daily badge/i.test(personal.mostList?.sub || ''),
         'with the rule spelled out underneath', (personal.mostList?.sub || '').slice(0, 70));
+  // IT MUST LOOK LIKE A BADGE LIST, NOT A SECOND SONG LIST. With album
+  // sleeves on the cards this slide was indistinguishable from the top five
+  // apart from its numbers, and was reported unclear twice. The badges page
+  // shows these as the TIER ICON the fan reached, so this does too.
+  const mrows = personal.mostList?.list || [];
+  check(mrows.length > 0 && mrows.every(r => r.face),
+        'each row shows the badge itself, not the album sleeve',
+        mrows.map(r => r.face || '(sleeve)').join(' '));
+  check(mrows.every(r => r.id && !/^http/.test(String(r.face || ''))),
+        'and the face is the tier icon');
+  // And each row says which tier, rather than leaving the icon to be decoded.
+  check(mrows.every(r => /tier ×\d|daily badge/i.test(r.note || '')),
+        'with the tier it reached named on the row',
+        mrows.map(r => r.note || '(none)').join(' / '));
 
   // ORDER: topping the board is a streaming result and closes the streaming
   // run. It sat after the votes purely because that is where it was written,
