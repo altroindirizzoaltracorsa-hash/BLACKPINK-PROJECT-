@@ -1534,6 +1534,11 @@
   /* Right-aligned in its own column so the figures line up however long the
      titles are — ragged numbers read as a list of unrelated facts. */
   .wr-s-row em { font-family: var(--display); font-size: 1.75rem; font-style: normal; color: var(--white); text-align: right; min-width: 5.6rem; flex-shrink: 0; }
+  /* A bare number on a badge row is unreadable: "24" of what? The unit rides
+     under the figure, the way the panel's own rows carry theirs. */
+  .wr-s-row em i { display: block; font-family: var(--mono); font-style: normal;
+                   font-size: 0.5rem; letter-spacing: 0.14em; text-transform: uppercase;
+                   color: var(--muted); margin-top: 0.1rem; }
 
   /* Each slide fades up as it mounts. Keyed off a class added one frame after
      insertion rather than an animation on mount, so re-entering a slide you
@@ -1585,6 +1590,11 @@
   .wr-s-collage {
     display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
     width: min(82vw, 330px); margin: 0 auto 1.2rem;
+  }
+  /* Four-up past nine, so a fan with a real catalogue sees all of it on one
+     slide rather than a sample that reads as the whole. */
+  .wr-s-collage:has(> :nth-child(10)) {
+    grid-template-columns: repeat(4, 1fr); gap: 6px; width: min(88vw, 360px);
   }
   .wr-s-collage .wr-song-art {
     width: 100% !important; height: auto !important; aspect-ratio: 1;
@@ -1688,6 +1698,11 @@
      wrong once. */
   .wr-s-badges:has(> :nth-child(5)) { grid-template-columns: repeat(3, 1fr); }
   .wr-s-badges:has(> :nth-child(5)) .wr-flip { height: 60px !important; }
+  /* ONE badge is not a grid. The OG slide shows a single card and a
+     two-column grid parked it hard left under a centred headline. */
+  .wr-s-badges:not(:has(> :nth-child(2))) {
+    grid-template-columns: minmax(0, 190px); justify-content: center;
+  }
   .wr-s-badges .wr-flip { width: 100% !important; height: 72px !important; border-radius: 13px; }
   .wr-s-badges .wr-flip-front {
     background: rgba(245,240,240,0.05); border: 1px solid rgba(245,240,240,0.12);
@@ -26551,8 +26566,11 @@ function wrCommunitySlides(d) {
     s.push({ kicker: 'The top five', list: five, tone: 'deep', hold: wrListHold(five.length) });
   }
   if (top.length >= 4) s.push({
-    kicker: 'Everything we played', collage: top.slice(0, 6).map(t => t.id),
-    sub: `${top.length} song${top.length === 1 ? '' : 's'}, between all of us.`, tone: 'violet' });
+    kicker: 'Everything we played', collage: top.slice(0, 16).map(t => t.id),
+    sub: top.length > 16
+      ? `16 of the ${_wrFmt(top.length)} songs we played.`
+      : `${top.length} song${top.length === 1 ? '' : 's'}, between all of us.`,
+    tone: 'violet' });
   // Ranked by how many pre-saved, which is the interesting figure across a
   // fandom even though it is one-each for any individual.
   const held = (d.specialBadges?.list || []).filter(b => b.holders > 0);
@@ -26627,8 +26645,28 @@ function wrYouSlides(d) {
   // stamp, and it only earns a slide when there are enough to look like a
   // wall rather than a gap.
   if (top.length >= 4) s.push({
-    kicker: 'Everything you played', collage: top.slice(0, 6).map(t => t.id),
-    sub: `${top.length} song${top.length === 1 ? '' : 's'}, on repeat.`, tone: 'violet' });
+    // ALL OF THEM, not the top six. Six covers under "Everything you played"
+    // beside "16 songs, on repeat" read as those six BEING the sixteen --
+    // reported by the owner, who took them for the campaign's focus tracks.
+    // Sixteen fit four-up; past that it says how many it is showing.
+    kicker: 'Everything you played', collage: top.slice(0, 16).map(t => t.id),
+    sub: top.length > 16
+      ? `16 of the ${_wrFmt(top.length)} songs you played.`
+      : `${top.length} song${top.length === 1 ? '' : 's'}, on repeat.`,
+    tone: 'violet' });
+  // TOPPING THE BOARD IS A STREAMING RESULT, so it closes the streaming run
+  // rather than turning up after the votes. It sat below them because that
+  // is the order the slides happened to be written in, and the owner read
+  // the jump from voting back to listening as a mistake, which it was.
+  //
+  // Only when they actually won one — "Times you were #1: 0" is a slide that
+  // tells a fan they never got there, which is not a thing to put in a
+  // year-in-review unprompted.
+  const wins = (d.leaderboard?.daily || 0) + (d.leaderboard?.weekly || 0);
+  if (wins > 0) s.push({
+    kicker: 'You topped the board', big: wins, suffix: wins === 1 ? ' time' : ' times',
+    sub: 'first place, out of everyone.', tone: 'gold' });
+
   // ── BADGES: HOW MANY, WHICH ONES MOST, AND EVERY PRE-SAVE ───────────────
   //
   // THREE DIFFERENT THINGS, AND THEY ARE NOT INTERCHANGEABLE. A daily stamp
@@ -26654,8 +26692,12 @@ function wrYouSlides(d) {
   // so a badge row and a song row cannot drift apart in how they look.
   if (stampRows.length > 1) {
     const five = stampRows.slice(0, 5).map(r => ({ id: r.id, value: r.times }));
-    s.push({ kicker: 'The badges you earned most', list: five, tone: 'deep',
-             hold: wrListHold(five.length) });
+    // "24" ON ITS OWN MEANS NOTHING, and the owner read it as 24 top-tier
+    // badges. It is the number of DAYS that song earned its daily stamp, so
+    // the row carries the unit and the slide says it in words underneath.
+    s.push({ kicker: 'The badges you earned most', list: five, listUnit: 'days',
+             sub: 'One daily badge per song per day — these are the songs you came back to.',
+             tone: 'deep', hold: wrListHold(five.length) });
   }
 
   // EVERY pre-save, not the first four. They are the ones that cannot be
@@ -26683,13 +26725,6 @@ function wrYouSlides(d) {
     tone: 'gold' });
   if (d.votes?.total > 0) s.push({
     kicker: 'You voted', big: d.votes.total, sub: 'times. Every one of them counted.', tone: 'gold' });
-  // Only when they actually won one — "Times you were #1: 0" is a slide that
-  // tells a fan they never got there, which is not a thing to put in a
-  // year-in-review unprompted.
-  const wins = (d.leaderboard?.daily || 0) + (d.leaderboard?.weekly || 0);
-  if (wins > 0) s.push({
-    kicker: 'You topped the board', big: wins, suffix: wins === 1 ? ' time' : ' times',
-    sub: 'first place, out of everyone.' });
   s.push({ kicker: 'That was your year', lede: 'SHARE IT', share: true, tone: 'rose' });
   return s;
 }
@@ -26844,10 +26879,11 @@ function wrStoryShow(i) {
       const d0 = n * WR_ROW_STEP_MS;
       const d1 = d0 + WR_ROW_PART_MS;
       const d2 = d1 + WR_ROW_PART_MS;
+      const unit = s.listUnit ? `<i>${escapeHtml(s.listUnit)}</i>` : '';
       return `<div class="wr-s-row" style="--wr-d0:${d0}ms;--wr-d1:${d1}ms;--wr-d2:${d2}ms">` +
              `<b>${n + 1}</b>` +
              wrFlipCard(t.id, '', d2, String(n + 1)) +
-             `<span>${escapeHtml(m.title)}</span><em>${_wrFmt(v)}</em></div>`;
+             `<span>${escapeHtml(m.title)}</span><em>${_wrFmt(v)}${unit}</em></div>`;
     }).join('') + '</div>');
   }
   // The daily shape, drawn by the SAME function as the panel's chart rather

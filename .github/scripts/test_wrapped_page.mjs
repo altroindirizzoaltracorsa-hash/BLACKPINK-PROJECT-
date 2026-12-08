@@ -143,9 +143,15 @@ const MOCK_PERSONAL = {
       day: new Date(Date.UTC(2026, 10, 1) + i * 86400000).toISOString().slice(0, 10),
       plays: 10 + i,
     })),
+    // FOUR, so the personal path renders its sleeve collage. At two it was
+    // skipped entirely and the slide went untested on the side it matters
+    // most -- the same fixture-too-small trap as the community songs and the
+    // pre-save badges.
     songs: [
       { id: 'jump', plays: 3001, firstDay: '2026-08-13', daysAvailable: 115, perDay: 26.1 },
       { id: 'go',   plays: 1200, firstDay: '2026-08-13', daysAvailable: 115, perDay: 10.4 },
+      { id: 'shutdown', plays: 900, firstDay: '2026-08-13', daysAvailable: 115, perDay: 7.8 },
+      { id: 'ddududu',  plays: 400, firstDay: '2026-08-13', daysAvailable: 115, perDay: 3.5 },
     ],
     shareOfCommunity: 0.0032,
   },
@@ -591,7 +597,8 @@ console.log('\n--- 7b. signed in, every block on YOU is filled');
   check(/\b31\b/.test(S.streak), 'longest streak', S.streak);
   check(/Jul/.test(S.first),     'the first day, in UTC not the reader\'s zone', S.first);
   check(/8 Oct/.test(S.bigday),  'and the loudest day, likewise', S.bigday);
-  check(S.songs === 2, 'both of the fan\'s songs are listed', `${S.songs} rows`);
+  check(S.songs === MOCK_PERSONAL.you.songs.length, 'every one of the fan\'s songs is listed',
+        `${S.songs} of ${MOCK_PERSONAL.you.songs.length}`);
   check(S.chart > 100, 'the chart is drawn', `${S.chart} bytes of svg`);
   // WHICH badge and WHICH board, not just how many — the thing the user asked
   // for, and a total would satisfy a looser check.
@@ -871,6 +878,17 @@ console.log('\n--- 7g. the story shows the badges themselves');
       // The stamp count and the most-earned list, which are new.
       stampBig: all.find(s => /collected/i.test(s.kicker || '')) || null,
       mostList: all.find(s => /earned most/i.test(s.kicker || '')) || null,
+      order: {
+        collage:    all.findIndex(s => s.collage?.length),
+        wins:       all.findIndex(s => /topped the board/i.test(s.kicker || '')),
+        firstBadge: all.findIndex(s => 'badges' in s || /collected/i.test(s.kicker || '')),
+        votes:      all.findIndex(s => /you voted/i.test(s.kicker || '')),
+      },
+      collage: (() => {
+        const c = all.find(s => s.collage?.length);
+        return { tiles: c?.collage?.length || 0, sub: c?.sub || '',
+                 songs: (_wrYouData.you?.songs || []).length };
+      })(),
     };
   });
   check(personal.unresolved === personal.none,
@@ -907,6 +925,51 @@ console.log('\n--- 7g. the story shows the badges themselves');
   const mv = (personal.mostList?.list || []).map(r => r.value);
   check(mv.length > 1 && mv.every((v, i) => i === 0 || mv[i - 1] >= v),
         'most-earned first', mv.join(' > '));
+  // A BARE NUMBER ON A BADGE ROW IS UNREADABLE. "24" was read by the owner
+  // as 24 top-tier badges; it is the number of days that song earned its
+  // daily stamp. The row carries the unit and the slide says it in words.
+  check(/day/i.test(personal.mostList?.listUnit || ''),
+        'and each figure says what it counts', personal.mostList?.listUnit || '(no unit)');
+  check(/daily badge/i.test(personal.mostList?.sub || ''),
+        'with the rule spelled out underneath', (personal.mostList?.sub || '').slice(0, 70));
+
+  // ORDER: topping the board is a streaming result and closes the streaming
+  // run. It sat after the votes purely because that is where it was written,
+  // and the jump from voting back to listening read as a mistake.
+  check(personal.order.wins > personal.order.collage &&
+        personal.order.wins < personal.order.firstBadge,
+        'the board wins close the streaming run, before the badges',
+        `songs ${personal.order.collage} < wins ${personal.order.wins} < badges ${personal.order.firstBadge}`);
+  check(personal.order.wins < personal.order.votes,
+        'and come before the votes, not after them',
+        `wins ${personal.order.wins}, votes ${personal.order.votes}`);
+
+  // THE COLLAGE IS EVERYTHING, OR SAYS WHAT FRACTION IT IS. Six covers under
+  // "Everything you played" beside "16 songs, on repeat" read as those six
+  // BEING the sixteen.
+  check(personal.collage.tiles === personal.collage.songs ||
+        new RegExp(`${personal.collage.tiles} of the`).test(personal.collage.sub),
+        'the collage shows every song, or says how many of them it is showing',
+        `${personal.collage.tiles} tiles, ${personal.collage.songs} songs — "${personal.collage.sub}"`);
+  // AND THE BRANCH A REAL FAN HITS. The fixture's four songs all fit, so the
+  // "showing 16 of N" wording is never exercised by it -- driven here with a
+  // payload big enough to trip it, because that caption is the whole point
+  // of the fix and would otherwise ship unread.
+  const big = await mine.evaluate(() => {
+    const d = JSON.parse(JSON.stringify(_wrYouData));
+    d.you.songs = Array.from({ length: 20 }, (_, i) => ({
+      id: ['jump','go','shutdown','ddududu','ltal','click','sawadika','newtrick',
+           'heaven','fallenangel','addicted','sth','lwm','powertrip','sunshowers',
+           'ccety','v12','cobra','tarantino','sweat'][i],
+      plays: 1000 - i * 10, firstDay: '2026-08-13', daysAvailable: 115, perDay: 10 - i * 0.1,
+    }));
+    const c = wrYouSlides(d).find(s => s.collage?.length);
+    return { tiles: c?.collage?.length || 0, sub: c?.sub || '' };
+  });
+  check(big.tiles === 16, 'a big catalogue fills the grid without overflowing it',
+        `${big.tiles} tiles`);
+  check(/16 of the 20 songs/.test(big.sub),
+        'and the caption says it is showing a part, not the whole', big.sub);
   await mine.close();
 }
 
