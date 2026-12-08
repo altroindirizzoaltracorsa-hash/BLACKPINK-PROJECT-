@@ -968,7 +968,7 @@ console.log('\n--- 7g. the story shows the badges themselves');
   });
   check(big.tiles === 16, 'a big catalogue fills the grid without overflowing it',
         `${big.tiles} tiles`);
-  check(/16 of the 20 songs/.test(big.sub),
+  check(/16 of the 20/.test(big.sub),
         'and the caption says it is showing a part, not the whole', big.sub);
   await mine.close();
 }
@@ -995,7 +995,10 @@ console.log('\n--- 7h. no percentage dangles off the slide before it');
   check(seq.i >= 0, 'the share slide exists', `at ${seq.i} of ${seq.total}`);
   // IT NAMES ITS DENOMINATOR ITSELF. This is the half that survives somebody
   // inserting a slide between the two next year.
-  check(/fandom/i.test(seq.kicker),
+  // NAMES A SET, rather than a specific word: the denominator's wording has
+  // moved twice (from "the whole fandom" to "every campaign stream") and a
+  // test pinned to either spelling fails on an improvement.
+  check(/^of /i.test(seq.kicker.trim()),
         'and says what it is a share of, above the figure', seq.kicker);
   check(!/^which is$/i.test(seq.kicker.trim()),
         'rather than pointing at whatever slide came last', seq.kicker);
@@ -1004,6 +1007,35 @@ console.log('\n--- 7h. no percentage dangles off the slide before it');
   check(seq.plays >= 0 && seq.i - seq.plays === 1,
         'and it follows the fan\'s own play count directly',
         `plays at ${seq.plays}, share at ${seq.i}`);
+
+  // ── THE TOTALS NAME THEIR SCOPE ─────────────────────────────────────────
+  // Reported by the owner: "118,315" under "YOU STREAMED", and sixteen
+  // covers under "Everything you played". Both count only the campaign songs
+  // this site tracks, and both read as a claim about everything the fan
+  // listened to all year -- which makes the figure look absurd to anyone who
+  // listens to anything else, and is simply untrue. The same rule CLAUDE.md
+  // sets for percentages: a figure must say what it is a figure OF.
+  const scope = await sh.evaluate(() => {
+    const sl = wrYouSlides(_wrYouData);
+    const txt = (s) => `${s?.kicker || ''} ${s?.sub || ''}`;
+    return {
+      intro:   txt(sl[0]),
+      plays:   txt(sl.find(s => /you streamed/i.test(s.kicker || ''))),
+      collage: txt(sl.find(s => s.collage?.length)),
+    };
+  });
+  for (const [where, text] of Object.entries(scope)) {
+    check(/campaign/i.test(text), `the ${where} slide says these are campaign songs`,
+          text.trim().slice(0, 80));
+  }
+  // And the old absolute claim is gone, not merely joined by a caveat.
+  // The lookbehind matters: "NOT everything you listened to" is the
+  // clarifying half of the fix, and a bare search for the phrase flags the
+  // very copy it is meant to protect.
+  check(!/(?<!not )everything you (have )?(streamed|played|listened)/i.test(
+          Object.values(scope).join(' ')),
+        'and no longer claims to be everything they played',
+        Object.values(scope).join(' | ').slice(0, 100));
   await sh.close();
 }
 

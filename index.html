@@ -7782,7 +7782,7 @@
     <div class="wr-header">
       <p class="wr-eyebrow" id="wr-eyebrow">Since 30 June 2026</p>
       <h1 class="wr-title">BLINKS UNITED<br><span>WRAPPED</span></h1>
-      <p class="wr-sub">Everything this fandom has streamed since the first account was linked</p>
+      <p class="wr-sub">Every campaign song this fandom has streamed since the first account was linked</p>
     </div>
 
     <div class="wr-scope" role="tablist">
@@ -26527,11 +26527,12 @@ function wrCommunitySlides(d) {
   s.push({
     kicker: `${_wrDate(d.window.from, true)} — ${_wrDate(d.window.to, true)}`,
     lede: 'BLINKS UNITED<br><span style="color:var(--pink)">WRAPPED</span>',
-    sub: 'Everything this fandom has streamed since the first account was linked.',
+    sub: 'Every campaign song this fandom has streamed since the first account was linked.',
     tone: 'rose',
   });
   s.push({ kicker: 'Together we streamed', big: d.totalPlays, pink: true,
-           sub: 'times, and every one of them was counted here.', tone: 'deep' });
+           sub: 'times across the campaign songs we track — not everything this fandom listened to.',
+           tone: 'deep' });
   if (d.fans) s.push({ kicker: 'It took', big: d.fans,
                        sub: 'blinks showing up, day after day.', tone: 'violet' });
   if ((d.daily || []).filter(x => x.plays > 0).length > 1) s.push({
@@ -26566,10 +26567,10 @@ function wrCommunitySlides(d) {
     s.push({ kicker: 'The top five', list: five, tone: 'deep', hold: wrListHold(five.length) });
   }
   if (top.length >= 4) s.push({
-    kicker: 'Everything we played', collage: top.slice(0, 16).map(t => t.id),
+    kicker: 'Every campaign song we played', collage: top.slice(0, 16).map(t => t.id),
     sub: top.length > 16
-      ? `16 of the ${_wrFmt(top.length)} songs we played.`
-      : `${top.length} song${top.length === 1 ? '' : 's'}, between all of us.`,
+      ? `16 of the ${_wrFmt(top.length)} campaign songs we played.`
+      : `${top.length} of the campaign songs we track, between all of us.`,
     tone: 'violet' });
   // Ranked by how many pre-saved, which is the interesting figure across a
   // fandom even though it is one-each for any individual.
@@ -26596,9 +26597,17 @@ function wrYouSlides(d) {
   const y = d.you, s = [];
   s.push({ kicker: `${_wrDate(d.window.from, true)} — ${_wrDate(d.window.to, true)}`,
            lede: 'YOUR<br><span style="color:var(--pink)">WRAPPED</span>',
-           sub: 'Everything you have streamed since you joined us.', tone: 'rose' });
+           sub: 'Every campaign song you have streamed since you joined us.', tone: 'rose' });
   s.push({ kicker: 'You streamed', big: y.plays, pink: true,
-           sub: 'times, and we counted every one.', tone: 'deep' });
+           // SCOPED, BECAUSE THE FIGURE IS. This counts the campaign songs
+           // the site tracks -- around twenty of them -- and nothing else a
+           // fan listened to all year. "We counted every one" said the
+           // opposite: it reads as a claim about their whole listening,
+           // which would make the number look absurdly low to anyone who
+           // streams anything else. Same rule CLAUDE.md sets for
+           // percentages, which a bare total needs just as badly.
+           sub: 'times across the campaign songs we track — not everything you listened to.',
+           tone: 'deep' });
   // RIGHT HERE, NEXT TO THE NUMBER IT IS A SHARE OF, and saying so in its own
   // kicker. It used to read "Which is — 8.81% — of everything the whole
   // fandom logged" and sat wherever the list happened to end up: "which"
@@ -26611,7 +26620,7 @@ function wrYouSlides(d) {
   // survive the next slide inserted between them. CLAUDE.md already records
   // two rewrites of this same fault on the ranking rows.
   if (y.shareOfCommunity) s.push({
-    kicker: 'Of everything the fandom streamed',
+    kicker: 'Of every campaign stream we logged',
     lede: (y.shareOfCommunity * 100).toFixed(2) + '%', sub: 'was you.',
     tone: 'violet' });
   if (y.daysActive) s.push({ kicker: 'You showed up on', big: y.daysActive, suffix: ' days',
@@ -26649,10 +26658,14 @@ function wrYouSlides(d) {
     // beside "16 songs, on repeat" read as those six BEING the sixteen --
     // reported by the owner, who took them for the campaign's focus tracks.
     // Sixteen fit four-up; past that it says how many it is showing.
-    kicker: 'Everything you played', collage: top.slice(0, 16).map(t => t.id),
+    // "Everything you played" over sixteen covers claimed the fan had
+    // streamed sixteen songs this year, full stop. They are the campaign
+    // songs we track; whatever else they listened to is not ours to count
+    // and must not be implied away.
+    kicker: 'Every campaign song you played', collage: top.slice(0, 16).map(t => t.id),
     sub: top.length > 16
-      ? `16 of the ${_wrFmt(top.length)} songs you played.`
-      : `${top.length} song${top.length === 1 ? '' : 's'}, on repeat.`,
+      ? `16 of the ${_wrFmt(top.length)} campaign songs you played.`
+      : `${top.length} of the campaign songs we track, on repeat.`,
     tone: 'violet' });
   // TOPPING THE BOARD IS A STREAMING RESULT, so it closes the streaming run
   // rather than turning up after the votes. It sat below them because that

@@ -844,6 +844,26 @@ Spotify"* and deliberately avoids the word "plays", which on this page reads
 as the fan's own. On a page carrying both our figures and Spotify's, "here"
 is not a denominator.
 
+**AND A TOTAL NEEDS IT JUST AS BADLY — two more instances, both in the
+story, both reported by the owner from the live page.**
+
+- **A dangling "which".** *"YOU TOPPED THE BOARD / 172 TIMES"* followed by
+  *"WHICH IS / 8.81%"*, which reads as 8.81% of first places. It is the fan's
+  share of the fandom's plays; the slide was written to follow *"You streamed
+  N times"* and the badge, OG, votes and board-wins slides inserted later had
+  pushed it eleven slides away from its own referent. A caption that points
+  at "the thing before" is a bug waiting on the next insertion — the fix was
+  to name the denominator in the slide's own kicker, not just to move it back.
+- **An unscoped total.** *"YOU STREAMED / 118,315"* and *"Everything you
+  played"* over sixteen covers. Both count **only the campaign songs the site
+  tracks**, and both read as a claim about everything the fan listened to all
+  year — which makes the figure look absurd to anyone who listens to anything
+  else, and is untrue regardless. Every headline figure in the story now says
+  "campaign songs", and `test_wrapped_page.mjs` §7h fails if one stops.
+  - **The test for it needs a negative lookbehind.** The clarifying copy is
+    *"not everything you listened to"*, so a bare search for the offending
+    phrase flags the very wording that fixes it.
+
 **The window starts per fan, at the day they linked, not at 2026-06-30.** A
 fan who joined in November contributes November onward, because their earlier
 plays are not ours to count. The field already exists: `api/leaderboard.js`
