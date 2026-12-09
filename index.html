@@ -1468,62 +1468,39 @@
   .wr-story-bar.live i { animation: wrBarFill var(--wr-dur, 5200ms) linear forwards; }
   @keyframes wrBarFill { from { width: 0 } to { width: 100% } }
 
-  /* THE WATERMARK. The logo set very large and ghosted across the whole
-     slide, behind the content, so the brand IS the background rather than a
-     badge sitting on it. This is what two rounds of enlarging a corner mark
-     were reaching for: a corner is where a reader has learnt an app keeps
-     its furniture, so scale there buys nothing, while something filling the
-     frame cannot be cropped out or overlooked.
-     Behind the stage AND behind the tap zones, so it can never take a tap. */
-  .wr-story-wm {
-    position: absolute; inset: 0; z-index: 0;
-    display: grid; place-items: center;
-    pointer-events: none; overflow: hidden;
-  }
-  .wr-story-wm img {
-    /* SIZED TO SIT WHOLE, not to bleed. Bleeding past the edges was tried
-       first, on the theory that filling the frame reads as a ground: at 135vw
-       the badge is cropped to a fragment of its monogram and a piece of its
-       ring text, which reads as a misplaced image rather than as a watermark.
-       A mark has to be recognisable to be a mark.
-       max-width:none is DEFENSIVE AND CURRENTLY A NO-OP: this page has no
-       bare `img { max-width: 100% }` rule, which was checked rather than
-       assumed after the test asserting it passed with the declaration
-       deleted. It stays so that adding one later cannot silently shrink
-       this; it is not load-bearing today and nothing tests it, because a
-       check that cannot fail is worse than no check. */
-    width: min(92vw, 540px); max-width: none; height: auto;
-    opacity: 0.3;
-    /* The slide's own wash is pink; a pink-on-pink watermark turns to mud at
-       this opacity, so it is desaturated and leant on luminance instead. */
-    filter: grayscale(1) contrast(1.15);
-    /* THE SOURCE IS A SQUARE JPEG WITH A DARK GROUND, NOT A TRANSPARENT PNG.
-       Laid on the slide as-is, that ground is a shade off the slide's own and
-       the square's edge shows as a seam across the screen -- which reads as a
-       rendering glitch, not as a watermark. `screen` makes black transparent,
-       so only the logo's bright marks land. */
-    mix-blend-mode: screen;
-    /* And the mask dissolves what is left of the edges, so it fades out
-       rather than stopping. Prefixed too: iOS Safari still wants it. */
-    -webkit-mask-image: radial-gradient(circle at 50% 50%, #000 42%, transparent 70%);
-            mask-image: radial-gradient(circle at 50% 50%, #000 42%, transparent 70%);
-  }
-  /* THE ADDRESS, under the content on every slide. It sits in the flow of
+  /* THE SIGNATURE, under the content on every slide. It sits in the flow of
      .wr-s-anim rather than floating in a corner: a corner is where a reader
      has learnt an app keeps its furniture, so a mark there is not read at any
-     size. The watermark behind the slide is the brand; this is the one thing
-     a watermark cannot be, which is legible. */
+     size. And it is beside the content rather than behind it -- a watermark
+     big enough to be noticed was over the fan's own figures, which is the
+     one place branding on this page must not be. */
   .wr-s-sign {
+    display: flex; align-items: center; justify-content: center; gap: 0.85rem;
     /* auto left/right, or it hugs the left edge of .wr-s-anim: that box is a
        plain block, so a child with a width of its own is not centred by the
-       stage's align-items. */
-    width: min(100%, 21rem); margin: 2rem auto 0; padding-top: 1.1rem;
+       stage's align-items. Off by ~20px, which reads as a wonky rule rather
+       than as a bug and so does not get reported. */
+    width: min(100%, 21rem); margin: 2.1rem auto 0; padding-top: 1.25rem;
     border-top: 1px solid rgba(228,0,127,0.38);
-    font-family: var(--mono); font-size: 0.82rem; letter-spacing: 0.22em;
-    color: var(--pink);
-    /* It sits under artwork on the collage and top-five slides, where a thin
-       pink line on a light sleeve disappears. */
-    text-shadow: 0 1px 8px rgba(0,0,0,0.9);
+  }
+  .wr-s-sign img {
+    width: 60px; height: 60px; border-radius: 50%; object-fit: cover;
+    /* A pink ring, not a grey one: on a near-black slide a faint white
+       hairline reads as an edge on the image rather than as part of the mark. */
+    border: 2px solid var(--pink); flex-shrink: 0;
+    box-shadow: 0 0 0 3px rgba(0,0,0,0.45), 0 0 20px rgba(228,0,127,0.5);
+  }
+  .wr-s-sign span {
+    font-family: var(--display); font-size: 1.85rem; letter-spacing: 0.1em;
+    color: #fff; line-height: 1.02; text-align: left;
+    /* It sits under artwork on the collage and top-five slides, where white
+       on a light sleeve disappears. */
+    text-shadow: 0 1px 10px rgba(0,0,0,0.85), 0 0 2px rgba(0,0,0,0.9);
+  }
+  .wr-s-sign i {
+    display: block; font-family: var(--mono); font-style: normal;
+    font-size: 0.7rem; letter-spacing: 0.18em; color: var(--pink);
+    margin-top: 0.3rem; text-shadow: 0 1px 8px rgba(0,0,0,0.9);
   }
 
   .wr-story-x {
@@ -8066,12 +8043,6 @@
 
   <button class="wr-story-x" onclick="wrCloseStory()" aria-label="Close">✕</button>
 
-  <!-- The watermark sits BEHIND the stage (z-index 0 against the stage's 2)
-       and behind the tap zones, so it can never take a tap or cover a word. -->
-  <div class="wr-story-wm" aria-hidden="true">
-    <img src="https://raw.githubusercontent.com/altroindirizzoaltracorsa-hash/BLACKPINK-PROJECT-/main/blinksunited.jpg"
-         alt="" loading="lazy">
-  </div>
 
   <div class="wr-story-stage" id="wr-story-stage" aria-live="polite"></div>
 
@@ -26649,12 +26620,11 @@ function wrChartHold() {
 // reader stops seeing, and it is the slide people screenshot that would miss
 // it. aria-hidden because the wordmark is decoration to a screen reader
 // working through a fan's own figures -- the site name is in the page title.
-// NO LOGO HERE: the watermark behind the slide already carries the badge and
-// the wordmark, and a second lockup landed directly on top of it -- two logos
-// stacked, which reads as a mistake rather than as branding. What the
-// watermark cannot give is a legible address, so that is all this is.
 const WR_SIGN =
-  '<div class="wr-s-sign" aria-hidden="true">blinksunited.com</div>';
+  '<div class="wr-s-sign" aria-hidden="true">' +
+  '<img src="https://raw.githubusercontent.com/altroindirizzoaltracorsa-hash/BLACKPINK-PROJECT-/main/blinksunited.jpg" alt="" loading="lazy">' +
+  '<span>BLINKS UNITED<i>blinksunited.com</i></span>' +
+  '</div>';
 
 // Each day appears in turn. Bars carry no index CSS can read, so the delay is
 // set here rather than with nth-child -- which would need 159 rules.

@@ -1221,70 +1221,48 @@ console.log('\n--- 7i. the year appears a day at a time, under the brand');
   await ch.goto(base + '/wrapped', { waitUntil: 'domcontentloaded' });
   await ch.waitForTimeout(3800);
 
-  // THE WATERMARK. The brand is the slide's ground: the badge set large and
-  // ghosted behind the content. It replaced a mark in the top-left corner
-  // that was enlarged twice and noticed neither time -- a corner is where a
-  // reader has learnt an app keeps its furniture, so scale there buys
-  // nothing. Everything here is a property that, wrong, turns it from
-  // branding into a defect.
-  const wm = await ch.evaluate(() => {
-    const w = document.querySelector('.wr-story-wm');
-    const img = w?.querySelector('img');
-    if (!img) return null;
-    const r = img.getBoundingClientRect();
-    const cs = getComputedStyle(img);
-    const stage = document.getElementById('wr-story-stage');
-    const zOf = (el) => parseInt(getComputedStyle(el).zIndex, 10) || 0;
-    return { wide: r.width / innerWidth,
-             opacity: parseFloat(cs.opacity),
-             blend: cs.mixBlendMode,
-             masked: (cs.maskImage || cs.webkitMaskImage || 'none') !== 'none',
-             behind: zOf(w) < zOf(stage),
-             clicks: getComputedStyle(w).pointerEvents,
-             w: r.width };
-  });
-  check(!!wm, 'the slide carries a watermark');
-  check(wm?.wide >= 0.7, 'set large enough to be the ground, not a badge on it',
-        `${Math.round((wm?.wide || 0) * 100)}% of the screen`);
-  // GHOSTED, with a floor as well as a ceiling. Solid, it buries the fan's
-  // own figures; at 0.01 there is no watermark and nothing says so.
-  check(wm?.opacity >= 0.05 && wm?.opacity <= 0.5,
-        'ghosted -- readable behind the numbers, visible without them', wm?.opacity);
-  // THE SOURCE IS A SQUARE JPEG ON A DARK GROUND, not a transparent PNG.
-  // Without the blend its square edge draws a seam across the slide, which
-  // reads as a rendering glitch rather than as branding.
-  check(wm?.blend === 'screen', 'blended so the jpeg\'s square edge cannot show', wm?.blend);
-  check(wm?.masked, 'and masked so it fades out instead of stopping');
-  check(wm?.behind, 'behind the content, never over it');
-  check(wm?.clicks === 'none', 'and it cannot take a tap meant for the story');
-
-  // THE ADDRESS. What a watermark cannot be is legible, so the one thing the
-  // slide still states in full is where to find the site.
+  // THE SIGNATURE. It used to live in the story chrome, in the top-left
+  // corner, where it was enlarged twice and noticed neither time -- a corner
+  // is where a reader has learnt an app keeps its furniture. It is now part
+  // of each slide's content, under it. A watermark behind the content was
+  // tried in between and was over the fan's own figures, which is the one
+  // place branding on this page must not be: hence `clearOfContent` below,
+  // which a watermark would fail.
   const sign = await ch.evaluate(() => {
     const g = document.querySelector('.wr-s-sign');
     if (!g) return null;
     const r = g.getBoundingClientRect();
+    const img = g.querySelector('img'), sp = g.querySelector('span');
     const kick = document.querySelector('.wr-s-kicker')?.getBoundingClientRect();
+    const big  = document.querySelector('.wr-s-big')?.getBoundingClientRect();
     return { text: g.innerText.replace(/\s+/g, ' ').trim(),
-             px: parseFloat(getComputedStyle(g).fontSize),
+             logo: Math.round(img?.getBoundingClientRect().width || 0),
+             wordPx: parseFloat(getComputedStyle(sp).fontSize),
+             shadow: getComputedStyle(sp).textShadow,
              onScreen: r.width > 0 && r.bottom <= innerHeight + 1 && r.top >= 0,
+             // UNDER the content, and not overlapping it. The second half is
+             // what rules out a watermark: "visible" was reached once by
+             // putting the brand behind the numbers, and it buried them.
              belowContent: kick ? r.top > kick.bottom : false,
+             clearOfContent: big ? r.top >= big.bottom : true,
+             flows: getComputedStyle(g).position === 'static',
              // It is a block with a width inside a plain block, so it needs
              // its own auto margins; without them it sits ~20px left, which
              // reads as a wonky rule rather than as a bug.
-             offCentre: Math.abs((r.left + r.right) / 2 - innerWidth / 2),
-             // A SECOND LOGO HERE IS THE REGRESSION. One landed on top of the
-             // watermark's own wordmark -- two logos stacked, which reads as
-             // a mistake. The watermark is the mark; this is the address.
-             noSecondLogo: !g.querySelector('img') };
+             offCentre: Math.abs((r.left + r.right) / 2 - innerWidth / 2) };
   });
-  check(!!sign, 'the slide states the address');
-  check(/blinksunited\.com/i.test(sign?.text || ''), 'in full', sign?.text);
-  check(sign?.px >= 12, 'at a size that can actually be read', `${sign?.px}px`);
+  check(!!sign, 'the slide is signed');
+  check(/BLINKS UNITED/i.test(sign?.text || ''), 'naming the site', sign?.text);
+  check(/blinksunited\.com/i.test(sign?.text || ''), 'and where to find it', sign?.text);
+  check(sign?.logo >= 52, 'the logo is big enough to read at arm\'s length', `${sign?.logo}px`);
+  check(sign?.wordPx >= 26, 'and so is the wordmark', `${sign?.wordPx}px`);
+  check(/rgb/.test(sign?.shadow || '') && sign?.shadow !== 'none',
+        'it stays legible over sleeve art, not only over the dark slides', sign?.shadow);
   check(sign?.onScreen, 'fully on screen, not clipped off an edge');
-  check(sign?.belowContent, 'under the content, where someone reading reaches it');
+  check(sign?.belowContent, 'under the content, where someone reading the slide reaches it');
+  check(sign?.clearOfContent, 'and beside the fan\'s figures, never behind them');
+  check(sign?.flows, 'laid out in the flow, not floated back into a corner');
   check(sign?.offCentre < 6, 'and centred', `${Math.round(sign?.offCentre ?? -1)}px off`);
-  check(sign?.noSecondLogo, 'with no second logo stacked on the watermark\'s own');
 
   // THE KICKER IS SET AS A TITLE. It was DM Mono at 0.8rem with 0.26em of
   // tracking -- a label. On a value slide the number carries the slide, so
