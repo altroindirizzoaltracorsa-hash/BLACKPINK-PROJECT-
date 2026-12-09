@@ -1257,6 +1257,27 @@ console.log('\n--- 7i. the year appears a day at a time, under the brand');
   check(brand?.clearsBars, 'it sits clear of the progress bars');
   check(brand?.clearsX, 'and clear of the close button');
 
+  // THE SECOND MARK, at the foot. The point of it is that it is at the OTHER
+  // END of the slide from the first: a crop or an app's own chrome takes one
+  // corner, not both. A check that only asserted it exists would pass with it
+  // sitting next to the first one, which would defeat the whole reason for it.
+  const foot = await ch.evaluate(() => {
+    const f = document.querySelector('.wr-story-footbrand');
+    if (!f) return null;
+    const r = f.getBoundingClientRect();
+    const top = document.querySelector('.wr-story-brand').getBoundingClientRect();
+    return { text: f.innerText.trim(), bottomHalf: r.top > innerHeight / 2,
+             clearOfFirst: r.top - top.bottom > innerHeight * 0.5,
+             onScreen: r.width > 0 && r.bottom <= innerHeight + 1,
+             clicks: getComputedStyle(f.closest('.wr-story-foot')).pointerEvents };
+  });
+  check(!!foot, 'a second mark sits at the foot of the slide');
+  check(/blinksunited\.com/i.test(foot?.text || ''), 'naming the site there too', foot?.text);
+  check(foot?.bottomHalf, 'in the bottom half, where a top crop cannot reach it');
+  check(foot?.clearOfFirst, 'well clear of the mark at the top, not a second copy beside it');
+  check(foot?.onScreen, 'fully on screen, not clipped off the bottom edge');
+  check(foot?.clicks === 'none', 'and it does not eat taps either');
+
   // THE KICKER IS SET AS A TITLE. It was DM Mono at 0.8rem with 0.26em of
   // tracking -- a label. On a value slide the number carries the slide, so
   // that was survivable and nobody looked; on the chart slides the kicker IS
