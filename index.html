@@ -1475,17 +1475,24 @@
     pointer-events: none;   /* the tap zone underneath still advances */
   }
   .wr-story-brand img {
-    width: 26px; height: 26px; border-radius: 50%; object-fit: cover;
-    border: 1px solid rgba(245,240,240,0.25); flex-shrink: 0;
+    width: 42px; height: 42px; border-radius: 50%; object-fit: cover;
+    /* A pink ring, not a grey one: on a near-black slide a 25%-white hairline
+       reads as an edge on the image rather than as part of the mark. */
+    border: 2px solid var(--pink); flex-shrink: 0;
+    box-shadow: 0 0 0 3px rgba(0,0,0,0.5), 0 0 16px rgba(228,0,127,0.45);
   }
   .wr-story-brand span {
-    font-family: var(--display); font-size: 0.82rem; letter-spacing: 0.14em;
-    color: rgba(245,240,240,0.9); line-height: 1.1;
+    font-family: var(--display); font-size: 1.22rem; letter-spacing: 0.13em;
+    color: #fff; line-height: 1.05;
+    /* These sit over artwork on the collage and top-five slides, where white
+       on light sleeve art disappears. The shadow is what keeps the mark
+       legible on every slide instead of only the dark ones. */
+    text-shadow: 0 1px 10px rgba(0,0,0,0.85), 0 0 2px rgba(0,0,0,0.9);
   }
   .wr-story-brand i {
     display: block; font-family: var(--mono); font-style: normal;
-    font-size: 0.46rem; letter-spacing: 0.14em; color: rgba(245,240,240,0.45);
-    margin-top: 0.12rem;
+    font-size: 0.58rem; letter-spacing: 0.17em; color: var(--pink);
+    margin-top: 0.2rem; text-shadow: 0 1px 8px rgba(0,0,0,0.9);
   }
 
   .wr-story-x {

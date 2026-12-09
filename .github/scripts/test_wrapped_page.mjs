@@ -1231,7 +1231,18 @@ console.log('\n--- 7i. the year appears a day at a time, under the brand');
              img: !!b.querySelector('img'),
              onScreen: r.width > 0 && r.top >= 0 && r.left >= 0,
              // It must not swallow taps meant for the story.
-             clicks: getComputedStyle(b).pointerEvents };
+             clicks: getComputedStyle(b).pointerEvents,
+             // "Evident" is a size, so it is measured rather than trusted.
+             logo: Math.round(b.querySelector('img')?.getBoundingClientRect().width || 0),
+             wordPx: parseFloat(getComputedStyle(b.querySelector('span')).fontSize),
+             // These sit over sleeve art on the collage and top-five slides.
+             // Without a shadow the wordmark vanishes into a light cover and
+             // the brand is absent exactly on the slides people screenshot.
+             shadow: getComputedStyle(b.querySelector('span')).textShadow,
+             // It must clear the progress bars above it and the close button
+             // beside it; a mark that overlaps either reads as a mistake.
+             clearsBars: r.top >= (document.querySelector('.wr-story-bars')?.getBoundingClientRect().bottom || 0),
+             clearsX: r.right <= (document.querySelector('.wr-story-x')?.getBoundingClientRect().left || 1e9) };
   });
   check(!!brand, 'the slides carry a brand mark');
   check(/BLINKS UNITED/i.test(brand?.text || ''), 'naming the site', brand?.text);
@@ -1239,6 +1250,12 @@ console.log('\n--- 7i. the year appears a day at a time, under the brand');
   check(brand?.img, 'with the logo beside it');
   check(brand?.onScreen, 'laid out on screen, not off the edge');
   check(brand?.clicks === 'none', 'and it does not eat taps meant for the story');
+  check(brand?.logo >= 36, 'the logo is big enough to read at arm\'s length', `${brand?.logo}px`);
+  check(brand?.wordPx >= 17, 'and so is the wordmark', `${brand?.wordPx}px`);
+  check(/rgb/.test(brand?.shadow || '') && brand?.shadow !== 'none',
+        'it stays legible over sleeve art, not only over the dark slides', brand?.shadow);
+  check(brand?.clearsBars, 'it sits clear of the progress bars');
+  check(brand?.clearsX, 'and clear of the close button');
 
   // THE KICKER IS SET AS A TITLE. It was DM Mono at 0.8rem with 0.26em of
   // tracking -- a label. On a value slide the number carries the slide, so
