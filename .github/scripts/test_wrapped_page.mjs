@@ -1240,6 +1240,29 @@ console.log('\n--- 7i. the year appears a day at a time, under the brand');
   check(brand?.onScreen, 'laid out on screen, not off the edge');
   check(brand?.clicks === 'none', 'and it does not eat taps meant for the story');
 
+  // THE KICKER IS SET AS A TITLE. It was DM Mono at 0.8rem with 0.26em of
+  // tracking -- a label. On a value slide the number carries the slide, so
+  // that was survivable and nobody looked; on the chart slides the kicker IS
+  // the heading and there is no number, which is where it was reported.
+  // Three things, because enlarging the label without changing the face was
+  // the first fix and it did not answer the complaint.
+  const kick = await ch.evaluate(() => {
+    const k = document.querySelector('.wr-s-kicker');
+    if (!k) return null;
+    const cs = getComputedStyle(k);
+    return { fam: cs.fontFamily, px: parseFloat(cs.fontSize),
+             track: parseFloat(cs.letterSpacing) / parseFloat(cs.fontSize),
+             balance: cs.textWrap || cs.textWrapStyle };
+  });
+  check(!!kick, 'the kicker is on screen');
+  check(/bebas/i.test(kick?.fam || ''), 'set in the display face, not the mono label face', kick?.fam);
+  check(kick?.px >= 24, 'at title size', `${kick?.px}px`);
+  // Tracking that makes a small mono label legible pulls a condensed display
+  // face apart. The two go together; changing the face alone looks worse than
+  // the label did.
+  check(kick?.track < 0.12, 'with tracking a condensed face can carry',
+        `${(kick?.track || 0).toFixed(3)}em`);
+
   // THE CHART SWEEPS. Walk to it and read the bars' delays.
   let bars = null;
   for (let i = 0; i < 20; i++) {

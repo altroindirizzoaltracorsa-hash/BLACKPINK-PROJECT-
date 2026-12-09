@@ -1516,7 +1516,19 @@
      else on it. The caption also comes off --muted (45% white), which is a
      sensible weight beside body copy and far too quiet as the only sentence
      on a slide. */
-  .wr-s-kicker { font-family: var(--mono); font-size: 0.8rem; letter-spacing: 0.26em; text-transform: uppercase; color: var(--pink); margin-bottom: 1.3rem; }
+  /* THE KICKER IS A TITLE, NOT A LABEL, and it was set as a label: DM Mono at
+     0.8rem with 0.26em of tracking. On a value slide that is survivable,
+     because the number carries it. On the two chart slides there IS no
+     number -- "YOUR YEAR, DAY BY DAY" is the whole heading -- and a mono
+     caption cannot hold a screen on its own. Bebas at display size can.
+     Tracking drops 0.26em -> 0.07em with it: that much air is what makes a
+     small mono label legible and what pulls a condensed face apart. */
+  .wr-s-kicker { font-family: var(--display); font-size: clamp(1.6rem, 6.8vw, 2.3rem);
+                 line-height: 1.04; letter-spacing: 0.07em; text-transform: uppercase;
+                 color: var(--pink); margin-bottom: 0.85rem; max-width: 24rem;
+                 /* at display size a long kicker wraps, and the default wrap
+                    leaves one word alone on the second line */
+                 text-wrap: balance; }
   .wr-s-big { font-family: var(--display); font-size: clamp(3.6rem, 19vw, 8rem); line-height: 0.92; color: var(--white); letter-spacing: 0.02em; }
   .wr-s-big.pink { color: var(--pink); }
   .wr-s-lede { font-family: var(--display); font-size: clamp(2rem, 9vw, 3.4rem); line-height: 1.02; letter-spacing: 0.03em; }
