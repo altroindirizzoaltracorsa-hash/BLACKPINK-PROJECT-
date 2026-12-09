@@ -880,7 +880,7 @@ console.log('\n--- 7g. the story shows the badges themselves');
       mostList: all.find(s => /earned most/i.test(s.kicker || '')) || null,
       order: {
         collage:    all.findIndex(s => s.collage?.length),
-        wins:       all.findIndex(s => /topped the board/i.test(s.kicker || '')),
+        wins:       all.findIndex(s => /topped a? ?\w* ?board/i.test(s.kicker || '')),
         firstBadge: all.findIndex(s => 'badges' in s || /collected/i.test(s.kicker || '')),
         votes:      all.findIndex(s => /you voted/i.test(s.kicker || '')),
       },
@@ -1209,6 +1209,71 @@ console.log('\n--- 7f. the reveal flips, and rests face up');
   check(calm.anim === 'none', 'reduced motion gets no rotation', calm.anim);
   check(calm.img, 'but still gets the cover');
   await still.close();
+}
+
+// ── 7i. the chart draws itself, and the slides are branded ────────────────
+console.log('\n--- 7i. the year appears a day at a time, under the brand');
+{
+  const ch = await browser.newPage({ viewport: { width: 430, height: 950 } });
+  await ch.addInitScript(() => {
+    try { localStorage.setItem('bu_tutorial_seen', '1'); localStorage.setItem('bu_vma_guide_seen', '1'); } catch (e) {}
+  });
+  await ch.goto(base + '/wrapped', { waitUntil: 'domcontentloaded' });
+  await ch.waitForTimeout(3800);
+
+  // BRANDING, on the first slide and therefore on all of them -- it lives in
+  // the story chrome, not in a slide.
+  const brand = await ch.evaluate(() => {
+    const b = document.querySelector('.wr-story-brand');
+    if (!b) return null;
+    const r = b.getBoundingClientRect();
+    return { text: b.innerText.replace(/\s+/g, ' ').trim(),
+             img: !!b.querySelector('img'),
+             onScreen: r.width > 0 && r.top >= 0 && r.left >= 0,
+             // It must not swallow taps meant for the story.
+             clicks: getComputedStyle(b).pointerEvents };
+  });
+  check(!!brand, 'the slides carry a brand mark');
+  check(/BLINKS UNITED/i.test(brand?.text || ''), 'naming the site', brand?.text);
+  check(/blinksunited\.com/i.test(brand?.text || ''), 'and where to find it', brand?.text);
+  check(brand?.img, 'with the logo beside it');
+  check(brand?.onScreen, 'laid out on screen, not off the edge');
+  check(brand?.clicks === 'none', 'and it does not eat taps meant for the story');
+
+  // THE CHART SWEEPS. Walk to it and read the bars' delays.
+  let bars = null;
+  for (let i = 0; i < 20; i++) {
+    bars = await ch.evaluate(() => {
+      const r = [...document.querySelectorAll('.wr-s-chart rect')];
+      if (!r.length) return null;
+      const ms = (v) => Math.round(parseFloat(v) * (/\dms$/.test(v) ? 1 : 1000));
+      const d = r.map(x => ms(getComputedStyle(x).animationDelay));
+      return { n: r.length, first: d[0], last: d[d.length - 1],
+               anim: getComputedStyle(r[0]).animationName,
+               box: getComputedStyle(r[0]).transformBox,
+               origin: getComputedStyle(r[0]).transformOrigin,
+               bar: getComputedStyle(document.querySelector('.wr-story-bar.live i')).animationDuration };
+    });
+    if (bars) break;
+    await ch.evaluate(() => wrStoryStep(1)); await ch.waitForTimeout(200);
+  }
+  check(!!bars && bars.n > 20, 'the chart slide is reached', `${bars?.n} bars`);
+  check(bars?.anim === 'wrBarIn', 'and every bar animates in', bars?.anim);
+  // ONE AFTER ANOTHER. Equal delays would be the whole chart appearing at
+  // once, which is what this replaced.
+  check(bars?.last > bars?.first, 'each day after the one before it',
+        `${bars?.first}ms → ${bars?.last}ms`);
+  // transform-box is what makes transform-origin mean anything on an SVG
+  // rect; without it every bar scales from the viewport corner and flies in
+  // diagonally. It looks like a different bug entirely.
+  check(bars?.box === 'fill-box', 'growing from their own base, not the viewport corner',
+        `${bars?.box} / ${bars?.origin}`);
+  // THE SLIDE OUTLASTS THE SWEEP. A chart still drawing when the slide
+  // changes is worse than no animation at all.
+  const barMs = Math.round(parseFloat(bars?.bar || '0') * 1000);
+  check(barMs - bars?.last > 2500, 'and the slide stays up well past the last bar',
+        `${barMs}ms slide, last bar at ${bars?.last}ms`);
+  await ch.close();
 }
 
 // ── 7e. the guess ─────────────────────────────────────────────────────────
@@ -1843,10 +1908,19 @@ console.log('\n--- 14. the story skips what did not happen');
       .map(s => `${s.kicker || ''} ${s.lede || ''} ${s.big ?? ''} ${s.sub || ''}`).join(' | ');
     return { none: text(payload(0)), some: text(payload(4)) };
   });
-  check(!/topped the board/i.test(youSlides.none),
+  // Matched on "topped" rather than the full phrase: the kicker went from
+  // "topped the board" to "topped a streaming board" and three checks were
+  // pinned to the old spelling, so a wording improvement read as a
+  // regression in all three.
+  check(!/topped a? ?\w* ?board/i.test(youSlides.none),
         'and none in YOUR story when you never won one');
-  check(/topped the board/i.test(youSlides.some) && /\b4\b/.test(youSlides.some),
+  check(/topped a? ?\w* ?board/i.test(youSlides.some) && /\b4\b/.test(youSlides.some),
         'but it IS there when you did', youSlides.some.match(/You topped[^|]*/)?.[0]?.trim() || '(absent)');
+  // AND IT SAYS WHICH BOARD. The site has voting boards too, and this slide
+  // sits between the votes and the badges with nothing to disambiguate it.
+  check(/streaming board/i.test(youSlides.some),
+        'and says which kind of board it was',
+        youSlides.some.match(/You topped[^|]*/)?.[0]?.trim() || '(absent)');
   // The artist slide is GONE on purpose. It ranked members on the 21 campaign
   // tracks, which are spread LISA 8 / JENNIE 5 / BLACKPINK 4 / JISOO 3 /
   // ROSÉ 1 — so it put ROSÉ last for having one tracked song. The section is

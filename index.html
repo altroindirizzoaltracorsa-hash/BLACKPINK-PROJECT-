@@ -1468,6 +1468,26 @@
   .wr-story-bar.live i { animation: wrBarFill var(--wr-dur, 5200ms) linear forwards; }
   @keyframes wrBarFill { from { width: 0 } to { width: 100% } }
 
+  .wr-story-brand {
+    position: absolute; top: calc(env(safe-area-inset-top, 0px) + 1rem);
+    left: max(1rem, env(safe-area-inset-left, 0px));
+    z-index: 3; display: flex; align-items: center; gap: 0.55rem;
+    pointer-events: none;   /* the tap zone underneath still advances */
+  }
+  .wr-story-brand img {
+    width: 26px; height: 26px; border-radius: 50%; object-fit: cover;
+    border: 1px solid rgba(245,240,240,0.25); flex-shrink: 0;
+  }
+  .wr-story-brand span {
+    font-family: var(--display); font-size: 0.82rem; letter-spacing: 0.14em;
+    color: rgba(245,240,240,0.9); line-height: 1.1;
+  }
+  .wr-story-brand i {
+    display: block; font-family: var(--mono); font-style: normal;
+    font-size: 0.46rem; letter-spacing: 0.14em; color: rgba(245,240,240,0.45);
+    margin-top: 0.12rem;
+  }
+
   .wr-story-x {
     position: absolute; top: calc(env(safe-area-inset-top, 0px) + 1.2rem); right: 1rem;
     z-index: 3; background: transparent; border: none; color: var(--muted);
@@ -1490,11 +1510,19 @@
   .wr-story-foot { position: relative; z-index: 2; flex-shrink: 0; pointer-events: none; }
   .wr-story-hint { font-family: var(--mono); font-size: 0.55rem; letter-spacing: 0.22em; text-transform: uppercase; color: rgba(245,240,240,0.28); }
 
-  .wr-s-kicker { font-family: var(--mono); font-size: 0.65rem; letter-spacing: 0.26em; text-transform: uppercase; color: var(--pink); margin-bottom: 1.2rem; }
+  /* BIGGER THAN THE PANEL'S EQUIVALENTS, both of them. A story slide is read
+     at arm's length for five seconds, not scrolled; at 0.65rem the label and
+     at 1.05rem the caption were page furniture on a screen that has nothing
+     else on it. The caption also comes off --muted (45% white), which is a
+     sensible weight beside body copy and far too quiet as the only sentence
+     on a slide. */
+  .wr-s-kicker { font-family: var(--mono); font-size: 0.8rem; letter-spacing: 0.26em; text-transform: uppercase; color: var(--pink); margin-bottom: 1.3rem; }
   .wr-s-big { font-family: var(--display); font-size: clamp(3.6rem, 19vw, 8rem); line-height: 0.92; color: var(--white); letter-spacing: 0.02em; }
   .wr-s-big.pink { color: var(--pink); }
   .wr-s-lede { font-family: var(--display); font-size: clamp(2rem, 9vw, 3.4rem); line-height: 1.02; letter-spacing: 0.03em; }
-  .wr-s-sub { font-family: var(--light-serif); font-style: italic; font-size: 1.05rem; color: var(--muted); margin-top: 1.1rem; max-width: 24rem; }
+  .wr-s-sub { font-family: var(--light-serif); font-style: italic;
+              font-size: clamp(1.25rem, 5.2vw, 1.6rem); line-height: 1.35;
+              color: rgba(245,240,240,0.82); margin-top: 1.2rem; max-width: 26rem; }
   .wr-s-note { font-family: var(--mono); font-size: 0.62rem; letter-spacing: 0.1em; color: var(--muted); margin-top: 1.4rem; line-height: 1.8; max-width: 22rem; }
   /* Bigger than the other lists on purpose: this is the slide people stop on
      and screenshot, and at 34px the sleeves were thumbnails beside the
@@ -1744,6 +1772,18 @@
   .wr-s-verdict.wrong { color: var(--muted); }
 
   .wr-s-chart { width: min(86vw, 440px); margin: 0.6rem auto 0; }
+  /* THE YEAR DRAWS ITSELF. transform-box: fill-box is what makes
+     transform-origin mean anything on an SVG rect -- without it the origin is
+     the whole viewport and every bar flies in from the corner.
+     Resting state is the finished chart: the class is added by script and the
+     keyframe ends at full height, so a reader whose animations never run sees
+     the shape rather than an empty axis. */
+  .wr-s-chart rect { transform-box: fill-box; transform-origin: bottom; }
+  .wr-s-chart rect.wr-bar-in { animation: wrBarIn 380ms cubic-bezier(.2,.8,.3,1) both; }
+  @keyframes wrBarIn { from { transform: scaleY(0); opacity: 0; } to { transform: none; opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) {
+    .wr-s-chart rect.wr-bar-in { animation: none; }
+  }
   .wr-s-chart svg { width: 100%; height: auto; display: block; }
 
   /* ── A COLOUR PER SLIDE ─────────────────────────────────────────────────
@@ -7966,6 +8006,17 @@
 <div id="wr-story" class="wr-story" role="dialog" aria-modal="true"
      aria-label="Wrapped story" style="display:none;">
   <div class="wr-story-bars" id="wr-story-bars"></div>
+
+  <!-- BRANDING. Every slide is a screenshot somebody may post, and until now
+       nothing on one said where it came from. Top-left is where a story puts
+       the account it belongs to, and the close button already owns the right.
+       Marked aria-hidden: it is on all fifteen slides and a screen reader
+       does not need it read out fifteen times. -->
+  <div class="wr-story-brand" aria-hidden="true">
+    <img src="https://raw.githubusercontent.com/altroindirizzoaltracorsa-hash/BLACKPINK-PROJECT-/main/blinksunited.jpg"
+         alt="" loading="lazy">
+    <span>BLINKS UNITED<i>blinksunited.com</i></span>
+  </div>
 
   <button class="wr-story-x" onclick="wrCloseStory()" aria-label="Close">✕</button>
 
@@ -26530,6 +26581,28 @@ const WR_ROW_PART_MS = 380;
 // another 880ms to turn -- then there has to be time left to actually read
 // it. A literal here goes stale the first time any of those change, and the
 // symptom is a slide that cuts away mid-reveal.
+// How long the chart takes to draw itself, and therefore how long its slide
+// has to stay up. Fixed sweep rather than a per-bar delay, because the number
+// of bars is the number of days a fan has been here: 159 bars at a readable
+// per-bar step would run for most of a minute, and a fan who joined last week
+// would get a chart that finished before they saw it.
+const WR_CHART_SWEEP_MS = 2400;
+function wrChartHold() {
+  return Math.max(WR_SLIDE_MS, WR_CHART_SWEEP_MS + 380 + 3600);
+}
+
+// Each day appears in turn. Bars carry no index CSS can read, so the delay is
+// set here rather than with nth-child -- which would need 159 rules.
+function wrAnimateChartBars(root) {
+  const rects = [...(root || document).querySelectorAll('.wr-s-chart rect')];
+  if (!rects.length) return;
+  const step = WR_CHART_SWEEP_MS / rects.length;
+  rects.forEach((r, i) => {
+    r.style.animationDelay = Math.round(i * step) + 'ms';
+    r.classList.add('wr-bar-in');
+  });
+}
+
 function wrListHold(rows) {
   const lastSettled = (Math.max(1, rows) - 1) * WR_ROW_STEP_MS
                     + 2 * WR_ROW_PART_MS + 520 + 880;
@@ -26551,6 +26624,7 @@ function wrCommunitySlides(d) {
                        sub: 'blinks showing up, day after day.', tone: 'violet' });
   if ((d.daily || []).filter(x => x.plays > 0).length > 1) s.push({
     kicker: 'Every day since the beginning', chart: d.daily, tone: 'deep',
+    hold: wrChartHold(),
     sub: 'One bar for every day this fandom showed up.' });
   if (d.busiestDay) s.push({
     kicker: 'The loudest day',
@@ -26613,14 +26687,12 @@ function wrYouSlides(d) {
            lede: 'YOUR<br><span style="color:var(--pink)">WRAPPED</span>',
            sub: 'Every campaign song you have streamed since you joined us.', tone: 'rose' });
   s.push({ kicker: 'You streamed', big: y.plays, pink: true,
-           // SCOPED, BECAUSE THE FIGURE IS. This counts the campaign songs
-           // the site tracks -- around twenty of them -- and nothing else a
-           // fan listened to all year. "We counted every one" said the
-           // opposite: it reads as a claim about their whole listening,
-           // which would make the number look absurdly low to anyone who
-           // streams anything else. Same rule CLAUDE.md sets for
-           // percentages, which a bare total needs just as badly.
-           sub: 'times across the campaign songs we track — not everything you listened to.',
+           // SCOPED, BECAUSE THE FIGURE IS -- it counts the campaign songs
+           // the site tracks and nothing else a fan listened to all year.
+           // The first version of this scoping spelled the caveat out as
+           // well ("not everything you listened to"); the owner asked for
+           // the plain sentence, and naming the songs says it already.
+           sub: 'times you streamed the campaign tracks.',
            tone: 'deep' });
   // RIGHT HERE, NEXT TO THE NUMBER IT IS A SHARE OF, and saying so in its own
   // kicker. It used to read "Which is — 8.81% — of everything the whole
@@ -26643,7 +26715,8 @@ function wrYouSlides(d) {
   // and that you kept coming back. Drawn by the panel's own chart function.
   if ((y.daily || []).filter(x => x.plays > 0).length > 1) s.push({
     kicker: 'Your year, day by day', chart: y.daily, tone: 'deep',
-    sub: 'Every day you played something we counted.' });
+    hold: wrChartHold(),
+    sub: 'One bar for every day you played a campaign song.' });
   if (y.bestDay) s.push({ kicker: 'Your biggest day', lede: _wrDate(y.bestDay.day, true),
     sub: `${_wrFmt(y.bestDay.plays)} streams, just from you.`, tone: 'gold' });
   const top = wrSortSongs(y.songs);
@@ -26691,8 +26764,11 @@ function wrYouSlides(d) {
   // year-in-review unprompted.
   const wins = (d.leaderboard?.daily || 0) + (d.leaderboard?.weekly || 0);
   if (wins > 0) s.push({
-    kicker: 'You topped the board', big: wins, suffix: wins === 1 ? ' time' : ' times',
-    sub: 'first place, out of everyone.', tone: 'gold' });
+    // WHICH board. "You topped the board" over a gold screen says nothing
+    // about what was being topped -- the site has voting boards too, and the
+    // figure sits between a votes slide and a badge one.
+    kicker: 'You topped a streaming board', big: wins, suffix: wins === 1 ? ' time' : ' times',
+    sub: 'first place on the daily and weekly streaming boards.', tone: 'gold' });
 
   // ── BADGES: HOW MANY, WHICH ONES MOST, AND EVERY PRE-SAVE ───────────────
   //
@@ -26975,7 +27051,7 @@ function wrStoryShow(i) {
   requestAnimationFrame(() => box.classList.add('wr-s-on'));
 
   if (s.big != null) wrCountUp(document.getElementById('wr-s-num'), s.big, { suffix: s.suffix || '' });
-  if (s.chart) wrDrawChart('wr-s-chart', s.chart);
+  if (s.chart) { wrDrawChart('wr-s-chart', s.chart); wrAnimateChartBars(stage); }
   // Fire and forget: a slide reads perfectly well without its sleeves, and
   // waiting on the network before showing it would make the story stutter.
   // s.badges included, or a slide made only of badge cards never gets
