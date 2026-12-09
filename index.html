@@ -1847,6 +1847,70 @@
   .wr-story[data-tone="gold"] {
     background: radial-gradient(ellipse 90% 55% at 50% 12%, rgba(255,170,60,0.32) 0%, transparent 62%),
                 radial-gradient(ellipse 100% 62% at 50% 100%, rgba(255,0,102,0.24) 0%, transparent 64%), #070505; }
+  /* THE VISUAL LAYER. Everything before this made the slide's TYPE better --
+     bigger figure, distributed layout, richer ground -- and it still read as
+     empty, because a slide carrying three lines of text has nothing on it to
+     look at however well the three lines are set. This is the something to
+     look at: two slow blooms and two rings, drifting, in the tone's own
+     colours.
+     Abstract on purpose. The obvious way to fill a stat slide is album
+     artwork, and on this page that is the one thing it must not be: a slide
+     reading "you streamed 7,531 times" over six covers was already reported
+     as implying those were the only songs played. Shapes make no claim about
+     anybody's listening. */
+  .wr-story-deco { position: absolute; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
+  .wr-story-deco i { position: absolute; display: block; border-radius: 50%; }
+  .wr-d-bloom { filter: blur(58px); opacity: 0.55; }
+  .wr-d-bloom.a {
+    width: 62vw; height: 62vw; max-width: 340px; max-height: 340px;
+    top: 6%; right: -16vw;
+    background: radial-gradient(circle, var(--wr-d1, rgba(255,0,102,0.85)) 0%, transparent 70%);
+    animation: wrDrift1 26s ease-in-out infinite;
+  }
+  .wr-d-bloom.b {
+    width: 70vw; height: 70vw; max-width: 380px; max-height: 380px;
+    bottom: 4%; left: -20vw;
+    background: radial-gradient(circle, var(--wr-d2, rgba(150,60,220,0.75)) 0%, transparent 70%);
+    animation: wrDrift2 31s ease-in-out infinite;
+  }
+  /* The rings are the part that keeps it from being only glow. A blurred
+     blob is atmosphere; an edge is composition, and it is what makes the
+     empty half of the slide look designed rather than unfilled. */
+  .wr-d-ring {
+    width: 96vw; height: 96vw; max-width: 500px; max-height: 500px;
+    top: 50%; left: 50%; margin: -48vw 0 0 -48vw;
+    border: 1px solid rgba(255,255,255,0.07);
+    animation: wrRingPulse 22s ease-in-out infinite;
+  }
+  .wr-d-ring.sm {
+    width: 62vw; height: 62vw; max-width: 330px; max-height: 330px;
+    margin: -31vw 0 0 -31vw;
+    border-color: rgba(255,0,102,0.16);
+    animation-duration: 18s; animation-direction: reverse;
+  }
+  @media (min-width: 560px) {
+    .wr-d-ring { margin: -250px 0 0 -250px; }
+    .wr-d-ring.sm { margin: -165px 0 0 -165px; }
+  }
+  @keyframes wrDrift1 {
+    0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+    50%      { transform: translate3d(-6vw, 5vh, 0) scale(1.12); }
+  }
+  @keyframes wrDrift2 {
+    0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+    50%      { transform: translate3d(7vw, -6vh, 0) scale(1.1); }
+  }
+  @keyframes wrRingPulse {
+    0%, 100% { transform: scale(1); opacity: 0.85; }
+    50%      { transform: scale(1.07); opacity: 0.45; }
+  }
+  /* Per tone, so the shapes belong to the slide they are on rather than
+     being the same pink furniture on every one. */
+  .wr-story[data-tone="rose"]   { --wr-d1: rgba(255,0,102,0.85);  --wr-d2: rgba(255,70,140,0.55); }
+  .wr-story[data-tone="deep"]   { --wr-d1: rgba(190,70,180,0.70); --wr-d2: rgba(255,0,102,0.70); }
+  .wr-story[data-tone="violet"] { --wr-d1: rgba(150,60,220,0.85); --wr-d2: rgba(255,0,102,0.62); }
+  .wr-story[data-tone="gold"]   { --wr-d1: rgba(255,170,60,0.70); --wr-d2: rgba(255,0,102,0.62); }
+
   /* GRAIN. The tones are one soft radial over near-black, which on a phone
      panel bands into visible steps -- that stepping is a good part of why
      the slides looked cheap. A fine noise over the top breaks the bands and
@@ -1864,6 +1928,14 @@
 
   @media (prefers-reduced-motion: reduce) {
     .wr-story { transition: none; }
+    /* The shapes STAY, they just stop moving: they are the slide's
+       composition now, and removing them would leave this reader the empty
+       slide the sighted-and-moving one no longer gets. */
+    /* !important because .wr-d-bloom.a / .b set `animation` as a two-class
+       shorthand, which outranks a single-class rule here and left the blooms
+       drifting for a reader who had asked for no motion. Caught by the test,
+       not by reading the diff. */
+    .wr-d-bloom, .wr-d-ring { animation: none !important; }
   }
 
   .wr-story canvas { max-width: min(78vw, 300px); height: auto; border: 1px solid var(--border); }
@@ -8075,6 +8147,15 @@
 
   <button class="wr-story-x" onclick="wrCloseStory()" aria-label="Close">✕</button>
 
+
+  <!-- Behind the stage (z-index 0 against its 2) and behind the tap zones, so
+       nothing here can take a tap or sit over a word. -->
+  <div class="wr-story-deco" aria-hidden="true">
+    <i class="wr-d-bloom a"></i>
+    <i class="wr-d-bloom b"></i>
+    <i class="wr-d-ring"></i>
+    <i class="wr-d-ring sm"></i>
+  </div>
 
   <div class="wr-story-stage" id="wr-story-stage" aria-live="polite"></div>
 

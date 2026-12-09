@@ -1221,6 +1221,67 @@ console.log('\n--- 7i. the year appears a day at a time, under the brand');
   await ch.goto(base + '/wrapped', { waitUntil: 'domcontentloaded' });
   await ch.waitForTimeout(3800);
 
+  // THE VISUAL LAYER. The slides were reported as empty three times, and the
+  // first two answers -- bigger type, a richer ground -- were both about how
+  // the TEXT was set. Neither worked, because a slide carrying three lines
+  // has nothing on it to look at however well those lines are set. These
+  // shapes are the something to look at, so they are load-bearing now rather
+  // than ornament, which is why they are tested at all.
+  const deco = await ch.evaluate(() => {
+    const d = document.querySelector('.wr-story-deco');
+    if (!d) return null;
+    const stage = document.getElementById('wr-story-stage');
+    const zOf = (el) => parseInt(getComputedStyle(el).zIndex, 10) || 0;
+    const shapes = [...d.children].map(el => {
+      const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
+      return { w: Math.round(r.width), h: Math.round(r.height),
+               anim: cs.animationName,
+               // A shape the viewport has entirely scrolled past is a shape
+               // nobody sees; the point is that they are ON the slide.
+               onSlide: r.bottom > 0 && r.top < innerHeight &&
+                        r.right > 0 && r.left < innerWidth };
+    });
+    return { n: shapes.length, shapes,
+             biggest: Math.max(...shapes.map(x => x.w)) / innerWidth,
+             behind: zOf(d) < zOf(stage),
+             clicks: getComputedStyle(d).pointerEvents,
+             // Two kinds on purpose: blurred blooms are atmosphere, a hard
+             // edge is composition. Blooms alone read as a glow filter.
+             blooms: d.querySelectorAll('.wr-d-bloom').length,
+             rings: d.querySelectorAll('.wr-d-ring').length };
+  });
+  check(!!deco, 'the slide has something on it besides words');
+  check(deco?.n >= 3, 'more than one thing', `${deco?.n} shapes`);
+  check(deco?.blooms >= 2 && deco?.rings >= 2,
+        'of both kinds -- soft blooms and hard edges',
+        `${deco?.blooms} blooms, ${deco?.rings} rings`);
+  check(deco?.shapes?.every(x => x.onSlide), 'all of them actually on the slide',
+        deco?.shapes?.filter(x => !x.onSlide).length + ' off-screen');
+  check(deco?.biggest >= 0.5, 'and big enough to compose the frame, not speckle it',
+        `widest is ${Math.round((deco?.biggest || 0) * 100)}% of the screen`);
+  check(deco?.behind, 'behind the content, never over it');
+  check(deco?.clicks === 'none', 'and unable to take a tap meant for the story');
+  // UNDER REDUCED MOTION THE SHAPES STAY AND ONLY STOP MOVING. The reflex is
+  // to hide a decorative layer there, and that would hand this reader back
+  // the empty slide everyone else no longer gets -- the shapes are the
+  // slide's composition now, not an animation.
+  {
+    await ch.emulateMedia({ reducedMotion: 'reduce' });
+    const still = await ch.evaluate(() => {
+      const els = [...document.querySelectorAll('.wr-story-deco > *')];
+      return { shown: els.filter(e => {
+                 const cs = getComputedStyle(e), r = e.getBoundingClientRect();
+                 return cs.display !== 'none' && cs.visibility !== 'hidden' &&
+                        parseFloat(cs.opacity) > 0.01 && r.width > 0;
+               }).length,
+               moving: els.filter(e => getComputedStyle(e).animationName !== 'none').length };
+    });
+    check(still.shown >= 3, 'the shapes stay for a reader who refuses motion',
+          `${still.shown} still shown`);
+    check(still.moving === 0, 'and they stop moving', `${still.moving} still animating`);
+    await ch.emulateMedia({ reducedMotion: 'no-preference' });
+  }
+
   // THE SIGNATURE. It used to live in the story chrome, in the top-left
   // corner, where it was enlarged twice and noticed neither time -- a corner
   // is where a reader has learnt an app keeps its furniture. It is now part
