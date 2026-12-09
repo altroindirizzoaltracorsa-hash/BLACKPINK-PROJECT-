@@ -26728,11 +26728,22 @@ function wrYouSlides(d) {
       return {
         id: r.id, value: r.times,
         face: TIER_ICONS[mult - 1],
-        note: mult > 1 ? `best tier ×${mult}` : 'daily badge',
+        // "BEST TIER ×3" AND "DAILY BADGE" BOTH SAID NOTHING, which the owner
+        // asked about directly: tier of what, and is it the daily or the
+        // weekly one?
+        //
+        // It is the DAILY one, and only the daily one -- user_stamps is
+        // written from DAILY_TIERS and keyed by day_key, so the weekly tiers
+        // never reach this data at all. A tier is a MULTIPLE of that song's
+        // daily goal reached in a single day: JUMP's goal is 80 plays, so ×3
+        // is 240 of them between one UTC midnight and the next. So the row
+        // says the goal and the multiple, not the word "tier", which is
+        // internal vocabulary a fan has no way to resolve.
+        note: mult > 1 ? `best day: ${mult}× the daily goal` : 'hit the daily goal',
       };
     });
     s.push({ kicker: 'The badges you earned most', list: five, listUnit: 'days',
-             sub: 'A daily badge for each day you played a song — this is how many days each one came back.',
+             sub: 'One badge for each day you hit a song\u2019s daily play goal — the number is how many days you did.',
              tone: 'deep', hold: wrListHold(five.length) });
   }
 

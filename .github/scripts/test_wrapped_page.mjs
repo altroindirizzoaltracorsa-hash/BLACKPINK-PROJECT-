@@ -930,8 +930,6 @@ console.log('\n--- 7g. the story shows the badges themselves');
   // daily stamp. The row carries the unit and the slide says it in words.
   check(/day/i.test(personal.mostList?.listUnit || ''),
         'and each figure says what it counts', personal.mostList?.listUnit || '(no unit)');
-  check(/daily badge/i.test(personal.mostList?.sub || ''),
-        'with the rule spelled out underneath', (personal.mostList?.sub || '').slice(0, 70));
   // IT MUST LOOK LIKE A BADGE LIST, NOT A SECOND SONG LIST. With album
   // sleeves on the cards this slide was indistinguishable from the top five
   // apart from its numbers, and was reported unclear twice. The badges page
@@ -943,9 +941,18 @@ console.log('\n--- 7g. the story shows the badges themselves');
   check(mrows.every(r => r.id && !/^http/.test(String(r.face || ''))),
         'and the face is the tier icon');
   // And each row says which tier, rather than leaving the icon to be decoded.
-  check(mrows.every(r => /tier ×\d|daily badge/i.test(r.note || '')),
-        'with the tier it reached named on the row',
+  // SAYS "DAILY GOAL", not "tier". The owner asked what "BEST TIER ×3" meant
+  // and whether it was the daily or the weekly one -- "tier" is internal
+  // vocabulary with no referent on the page, and the ambiguity was real,
+  // since weekly tiers exist. These stamps come from DAILY_TIERS only.
+  check(mrows.every(r => /daily goal/i.test(r.note || '')),
+        'each row names the DAILY goal it is measured against',
         mrows.map(r => r.note || '(none)').join(' / '));
+  check(!mrows.some(r => /\btier\b/i.test(r.note || '')),
+        'and does not fall back on the word "tier"',
+        mrows.map(r => r.note || '').join(' / '));
+  check(/daily play goal/i.test(personal.mostList?.sub || ''),
+        'and the caption says what earns one', (personal.mostList?.sub || '').slice(0, 80));
 
   // ORDER: topping the board is a streaming result and closes the streaming
   // run. It sat after the votes purely because that is where it was written,
