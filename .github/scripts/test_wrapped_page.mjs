@@ -1246,22 +1246,43 @@ console.log('\n--- 7i. the year appears a day at a time, under the brand');
              belowContent: kick ? r.top > kick.bottom : false,
              clearOfContent: big ? r.top >= big.bottom : true,
              flows: getComputedStyle(g).position === 'static',
+             // THE TWO THE COMPLAINT WAS ACTUALLY ABOUT. "The slides feel
+             // empty" was a layout fault: three lines centred in a 900px
+             // frame, with the rest black. Neither was caught by anything
+             // here -- both mutations below passed against a slide that had
+             // gone back to a centred island -- because every other check
+             // asks where the mark is RELATIVE TO the content, which stays
+             // true however small a patch of screen the pair occupy.
+             fills: (document.querySelector('.wr-s-anim')?.getBoundingClientRect().height || 0)
+                    / document.getElementById('wr-story-stage').getBoundingClientRect().height,
+             atFoot: r.top / innerHeight,
              // It is a block with a width inside a plain block, so it needs
              // its own auto margins; without them it sits ~20px left, which
              // reads as a wonky rule rather than as a bug.
              offCentre: Math.abs((r.left + r.right) / 2 - innerWidth / 2) };
   });
   check(!!sign, 'the slide is signed');
-  check(/BLINKS UNITED/i.test(sign?.text || ''), 'naming the site', sign?.text);
-  check(/blinksunited\.com/i.test(sign?.text || ''), 'and where to find it', sign?.text);
-  check(sign?.logo >= 52, 'the logo is big enough to read at arm\'s length', `${sign?.logo}px`);
-  check(sign?.wordPx >= 26, 'and so is the wordmark', `${sign?.wordPx}px`);
+  check(/blinksunited\.com/i.test(sign?.text || ''), 'naming the site', sign?.text);
+  // DELIBERATELY LOW FLOORS. These used to read `logo >= 52` and `wordPx >=
+  // 26`, which encoded a goal -- make the mark big -- that was tried on the
+  // real slides and rejected: a 60px logo in a glowing ring over a rule is
+  // most of what made them look cheap. What is worth pinning is that the
+  // mark is there, in the same place on every slide, and above the size at
+  // which it stops being readable on a phone. How loud it is, is a taste
+  // call and does not belong in a test.
+  check(sign?.logo >= 20, 'with a logo still big enough to make out', `${sign?.logo}px`);
+  check(sign?.wordPx >= 9, 'and text above the size it stops being readable at',
+        `${sign?.wordPx}px`);
   check(/rgb/.test(sign?.shadow || '') && sign?.shadow !== 'none',
         'it stays legible over sleeve art, not only over the dark slides', sign?.shadow);
   check(sign?.onScreen, 'fully on screen, not clipped off an edge');
   check(sign?.belowContent, 'under the content, where someone reading the slide reaches it');
   check(sign?.clearOfContent, 'and beside the fan\'s figures, never behind them');
   check(sign?.flows, 'laid out in the flow, not floated back into a corner');
+  check(sign?.fills >= 0.9, 'the slide fills its frame rather than floating in the middle of it',
+        `${Math.round((sign?.fills || 0) * 100)}% of the stage`);
+  check(sign?.atFoot >= 0.6, 'and the mark sits at the foot of it, not under the caption',
+        `${Math.round((sign?.atFoot || 0) * 100)}% down the screen`);
   check(sign?.offCentre < 6, 'and centred', `${Math.round(sign?.offCentre ?? -1)}px off`);
 
   // THE KICKER IS SET AS A TITLE. It was DM Mono at 0.8rem with 0.26em of
