@@ -1468,31 +1468,62 @@
   .wr-story-bar.live i { animation: wrBarFill var(--wr-dur, 5200ms) linear forwards; }
   @keyframes wrBarFill { from { width: 0 } to { width: 100% } }
 
-  .wr-story-brand {
-    position: absolute; top: calc(env(safe-area-inset-top, 0px) + 1rem);
-    left: max(1rem, env(safe-area-inset-left, 0px));
-    z-index: 3; display: flex; align-items: center; gap: 0.55rem;
-    pointer-events: none;   /* the tap zone underneath still advances */
+  /* THE WATERMARK. The logo set very large and ghosted across the whole
+     slide, behind the content, so the brand IS the background rather than a
+     badge sitting on it. This is what two rounds of enlarging a corner mark
+     were reaching for: a corner is where a reader has learnt an app keeps
+     its furniture, so scale there buys nothing, while something filling the
+     frame cannot be cropped out or overlooked.
+     Behind the stage AND behind the tap zones, so it can never take a tap. */
+  .wr-story-wm {
+    position: absolute; inset: 0; z-index: 0;
+    display: grid; place-items: center;
+    pointer-events: none; overflow: hidden;
   }
-  .wr-story-brand img {
-    width: 54px; height: 54px; border-radius: 50%; object-fit: cover;
-    /* A pink ring, not a grey one: on a near-black slide a 25%-white hairline
-       reads as an edge on the image rather than as part of the mark. */
-    border: 2px solid var(--pink); flex-shrink: 0;
-    box-shadow: 0 0 0 3px rgba(0,0,0,0.5), 0 0 16px rgba(228,0,127,0.45);
+  .wr-story-wm img {
+    /* SIZED TO SIT WHOLE, not to bleed. Bleeding past the edges was tried
+       first, on the theory that filling the frame reads as a ground: at 135vw
+       the badge is cropped to a fragment of its monogram and a piece of its
+       ring text, which reads as a misplaced image rather than as a watermark.
+       A mark has to be recognisable to be a mark.
+       max-width:none is DEFENSIVE AND CURRENTLY A NO-OP: this page has no
+       bare `img { max-width: 100% }` rule, which was checked rather than
+       assumed after the test asserting it passed with the declaration
+       deleted. It stays so that adding one later cannot silently shrink
+       this; it is not load-bearing today and nothing tests it, because a
+       check that cannot fail is worse than no check. */
+    width: min(92vw, 540px); max-width: none; height: auto;
+    opacity: 0.3;
+    /* The slide's own wash is pink; a pink-on-pink watermark turns to mud at
+       this opacity, so it is desaturated and leant on luminance instead. */
+    filter: grayscale(1) contrast(1.15);
+    /* THE SOURCE IS A SQUARE JPEG WITH A DARK GROUND, NOT A TRANSPARENT PNG.
+       Laid on the slide as-is, that ground is a shade off the slide's own and
+       the square's edge shows as a seam across the screen -- which reads as a
+       rendering glitch, not as a watermark. `screen` makes black transparent,
+       so only the logo's bright marks land. */
+    mix-blend-mode: screen;
+    /* And the mask dissolves what is left of the edges, so it fades out
+       rather than stopping. Prefixed too: iOS Safari still wants it. */
+    -webkit-mask-image: radial-gradient(circle at 50% 50%, #000 42%, transparent 70%);
+            mask-image: radial-gradient(circle at 50% 50%, #000 42%, transparent 70%);
   }
-  .wr-story-brand span {
-    font-family: var(--display); font-size: 1.5rem; letter-spacing: 0.12em;
-    color: #fff; line-height: 1.05;
-    /* These sit over artwork on the collage and top-five slides, where white
-       on light sleeve art disappears. The shadow is what keeps the mark
-       legible on every slide instead of only the dark ones. */
-    text-shadow: 0 1px 10px rgba(0,0,0,0.85), 0 0 2px rgba(0,0,0,0.9);
-  }
-  .wr-story-brand i {
-    display: block; font-family: var(--mono); font-style: normal;
-    font-size: 0.68rem; letter-spacing: 0.17em; color: var(--pink);
-    margin-top: 0.22rem; text-shadow: 0 1px 8px rgba(0,0,0,0.9);
+  /* THE ADDRESS, under the content on every slide. It sits in the flow of
+     .wr-s-anim rather than floating in a corner: a corner is where a reader
+     has learnt an app keeps its furniture, so a mark there is not read at any
+     size. The watermark behind the slide is the brand; this is the one thing
+     a watermark cannot be, which is legible. */
+  .wr-s-sign {
+    /* auto left/right, or it hugs the left edge of .wr-s-anim: that box is a
+       plain block, so a child with a width of its own is not centred by the
+       stage's align-items. */
+    width: min(100%, 21rem); margin: 2rem auto 0; padding-top: 1.1rem;
+    border-top: 1px solid rgba(228,0,127,0.38);
+    font-family: var(--mono); font-size: 0.82rem; letter-spacing: 0.22em;
+    color: var(--pink);
+    /* It sits under artwork on the collage and top-five slides, where a thin
+       pink line on a light sleeve disappears. */
+    text-shadow: 0 1px 8px rgba(0,0,0,0.9);
   }
 
   .wr-story-x {
@@ -1516,17 +1547,6 @@
 
   .wr-story-foot { position: relative; z-index: 2; flex-shrink: 0; pointer-events: none;
                    display: flex; flex-direction: column; align-items: center; gap: 0.55rem; }
-  /* A SECOND MARK, because the first one is in the corner a re-share eats.
-     Instagram and TikTok put their own chrome top-left over a reposted
-     screenshot, and a phone crop usually takes the top band first. A slide
-     cropped from either end still carries the site this way. Deliberately
-     the plain wordmark rather than a repeat of the logo lockup: it reads as
-     a footer line, not as the same badge printed twice. */
-  .wr-story-footbrand {
-    font-family: var(--display); font-size: 1.04rem; letter-spacing: 0.3em;
-    text-transform: uppercase; color: var(--pink); line-height: 1;
-    text-shadow: 0 1px 10px rgba(0,0,0,0.9);
-  }
   .wr-story-hint { font-family: var(--mono); font-size: 0.55rem; letter-spacing: 0.22em; text-transform: uppercase; color: rgba(245,240,240,0.28); }
 
   /* BIGGER THAN THE PANEL'S EQUIVALENTS, both of them. A story slide is read
@@ -8043,13 +8063,15 @@
        the account it belongs to, and the close button already owns the right.
        Marked aria-hidden: it is on all fifteen slides and a screen reader
        does not need it read out fifteen times. -->
-  <div class="wr-story-brand" aria-hidden="true">
-    <img src="https://raw.githubusercontent.com/altroindirizzoaltracorsa-hash/BLACKPINK-PROJECT-/main/blinksunited.jpg"
-         alt="" loading="lazy">
-    <span>BLINKS UNITED<i>blinksunited.com</i></span>
-  </div>
 
   <button class="wr-story-x" onclick="wrCloseStory()" aria-label="Close">✕</button>
+
+  <!-- The watermark sits BEHIND the stage (z-index 0 against the stage's 2)
+       and behind the tap zones, so it can never take a tap or cover a word. -->
+  <div class="wr-story-wm" aria-hidden="true">
+    <img src="https://raw.githubusercontent.com/altroindirizzoaltracorsa-hash/BLACKPINK-PROJECT-/main/blinksunited.jpg"
+         alt="" loading="lazy">
+  </div>
 
   <div class="wr-story-stage" id="wr-story-stage" aria-live="polite"></div>
 
@@ -8060,7 +8082,6 @@
   <button class="wr-story-zone wr-story-next" onclick="wrStoryStep(1)" aria-label="Next"></button>
 
   <div class="wr-story-foot">
-    <span class="wr-story-footbrand">blinksunited.com</span>
     <span class="wr-story-hint" id="wr-story-hint">tap to continue</span>
   </div>
 </div>
@@ -26623,6 +26644,18 @@ function wrChartHold() {
   return Math.max(WR_SLIDE_MS, WR_CHART_SWEEP_MS + 380 + 3600);
 }
 
+// The signature every slide ends on. A constant rather than a per-slide
+// field: a mark that some slides carried and others did not is a mark a
+// reader stops seeing, and it is the slide people screenshot that would miss
+// it. aria-hidden because the wordmark is decoration to a screen reader
+// working through a fan's own figures -- the site name is in the page title.
+// NO LOGO HERE: the watermark behind the slide already carries the badge and
+// the wordmark, and a second lockup landed directly on top of it -- two logos
+// stacked, which reads as a mistake rather than as branding. What the
+// watermark cannot give is a legible address, so that is all this is.
+const WR_SIGN =
+  '<div class="wr-s-sign" aria-hidden="true">blinksunited.com</div>';
+
 // Each day appears in turn. Bars carry no index CSS can read, so the delay is
 // set here rather than with nth-child -- which would need 159 rules.
 function wrAnimateChartBars(root) {
@@ -27073,6 +27106,15 @@ function wrStoryShow(i) {
   if (s.note)  parts.push(`<p class="wr-s-note">${escapeHtml(s.note)}</p>`);
   if (s.share) parts.push(
     `<button class="gen-card-btn" style="max-width:260px;margin-top:1.6rem;" onclick="wrShareFromStory()">⬡ Generate Share Card</button>`);
+  // THE MARK IS PART OF THE SLIDE, NOT CHROME OVER IT. It lived in the
+  // top-left corner and was twice made bigger there without being any more
+  // noticed, because a corner is where a reader's eye has already learnt to
+  // ignore an app's furniture. Signed under the content instead, the way a
+  // poster is signed, it sits in the path of someone reading the slide to the
+  // end. Built here rather than in the story shell so it flows with the
+  // content and is centred by the same box, instead of floating at a fixed
+  // offset that a tall slide runs underneath.
+  parts.push(WR_SIGN);
 
   // `lede` is the one field allowed raw HTML, for the two-line titles with a
   // coloured second line. It is never built from API data — only from the

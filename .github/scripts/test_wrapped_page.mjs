@@ -1221,62 +1221,70 @@ console.log('\n--- 7i. the year appears a day at a time, under the brand');
   await ch.goto(base + '/wrapped', { waitUntil: 'domcontentloaded' });
   await ch.waitForTimeout(3800);
 
-  // BRANDING, on the first slide and therefore on all of them -- it lives in
-  // the story chrome, not in a slide.
-  const brand = await ch.evaluate(() => {
-    const b = document.querySelector('.wr-story-brand');
-    if (!b) return null;
-    const r = b.getBoundingClientRect();
-    return { text: b.innerText.replace(/\s+/g, ' ').trim(),
-             img: !!b.querySelector('img'),
-             onScreen: r.width > 0 && r.top >= 0 && r.left >= 0,
-             // It must not swallow taps meant for the story.
-             clicks: getComputedStyle(b).pointerEvents,
-             // "Evident" is a size, so it is measured rather than trusted.
-             logo: Math.round(b.querySelector('img')?.getBoundingClientRect().width || 0),
-             wordPx: parseFloat(getComputedStyle(b.querySelector('span')).fontSize),
-             // These sit over sleeve art on the collage and top-five slides.
-             // Without a shadow the wordmark vanishes into a light cover and
-             // the brand is absent exactly on the slides people screenshot.
-             shadow: getComputedStyle(b.querySelector('span')).textShadow,
-             // It must clear the progress bars above it and the close button
-             // beside it; a mark that overlaps either reads as a mistake.
-             clearsBars: r.top >= (document.querySelector('.wr-story-bars')?.getBoundingClientRect().bottom || 0),
-             clearsX: r.right <= (document.querySelector('.wr-story-x')?.getBoundingClientRect().left || 1e9) };
+  // THE WATERMARK. The brand is the slide's ground: the badge set large and
+  // ghosted behind the content. It replaced a mark in the top-left corner
+  // that was enlarged twice and noticed neither time -- a corner is where a
+  // reader has learnt an app keeps its furniture, so scale there buys
+  // nothing. Everything here is a property that, wrong, turns it from
+  // branding into a defect.
+  const wm = await ch.evaluate(() => {
+    const w = document.querySelector('.wr-story-wm');
+    const img = w?.querySelector('img');
+    if (!img) return null;
+    const r = img.getBoundingClientRect();
+    const cs = getComputedStyle(img);
+    const stage = document.getElementById('wr-story-stage');
+    const zOf = (el) => parseInt(getComputedStyle(el).zIndex, 10) || 0;
+    return { wide: r.width / innerWidth,
+             opacity: parseFloat(cs.opacity),
+             blend: cs.mixBlendMode,
+             masked: (cs.maskImage || cs.webkitMaskImage || 'none') !== 'none',
+             behind: zOf(w) < zOf(stage),
+             clicks: getComputedStyle(w).pointerEvents,
+             w: r.width };
   });
-  check(!!brand, 'the slides carry a brand mark');
-  check(/BLINKS UNITED/i.test(brand?.text || ''), 'naming the site', brand?.text);
-  check(/blinksunited\.com/i.test(brand?.text || ''), 'and where to find it', brand?.text);
-  check(brand?.img, 'with the logo beside it');
-  check(brand?.onScreen, 'laid out on screen, not off the edge');
-  check(brand?.clicks === 'none', 'and it does not eat taps meant for the story');
-  check(brand?.logo >= 36, 'the logo is big enough to read at arm\'s length', `${brand?.logo}px`);
-  check(brand?.wordPx >= 17, 'and so is the wordmark', `${brand?.wordPx}px`);
-  check(/rgb/.test(brand?.shadow || '') && brand?.shadow !== 'none',
-        'it stays legible over sleeve art, not only over the dark slides', brand?.shadow);
-  check(brand?.clearsBars, 'it sits clear of the progress bars');
-  check(brand?.clearsX, 'and clear of the close button');
+  check(!!wm, 'the slide carries a watermark');
+  check(wm?.wide >= 0.7, 'set large enough to be the ground, not a badge on it',
+        `${Math.round((wm?.wide || 0) * 100)}% of the screen`);
+  // GHOSTED, with a floor as well as a ceiling. Solid, it buries the fan's
+  // own figures; at 0.01 there is no watermark and nothing says so.
+  check(wm?.opacity >= 0.05 && wm?.opacity <= 0.5,
+        'ghosted -- readable behind the numbers, visible without them', wm?.opacity);
+  // THE SOURCE IS A SQUARE JPEG ON A DARK GROUND, not a transparent PNG.
+  // Without the blend its square edge draws a seam across the slide, which
+  // reads as a rendering glitch rather than as branding.
+  check(wm?.blend === 'screen', 'blended so the jpeg\'s square edge cannot show', wm?.blend);
+  check(wm?.masked, 'and masked so it fades out instead of stopping');
+  check(wm?.behind, 'behind the content, never over it');
+  check(wm?.clicks === 'none', 'and it cannot take a tap meant for the story');
 
-  // THE SECOND MARK, at the foot. The point of it is that it is at the OTHER
-  // END of the slide from the first: a crop or an app's own chrome takes one
-  // corner, not both. A check that only asserted it exists would pass with it
-  // sitting next to the first one, which would defeat the whole reason for it.
-  const foot = await ch.evaluate(() => {
-    const f = document.querySelector('.wr-story-footbrand');
-    if (!f) return null;
-    const r = f.getBoundingClientRect();
-    const top = document.querySelector('.wr-story-brand').getBoundingClientRect();
-    return { text: f.innerText.trim(), bottomHalf: r.top > innerHeight / 2,
-             clearOfFirst: r.top - top.bottom > innerHeight * 0.5,
-             onScreen: r.width > 0 && r.bottom <= innerHeight + 1,
-             clicks: getComputedStyle(f.closest('.wr-story-foot')).pointerEvents };
+  // THE ADDRESS. What a watermark cannot be is legible, so the one thing the
+  // slide still states in full is where to find the site.
+  const sign = await ch.evaluate(() => {
+    const g = document.querySelector('.wr-s-sign');
+    if (!g) return null;
+    const r = g.getBoundingClientRect();
+    const kick = document.querySelector('.wr-s-kicker')?.getBoundingClientRect();
+    return { text: g.innerText.replace(/\s+/g, ' ').trim(),
+             px: parseFloat(getComputedStyle(g).fontSize),
+             onScreen: r.width > 0 && r.bottom <= innerHeight + 1 && r.top >= 0,
+             belowContent: kick ? r.top > kick.bottom : false,
+             // It is a block with a width inside a plain block, so it needs
+             // its own auto margins; without them it sits ~20px left, which
+             // reads as a wonky rule rather than as a bug.
+             offCentre: Math.abs((r.left + r.right) / 2 - innerWidth / 2),
+             // A SECOND LOGO HERE IS THE REGRESSION. One landed on top of the
+             // watermark's own wordmark -- two logos stacked, which reads as
+             // a mistake. The watermark is the mark; this is the address.
+             noSecondLogo: !g.querySelector('img') };
   });
-  check(!!foot, 'a second mark sits at the foot of the slide');
-  check(/blinksunited\.com/i.test(foot?.text || ''), 'naming the site there too', foot?.text);
-  check(foot?.bottomHalf, 'in the bottom half, where a top crop cannot reach it');
-  check(foot?.clearOfFirst, 'well clear of the mark at the top, not a second copy beside it');
-  check(foot?.onScreen, 'fully on screen, not clipped off the bottom edge');
-  check(foot?.clicks === 'none', 'and it does not eat taps either');
+  check(!!sign, 'the slide states the address');
+  check(/blinksunited\.com/i.test(sign?.text || ''), 'in full', sign?.text);
+  check(sign?.px >= 12, 'at a size that can actually be read', `${sign?.px}px`);
+  check(sign?.onScreen, 'fully on screen, not clipped off an edge');
+  check(sign?.belowContent, 'under the content, where someone reading reaches it');
+  check(sign?.offCentre < 6, 'and centred', `${Math.round(sign?.offCentre ?? -1)}px off`);
+  check(sign?.noSecondLogo, 'with no second logo stacked on the watermark\'s own');
 
   // THE KICKER IS SET AS A TITLE. It was DM Mono at 0.8rem with 0.26em of
   // tracking -- a label. On a value slide the number carries the slide, so
@@ -1334,6 +1342,32 @@ console.log('\n--- 7i. the year appears a day at a time, under the brand');
   const barMs = Math.round(parseFloat(bars?.bar || '0') * 1000);
   check(barMs - bars?.last > 2500, 'and the slide stays up well past the last bar',
         `${barMs}ms slide, last bar at ${bars?.last}ms`);
+  // Walked LAST and from a fresh load: stepping to the end closes the
+  // story, so doing this earlier left every later check in 7i reading an
+  // empty stage -- five failures that looked like the chart was broken.
+  await ch.goto(base + '/wrapped', { waitUntil: 'domcontentloaded' });
+  await ch.waitForTimeout(3800);
+  // EVERY SLIDE, not just this one. A slide carrying only badges, only a
+  // chart or only a quiz is built down a different branch, and an unsigned
+  // slide is exactly the one a fan would screenshot.
+  {
+    const total = await ch.evaluate(() => document.querySelectorAll('.wr-story-bar').length);
+    const unsigned = [];
+    for (let i = 0; i < total; i++) {
+      const got = await ch.evaluate(() => {
+        const st = document.getElementById('wr-story-stage');
+        return { signed: !!st.querySelector('.wr-s-sign'),
+                 what: (st.innerText || '').replace(/\s+/g, ' ').slice(0, 42) };
+      });
+      if (!got.signed) unsigned.push(`#${i} ${got.what}`);
+      await ch.evaluate(() => wrStoryStep(1));
+      await ch.waitForTimeout(120);
+    }
+    check(total > 8, 'the walk covered the whole story', `${total} slides`);
+    check(unsigned.length === 0, 'and every slide carries the mark',
+          unsigned.length ? unsigned.slice(0, 3).join(' | ') : `${total}/${total} signed`);
+  }
+
   await ch.close();
 }
 
