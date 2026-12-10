@@ -1476,7 +1476,11 @@
   .wr-s-sign {
     display: flex; align-items: center; justify-content: center; gap: 0.55rem;
     margin: 2.6rem auto 0;
-    opacity: 0.75;
+    /* Declared as a variable as well, because wrPartIn ends on --wr-rest:
+       one number, so the entrance cannot land somewhere the base rule does
+       not agree with. */
+    --wr-rest: 0.75;
+    opacity: var(--wr-rest);
   }
   .wr-s-sign img {
     width: 28px; height: 28px; border-radius: 50%; object-fit: cover;
@@ -1568,14 +1572,54 @@
   .wr-s-list .wr-s-row > b    { animation-delay: var(--wr-d0, 0ms); }
   .wr-s-list .wr-s-row > em   { animation-delay: var(--wr-d1, 0ms); }
   .wr-s-list .wr-s-row > span { animation-delay: var(--wr-d2, 0ms); }
+  /* `to` lands on the element's OWN resting opacity, not on 1. With
+     fill-mode: both the end state is held for ever, so a flat `to: 1` does
+     not fade a part in -- it overrides whatever the base rule set and keeps
+     it overridden. That silently ran .wr-s-sign at full brightness instead
+     of the 0.75 that makes the mark quiet, i.e. the entrance undid the
+     styling it was supposed to reveal. Caught by comparing the two states
+     against each other rather than against a hardcoded 1. */
   @keyframes wrPartIn {
     from { opacity: 0; transform: translateY(12px); }
-    to   { opacity: 1; transform: none; }
+    to   { opacity: var(--wr-rest, 1); transform: none; }
   }
+
+  /* THE SLIDE ASSEMBLES. Every part arrived in one fade, which is why the
+     slides read as a picture of a story rather than a story -- the list
+     slides already arrive in three beats per row and are the ones that feel
+     alive. Same keyframe, staggered down the slide, so the eye is walked
+     from the lead-in to the figure to the line under it.
+     `both` is what makes this safe: the from-state lives only in the
+     keyframe, never in the base rule, so a reader whose animations never run
+     sees every part at its resting state instead of an empty slide. The
+     resting state is the visible state -- the rule this page keeps relearning.
+     The count-up is 1100ms and starts at render, so a figure appearing at
+     300ms is still counting when it lands rather than arriving finished. */
+  .wr-s-anim > .wr-s-kicker { animation: wrPartIn 0.5s both 0.05s; }
+  .wr-s-anim > .wr-s-big,
+  .wr-s-anim > .wr-s-lede   { animation: wrPartIn 0.5s both 0.30s; }
+  .wr-s-anim > .wr-s-sub    { animation: wrPartIn 0.5s both 0.58s; }
+  .wr-s-anim > .wr-s-note,
+  .wr-s-anim > .wr-s-badge-names { animation: wrPartIn 0.5s both 0.74s; }
+  .wr-s-anim > .wr-s-sign   { animation: wrPartIn 0.5s both 0.92s; }
+  /* Lists, charts, badge grids, collages and the quiz are left alone: each
+     has its own choreography keyed off its own start, and delaying the
+     container would shift every row inside it -- the list's hold time is
+     derived from those row delays, so the slide would change before its last
+     row arrived. */
   @media (prefers-reduced-motion: reduce) {
     .wr-s-list .wr-s-row > b,
     .wr-s-list .wr-s-row > em,
     .wr-s-list .wr-s-row > span { animation: none; }
+    /* The staggered parts stop too. Safe only because the invisible state
+       lives in the keyframe and never in a base rule: with the animation
+       off, each part renders at its resting state, which is visible. Had
+       the base rule carried opacity:0 and the animation undone it, this
+       reader would get a permanently blank slide -- the exact failure the
+       count-up guard upstream exists to prevent. */
+    .wr-s-anim > .wr-s-kicker, .wr-s-anim > .wr-s-big, .wr-s-anim > .wr-s-lede,
+    .wr-s-anim > .wr-s-sub, .wr-s-anim > .wr-s-note,
+    .wr-s-anim > .wr-s-badge-names, .wr-s-anim > .wr-s-sign { animation: none; }
   }
   /* Right-aligned in its own column so the figures line up however long the
      titles are — ragged numbers read as a list of unrelated facts. */

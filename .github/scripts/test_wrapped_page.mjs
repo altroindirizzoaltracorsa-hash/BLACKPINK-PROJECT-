@@ -1221,6 +1221,74 @@ console.log('\n--- 7i. the year appears a day at a time, under the brand');
   await ch.goto(base + '/wrapped', { waitUntil: 'domcontentloaded' });
   await ch.waitForTimeout(3800);
 
+  // THE SLIDE ASSEMBLES, PART BY PART. The whole thing arrived in one fade,
+  // which is why it read as a picture of a story rather than a story. Two
+  // things are pinned: that the parts really are staggered, and -- far more
+  // important -- that a reader whose animations never run still gets a
+  // COMPLETE slide. The invisible state lives only in the keyframe, so the
+  // base rule must never carry it; if it ever does, this check is what says
+  // so instead of a fan seeing a blank screen.
+  {
+    const order = await ch.evaluate(() => {
+      const names = ['.wr-s-kicker', '.wr-s-big', '.wr-s-sub', '.wr-s-sign'];
+      const out = {};
+      for (const n of names) {
+        const el = document.querySelector('.wr-s-anim > ' + n);
+        if (!el) continue;
+        const cs = getComputedStyle(el);
+        out[n] = { delay: Math.round(parseFloat(cs.animationDelay) * 1000),
+                   anim: cs.animationName,
+                   // The base rule's own opacity, with the animation
+                   // discounted: this is what a reader with animations off
+                   // would see.
+                   fill: cs.animationFillMode };
+      }
+      return out;
+    });
+    const seen = Object.entries(order);
+    check(seen.length >= 3, 'the slide has parts to stagger', `${seen.length} parts`);
+    check(seen.every(([, v]) => v.anim === 'wrPartIn'), 'each part arrives on its own',
+          seen.map(([k, v]) => `${k}=${v.anim}`).join(' '));
+    // STRICTLY INCREASING. Equal delays would be the one-fade entrance this
+    // replaced, and every other check here would still pass.
+    const delays = seen.map(([, v]) => v.delay);
+    check(delays.every((d, i) => i === 0 || d > delays[i - 1]),
+          'and in order down the slide, not all at once', delays.join('ms → ') + 'ms');
+    check(seen.every(([, v]) => /both|backwards/.test(v.fill)),
+          'held at its start until its turn, so nothing flashes in early',
+          seen.map(([, v]) => v.fill).join(','));
+
+    // THE ONE THAT MATTERS: animations off, slide still complete. Compared
+    // against the SETTLED values rather than against 1, because .wr-s-sign
+    // deliberately rests at 0.75 -- asserting "everything is 1" failed on
+    // correct code and would have been "fixed" by brightening the mark.
+    const settled = await ch.evaluate(() => {
+      const names = ['.wr-s-kicker', '.wr-s-big', '.wr-s-sub', '.wr-s-sign'];
+      return Object.fromEntries(names.map(n => {
+        const el = document.querySelector('.wr-s-anim > ' + n);
+        return [n, el ? +parseFloat(getComputedStyle(el).opacity).toFixed(2) : null];
+      }));
+    });
+    await ch.emulateMedia({ reducedMotion: 'reduce' });
+    const lit = await ch.evaluate(() => {
+      const names = ['.wr-s-kicker', '.wr-s-big', '.wr-s-sub', '.wr-s-sign'];
+      return names.map(n => {
+        const el = document.querySelector('.wr-s-anim > ' + n);
+        if (!el) return null;
+        return { n, op: +parseFloat(getComputedStyle(el).opacity).toFixed(2),
+                 anim: getComputedStyle(el).animationName };
+      }).filter(Boolean);
+    });
+    check(lit.every(x => x.op > 0.01), 'with animations off no part is invisible',
+          lit.map(x => `${x.n}=${x.op}`).join(' '));
+    check(lit.every(x => x.op === settled[x.n]),
+          'and each sits at exactly the opacity it settles to with them on',
+          lit.map(x => `${x.n}: ${x.op} vs ${settled[x.n]}`).join(' · '));
+    check(lit.every(x => x.anim === 'none'), 'and none of them is still animating',
+          lit.map(x => x.anim).join(','));
+    await ch.emulateMedia({ reducedMotion: 'no-preference' });
+  }
+
   // THE VISUAL LAYER. The slides were reported as empty three times, and the
   // first two answers -- bigger type, a richer ground -- were both about how
   // the TEXT was set. Neither worked, because a slide carrying three lines
