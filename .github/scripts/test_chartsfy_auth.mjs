@@ -58,6 +58,7 @@ function makeWorld({ tokenResponse, profileResponse } = {}) {
     statusCode: 0, headers: {}, payload: null,
     setHeader() {}, status(c) { this.statusCode = c; return this; },
     json(o) { this.payload = o; return this; },
+    send(t) { this.sent = t; return this; },
     writeHead(c, h) { this.statusCode = c; this.headers = h || {}; w.redirects.push(h?.Location); return this; },
     end() { return this; },
   };
@@ -271,6 +272,26 @@ console.log('\n--- 7. the profile call fails');
   check(w.rows.chartsfy_tokens.length === 1, 'the tokens are still stored');
   check(/linked=chartsfy/.test(w.redirects.at(-1) || ''), 'and the link still succeeds',
         w.redirects.at(-1));
+}
+
+// ── 7b. the preview reads back what THIS build emits ───────────────────────
+// Added after a deploy claim was made from git history instead of from the
+// deployment, and was wrong. The start is a POST behind a session, so nothing
+// could observe the live function's output; this makes it readable.
+console.log('\n--- 7b. the build can be asked what URL it produces');
+{
+  const w = makeWorld();
+  const mod = await loadHandler(w);
+  await mod.default({ method: 'GET', url: '/api/chartsfy-auth?preview=1', headers: {} }, w.res);
+  const body = String(w.res.payload ?? w.res.sent ?? '');
+  check(/^https:\/\/chartsfy\.com\.br\/oauth\/authorize\?/.test(body),
+        'it returns the authorize URL', body.slice(0, 48));
+  check(/scope=plays\.read%20profile\.read/.test(body),
+        'and shows the scope encoding, which is the thing that could not be seen',
+        (body.match(/scope=[^&]*/) || [''])[0]);
+  // The secret must never be in anything a URL carries.
+  check(!/cfs_/.test(body) && !/client_secret/.test(body),
+        'and carries no secret', 'clean');
 }
 
 // ── 8. reading plays, and the rotating refresh token ───────────────────────

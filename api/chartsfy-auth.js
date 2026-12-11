@@ -147,8 +147,32 @@ export default async function handler(req, res) {
 
   if (req.method !== 'GET') return res.status(405).json({ ok: false, error: 'POST or GET' });
 
-  // ── CALLBACK ─────────────────────────────────────────────────────────────
   const url   = new URL(req.url, 'https://blinksunited.com');
+
+  // ── PREVIEW ──────────────────────────────────────────────────────────────
+  // GET ?preview=1 returns the authorize URL this BUILD produces, with dummy
+  // state and challenge. No auth, because there is nothing to protect: the
+  // client_id is public by design (it travels in every redirect a fan makes)
+  // and the secret is never in this URL.
+  //
+  // It exists because the start is a POST behind a Supabase session, so there
+  // was no way to read what the deployed function actually builds — and on
+  // 2026-12-11 that gap produced a wrong claim: a `+`/`%20` scope fix was
+  // declared live on the evidence that its commit was an ancestor of main
+  // with code commits after it, while the running build still emitted `+`.
+  // Git says what was pushed; only the deployment says what is running. This
+  // makes the difference observable with probe-page.yml instead of arguable.
+  if (url.searchParams.get('preview')) {
+    if (!clientId) return res.status(500).send('chartsfy not configured');
+    const preview = buildAuthorizeUrl({
+      clientId, state: 'PREVIEW_STATE', challenge: 'PREVIEW_CHALLENGE',
+    });
+    res.setHeader('content-type', 'text/plain; charset=utf-8');
+    res.setHeader('cache-control', 'no-store');
+    return res.status(200).send(preview);
+  }
+
+  // ── CALLBACK ─────────────────────────────────────────────────────────────
   const code  = url.searchParams.get('code');
   const state = url.searchParams.get('state');
   const oauthError = url.searchParams.get('error');
