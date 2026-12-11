@@ -267,5 +267,117 @@ console.log('\n--- 7. the profile call fails');
         w.redirects.at(-1));
 }
 
+// ── 8. reading plays, and the rotating refresh token ───────────────────────
+// This half is where a mistake is expensive and silent. Their refresh tokens
+// ROTATE -- each refresh invalidates the one just sent -- so a fan whose token
+// is lost falls off the board with nothing in any log, and has to re-authorize
+// by hand before they are ever counted again.
+console.log('\n--- 8. reading a fan\'s plays');
+{
+  const sbRows = new Map([['uid-1', {
+    app_user_id: 'uid-1', access_token: 'at_old',
+    access_expires_at: new Date(Date.now() - 1000).toISOString(),  // expired
+    refresh_token: 'rt_old',
+  }]]);
+  const w = makeWorld();
+  let pages = [
+    { items: [{ track: 'JUMP', artist: 'BLACKPINK', playedAt: '2026-12-10T10:00:00Z' }], nextCursor: 'c2' },
+    { items: [{ track: 'GO', artist: 'BLACKPINK', playedAt: '2026-12-10T11:00:00Z' }], nextCursor: null },
+  ];
+  let pageAt = 0;
+  w.fetch = async (url, opts = {}) => {
+    w.calls.push({ url: String(url), method: opts.method || 'GET', body: opts.body || null,
+                   headers: opts.headers || {} });
+    if (String(url).includes('/oauth/token')) {
+      return { ok: true, status: 200, json: async () => ({
+        access_token: 'at_new', expires_in: 3600, refresh_token: 'rt_new' }) };
+    }
+    const p = pages[pageAt++];
+    return { ok: true, status: 200, json: async () => p };
+  };
+  const redis = { store: new Map(),
+    async set(k, v, o) { if (o?.nx && this.store.has(k)) return null; this.store.set(k, v); return 'OK'; },
+    async del(k) { this.store.delete(k); } };
+  const sb = { from: () => ({
+    select: () => ({ eq: () => ({ limit: () => ({ maybeSingle: async () => ({ data: sbRows.get('uid-1') }) }) }) }),
+    update: (patch) => ({ eq: async (_c, id) => { Object.assign(sbRows.get(id), patch); return { error: null }; } }),
+  }) };
+
+  const mod = await loadHandler(w);
+  const items = await mod.fetchChartsfyPlays({
+    sb, redis, appUserId: 'uid-1',
+    fromISO: '2026-12-08T00:00:00Z', toISO: '2026-12-11T00:00:00Z' });
+
+  check(Array.isArray(items) && items.length === 2, 'both pages are followed', `${items?.length} plays`);
+  const playCalls = w.calls.filter(c => c.url.includes('/v1/me/plays'));
+  check(playCalls.length === 2, 'via the cursor, not by asking twice for page one', `${playCalls.length}`);
+  check(playCalls[1].url.includes('cursor=c2'), 'sending the cursor it was given');
+  check(playCalls[0].url.includes('from=') && playCalls[0].url.includes('to='),
+        'bounded by the window, not asking for everything');
+  // The `|| playCalls.length === 2` this used to carry made it pass whatever
+  // the header said -- a check that cannot fail, which this repo rates worse
+  // than no check at all.
+  check(playCalls.every(c => c.headers.Authorization === 'Bearer at_new'),
+        'every page is read with the REFRESHED token, not the expired one',
+        playCalls.map(c => c.headers.Authorization).join(' | '));
+
+  // THE ROTATION. The new refresh token must replace the old one, or the next
+  // run presents a token their side has already invalidated.
+  check(sbRows.get('uid-1').refresh_token === 'rt_new',
+        'the NEW refresh token is stored, not the spent one',
+        sbRows.get('uid-1').refresh_token);
+  check(sbRows.get('uid-1').access_token === 'at_new', 'and the new access token');
+  check(redis.store.size === 0, 'the refresh lock is released afterwards');
+}
+
+console.log('\n--- 8b. a refresh that returns no new refresh token');
+{
+  const row = { app_user_id: 'uid-1', access_token: 'at_old',
+                access_expires_at: new Date(Date.now() - 1000).toISOString(),
+                refresh_token: 'rt_keep' };
+  const w = makeWorld();
+  w.fetch = async (url) => String(url).includes('/oauth/token')
+    ? { ok: true, status: 200, json: async () => ({ access_token: 'at_new', expires_in: 3600 }) }
+    : { ok: true, status: 200, json: async () => ({ items: [], nextCursor: null }) };
+  const redis = { store: new Map(),
+    async set(k, v, o) { if (o?.nx && this.store.has(k)) return null; this.store.set(k, v); return 'OK'; },
+    async del(k) { this.store.delete(k); } };
+  const sb = { from: () => ({
+    select: () => ({ eq: () => ({ limit: () => ({ maybeSingle: async () => ({ data: row }) }) }) }),
+    update: (patch) => ({ eq: async () => { Object.assign(row, patch); return { error: null }; } }),
+  }) };
+  const mod = await loadHandler(w);
+  await mod.fetchChartsfyPlays({ sb, redis, appUserId: 'uid-1',
+    fromISO: '2026-12-08T00:00:00Z', toISO: '2026-12-11T00:00:00Z' });
+  // Writing null over a working refresh token would end the link silently.
+  check(row.refresh_token === 'rt_keep', 'the working one is kept, not overwritten with null',
+        String(row.refresh_token));
+}
+
+console.log('\n--- 8c. a page that fails');
+{
+  const row = { app_user_id: 'uid-1', access_token: 'at_ok',
+                access_expires_at: new Date(Date.now() + 3600_000).toISOString(),
+                refresh_token: 'rt' };
+  const w = makeWorld();
+  let n = 0;
+  w.fetch = async () => ++n === 1
+    ? { ok: true, status: 200, json: async () => ({ items: [{ track: 'JUMP', artist: 'BLACKPINK', playedAt: 'x' }], nextCursor: 'c2' }) }
+    : { ok: false, status: 500, json: async () => ({}) };
+  const redis = { store: new Map(), async set() { return 'OK'; }, async del() {} };
+  const sb = { from: () => ({
+    select: () => ({ eq: () => ({ limit: () => ({ maybeSingle: async () => ({ data: row }) }) }) }),
+    update: () => ({ eq: async () => ({ error: null }) }),
+  }) };
+  const mod = await loadHandler(w);
+  const out = await mod.fetchChartsfyPlays({ sb, redis, appUserId: 'uid-1',
+    fromISO: '2026-12-08T00:00:00Z', toISO: '2026-12-11T00:00:00Z' });
+  // A PARTIAL LIST MUST NOT COME BACK AS A LIST. One page of a fan's week
+  // returned as [..] is indistinguishable from a quiet week, and would publish
+  // an under-count as though it were measured -- the same rule the Stats.fm
+  // and ListenBrainz branches already follow with sourcesComplete.
+  check(out === null, 'the fan reads as UNREAD, not as a short week', String(out));
+}
+
 console.log(`\nFAILURES: ${fails}`);
 process.exit(fails ? 1 : 0);

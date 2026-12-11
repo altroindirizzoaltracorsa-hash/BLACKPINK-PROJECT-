@@ -231,3 +231,121 @@ function bounce(res, reason) {
   res.writeHead(302, { Location: `/account?error=${encodeURIComponent(reason)}` });
   return res.end();
 }
+
+// ── Reading a fan's plays ───────────────────────────────────────────────────
+// Used by api/cron-scrobbles.js. Exported from here rather than written there
+// so the three hosts, the scopes and the refresh rules live in ONE file: the
+// authorize host already moved once without a changelog, and a second copy of
+// it is the drift this repo keeps paying for.
+
+// ONE REQUEST PER SECOND, PER client_id -- NOT per user. Their limit follows
+// the app, so every fan we read shares one budget and a loop that reads two
+// fans back to back is already over it. This pacer is process-wide and
+// deliberately a little slower than their stated ceiling: a 429 costs a whole
+// retry, so paying 100ms is cheaper than being right at the line.
+const PACE_MS = 1100;
+let _lastCall = 0;
+async function paced(fn) {
+  const wait = _lastCall + PACE_MS - Date.now();
+  if (wait > 0) await new Promise(r => setTimeout(r, wait));
+  _lastCall = Date.now();
+  return fn();
+}
+
+// THE REFRESH LOCK IS NOT OPTIONAL. Their refresh tokens ROTATE: each refresh
+// invalidates the one just sent. Two concurrent refreshes for one fan destroy
+// each other's token and that fan silently falls off the board until they
+// re-authorize by hand -- there is no error anywhere that says so. The NX lock
+// is the same shape as catalog_fetch_dispatch_lock in api/streams.js.
+const REFRESH_LOCK_TTL_S = 60;
+
+async function refreshAccessToken(sb, redis, row, clientId, secret) {
+  const lockKey = `bu_cfy_refresh:${row.app_user_id}`;
+  const got = await redis.set(lockKey, '1', { nx: true, ex: REFRESH_LOCK_TTL_S });
+  if (!got) {
+    // Somebody else is refreshing this fan right now. Do NOT refresh too --
+    // read back what they stored and use that. Returning null here instead
+    // would have the caller skip the fan for a run, which is the gentler
+    // failure but still a wrong zero on a daily goal.
+    await new Promise(r => setTimeout(r, 1500));
+    const { data } = await sb.from('chartsfy_tokens')
+      .select('access_token, access_expires_at')
+      .eq('app_user_id', row.app_user_id).limit(1).maybeSingle();
+    return data?.access_token || null;
+  }
+
+  const tok = await paced(() => postForm(TOKEN_URL, {
+    grant_type: 'refresh_token',
+    client_id: clientId,
+    client_secret: secret,
+    refresh_token: row.refresh_token,
+  }));
+
+  if (!tok.ok || !tok.body?.access_token) {
+    // invalid_grant here means the refresh token is spent or revoked, and no
+    // retry can recover it -- the fan has to re-authorize. Clearing the row's
+    // refresh token would be tidier and is deliberately NOT done: a bad
+    // morning at their end would then log every fan out permanently.
+    await redis.del(lockKey);
+    return null;
+  }
+
+  await sb.from('chartsfy_tokens').update({
+    access_token: tok.body.access_token,
+    access_expires_at: new Date(Date.now() + ((tok.body.expires_in || 3600) * 1000)).toISOString(),
+    // The NEW refresh token, or the old one if they did not rotate it this
+    // time. Writing null over a working token would end the link.
+    refresh_token: tok.body.refresh_token || row.refresh_token,
+    updated_at: new Date().toISOString(),
+  }).eq('app_user_id', row.app_user_id);
+
+  await redis.del(lockKey);
+  return tok.body.access_token;
+}
+
+// Every play in [fromISO, toISO), oldest-first is not guaranteed so callers
+// filter by timestamp rather than trusting order. Returns null -- NOT [] --
+// when the fan could not be read, because an empty array is a real answer
+// ("played nothing") and a failure must never be counted as one.
+export async function fetchChartsfyPlays({ sb, redis, appUserId, fromISO, toISO, maxPages = 12 }) {
+  const clientId = process.env.CHARTSFY_CLIENT_ID;
+  const secret   = process.env.CHARTSFY_CLIENT_SECRET;
+  if (!clientId || !secret) return null;
+
+  const { data: row } = await sb.from('chartsfy_tokens')
+    .select('app_user_id, access_token, access_expires_at, refresh_token')
+    .eq('app_user_id', appUserId).limit(1).maybeSingle();
+  if (!row) return null;
+
+  // Refresh a minute early. Their access token lasts about an hour and a
+  // token that expires mid-pagination costs the whole fan.
+  let access = row.access_token;
+  if (!row.access_expires_at || new Date(row.access_expires_at).getTime() - 60_000 < Date.now()) {
+    access = await refreshAccessToken(sb, redis, row, clientId, secret);
+    if (!access) return null;
+  }
+
+  const items = [];
+  let cursor = null;
+  for (let page = 0; page < maxPages; page++) {
+    const q = new URLSearchParams({ from: fromISO, to: toISO, limit: '50' });
+    if (cursor) q.set('cursor', cursor);
+    const r = await paced(() => fetch(`${API_BASE}/v1/me/plays?${q}`, {
+      headers: { Authorization: `Bearer ${access}`, Accept: 'application/json' },
+    }));
+    // 429 is their documented back-off and asks for one second. Anything else
+    // that is not ok is a failure for this fan, and a partial list must not be
+    // returned as if it were complete.
+    if (r.status === 429) { await new Promise(x => setTimeout(x, 1200)); page--; continue; }
+    if (!r.ok) return null;
+    const body = await r.json().catch(() => null);
+    if (!body || !Array.isArray(body.items)) return null;
+    items.push(...body.items);
+    cursor = body.nextCursor || null;
+    if (!cursor) return items;
+  }
+  // Ran out of pages with a cursor still outstanding: we have SOME of this
+  // fan's week, which would under-count them. Null, so the caller treats it as
+  // unread rather than as a short week.
+  return null;
+}
