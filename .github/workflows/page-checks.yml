@@ -558,6 +558,13 @@ jobs:
         if: always()
         run: node .github/scripts/test_chartsfy_cron.mjs
 
+      # Chartsfy must never appear in the typed-username dropdown: it is
+      # OAuth, so a typed row would have no tokens behind it and the fan would
+      # read as linked while being uncountable for ever.
+      - name: The Connect Chartsfy control, and what the callback tells the fan
+        if: always()
+        run: node .github/scripts/test_chartsfy_link_ui.mjs
+
       # A BRAND-NEW TITLE MUST NOT FAIL A REFRESH. Last.fm creates a track's
       # page on its first scrobble anywhere, so for the opening hours of a
       # release track.getInfo answers "error 6: Track not found" for a song

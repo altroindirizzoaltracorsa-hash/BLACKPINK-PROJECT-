@@ -1,6 +1,23 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+<!-- THE CHARTSFY CALLBACK'S RESULT, STASHED BEFORE THE ROUTER CAN DROP IT.
+     /api/chartsfy-auth redirects to /account?linked=chartsfy (or ?error=…),
+     and the router replaceStates to a bare path with no query on it —
+     measured, not assumed: a trace of every replaceState showed the query
+     present at page init and gone by the first one. Reading it further down
+     this file is too late, which is how the first version silently told a fan
+     nothing at all. Same reason the embed checks below sit early.
+
+     The service worker does NOT threaten this: sw.js is network-first and
+     only falls back to the cache when fetch rejects, so it never redirects a
+     navigation and the query reaches this script intact. Checked by reading
+     it, because a cached app shell served for /account would have looked
+     identical from the outside. -->
+<script>try{var cfyQ=new URLSearchParams(location.search),cfyL=cfyQ.get('linked'),cfyE=cfyQ.get('error')||'';
+if(cfyL==='chartsfy'||cfyE.indexOf('chartsfy')===0){window.__CFY={linked:cfyL,err:cfyE};
+var u=new URL(location.href);u.searchParams.delete('linked');u.searchParams.delete('error');
+history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=490, minimum-scale=0.5">
 <title>BLINKS UNITED | BLACKPINK Streaming Hub</title>
@@ -7149,6 +7166,24 @@
             <p class="settings-hint" id="settings-linked-status" style="margin-top:0.35rem;"></p>
           </div>
 
+          <!-- CHARTSFY IS NOT IN THE DROPDOWN ABOVE, DELIBERATELY. That box
+               stores whatever is typed into it, which is how the board ended
+               up with 83 handles that answer 404 and ~30 that were never
+               accounts at all. Chartsfy is OAuth: there is nothing a fan
+               could usefully type, and a typed row would look linked while
+               being unreadable for ever, because the cron needs tokens that
+               only the authorization flow can produce. -->
+          <div style="margin-top:1rem;">
+            <label class="settings-label">Chartsfy</label>
+            <p class="settings-hint" style="margin-bottom:0.5rem;">
+              Connect your Chartsfy account to count your plays. You will be sent to
+              Chartsfy to approve it, then brought back here.
+            </p>
+            <div id="chartsfy-linked-row" style="display:none;margin-bottom:0.5rem;"></div>
+            <button class="btn-primary" id="chartsfy-connect-btn" onclick="connectChartsfy()">Connect Chartsfy</button>
+            <p class="settings-hint" id="chartsfy-status" style="margin-top:0.35rem;"></p>
+          </div>
+
           <div style="margin-top:1rem;">
             <label class="settings-label">Browser extension</label>
             <p class="settings-hint" style="margin-bottom:0.5rem;">Scrobble every Spotify tab in your browser (SessionBox Multi-Account Scrobbler) straight to your profile — no username, no token to copy.</p>
@@ -11098,7 +11133,79 @@ const sb = (typeof supabase !== 'undefined' && SUPABASE_URL.startsWith('http'))
   ? supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
   : null;
 
-const ACCOUNT_SOURCE_LABELS = { lastfm: 'Last.fm', listenbrainz: 'ListenBrainz', librefm: 'Libre.fm', musicat: 'Musicat', statsfm: 'Stats.fm', extension: 'BU Extension' };
+const ACCOUNT_SOURCE_LABELS = { lastfm: 'Last.fm', listenbrainz: 'ListenBrainz', librefm: 'Libre.fm', musicat: 'Musicat', statsfm: 'Stats.fm', extension: 'BU Extension', chartsfy: 'Chartsfy' };
+
+// ── Chartsfy: OAuth, so the browser is sent away and comes back ────────────
+//
+// THE START IS A POST, NOT A LINK. A navigation carries no Authorization
+// header, so an <a href> to /api/chartsfy-auth arrives with no way to tell
+// which fan it is. We POST with the Supabase session, get back a URL with the
+// state bound to this profile server-side, and go there.
+async function connectChartsfy() {
+  const btn = document.getElementById('chartsfy-connect-btn');
+  const out = document.getElementById('chartsfy-status');
+  const say = (m) => { if (out) out.textContent = m; };
+  try {
+    // The module-level `sb` from a few lines below. It is a const declared
+    // after this function, which is fine because nothing calls this before a
+    // click; inventing a `window.sbClient` here (as the first draft did)
+    // names a client that does not exist and fails as "sign in first" for a
+    // fan who already is.
+    const session = (await sb?.auth?.getSession())?.data?.session || null;
+    if (!session) return say('Sign in first, then connect Chartsfy.');
+    if (btn) { btn.disabled = true; btn.textContent = 'Connecting…'; }
+    say('');
+    const r = await fetch('/api/chartsfy-auth', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+      body: '{}',
+    });
+    const j = await r.json().catch(() => null);
+    if (!r.ok || !j?.url) {
+      // Named, not swallowed: "not configured" means the deploy has no client
+      // id, which is a different problem from an expired session and has a
+      // different fix.
+      say(j?.error ? `Could not start: ${j.error}` : 'Could not start the Chartsfy connection.');
+      if (btn) { btn.disabled = false; btn.textContent = 'Connect Chartsfy'; }
+      return;
+    }
+    window.location.href = j.url;
+  } catch (e) {
+    say('Could not reach the server. Try again in a moment.');
+    if (btn) { btn.disabled = false; btn.textContent = 'Connect Chartsfy'; }
+  }
+}
+
+// CAPTURED AT PARSE TIME, NOT WHEN THE PANEL RENDERS. The callback lands on
+// /account?linked=chartsfy, and this site's own router rewrites the URL as it
+// resolves the route — so by the time renderAccountPage runs the query string
+// is already gone and the fan is told nothing. Worse, renderAccountPage only
+// runs when Supabase is up, so a signed-out or offline visit swallowed the
+// message entirely. This runs when the script is parsed, before either.
+const _CFY_RESULT = (typeof window !== 'undefined' && window.__CFY) || null;
+
+function showChartsfyResult() {
+  if (!_CFY_RESULT) return;
+  const { linked, err } = _CFY_RESULT;
+  const out = document.getElementById('chartsfy-status');
+  if (out) {
+    if (linked === 'chartsfy') {
+      out.textContent = 'Chartsfy connected. Your plays will start counting at the next refresh.';
+    } else {
+      // Each of these is a different thing to do about it, so they do not
+      // collapse into one "something went wrong".
+      const why = {
+        chartsfy_expired: 'That link had already been used, or it expired. Try connecting again.',
+        chartsfy_bad_callback: 'Chartsfy sent an incomplete reply. Try connecting again.',
+        chartsfy_not_configured: 'Chartsfy is not set up on the server yet.',
+        chartsfy_store_failed: 'Connected, but we could not save it. Try again.',
+      }[err] || (err.startsWith('chartsfy_token_')
+        ? 'Chartsfy refused the connection. Try connecting again.'
+        : 'Chartsfy connection failed.');
+      out.textContent = why;
+    }
+  }
+}
 
 async function initBadgesAuthPanel() {
   if (!sb) {
@@ -11111,7 +11218,15 @@ async function initBadgesAuthPanel() {
   renderAccountPage(session);
 }
 
+// The element may not exist yet when the script parses, so the message is
+// painted once the DOM is ready AND again when the account panel renders --
+// whichever happens, the fan sees it.
+if (typeof document !== 'undefined') {
+  document.addEventListener('DOMContentLoaded', () => { try { showChartsfyResult(); } catch {} });
+}
+
 function renderAccountPage(session) {
+  try { showChartsfyResult(); } catch {}
   const signedOut = document.getElementById('badges-auth-signout');
   const settingsSection = document.getElementById('settings-account-section');
   if (session) {
