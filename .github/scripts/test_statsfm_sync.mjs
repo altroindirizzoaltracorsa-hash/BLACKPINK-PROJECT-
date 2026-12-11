@@ -35,6 +35,7 @@ const src = readFileSync(root + 'api/cron-scrobbles.js', 'utf8');
 const IMPORTS = [
   "import { Redis } from '@upstash/redis';",
   "import { createClient } from '@supabase/supabase-js';",
+  "import { fetchChartsfyPlays } from './chartsfy-auth.js';",
 ];
 for (const line of IMPORTS) {
   if (!src.includes(line)) {
@@ -44,6 +45,12 @@ for (const line of IMPORTS) {
   }
 }
 const prelude = `
+// Chartsfy is a sibling MODULE, not an npm package, so it has to be stubbed
+// here like the other two or the staged copy cannot resolve it. Returning null
+// is "unread", which is the safe answer: no test here links a Chartsfy
+// account, and if one ever does, an unread source marks the run incomplete
+// rather than publishing a silent zero.
+const fetchChartsfyPlays = async () => null;
 const Redis = { fromEnv: () => ({ get: async () => null, set: async () => 'OK', del: async () => 1 }) };
 const createClient = () => { throw new Error('supabase must not be constructed in this test'); };
 `;

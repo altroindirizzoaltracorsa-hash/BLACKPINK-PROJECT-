@@ -44,6 +44,7 @@ const check = (cond, label, detail = '') => {
 const IMPORTS = [
   `import { Redis } from '@upstash/redis';`,
   `import { createClient } from '@supabase/supabase-js';`,
+  `import { fetchChartsfyPlays } from './chartsfy-auth.js';`,
 ];
 let built = src;
 let stripped = 0;
@@ -59,6 +60,10 @@ if (stripped !== IMPORTS.length) {
 
 const STORE = new Map();
 const prelude = `
+// Chartsfy is a sibling MODULE, not an npm package, so it is stubbed like the
+// other two or the staged copy cannot resolve it. null means "unread", which
+// marks a run incomplete rather than publishing a silent zero.
+const fetchChartsfyPlays = async () => null;
 const Redis = { fromEnv: () => ({
   get:  async k => (globalThis.__store.has(k) ? JSON.parse(JSON.stringify(globalThis.__store.get(k))) : null),
   set:  async (k, v) => { globalThis.__store.set(k, JSON.parse(JSON.stringify(v))); return 'OK'; },

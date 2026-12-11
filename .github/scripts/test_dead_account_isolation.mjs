@@ -49,6 +49,7 @@ const check = (c, m, d) => (c ? ok(m, d) : bad(m, d));
 const IMPORTS = [
   "import { Redis } from '@upstash/redis';",
   "import { createClient } from '@supabase/supabase-js';",
+  "import { fetchChartsfyPlays } from './chartsfy-auth.js';",
 ];
 const src = readFileSync(root + 'api/cron-scrobbles.js', 'utf8');
 for (const line of IMPORTS) {
@@ -61,6 +62,12 @@ for (const line of IMPORTS) {
 }
 const STORE = new Map();
 const prelude = `
+// Chartsfy is a sibling MODULE, not an npm package, so it has to be stubbed
+// here like the other two or the staged copy cannot resolve it. Returning null
+// is "unread", which is the safe answer: no test here links a Chartsfy
+// account, and if one ever does, an unread source marks the run incomplete
+// rather than publishing a silent zero.
+const fetchChartsfyPlays = async () => null;
 const Redis = { fromEnv: () => ({
   get:  async k => (globalThis.__store.has(k) ? JSON.parse(JSON.stringify(globalThis.__store.get(k))) : null),
   set:  async (k, v) => { globalThis.__store.set(k, JSON.parse(JSON.stringify(v))); return 'OK'; },

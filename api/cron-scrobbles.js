@@ -1,4 +1,7 @@
 import { Redis } from '@upstash/redis';
+// Chartsfy's hosts, scopes and rotating-token rules all live in one file --
+// a second copy of its authorize host is the drift this repo keeps paying for.
+import { fetchChartsfyPlays } from './chartsfy-auth.js';
 import { createClient } from '@supabase/supabase-js';
 
 const redis = Redis.fromEnv();
@@ -919,6 +922,25 @@ function countLbByTrack(listens) {
   return counts;
 }
 
+// Chartsfy returns the same plain { track, artist } shape ListenBrainz does,
+// so it goes through the SAME trackMatches rather than getting a matcher of
+// its own. There are already four title matchers across five paths here, and
+// the last time one drifted the extension and Stats.fm counted
+// `DDU-DU DDU-DU (Remix)` toward the campaign track for a month while Last.fm
+// fans did not -- the same number meaning two different things depending on
+// how a fan listened. Nothing new to keep in step is the whole point.
+function countCfyByTrack(plays) {
+  const counts = {}; for (const t of TRACKS) counts[t.id] = 0;
+  for (const p of plays) {
+    const name   = (p.track  || '').toLowerCase().trim();
+    const artist = (p.artist || '').toLowerCase();
+    for (const t of TRACKS) {
+      if (trackMatches(name, artist, t)) { counts[t.id]++; break; }
+    }
+  }
+  return counts;
+}
+
 // ── Extension (blinksunited-direct) plays ─────────────────────
 // Self-reported plays the SessionBox extension posted to /api/ingest-scrobble,
 // stored in extension_scrobbles keyed by app_user_id. These are ADDED on top of
@@ -1564,6 +1586,63 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
         // fan, so no baseline may be taken from it.
         sourcesComplete = false;
         console.warn(`LB fetch failed for ${u}:`, e.message);
+      }
+    } else if (acct.type === 'chartsfy') {
+      // DAY AND WEEK ONLY -- NO all-time contribution, deliberately.
+      //
+      // The 2026-12-03 rule is that a newly linked source counts only from the
+      // moment it was linked, so Chartsfy must never hand us a lifetime figure
+      // to add to Last.fm's frozen one. It is also why `library.read` is not
+      // among the scopes we request: the endpoint that would give that number
+      // is one we deliberately cannot call.
+      //
+      // And day/week is the half that is actually broken. For a fan whose
+      // Last.fm is Pro-gated the all-time figure is frozen either way, while
+      // the daily count is what the community goal, the streak and the badges
+      // all run on -- so this is the whole of the value, not a first slice.
+      if (!appUserId) {
+        // No profile to look the tokens up against. Not a failure of theirs,
+        // but we cannot read them, so the run must not bank a baseline on it.
+        sourcesComplete = false;
+      } else {
+        const plays = await fetchChartsfyPlays({
+          sb, redis, appUserId,
+          fromISO: new Date(weekFrom * 1000).toISOString(),
+          toISO:   new Date(dayTo    * 1000).toISOString(),
+        });
+        // null means UNREAD -- an expired link, a failed page, a partial
+        // walk. An empty array is a real answer ("played nothing this week")
+        // and the two must not be confused: one is a measurement and the
+        // other is its absence.
+        if (!plays) {
+          sourcesComplete = false;
+          console.warn(`Chartsfy unread for ${acct.username || appUserId}`);
+        } else {
+          const cfyWeek = countCfyByTrack(plays);
+          for (const t of TRACKS) weekCounts[t.id] += cfyWeek[t.id] || 0;
+
+          // Filtered by timestamp rather than by trusting the order the API
+          // returned: their docs promise a window, not a sort.
+          const todayPlays = plays.filter(pl => {
+            const ms = Date.parse(pl.playedAt);
+            return Number.isFinite(ms) && ms >= dayFrom * 1000 && ms < dayTo * 1000;
+          });
+          const cfyToday = countCfyByTrack(todayPlays);
+          for (const t of TRACKS) todayCounts[t.id] += cfyToday[t.id] || 0;
+          todayBySource[`Chartsfy · ${acct.username || ''}`.trim()] = {
+            jump: cfyToday.jump || 0, shutdown: cfyToday.shutdown || 0,
+            ddududu: cfyToday.ddududu || 0, ltal: cfyToday.ltal || 0, go: cfyToday.go || 0,
+          };
+
+          // Keeps a Chartsfy-only fan from drifting toward a false "inactive"
+          // label, the same reason the ListenBrainz branch above feeds this.
+          for (const pl of plays) {
+            const ms = Date.parse(pl.playedAt);
+            if (!Number.isFinite(ms)) continue;
+            const ts = new Date(ms).toISOString();
+            if (!lastScrobbleAt || ts > lastScrobbleAt) lastScrobbleAt = ts;
+          }
+        }
       }
     } else if (acct.type === 'statsfm') {
       // STATS.FM IS FETCHED HERE NOW. It used to be left entirely to

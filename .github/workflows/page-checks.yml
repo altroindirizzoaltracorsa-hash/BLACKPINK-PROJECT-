@@ -542,6 +542,22 @@ jobs:
         if: always()
         run: node .github/scripts/test_scrobble_rate.mjs
 
+      # Chartsfy's refresh tokens ROTATE -- each refresh invalidates the one
+      # just sent -- so a fan whose token is lost drops off the board with
+      # nothing in any log until they re-authorize by hand.
+      - name: Chartsfy's OAuth flow spends a code once and never loses a refresh token
+        if: always()
+        run: node .github/scripts/test_chartsfy_auth.mjs
+
+      # Holds the decision that Chartsfy feeds the day and the week and never
+      # all-time: a newly linked source counts only from the moment it was
+      # linked, so summing its plays into the frozen Last.fm figure would
+      # double count. That change is three obvious-looking characters and
+      # produces a completely reasonable-looking number.
+      - name: Chartsfy counts toward the day and the week, never toward all-time
+        if: always()
+        run: node .github/scripts/test_chartsfy_cron.mjs
+
       # A BRAND-NEW TITLE MUST NOT FAIL A REFRESH. Last.fm creates a track's
       # page on its first scrobble anywhere, so for the opening hours of a
       # release track.getInfo answers "error 6: Track not found" for a song
