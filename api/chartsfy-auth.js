@@ -85,7 +85,14 @@ export function buildAuthorizeUrl({ clientId, state, challenge }) {
     code_challenge: challenge,
     code_challenge_method: 'S256',
   });
-  return `${AUTHORIZE_URL}?${q}`;
+  // %20, NOT +, for the space between scopes. URLSearchParams emits `+`,
+  // which is correct for application/x-www-form-urlencoded and is what any
+  // complete parser accepts -- but a server that runs a bare
+  // decodeURIComponent over the value reads "plays.read+profile.read", which
+  // matches no scope it knows. Their own documented example uses %20, so
+  // this matches the one form they have certainly tested. Any literal + in a
+  // value is already %2B by this point, so the replace cannot corrupt one.
+  return `${AUTHORIZE_URL}?${q.toString().replace(/\+/g, '%20')}`;
 }
 
 // Parameters go in the BODY, form-encoded, with the Content-Type set. Their

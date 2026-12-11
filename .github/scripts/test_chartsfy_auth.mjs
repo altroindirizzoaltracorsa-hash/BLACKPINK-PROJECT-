@@ -136,6 +136,12 @@ console.log('\n--- 1. the challenge really is the hash of the verifier');
   check(url.searchParams.get('code_challenge') === challenge, 'carrying the challenge');
   check(url.searchParams.get('code_challenge_method') === 'S256', 'and naming S256',
         url.searchParams.get('code_challenge_method'));
+  // The RAW query, not the parsed value: URLSearchParams would decode either
+  // form back to a space, so a parsed check cannot tell them apart and would
+  // pass whichever we sent.
+  check(/scope=plays\.read%20profile\.read/.test(url.search),
+        'scopes separated by %20, not + — a bare decodeURIComponent on their side reads + literally',
+        (url.search.match(/scope=[^&]*/) || [''])[0]);
   const scope = url.searchParams.get('scope');
   check(/plays\.read/.test(scope), 'scope asks for plays.read', scope);
   // The two we deliberately do NOT ask for, each for its own reason.
