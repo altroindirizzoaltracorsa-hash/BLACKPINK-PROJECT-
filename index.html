@@ -26592,10 +26592,19 @@ function wrRender() {
                       : wrSoon('Which albums this fandom actually played the most.', WR_WAITING_ALBUMS));
   document.getElementById('wr-c-soon-albums').classList.toggle('wr-albums', wrScrobbleAlbums(d.albums));
   document.getElementById('wr-c-soon-albums').classList.toggle('wr-soon', !wrScrobbleAlbums(d.albums));
-  document.getElementById('wr-c-soon-members').innerHTML =
-    (wrArtistSection(d.artists, "this fandom's")
-     || wrSoon('Which of the five this fandom played the most.', WR_WAITING_MEMBERS));
-  document.getElementById('wr-c-soon-members').classList.toggle('wr-soon', !d.artists);
+  // COMPUTED ONCE. The first version asked wrArtistSection for the content and
+  // `!d.artists` for the class, and those two disagree precisely where it
+  // matters: the stale catalogue fixture HAS an `artists` key, so the guard
+  // correctly fell back to the waiting card inside a container that had just
+  // been stripped of the class that styles it. The comment two lines up
+  // already said "one expression, so the two states can never disagree" --
+  // written, and then not done. Caught by test_wrapped_page §13, not by
+  // reading the diff.
+  const cArtists = wrArtistSection(d.artists, "this fandom's");
+  const cMembersEl = document.getElementById('wr-c-soon-members');
+  cMembersEl.innerHTML = cArtists
+    || wrSoon('Which of the five this fandom played the most.', WR_WAITING_MEMBERS);
+  cMembersEl.classList.toggle('wr-soon', !cArtists);
 
   // Fan rankings. These are the same people the public leaderboard already
   // names, so nothing new is disclosed — but a fan with no profile row is
@@ -26699,10 +26708,11 @@ function wrRenderYou() {
   document.getElementById('wr-y-sort-note').textContent = wrSortNote();
 
   // ── your member and albums: built, waiting on data ───────────────
-  document.getElementById('wr-y-soon-members').innerHTML =
-    (wrArtistSection(y.artists, 'your')
-     || wrSoon('Which member you played the most.', WR_WAITING_MEMBERS));
-  document.getElementById('wr-y-soon-members').classList.toggle('wr-soon', !y.artists);
+  const yArtists = wrArtistSection(y.artists, 'your');
+  const yMembersEl = document.getElementById('wr-y-soon-members');
+  yMembersEl.innerHTML = yArtists
+    || wrSoon('Which member you played the most.', WR_WAITING_MEMBERS);
+  yMembersEl.classList.toggle('wr-soon', !yArtists);
   document.getElementById('wr-y-soon-albums').innerHTML =
     (wrScrobbleAlbums(y.albums) ? wrAlbumCards(y.albums)
                       : wrSoon('The albums you played the most.', WR_WAITING_ALBUMS));

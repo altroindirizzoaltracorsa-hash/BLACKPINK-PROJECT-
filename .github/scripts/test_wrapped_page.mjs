@@ -1920,7 +1920,14 @@ console.log('\n--- 13a. the artist section, once the figures exist');
   // the campaign set is deliberately NOT a subset-looking fraction of the
   // all-songs one.
   const R = await page.evaluate(() => {
-    window._wrData.artists = {
+    // BARE IDENTIFIER, not window._wrData: it is declared `let` at the top
+    // level of a classic script, so it lives in the global LEXICAL
+    // environment and never becomes a property of window. The first version
+    // used window._wrData and died on "Cannot set properties of undefined" --
+    // which reads like the page failing to load rather than like the test
+    // reaching for the wrong thing.
+    /* eslint-disable no-undef */
+    _wrData.artists = {
       totals: {
         all:      { complete: 111000, group: 22000, solo: 3300 },
         campaign: { complete: 444000, group: 55000, solo: 6600 },
