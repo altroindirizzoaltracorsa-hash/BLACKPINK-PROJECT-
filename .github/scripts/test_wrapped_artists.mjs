@@ -106,13 +106,28 @@ console.log('\n--- 4. the artist layout is built ahead of the data');
   // anything reached the screen.
   const p = page;
   check(/function wrArtistSection\(/.test(p), 'wrArtistSection exists');
-  check(/document\.getElementById\('wr-c-soon-members'\)[\s\S]{0,120}wrArtistSection\(/.test(p),
-        'the community panel calls it');
-  check(/document\.getElementById\('wr-y-soon-members'\)[\s\S]{0,120}wrArtistSection\(/.test(p),
-        'and so does the personal panel');
-  // The waiting card must still be the fallback, not a replaced branch.
-  check(/wrArtistSection\([^)]*\)\s*\n?\s*\|\|\s*\n?\s*wrSoon\(/.test(p),
-        'with the honest waiting card still behind it');
+  // ANCHORED ON THE ARGUMENT, NOT ON THE STATEMENT LAYOUT. The first version
+  // matched `getElementById('wr-c-soon-members') … wrArtistSection(`, which
+  // assumed the call sat on the right of that assignment — and three of these
+  // went red the moment the call was hoisted into a variable, on a change
+  // that made the code MORE correct. A check that breaks when the code is
+  // rearranged is a check on formatting.
+  check(/wrArtistSection\(d\.artists,/.test(p), 'the community panel calls it');
+  check(/wrArtistSection\(y\.artists,/.test(p), 'and so does the personal panel');
+  // The waiting card must still be the fallback, not a replaced branch — once
+  // per panel.
+  check((p.match(/\|\|\s*\n?\s*wrSoon\(/g) || []).length >= 2,
+        'with the honest waiting card still behind it, on both panels',
+        `${(p.match(/\|\|\s*\n?\s*wrSoon\(/g) || []).length} fallbacks`);
+  // THE CLASS AND THE CONTENT COME FROM ONE VALUE. They were computed from
+  // two different conditions once — wrArtistSection() for the content and
+  // `!d.artists` for the class — and those disagree exactly where the stale
+  // catalogue fixture lives: a waiting card rendered inside a container that
+  // had just lost the class that styles it. Caught by the browser test, not
+  // by reading the diff, so it is pinned here next to the code.
+  check(/classList\.toggle\('wr-soon', !cArtists\)/.test(p)
+     && /classList\.toggle\('wr-soon', !yArtists\)/.test(p),
+        'and the class is toggled off that same value, not off a second condition');
 
   // THE REFUSED CELL. `artists.members` has no campaign variant, so the
   // track-set toggle can only ever reach the three totals. If a future
@@ -140,6 +155,14 @@ console.log('\n--- 4. the artist layout is built ahead of the data');
         'the deduped total says it is not the two beneath it');
   check(/WR_ART_MEMBER_NOTE\s*=/.test(p) && /counts for both/i.test(p),
         'and the member list says a dual credit counts twice');
+  // DECLARED IS NOT RENDERED. Both checks above pass against a file that
+  // defines the constants and never puts them on screen — the same hole as a
+  // file declaring isDifferentRecording() and never calling it, which this
+  // repo has already shipped once. The mutation that drops the note from the
+  // template was caught by the browser test alone; this closes it here too,
+  // so the two halves stop depending on each other.
+  check(/escapeHtml\(WR_ART_DEDUP_NOTE\)/.test(p), 'and the dedup note is actually rendered');
+  check(/escapeHtml\(WR_ART_MEMBER_NOTE\)/.test(p), 'and so is the member note');
 
   // A PERCENTAGE MUST NAME WHAT IT IS A PERCENTAGE OF — wrRankRows throws
   // without it, so the only way to get this wrong is to pass something that
