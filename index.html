@@ -1395,6 +1395,24 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
      it is emitted with the section (which exists only once there is data) while
      the heading is static markup. Right-aligned so it reads as a control on the
      block beneath it, not as part of the title. */
+  /* ONE MARK PER THING COUNTED. A number-only slide was measuring ~21% of the
+     frame against ~75% for a slide with cards on it, which is the whole of the
+     "feels empty" report: the fix is not more ornament, it is giving the slide
+     something that IS the figure. 213 blinks is 213 marks.
+     Honest or absent: the grid renders every unit or it is not drawn at all —
+     a grid showing fewer marks than the number above it would be a picture
+     that contradicts its own caption. */
+  .wr-s-marks { display: flex; flex-wrap: wrap; justify-content: center;
+                gap: var(--wr-mark-gap, 5px); max-width: 19rem; margin: 0.9rem auto 0.2rem; }
+  .wr-s-mark { width: var(--wr-mark-size, 7px); height: var(--wr-mark-size, 7px);
+               border-radius: 2px; background: var(--pink); opacity: 0.85; }
+  .wr-s-anim .wr-s-mark { opacity: 0; animation: wrMarkIn 420ms ease-out both; }
+  @keyframes wrMarkIn { from { opacity: 0; transform: scale(0.3); }
+                        to   { opacity: 0.85; transform: none; } }
+  @media (prefers-reduced-motion: reduce) {
+    .wr-s-anim .wr-s-mark { animation: none !important; opacity: 0.85; }
+  }
+
   .wr-artset-row { display: flex; justify-content: flex-end; margin-bottom: 0.2rem; }
   .wr-sub-title { font-family: var(--mono); font-size: 0.62rem; letter-spacing: 0.18em; text-transform: uppercase;
                   color: var(--muted); margin: 1.4rem 0 0.6rem; }
@@ -27038,6 +27056,12 @@ const WR_ROW_PART_MS = 380;
 // per-bar step would run for most of a minute, and a fan who joined last week
 // would get a chart that finished before they saw it.
 const WR_CHART_SWEEP_MS = 2400;
+
+// Past this the grid stops reading as countable and starts reading as texture,
+// and a texture that claims to be a count is worse than no picture. Over the
+// cap the slide simply does not draw one — never a truncated grid.
+const WR_MARKS_MAX = 400;
+const WR_MARKS_SWEEP_MS = 1100;
 function wrChartHold() {
   return Math.max(WR_SLIDE_MS, WR_CHART_SWEEP_MS + 380 + 3600);
 }
@@ -27065,6 +27089,15 @@ function wrAnimateChartBars(root) {
   });
 }
 
+// Each mark in turn, like the chart's bars — and for the same reason: they
+// carry no index CSS can read, and 213 nth-child rules is not a stylesheet.
+function wrAnimateMarks(root) {
+  const marks = [...(root || document).querySelectorAll('.wr-s-mark')];
+  if (!marks.length) return;
+  const step = WR_MARKS_SWEEP_MS / marks.length;
+  marks.forEach((m, i) => { m.style.animationDelay = Math.round(i * step) + 'ms'; });
+}
+
 function wrListHold(rows) {
   const lastSettled = (Math.max(1, rows) - 1) * WR_ROW_STEP_MS
                     + 2 * WR_ROW_PART_MS + 520 + 880;
@@ -27082,7 +27115,7 @@ function wrCommunitySlides(d) {
   s.push({ kicker: 'Together we streamed', big: d.totalPlays, pink: true,
            sub: 'times across the campaign songs we track — not everything this fandom listened to.',
            tone: 'deep' });
-  if (d.fans) s.push({ kicker: 'It took', big: d.fans,
+  if (d.fans) s.push({ kicker: 'It took', big: d.fans, marks: d.fans,
                        sub: 'blinks showing up, day after day.', tone: 'violet' });
   if ((d.daily || []).filter(x => x.plays > 0).length > 1) s.push({
     kicker: 'Every day since the beginning', chart: d.daily, tone: 'deep',
@@ -27438,6 +27471,15 @@ function wrStoryShow(i) {
     `<p class="wr-s-big${s.pink ? ' pink' : ''}" id="wr-s-num">${_wrFmt(s.big)}${s.suffix || ''}</p>`);
   // The cards come before the caption: the pictures are the slide and the
   // line underneath is what they add up to.
+  // Between the figure and the caption: you read the number, then see it.
+  if (s.marks > 0 && s.marks <= WR_MARKS_MAX) {
+    // Smaller marks as the count climbs, so a bigger number stays one block
+    // on screen instead of pushing the caption off the slide.
+    const size = s.marks > 260 ? 5 : s.marks > 140 ? 6 : 7;
+    const gap  = s.marks > 260 ? 3 : s.marks > 140 ? 4 : 5;
+    parts.push(`<div class="wr-s-marks" style="--wr-mark-size:${size}px;--wr-mark-gap:${gap}px">`
+      + '<i class="wr-s-mark"></i>'.repeat(s.marks) + '</div>');
+  }
   if (s.badges?.length) {
     parts.push('<div class="wr-s-badges">' +
       s.badges.map((b, n) => wrFlipFace(b.icon || '🏅', '', n * 120, '★')).join('') +
@@ -27523,6 +27565,7 @@ function wrStoryShow(i) {
 
   if (s.big != null) wrCountUp(document.getElementById('wr-s-num'), s.big, { suffix: s.suffix || '' });
   if (s.chart) { wrDrawChart('wr-s-chart', s.chart); wrAnimateChartBars(stage); }
+  wrAnimateMarks(stage);
   // Fire and forget: a slide reads perfectly well without its sleeves, and
   // waiting on the network before showing it would make the story stutter.
   // s.badges included, or a slide made only of badge cards never gets
