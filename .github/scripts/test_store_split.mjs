@@ -40,7 +40,23 @@ const SECONDARY = new Set([
 // Endpoints that must stay on the PRIMARY, whatever else moves.
 // Votes, like the leaderboard, cannot be merged back from two stores after the
 // fact — a tally split across a week is not a tally. It waits instead.
-const PRIMARY = new Set(['leaderboard', 'cron-scrobbles', 'beta', 'mama-votes']);
+// chartsfy-auth: its lock is the unmergeable thing. Chartsfy's refresh tokens
+// ROTATE -- each refresh invalidates the one just sent -- so two concurrent
+// refreshes destroy each other's token and drop that account off the board
+// until the fan re-authorizes BY HAND. `bu_cfy_refresh:<uid>:<account>` is what
+// prevents that, and a lock on a database the cron cannot see is a lock that
+// silently never holds. It is also where the keys actually land: the cron
+// INJECTS its own client into fetchChartsfyPlays, so the lock runs on the
+// primary connection whatever this file declared -- calling it secondary would
+// be a statement contradicted by the data's own address. (`bu_cfy_pkce:*` is a
+// 10-minute pending record and genuinely disposable; it follows along.)
+//
+// wrapped: forced rather than chosen. It READS bu_leaderboard_v1 and
+// bu_goal_history_v1, which leaderboard/cron-scrobbles/beta all write on the
+// primary, so anywhere else splits those two families -- which is what the last
+// check in this file was reporting while wrapped.js sat unclassified.
+const PRIMARY = new Set(['leaderboard', 'cron-scrobbles', 'beta', 'mama-votes',
+                         'chartsfy-auth', 'wrapped']);
 
 const read = n => readFileSync(`${root}api/${n}.js`, 'utf8');
 const all = readdirSync(`${root}api`).filter(f => f.endsWith('.js')).map(f => f.replace(/\.js$/, ''));
