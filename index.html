@@ -7179,7 +7179,18 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
               Connect your Chartsfy account to count your plays. You will be sent to
               Chartsfy to approve it, then brought back here.
             </p>
-            <div id="chartsfy-linked-row" style="display:none;margin-bottom:0.5rem;"></div>
+            <!-- ONE CHARTSFY ACCOUNT CARRIES ONE LAST.FM (OR APPLE) ACCOUNT, so a
+                 fan with two handles needs two links, and the copy has to say
+                 the second ADDS rather than replaces. Nothing on screen would
+                 otherwise distinguish "linked again" from "swapped over", and a
+                 fan who believed the second had replaced the first would stop
+                 expecting plays we are in fact still counting. -->
+            <p class="settings-hint" style="margin-bottom:0.5rem;">
+              Each Chartsfy account covers the one Last.fm or Apple Music account it was
+              set up with, so you can connect more than one — a new link is added
+              alongside the others, never in place of them. They appear in your linked
+              accounts above, each removable on its own.
+            </p>
             <button class="btn-primary" id="chartsfy-connect-btn" onclick="connectChartsfy()">Connect Chartsfy</button>
             <p class="settings-hint" id="chartsfy-status" style="margin-top:0.35rem;"></p>
           </div>
@@ -11190,7 +11201,13 @@ function showChartsfyResult() {
   const out = document.getElementById('chartsfy-status');
   if (out) {
     if (linked === 'chartsfy') {
-      out.textContent = 'Chartsfy connected. Your plays will start counting at the next refresh.';
+      // DELIBERATELY NOT "your plays will start counting at the next refresh",
+      // which is what this said and which is a promise the server is not
+      // currently keeping: counting is behind CHARTSFY_ENABLED, off until the
+      // overlap with the extension has been measured and deduped. A message
+      // that tells a fan their plays are being counted when they are not is
+      // the same fault as a label asserting a cause nobody checked.
+      out.textContent = 'Chartsfy connected.';
     } else {
       // Each of these is a different thing to do about it, so they do not
       // collapse into one "something went wrong".
@@ -11199,6 +11216,9 @@ function showChartsfyResult() {
         chartsfy_bad_callback: 'Chartsfy sent an incomplete reply. Try connecting again.',
         chartsfy_not_configured: 'Chartsfy is not set up on the server yet.',
         chartsfy_store_failed: 'Connected, but we could not save it. Try again.',
+        // The account name is what tells your Chartsfy links apart, so a link
+        // without one is refused rather than stored unattributable.
+        chartsfy_no_profile: 'Chartsfy approved the connection but would not tell us which account it is. Try connecting again.',
       }[err] || (err.startsWith('chartsfy_token_')
         ? 'Chartsfy refused the connection. Try connecting again.'
         : 'Chartsfy connection failed.');

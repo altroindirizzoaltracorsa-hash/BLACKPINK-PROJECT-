@@ -55,8 +55,14 @@ const CREDITS = [
 
 // ── The server matcher, from the real module ───────────────────────────────
 const src = readFileSync(ROOT + '/api/cron-scrobbles.js', 'utf8');
+// ALL THREE IMPORTS, not two. chartsfy-auth.js is a sibling MODULE rather than
+// an npm package, so the staged copy in a temp directory cannot resolve it and
+// the harness CRASHED on load -- which reads as a broken test run, not as a
+// failing check, and so does not show up as a red assertion anywhere.
+const CFY_IMPORT = "import { fetchChartsfyPlays, chartsfyCountingEnabled } from './chartsfy-auth.js';";
 for (const line of ["import { Redis } from '@upstash/redis';",
-                    "import { createClient } from '@supabase/supabase-js';"]) {
+                    "import { createClient } from '@supabase/supabase-js';",
+                    CFY_IMPORT]) {
   if (!src.includes(line)) {
     console.log(`  FAIL harness: expected import not found: ${line}`);
     process.exit(1);
@@ -64,8 +70,13 @@ for (const line of ["import { Redis } from '@upstash/redis';",
 }
 let built = src
   .replace("import { Redis } from '@upstash/redis';", '')
-  .replace("import { createClient } from '@supabase/supabase-js';", '');
-built = `const Redis = { fromEnv: () => ({}) };\nconst createClient = () => ({});\n` + built
+  .replace("import { createClient } from '@supabase/supabase-js';", '')
+  .replace(CFY_IMPORT, '');
+built = `const Redis = { fromEnv: () => ({}) };\nconst createClient = () => ({});\n`
+      + `const fetchChartsfyPlays = async () => null;\n`
+      // Stubbed OPEN: this file only exercises countByTrack, but a gate stubbed
+      // closed is a gate that can silently become the reason a test is green.
+      + `const chartsfyCountingEnabled = () => true;\n` + built
       + `\nexport { countByTrack, TRACKS };\n`;
 const dir = mkdtempSync(join(tmpdir(), 'bu-parity-'));
 const modPath = join(dir, 'cron.mjs');

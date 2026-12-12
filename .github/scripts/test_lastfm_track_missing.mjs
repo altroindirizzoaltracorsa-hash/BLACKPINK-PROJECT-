@@ -53,7 +53,7 @@ const src = readFileSync(root + 'api/cron-scrobbles.js', 'utf8');
 const IMPORTS = [
   "import { Redis } from '@upstash/redis';",
   "import { createClient } from '@supabase/supabase-js';",
-  "import { fetchChartsfyPlays } from './chartsfy-auth.js';",
+  "import { fetchChartsfyPlays, chartsfyCountingEnabled } from './chartsfy-auth.js';",
 ];
 for (const line of IMPORTS) {
   if (!src.includes(line)) {
@@ -71,6 +71,11 @@ const prelude = `
 // account, and if one ever does, an unread source marks the run incomplete
 // rather than publishing a silent zero.
 const fetchChartsfyPlays = async () => null;
+// THE COUNTING GATE IS STUBBED OPEN HERE ON PURPOSE. Production defaults it
+// closed, and a closed gate skips the Chartsfy branch entirely -- so stubbing
+// it closed would let every assertion in this file about that branch pass by
+// never reaching it. A gate must never be the reason a test is green.
+const chartsfyCountingEnabled = () => true;
 const Redis = { fromEnv: () => ({
   get:  async k => (globalThis.__store.has(k) ? JSON.parse(JSON.stringify(globalThis.__store.get(k))) : null),
   set:  async (k, v) => { globalThis.__store.set(k, JSON.parse(JSON.stringify(v))); return 'OK'; },

@@ -65,6 +65,49 @@ function makeWorld({ tokenResponse, profileResponse } = {}) {
   return w;
 }
 
+// A Supabase stand-in for the reader half (§8*). It records every .eq() the
+// query made, because "which row came back" is not the thing under test -- a
+// one-row fixture answers whichever filters are asked for, so a reader that
+// dropped the account filter entirely would still get a row and still look
+// right. What has to be asserted is the QUERY.
+function sbFor(rowOrRows, { onUpdate } = {}) {
+  const rows = rowOrRows instanceof Map ? rowOrRows : new Map([['_', rowOrRows]]);
+  const filters = [];
+  const sb = { filters, from: () => ({
+    select: () => {
+      const f = {};
+      f.eq = (col, val) => { filters.push([col, val]); return f; };
+      f.limit = () => ({ maybeSingle: async () => {
+        // Honour an account filter when one was given, so a fixture with two
+        // accounts really can hand back the wrong one.
+        const want = filters.find(([c]) => c === 'chartsfy_username')?.[1];
+        if (want != null && rows.has(want)) return { data: rows.get(want) };
+        return { data: rows.values().next().value };
+      } });
+      return f;
+    },
+    update: (patch) => {
+      // Chainable AND awaitable, and the write happens ONLY on await. The first
+      // version did the write inside .eq(), so a two-.eq() narrowing wrote
+      // twice and reported two updates -- a mock artefact that reads exactly
+      // like the bug being tested for. A builder that runs per .eq() is not the
+      // builder the handler talks to.
+      const u = { cols: [] };
+      const run = () => {
+        const target = u.cols.find(([c]) => c === 'chartsfy_username')?.[1];
+        const row = (target != null && rows.has(target)) ? rows.get(target) : rows.values().next().value;
+        Object.assign(row, patch); onUpdate?.(u.cols.slice(), patch);
+        return { error: null };
+      };
+      u.eq = (col, val) => { u.cols.push([col, val]); return u; };
+      u.then = (res, rej) => Promise.resolve().then(run).then(res, rej);
+      u.catch = (rej) => u.then(undefined, rej);
+      return u;
+    },
+  }) };
+  return sb;
+}
+
 // Replace the three imports with fakes bound to one world, then import the
 // result as a module. Everything below the import lines is untouched source.
 async function loadHandler(w) {
@@ -214,6 +257,82 @@ console.log('\n--- 4. a real authorization');
         JSON.stringify(w.upsertOpts.linked_accounts));
   check(/linked=chartsfy/.test(w.redirects.at(-1) || ''), 'and the fan lands back on /account',
         w.redirects.at(-1));
+
+  // THE CONFLICT TARGET IS THE PAIR, which is what makes a second account a
+  // second row rather than an overwrite of the first. On `app_user_id` alone
+  // the fan's second link REPLACES their first: the first account stops being
+  // read, its plays stop arriving, and nothing anywhere reports a row that was
+  // quietly displaced by one the fan expected to be added.
+  const onC = String(w.upsertOpts.chartsfy_tokens?.onConflict || '');
+  check(/app_user_id/.test(onC) && /chartsfy_username/.test(onC),
+        'the token upsert conflicts on (fan, account), so a second link ADDS',
+        onC || '(none)');
+}
+
+// ── 4b. two accounts on one fan ────────────────────────────────────────────
+console.log('\n--- 4b. a fan links a second Chartsfy account');
+{
+  // One Chartsfy account = one Last.fm (or Apple) account, so a fan with two
+  // handles has to be able to link both. This is the case the whole table
+  // change exists for, so it is driven end to end rather than inferred from
+  // the onConflict string above.
+  const w = makeWorld();
+  let seen = 0;
+  const names = ['blinkfan', 'otherfan'];
+  const origFetch = w.fetch;
+  // BEFORE loadHandler, not after: the prelude binds `const fetch = __w.fetch`
+  // once at module load, so a later reassignment is never seen. The first
+  // version of this section patched it afterwards, both links came back as
+  // 'blinkfan', and the two failures read exactly like the production bug this
+  // section is here to rule out.
+  w.fetch = async (url, opts) => {
+    if (String(url).includes('/v1/me/profile')) {
+      return { ok: true, status: 200, json: async () => ({ username: names[seen++] }) };
+    }
+    return origFetch(url, opts);
+  };
+  const mod = await loadHandler(w);
+  for (let i = 0; i < 2; i++) {
+    await mod.default({ method: 'POST', url: '/api/chartsfy-auth',
+                        headers: { authorization: 'Bearer good-session' }, body: {} }, w.res);
+    const st = new URL(w.res.payload.url).searchParams.get('state');
+    await mod.default({ method: 'GET', url: `/api/chartsfy-auth?code=c${i}&state=${st}`, headers: {} }, w.res);
+  }
+  check(w.rows.chartsfy_tokens.length === 2, 'both accounts are stored',
+        `rows=${w.rows.chartsfy_tokens.length}`);
+  check(new Set(w.rows.chartsfy_tokens.map(r => r.chartsfy_username)).size === 2,
+        'under their own names, not one on top of the other',
+        w.rows.chartsfy_tokens.map(r => r.chartsfy_username).join(' | '));
+  check(w.rows.linked_accounts.length === 2 &&
+        new Set(w.rows.linked_accounts.map(r => r.source_username)).size === 2,
+        'and both show on the account page, each removable on its own',
+        w.rows.linked_accounts.map(r => r.source_username).join(' | '));
+}
+
+// ── 4c. the counting gate ──────────────────────────────────────────────────
+console.log('\n--- 4c. CHARTSFY_ENABLED');
+{
+  const w = makeWorld();
+  const mod = await loadHandler(w);
+  const g = mod.chartsfyCountingEnabled;
+  check(typeof g === 'function', 'the gate is exported, so the cron and any probe share ONE rule');
+  // DEFAULT OFF. Counting Chartsfy wakes the dormant extension/Last.fm double
+  // count, so the safe state has to be the one you get by doing nothing --
+  // including on a fresh deploy, a preview, and any environment where somebody
+  // forgot to set it.
+  check(g({}) === false, 'unset means OFF', String(g({})));
+  check(g({ CHARTSFY_ENABLED: '' }) === false, 'and so does empty');
+  check(g({ CHARTSFY_ENABLED: '0' }) === false, 'and "0"');
+  check(g({ CHARTSFY_ENABLED: 'false' }) === false, 'and "false" -- the string, which is truthy in JS',
+        String(g({ CHARTSFY_ENABLED: 'false' })));
+  check(g({ CHARTSFY_ENABLED: '1' }) === true, '"1" turns it on');
+  check(g({ CHARTSFY_ENABLED: 'TRUE' }) === true, 'and "TRUE", whatever case');
+  // A typo must read as OFF, never as on. Vercel's UI takes free text, and
+  // "enabled" or "yes please" is a plausible thing to type into a box named
+  // CHARTSFY_ENABLED -- so the rule is an allowlist, not a truthiness test.
+  check(g({ CHARTSFY_ENABLED: 'enabled' }) === false,
+        'and anything unrecognised reads as OFF, not as on',
+        String(g({ CHARTSFY_ENABLED: 'enabled' })));
 }
 
 // ── 5. a failed exchange is never retried ──────────────────────────────────
@@ -258,7 +377,19 @@ console.log('\n--- 6. replaying the callback');
         'and says the link has been used', w.redirects.at(-1));
 }
 
-// ── 7. a profile failure must not lose the tokens ──────────────────────────
+// ── 7. a profile failure must FAIL the link ────────────────────────────────
+// THIS REVERSES WHAT THIS SECTION USED TO ASSERT, and the reversal is the
+// point. It used to require the opposite -- tokens kept, link succeeded -- on
+// the reasoning that a display name is cosmetic and burning a working
+// authorization over a nameplate is wasteful. That was true while a fan could
+// hold ONE Chartsfy account.
+//
+// A Chartsfy account carries exactly one Last.fm (or Apple) account, so a fan
+// with two handles links two, and the username is then the only thing that
+// tells their rows apart. A nameless row cannot be attributed, cannot be
+// removed from the account page, and a second nameless link is
+// indistinguishable from the first. The name stopped being cosmetic the moment
+// the table went from one row per fan to one row per account.
 console.log('\n--- 7. the profile call fails');
 {
   const w = makeWorld({ profileResponse: { ok: false, status: 500, json: {} } });
@@ -267,10 +398,11 @@ console.log('\n--- 7. the profile call fails');
                       headers: { authorization: 'Bearer good-session' }, body: {} }, w.res);
   const state = new URL(w.res.payload.url).searchParams.get('state');
   await mod.default({ method: 'GET', url: `/api/chartsfy-auth?code=code-4&state=${state}`, headers: {} }, w.res);
-  // The display name is cosmetic; the authorization is not. Sending the fan
-  // back to start again would burn a working link over a nameplate.
-  check(w.rows.chartsfy_tokens.length === 1, 'the tokens are still stored');
-  check(/linked=chartsfy/.test(w.redirects.at(-1) || ''), 'and the link still succeeds',
+  check(w.rows.chartsfy_tokens.length === 0,
+        'NO nameless row is stored -- a row nobody can attribute is worse than none',
+        `rows=${w.rows.chartsfy_tokens.length}`);
+  check(/error=chartsfy_no_profile/.test(w.redirects.at(-1) || ''),
+        'and the fan is told to try again, naming the reason',
         w.redirects.at(-1));
 }
 
@@ -286,6 +418,13 @@ console.log('\n--- 7b. the build can be asked what URL it produces');
   const body = String(w.res.payload ?? w.res.sent ?? '');
   check(/^https:\/\/chartsfy\.com\.br\/oauth\/authorize\?/.test(body),
         'it returns the authorize URL', body.slice(0, 48));
+  // THE RUNNING BUILD'S OWN READING OF THE GATE. CHARTSFY_ENABLED is an env
+  // var, a new one needs a commit rather than a redeploy to take effect, and
+  // the Vercel settings page says what was saved, not what is running -- the
+  // same gap that produced the wrong `%20` deploy claim. This test does not
+  // set the var, so the line has to read `off`.
+  check(/\ncounting=off$/.test(body), 'and says which way THIS build reads the counting gate',
+        (body.match(/counting=\w+/) || ['(absent)'])[0]);
   check(/scope=plays\.read%20profile\.read/.test(body),
         'and shows the scope encoding, which is the thing that could not be seen',
         (body.match(/scope=[^&]*/) || [''])[0]);
@@ -301,11 +440,19 @@ console.log('\n--- 7b. the build can be asked what URL it produces');
 // by hand before they are ever counted again.
 console.log('\n--- 8. reading a fan\'s plays');
 {
-  const sbRows = new Map([['uid-1', {
-    app_user_id: 'uid-1', access_token: 'at_old',
-    access_expires_at: new Date(Date.now() - 1000).toISOString(),  // expired
-    refresh_token: 'rt_old',
-  }]]);
+  // TWO accounts on one fan, deliberately. With a single-row fixture a reader
+  // that had lost its account filter would still be handed the right row and
+  // every assertion below would pass -- the bug is only visible when there is
+  // another row it could have taken instead.
+  const sbRows = new Map([
+    ['blinkfan', { app_user_id: 'uid-1', chartsfy_username: 'blinkfan',
+      access_token: 'at_old',
+      access_expires_at: new Date(Date.now() - 1000).toISOString(),  // expired
+      refresh_token: 'rt_old' }],
+    ['otherfan', { app_user_id: 'uid-1', chartsfy_username: 'otherfan',
+      access_token: 'at_other', refresh_token: 'rt_other',
+      access_expires_at: new Date(Date.now() + 3600_000).toISOString() }],
+  ]);
   const w = makeWorld();
   let pages = [
     { items: [{ track: 'JUMP', artist: 'BLACKPINK', playedAt: '2026-12-10T10:00:00Z' }], nextCursor: 'c2' },
@@ -325,14 +472,12 @@ console.log('\n--- 8. reading a fan\'s plays');
   const redis = { store: new Map(),
     async set(k, v, o) { if (o?.nx && this.store.has(k)) return null; this.store.set(k, v); return 'OK'; },
     async del(k) { this.store.delete(k); } };
-  const sb = { from: () => ({
-    select: () => ({ eq: () => ({ limit: () => ({ maybeSingle: async () => ({ data: sbRows.get('uid-1') }) }) }) }),
-    update: (patch) => ({ eq: async (_c, id) => { Object.assign(sbRows.get(id), patch); return { error: null }; } }),
-  }) };
+  const updates = [];
+  const sb = sbFor(sbRows, { onUpdate: (cols) => updates.push(cols) });
 
   const mod = await loadHandler(w);
   const items = await mod.fetchChartsfyPlays({
-    sb, redis, appUserId: 'uid-1',
+    sb, redis, appUserId: 'uid-1', chartsfyUsername: 'blinkfan',
     fromISO: '2026-12-08T00:00:00Z', toISO: '2026-12-11T00:00:00Z' });
 
   check(Array.isArray(items) && items.length === 2, 'both pages are followed', `${items?.length} plays`);
@@ -350,16 +495,54 @@ console.log('\n--- 8. reading a fan\'s plays');
 
   // THE ROTATION. The new refresh token must replace the old one, or the next
   // run presents a token their side has already invalidated.
-  check(sbRows.get('uid-1').refresh_token === 'rt_new',
+  check(sbRows.get('blinkfan').refresh_token === 'rt_new',
         'the NEW refresh token is stored, not the spent one',
-        sbRows.get('uid-1').refresh_token);
-  check(sbRows.get('uid-1').access_token === 'at_new', 'and the new access token');
+        sbRows.get('blinkfan').refresh_token);
+  check(sbRows.get('blinkfan').access_token === 'at_new', 'and the new access token');
   check(redis.store.size === 0, 'the refresh lock is released afterwards');
+
+  // WHICH ACCOUNT, asserted on the QUERY and not on the row. Both of these
+  // have to be there: the fan alone matches two rows, and the account alone
+  // would match another fan's identically named link.
+  check(sb.filters.some(([c, v]) => c === 'app_user_id' && v === 'uid-1'),
+        'the read is filtered by the fan', JSON.stringify(sb.filters));
+  check(sb.filters.some(([c, v]) => c === 'chartsfy_username' && v === 'blinkfan'),
+        'AND by the Chartsfy account -- not "the first row for this fan"',
+        JSON.stringify(sb.filters));
+  // A rotated token written back without the account filter overwrites the
+  // fan's OTHER account with this one's credentials: the second link then
+  // presents a token minted for the first, and Chartsfy answers for the wrong
+  // Last.fm account while looking perfectly healthy.
+  check(updates.length === 1 && updates[0].some(([c, v]) => c === 'chartsfy_username' && v === 'blinkfan'),
+        'and the rotated token is written back to that account only',
+        JSON.stringify(updates));
+  check(sbRows.get('otherfan').refresh_token === 'rt_other',
+        'the fan\'s other account is untouched', sbRows.get('otherfan').refresh_token);
+}
+
+console.log('\n--- 8d. a read that does not say which account');
+{
+  // The cron passes acct.username; if that ever arrives empty the honest
+  // answer is UNREAD. Falling back to "the first row for this fan" would read
+  // one Last.fm account's plays and file them under the other, silently --
+  // and under a fan with one account it would even look correct, which is how
+  // such a fallback survives review.
+  const w = makeWorld();
+  const sb = sbFor({ app_user_id: 'uid-1', chartsfy_username: 'blinkfan',
+    access_token: 'at_ok', refresh_token: 'rt',
+    access_expires_at: new Date(Date.now() + 3600_000).toISOString() });
+  let fetched = 0;
+  w.fetch = async () => { fetched++; return { ok: true, status: 200, json: async () => ({ items: [], nextCursor: null }) }; };
+  const mod = await loadHandler(w);
+  const out = await mod.fetchChartsfyPlays({ sb, redis: { async set() { return 'OK'; }, async del() {} },
+    appUserId: 'uid-1', fromISO: '2026-12-08T00:00:00Z', toISO: '2026-12-11T00:00:00Z' });
+  check(out === null, 'it reads as UNREAD rather than guessing an account', String(out));
+  check(fetched === 0, 'and asks Chartsfy nothing', `fetches=${fetched}`);
 }
 
 console.log('\n--- 8b. a refresh that returns no new refresh token');
 {
-  const row = { app_user_id: 'uid-1', access_token: 'at_old',
+  const row = { app_user_id: 'uid-1', chartsfy_username: 'blinkfan', access_token: 'at_old',
                 access_expires_at: new Date(Date.now() - 1000).toISOString(),
                 refresh_token: 'rt_keep' };
   const w = makeWorld();
@@ -369,12 +552,9 @@ console.log('\n--- 8b. a refresh that returns no new refresh token');
   const redis = { store: new Map(),
     async set(k, v, o) { if (o?.nx && this.store.has(k)) return null; this.store.set(k, v); return 'OK'; },
     async del(k) { this.store.delete(k); } };
-  const sb = { from: () => ({
-    select: () => ({ eq: () => ({ limit: () => ({ maybeSingle: async () => ({ data: row }) }) }) }),
-    update: (patch) => ({ eq: async () => { Object.assign(row, patch); return { error: null }; } }),
-  }) };
+  const sb = sbFor(row);
   const mod = await loadHandler(w);
-  await mod.fetchChartsfyPlays({ sb, redis, appUserId: 'uid-1',
+  await mod.fetchChartsfyPlays({ sb, redis, appUserId: 'uid-1', chartsfyUsername: 'blinkfan',
     fromISO: '2026-12-08T00:00:00Z', toISO: '2026-12-11T00:00:00Z' });
   // Writing null over a working refresh token would end the link silently.
   check(row.refresh_token === 'rt_keep', 'the working one is kept, not overwritten with null',
@@ -383,7 +563,7 @@ console.log('\n--- 8b. a refresh that returns no new refresh token');
 
 console.log('\n--- 8c. a page that fails');
 {
-  const row = { app_user_id: 'uid-1', access_token: 'at_ok',
+  const row = { app_user_id: 'uid-1', chartsfy_username: 'blinkfan', access_token: 'at_ok',
                 access_expires_at: new Date(Date.now() + 3600_000).toISOString(),
                 refresh_token: 'rt' };
   const w = makeWorld();
@@ -392,12 +572,9 @@ console.log('\n--- 8c. a page that fails');
     ? { ok: true, status: 200, json: async () => ({ items: [{ track: 'JUMP', artist: 'BLACKPINK', playedAt: 'x' }], nextCursor: 'c2' }) }
     : { ok: false, status: 500, json: async () => ({}) };
   const redis = { store: new Map(), async set() { return 'OK'; }, async del() {} };
-  const sb = { from: () => ({
-    select: () => ({ eq: () => ({ limit: () => ({ maybeSingle: async () => ({ data: row }) }) }) }),
-    update: () => ({ eq: async () => ({ error: null }) }),
-  }) };
+  const sb = sbFor(row);
   const mod = await loadHandler(w);
-  const out = await mod.fetchChartsfyPlays({ sb, redis, appUserId: 'uid-1',
+  const out = await mod.fetchChartsfyPlays({ sb, redis, appUserId: 'uid-1', chartsfyUsername: 'blinkfan',
     fromISO: '2026-12-08T00:00:00Z', toISO: '2026-12-11T00:00:00Z' });
   // A PARTIAL LIST MUST NOT COME BACK AS A LIST. One page of a fan's week
   // returned as [..] is indistinguishable from a quiet week, and would publish

@@ -35,6 +35,7 @@ const check = (c, m, d) => (c ? ok(m, d) : bad(m, d));
 const IMPORTS = [
   "import { Redis } from '@upstash/redis';",
   "import { createClient } from '@supabase/supabase-js';",
+  "import { fetchChartsfyPlays, chartsfyCountingEnabled } from './chartsfy-auth.js';",
 ];
 const src = readFileSync(root + 'api/cron-scrobbles.js', 'utf8');
 for (const line of IMPORTS) {
@@ -47,6 +48,8 @@ let built = src;
 for (const line of IMPORTS) built = built.replace(line, '');
 built = `const Redis = { fromEnv: () => ({ get: async () => null, set: async () => 'OK', del: async () => 1 }) };
 const createClient = () => ({});
+const fetchChartsfyPlays = async () => null;
+const chartsfyCountingEnabled = () => true;
 ` + built + `
 export { fetchTrackPlaysAll, TRACKS, trackSig, TRACKS_SIG };
 `;

@@ -108,6 +108,7 @@ function buildCronModule() {
   const IMPORTS = [
     "import { Redis } from '@upstash/redis';",
     "import { createClient } from '@supabase/supabase-js';",
+    "import { fetchChartsfyPlays, chartsfyCountingEnabled } from './chartsfy-auth.js';",
   ];
   for (const line of IMPORTS) {
     if (!src.includes(line)) {
@@ -118,7 +119,11 @@ function buildCronModule() {
     }
   }
   let built = "const Redis = { fromEnv: () => ({ get: async () => null, set: async () => 'OK', del: async () => 1 }) };\n"
-            + "const createClient = () => { throw new Error('not used'); };\n";
+            + "const createClient = () => { throw new Error('not used'); };\n"
+            // Sibling module, not an npm package: an unstripped import crashes the
+            // staged copy. Gate stubbed open so it cannot make anything pass.
+            + "const fetchChartsfyPlays = async () => null;\n"
+            + "const chartsfyCountingEnabled = () => true;\n";
   let body = src;
   for (const line of IMPORTS) body = body.replace(line, '');
   built += body + "\nexport { TRACKS, countByTrack, dayKey, lfmFetch, LASTFM_PRO_REQUIRED };\n";

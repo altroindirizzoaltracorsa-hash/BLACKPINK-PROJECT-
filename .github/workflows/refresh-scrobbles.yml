@@ -75,6 +75,13 @@ jobs:
           echo "--- summary ---"
           jq -r '"refreshed: \(.refreshed | length) · failed: \(.failed | length) · dead (skipped): \(.dead // [] | length) · unverified (skipped): \(.unverified | length) · merged duplicates: \(.merged | length)"' response.json || true
           jq -r '"last.fm calls: \(.lastfmCalls // "?") · rate-limited: \(.rateLimited // 0) · took: \(.tookMs // "?")ms · started from: \(.startedFrom // "top") · stopped at: \(.stoppedAt // "finished")"' response.json || true
+          # THE COUNTING GATE, printed every run WHATEVER IT SAYS. The hazard of
+          # a gate is that "off" and "nobody has linked one" look identical from
+          # the outside, so a log that only mentioned it when it skipped
+          # something would leave "is Chartsfy counting?" unanswerable on a
+          # quiet day -- and it is the switch that stands between the board and
+          # the extension/Last.fm double count.
+          jq -r '"chartsfy counting: \(if .chartsfyCounting == true then "ON" elif .chartsfyCounting == false then "off" else "?" end) · accounts skipped by the gate: \(.chartsfyGated // "?")"' response.json || true
           jq -r '.failed[]? | "  FAILED: \(.username) — \(.error)"' response.json || true
           jq -r '.merged[]? | "  MERGED (dropped stale duplicate): \(.)"' response.json || true
           # Printed every run on purpose. A skip list that nobody ever reads is

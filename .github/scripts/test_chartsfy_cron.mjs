@@ -28,7 +28,7 @@ const src = readFileSync(root + 'api/cron-scrobbles.js', 'utf8');
 const IMPORTS = [
   `import { Redis } from '@upstash/redis';`,
   `import { createClient } from '@supabase/supabase-js';`,
-  `import { fetchChartsfyPlays } from './chartsfy-auth.js';`,
+  `import { fetchChartsfyPlays, chartsfyCountingEnabled } from './chartsfy-auth.js';`,
 ];
 let built = src;
 let stripped = 0;
@@ -47,6 +47,10 @@ if (stripped !== IMPORTS.length) {
 const STORE = new Map();
 const prelude = `
 const fetchChartsfyPlays = async (args) => globalThis.__cfy(args);
+// Scriptable too, and DEFAULTING OPEN. Production defaults it closed, so a
+// stub that mirrored production would skip this branch and every assertion in
+// this file would pass without the branch ever running.
+const chartsfyCountingEnabled = () => globalThis.__cfyGate !== false;
 const Redis = { fromEnv: () => ({
   get:  async k => (globalThis.__store.has(k) ? JSON.parse(JSON.stringify(globalThis.__store.get(k))) : null),
   set:  async (k, v) => { globalThis.__store.set(k, JSON.parse(JSON.stringify(v))); return 'OK'; },
@@ -70,8 +74,13 @@ const mod = await import('file://' + modPath);
 check(typeof mod.refreshUser === 'function', 'harness built the real module');
 
 const JUMP = 'jump';
+// Every call the branch made this section, so §6 can read what it was asked
+// for rather than only what came back.
+let cfyCalls = [];
 const entry = (plays) => {
-  globalThis.__cfy = async () => plays;
+  globalThis.__cfyGate = true;
+  cfyCalls = [];
+  globalThis.__cfy = async (args) => { cfyCalls.push(args); return plays; };
   return { username: 'cfyfan', displayName: 'cfyfan', appUserId: 'uid-1',
            linkedAccounts: [{ type: 'chartsfy', username: 'blinkfan' }], scores: {} };
 };
@@ -153,6 +162,45 @@ console.log('\n--- 4. an empty week IS an answer');
   check(!r?.scores?.[`daily_${JUMP}`], 'still nothing counted');
   check(!!baseCache.cfyfan, 'and the baseline IS banked — [] is not a failure',
         `baseCache=${JSON.stringify(Object.keys(baseCache))}`);
+}
+
+console.log('\n--- 5. the counting gate: off means NOTHING, not INCOMPLETE');
+{
+  // CHARTSFY_ENABLED defaults off, because counting Chartsfy wakes the dormant
+  // extension/Last.fm double count (CLAUDE.md). Two things have to hold at
+  // once, and the second is the one that is easy to get wrong:
+  //   - no plays are counted, and the reader is never even called;
+  //   - the run is NOT marked incomplete. "We chose not to read this" is not
+  //     "we tried and failed", and treating it as a failure would withhold
+  //     every both-linked fan's source baseline for as long as the gate stayed
+  //     off -- a switch meant to change nothing silently freezing the
+  //     bookkeeping the dedup will be built on.
+  const e = entry([play('JUMP', now.toISOString())]);
+  globalThis.__cfyGate = false;
+  const baseCache = {};
+  const r = await mod.refreshUser(e, null, null, null, {}, 'example.test', baseCache);
+  check(!r?.scores?.[`daily_${JUMP}`], 'gated off: nothing is counted',
+        `daily_${JUMP}=${r?.scores?.[`daily_${JUMP}`]}`);
+  check(cfyCalls.length === 0, 'and the reader is not called at all',
+        `calls=${cfyCalls.length}`);
+  check(!!baseCache.cfyfan, 'and the baseline IS banked -- a gate is not a failure',
+        `baseCache=${JSON.stringify(Object.keys(baseCache))}`);
+}
+
+console.log('\n--- 6. the read names WHICH Chartsfy account');
+{
+  // One Chartsfy account carries one Last.fm (or Apple) account, so a fan with
+  // two handles links two rows. Omitting the username here would read "the
+  // first row for this fan" -- answering plausibly, under the wrong account,
+  // with nothing anywhere to show which one it was.
+  const e = entry([play('JUMP', now.toISOString())]);
+  await mod.refreshUser(e, null, null, null, {}, 'example.test');
+  check(cfyCalls.length === 1, 'the reader was called once', `calls=${cfyCalls.length}`);
+  check(cfyCalls[0]?.chartsfyUsername === 'blinkfan',
+        'and it was told the linked account name',
+        `chartsfyUsername=${JSON.stringify(cfyCalls[0]?.chartsfyUsername)}`);
+  check(cfyCalls[0]?.appUserId === 'uid-1', 'alongside the fan it belongs to',
+        `appUserId=${JSON.stringify(cfyCalls[0]?.appUserId)}`);
 }
 
 console.log(fails ? `\nFAILURES: ${fails}` : '\nAll correct.');

@@ -1,7 +1,7 @@
 import { Redis } from '@upstash/redis';
 // Chartsfy's hosts, scopes and rotating-token rules all live in one file --
 // a second copy of its authorize host is the drift this repo keeps paying for.
-import { fetchChartsfyPlays } from './chartsfy-auth.js';
+import { fetchChartsfyPlays, chartsfyCountingEnabled } from './chartsfy-auth.js';
 import { createClient } from '@supabase/supabase-js';
 
 const redis = Redis.fromEnv();
@@ -508,6 +508,15 @@ let proAccounts = [];
 const LFM_RATE_PER_SEC = Number(process.env.LASTFM_RATE_PER_SEC || 4);
 let lfmNextSlot = 0;
 let lfmCalls = 0;
+
+// How many linked Chartsfy accounts this run SKIPPED because the counting gate
+// is off. Module-level and zeroed per run, like lfmCalls. Reported rather than
+// merely implied: the whole hazard of a gate is that "off" and "nobody has
+// linked one" look identical from the outside, so a figure of 0 would be read
+// as "the gate is doing nothing" when it may be the only thing standing between
+// the board and a double count.
+let chartsfyGated = 0;
+
 async function lfmSlot() {
   lfmCalls++;
   const now = Date.now();
@@ -1600,13 +1609,29 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
       // Last.fm is Pro-gated the all-time figure is frozen either way, while
       // the daily count is what the community goal, the streak and the badges
       // all run on -- so this is the whole of the value, not a first slice.
-      if (!appUserId) {
+      if (!chartsfyCountingEnabled()) {
+        // GATED OFF: contribute nothing, and leave `sourcesComplete` ALONE.
+        //
+        // That second half is the part worth stating. "We chose not to read
+        // this" and "we tried and could not" are different facts, and only the
+        // second may block a baseline. Marking the run incomplete here would
+        // stop every both-linked fan's source baseline from ever being taken
+        // (CLAUDE.md: "a throttled Stats.fm would bank its zero as permanent
+        // credit"), so a gate meant to change nothing would quietly freeze the
+        // overlap bookkeeping for as long as it stayed off.
+        chartsfyGated++;
+      } else if (!appUserId) {
         // No profile to look the tokens up against. Not a failure of theirs,
         // but we cannot read them, so the run must not bank a baseline on it.
         sourcesComplete = false;
       } else {
         const plays = await fetchChartsfyPlays({
           sb, redis, appUserId,
+          // WHICH account, not just which fan. A Chartsfy account carries one
+          // Last.fm (or Apple) account, so a fan with two handles links two,
+          // and omitting this would read one account's plays under the other's
+          // name -- silently, since both answer.
+          chartsfyUsername: acct.username,
           fromISO: new Date(weekFrom * 1000).toISOString(),
           toISO:   new Date(dayTo    * 1000).toISOString(),
         });
@@ -2415,6 +2440,7 @@ export default async function handler(req, res) {
   // reported figure is "every call this container ever made".
   lfmCalls    = 0;
   lfmNextSlot = 0;
+  chartsfyGated = 0;
   lfmMissingTracks = new Set();
   duplicateAccounts = [];
   deadAccounts = [];
@@ -3034,6 +3060,11 @@ export default async function handler(req, res) {
     // Non-zero means the API key itself is refused, not that one account is
     // unreachable. refresh-scrobbles.yml fails the run on it.
     proRequired,
+    // The counting gate (CHARTSFY_ENABLED). `chartsfyGated` counts the linked
+    // Chartsfy accounts this run read nothing from BY CHOICE -- not a failure,
+    // and deliberately not counted as one.
+    chartsfyCounting: chartsfyCountingEnabled(),
+    chartsfyGated,
     // Same account linked twice on one row (e.g. 'name' and '@name').
     duplicateAccounts,
     // Linked Last.fm/Libre.fm accounts that answered 404/403 — not there. The

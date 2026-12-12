@@ -90,7 +90,7 @@ console.log('\n--- 2. clicking it signed out says so, rather than failing quietl
 
 console.log('\n--- 3. the callback result is reported, and each reason differs');
 {
-  // Four outcomes with four different things to do about them. Collapsing
+  // Five outcomes with five different things to do about them. Collapsing
   // them into "something went wrong" is what makes a support message
   // unanswerable.
   const cases = [
@@ -98,6 +98,10 @@ console.log('\n--- 3. the callback result is reported, and each reason differs')
     ['/account?error=chartsfy_expired',             /used|expired/i,    'an expired link says to try again'],
     ['/account?error=chartsfy_not_configured',      /not set up/i,      'a server misconfiguration is not blamed on the fan'],
     ['/account?error=chartsfy_token_invalid_grant', /refused/i,         'a refusal from Chartsfy reads as theirs'],
+    // The link is refused outright when Chartsfy will not name the account,
+    // because the name is the only thing that tells a fan's Chartsfy links
+    // apart. The fan has to be told to retry, not left with a silent nothing.
+    ['/account?error=chartsfy_no_profile',          /which account/i,   'a nameless link says to try again, and why'],
   ];
   const seen = [];
   for (const [path, re, label] of cases) {
@@ -111,8 +115,33 @@ console.log('\n--- 3. the callback result is reported, and each reason differs')
     check(!/linked=|error=/.test(url), '  …and the query string is cleared', url || '(empty)');
     await page.close();
   }
-  check(new Set(seen).size === cases.length, 'all four messages are distinct',
+  check(new Set(seen).size === cases.length, 'all five messages are distinct',
         `${new Set(seen).size} of ${cases.length}`);
+  // A SUCCESS MUST NOT PROMISE COUNTING. Counting is behind CHARTSFY_ENABLED,
+  // off until the extension overlap is measured, so "your plays will start
+  // counting at the next refresh" -- which is what this used to say -- is a
+  // claim the server is not keeping.
+  check(!/counting|will count|start counting/i.test(seen[0]),
+        'and the success does not promise plays are being counted yet', seen[0]);
+}
+
+console.log('\n--- 4. the page says a second Chartsfy account is ADDED');
+{
+  // One Chartsfy account carries one Last.fm (or Apple) account, so a fan with
+  // two handles links two. Nothing on screen distinguishes "linked again" from
+  // "swapped over", and a fan who read it as a swap would stop expecting plays
+  // we are still counting -- so the copy has to say it.
+  const { page } = await open('/account');
+  const txt = await page.evaluate(() => {
+    const b = document.getElementById('chartsfy-connect-btn');
+    return b ? (b.closest('div')?.textContent || '') : '';
+  });
+  check(/more than one|multiple/i.test(txt), 'it says you can connect more than one',
+        (txt.match(/[^.]*more than one[^.]*\./i) || ['(nothing)'])[0].trim().slice(0, 80));
+  check(/alongside|never in place|not in place/i.test(txt),
+        'and that a new one is added rather than replacing the last',
+        /alongside/i.test(txt) ? 'alongside' : '(nothing)');
+  await page.close();
 }
 
 await br.close(); srv.close();

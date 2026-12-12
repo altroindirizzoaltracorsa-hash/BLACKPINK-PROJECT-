@@ -31,6 +31,30 @@ import { Redis } from '@upstash/redis';
 import { createClient } from '@supabase/supabase-js';
 import { randomBytes, createHash } from 'crypto';
 
+// THE COUNTING GATE. Linking is always allowed; CONTRIBUTING TO THE NUMBERS is
+// not, until `CHARTSFY_ENABLED` is set to one of the values below.
+//
+// Why a gate at all, and why it defaults to OFF: Chartsfy carries a fan's
+// Last.fm plays, and a fan's Spotify listening can reach Last.fm by routes we
+// do not control (Spotify's own Last.fm connection, Pano, Web Scrobbler) while
+// ALSO reaching us through the BU extension. Those are the same plays arriving
+// twice, and CLAUDE.md records that double count as dormant rather than fixed:
+// invisible today only because Last.fm itself is Pro-gated. Counting Chartsfy
+// is what wakes it. So the link, the tokens and the read path all ship and can
+// be measured against `extension_scrobbles` -- which is the only way to size
+// the overlap, since both sides carry UTC timestamps -- and the arithmetic
+// stays off until that measurement exists and a dedup is built on it.
+//
+// DELIBERATELY AN ENV VAR AND NOT A ROW: it has to be switchable without a
+// deploy in the direction that matters (off), and a bad day must not be able to
+// turn it on. Note that a new Vercel env var needs a COMMIT to take effect, not
+// a redeploy -- see CLAUDE.md; the redeploy button reports its refusal as
+// "Canceled" and has cost two investigations already.
+export function chartsfyCountingEnabled(env = process.env) {
+  const v = String(env.CHARTSFY_ENABLED ?? '').trim().toLowerCase();
+  return v === '1' || v === 'true' || v === 'on' || v === 'yes';
+}
+
 const AUTHORIZE_URL = 'https://chartsfy.com.br/oauth/authorize';
 const TOKEN_URL     = 'https://developers-api.chartsfy.com.br/oauth/token';
 const API_BASE      = 'https://developers-api.chartsfy.com.br';
@@ -169,7 +193,14 @@ export default async function handler(req, res) {
     });
     res.setHeader('content-type', 'text/plain; charset=utf-8');
     res.setHeader('cache-control', 'no-store');
-    return res.status(200).send(preview);
+    // THE GATE'S STATE GOES HERE FOR THE SAME REASON THE URL DOES: it is an
+    // env var, a new one needs a commit rather than a redeploy to take effect
+    // (CLAUDE.md), and the only honest way to know which way the RUNNING build
+    // reads it is to ask the running build. Inferring it from the Vercel
+    // settings page is the same mistake as inferring a deploy from git log. It
+    // is a boolean about our own configuration, not a secret.
+    return res.status(200).send(
+      `${preview}\ncounting=${chartsfyCountingEnabled() ? 'ON' : 'off'}`);
   }
 
   // ── CALLBACK ─────────────────────────────────────────────────────────────
@@ -212,17 +243,24 @@ export default async function handler(req, res) {
     return bounce(res, `chartsfy_token_${tok.body?.error || tok.status}`);
   }
 
-  // profile.read is granted, so name the account the fan just linked. A failure
-  // here must not lose the tokens we have already been given: the link is
-  // usable without a display name, and sending them back to start again would
-  // burn a working authorization over a cosmetic field.
+  // THE USERNAME IS REQUIRED, AND THIS REVERSES AN EARLIER DECISION. It used
+  // to be treated as cosmetic -- a failed lookup kept the tokens, on the
+  // reasoning that losing a working authorization over a display name was
+  // wasteful. That held while a fan could have only one Chartsfy account. A
+  // Chartsfy account carries exactly one Last.fm (or Apple) account, so a fan
+  // with two handles links two, and the username is then the ONLY thing that
+  // tells their links apart. A row without it cannot be attributed, and a
+  // second failed link would be indistinguishable from the first. Failing
+  // costs one more click; ambiguity costs a fan's plays going to the wrong
+  // place with nothing to show it.
   let username = null;
   try {
     const p = await fetch(`${API_BASE}/v1/me/profile`, {
       headers: { Authorization: `Bearer ${tok.body.access_token}`, Accept: 'application/json' },
     });
     if (p.ok) username = (await p.json())?.username || null;
-  } catch { /* keep the tokens */ }
+  } catch { /* fall through to the guard below */ }
+  if (!username) return bounce(res, 'chartsfy_no_profile');
 
   const sb = supabase();
   if (!sb) return bounce(res, 'chartsfy_not_configured');
@@ -236,7 +274,7 @@ export default async function handler(req, res) {
     refresh_token: tok.body.refresh_token || null,
     scope: tok.body.scope || SCOPES,
     updated_at: new Date().toISOString(),
-  }, { onConflict: 'app_user_id' });
+  }, { onConflict: 'app_user_id,chartsfy_username' });
   if (upErr) return bounce(res, 'chartsfy_store_failed');
 
   // The linked_accounts row is what the rest of the site and the cron see, and
@@ -244,7 +282,7 @@ export default async function handler(req, res) {
   // it was linked. ignoreDuplicates, so re-authorizing an existing link does
   // NOT move that date forward — re-linking would otherwise silently discard
   // every play counted since the first link.
-  if (username) {
+  {
     await sb.from('linked_accounts').upsert(
       { app_user_id: pending.uid, source: 'chartsfy', source_username: username },
       { onConflict: 'app_user_id,source,source_username', ignoreDuplicates: true },
@@ -291,7 +329,10 @@ async function paced(fn) {
 const REFRESH_LOCK_TTL_S = 60;
 
 async function refreshAccessToken(sb, redis, row, clientId, secret) {
-  const lockKey = `bu_cfy_refresh:${row.app_user_id}`;
+  // Keyed on the PAIR. A per-fan lock would serialise one fan's two accounts
+  // against each other for no reason, and -- worse -- would not protect a fan
+  // whose two accounts are refreshed in different runs.
+  const lockKey = `bu_cfy_refresh:${row.app_user_id}:${row.chartsfy_username}`;
   const got = await redis.set(lockKey, '1', { nx: true, ex: REFRESH_LOCK_TTL_S });
   if (!got) {
     // Somebody else is refreshing this fan right now. Do NOT refresh too --
@@ -301,7 +342,8 @@ async function refreshAccessToken(sb, redis, row, clientId, secret) {
     await new Promise(r => setTimeout(r, 1500));
     const { data } = await sb.from('chartsfy_tokens')
       .select('access_token, access_expires_at')
-      .eq('app_user_id', row.app_user_id).limit(1).maybeSingle();
+      .eq('app_user_id', row.app_user_id)
+      .eq('chartsfy_username', row.chartsfy_username).limit(1).maybeSingle();
     return data?.access_token || null;
   }
 
@@ -328,7 +370,7 @@ async function refreshAccessToken(sb, redis, row, clientId, secret) {
     // time. Writing null over a working token would end the link.
     refresh_token: tok.body.refresh_token || row.refresh_token,
     updated_at: new Date().toISOString(),
-  }).eq('app_user_id', row.app_user_id);
+  }).eq('app_user_id', row.app_user_id).eq('chartsfy_username', row.chartsfy_username);
 
   await redis.del(lockKey);
   return tok.body.access_token;
@@ -338,14 +380,20 @@ async function refreshAccessToken(sb, redis, row, clientId, secret) {
 // filter by timestamp rather than trusting order. Returns null -- NOT [] --
 // when the fan could not be read, because an empty array is a real answer
 // ("played nothing") and a failure must never be counted as one.
-export async function fetchChartsfyPlays({ sb, redis, appUserId, fromISO, toISO, maxPages = 12 }) {
+export async function fetchChartsfyPlays({ sb, redis, appUserId, chartsfyUsername,
+                                           fromISO, toISO, maxPages = 12 }) {
   const clientId = process.env.CHARTSFY_CLIENT_ID;
   const secret   = process.env.CHARTSFY_CLIENT_SECRET;
   if (!clientId || !secret) return null;
 
+  // Which ACCOUNT, not just which fan: a fan can hold several, and reading
+  // "the first row for this fan" would silently read one account's plays while
+  // the cron believed it was reading the other's.
+  if (!chartsfyUsername) return null;
   const { data: row } = await sb.from('chartsfy_tokens')
-    .select('app_user_id, access_token, access_expires_at, refresh_token')
-    .eq('app_user_id', appUserId).limit(1).maybeSingle();
+    .select('app_user_id, chartsfy_username, access_token, access_expires_at, refresh_token')
+    .eq('app_user_id', appUserId)
+    .eq('chartsfy_username', chartsfyUsername).limit(1).maybeSingle();
   if (!row) return null;
 
   // Refresh a minute early. Their access token lasts about an hour and a
