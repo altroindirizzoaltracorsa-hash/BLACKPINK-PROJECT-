@@ -832,6 +832,39 @@ async function communityWrapped(sb, windowTo, fresh = false) {
     songs: agg.songs,
     goal: { daysReached: goalDays, days: goalDayList, bar: 15000,
             note: 'Only days that CROSSED the bar were ever recorded, so this is a count of crossings, not a comparison against the days that fell short.' },
+    // ── `artists` IS THE SHAPE THIS PAYLOAD STILL OWES THE PAGE ───────────
+    //
+    // Not sent, because it needs per-member play counts that only a scrobbler
+    // has and Last.fm (182 of 213 fans) has been Pro-gated since 2026-12-01.
+    // The page's layout is built and waiting (wrArtistSection in index.html),
+    // so when a source opens up this is the whole of the work here:
+    //
+    //   artists: {
+    //     totals: {
+    //       all:      { complete, group, solo },
+    //       campaign: { complete, group, solo },
+    //     },
+    //     members: [ { name, streams }, … ],   // the five, ALL SONGS ONLY
+    //   }
+    //
+    // Four rules the shape encodes, each of which is silent when broken:
+    //
+    //  · NO `campaign.members`, ever. The 21 campaign tracks are spread
+    //    LISA 8 · JENNIE 5 · BLACKPINK 4 · JISOO 3 · ROSÉ 1, so ranking the
+    //    five over them measures the track LIST and puts ROSÉ last for having
+    //    one tracked song. Across groups of members the counts even out
+    //    enough to survive; member by member they do not.
+    //  · `complete` is BLACKPINK plus the solos DEDUPED — not group + solo.
+    //    A play counts once in each total.
+    //  · A song credited to two of them counts in BOTH their `members` rows,
+    //    so those five do NOT sum to `complete`. The page says so on screen.
+    //  · A figure nobody could read is null, never 0. The tile renders null
+    //    as a dash, and 0 is a claim the data would not support.
+    //
+    // Credit is per RELEASE, not per title (CLAUDE.md): both Power Trip
+    // credits count for JENNIE; Tame Impala's own Dracula counts for nobody.
+    //
+    // Bump CACHE_SHAPE when this lands, or cached payloads outlive it.
     caveats: {
       noDailyHistory: NO_DAILY_HISTORY,
       noDailyHistoryWhy: 'The PRESS PLAY EP tracks have no user_daily_counts column, so they have real all-time totals but no day-by-day history. Not a gap in the window - a gap in what was ever recorded.',

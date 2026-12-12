@@ -61,6 +61,14 @@ const MOCK_COMMUNITY = {
   ],
   goal: { daysReached: 2, days: ['2026-11-26', '2026-11-28'], bar: 15000,
           note: 'Only days that CROSSED the bar were ever recorded.' },
+  // DELIBERATELY STALE, AND KEPT FOR THAT REASON. These two are the OLD
+  // Spotify-catalogue payload, removed from the API on 2026-12-05 — and when
+  // the artist layout was built on 2026-12-12 the new section reused the
+  // `artists` key for a completely different shape. This fixture caught it:
+  // the page rendered a section of dashes off catalogue figures that must
+  // never reach it. So they stay here as the regression case. §13 asserts
+  // both sections still show their waiting card, which can only happen if the
+  // shape guards hold.
   artists: [
     { id: 'a1', name: 'BLACKPINK', streams: 412345678 },
     { id: 'a2', name: 'LISA',      streams: 198220104 },
@@ -1887,6 +1895,8 @@ console.log('\n--- 13. scrobble sections only, and the empty ones say so');
   check(!E.heads.some(h => /spotify/i.test(h)),
         'and no heading mentions Spotify', E.heads.filter(h => /spotify/i.test(h)).join(' | '));
   check(!E.heads.some(h => /worldwide/i.test(h)), 'nor worldwide');
+  // Two things at once: the sections are honest while the data is missing,
+  // AND the stale catalogue fixture above cannot sneak into either of them.
   check(E.soon === 2, 'the two waiting sections are present', `${E.soon} placeholders`);
 
   const votes  = E.tiles.find(t => /votes/i.test(t.label));
@@ -1896,6 +1906,90 @@ console.log('\n--- 13. scrobble sections only, and the empty ones say so');
   // reachable only through Stats.fm or the extension has no row — and 0
   // would tell them they earned none, which the data does not say.
   check(badges?.value === '—', 'an unknown badge count shows a dash, NOT a zero', badges?.value);
+}
+
+// ── 13a. the artist layout, driven with the shape it is waiting for ────
+console.log('\n--- 13a. the artist section, once the figures exist');
+{
+  // Built 2026-12-12 ahead of the data. The source assertions live in
+  // test_wrapped_artists.mjs; this is the half that asks whether any of it
+  // reaches the screen, which is the distinction `ccety` taught this repo.
+  //
+  // The figures are chosen so a mix-up shows as a WRONG STRING rather than a
+  // plausible number: the three totals are an order of magnitude apart, and
+  // the campaign set is deliberately NOT a subset-looking fraction of the
+  // all-songs one.
+  const R = await page.evaluate(() => {
+    window._wrData.artists = {
+      totals: {
+        all:      { complete: 111000, group: 22000, solo: 3300 },
+        campaign: { complete: 444000, group: 55000, solo: 6600 },
+      },
+      members: [
+        { name: 'LISA',      streams: 900 },
+        { name: 'BLACKPINK', streams: 80 },
+        { name: 'ROSÉ',      streams: 20 },
+      ],
+    };
+    window.wrRender();
+    const read = () => {
+      const root = document.getElementById('wr-c-soon-members');
+      return {
+        soon:   root.classList.contains('wr-soon'),
+        tiles:  [...root.querySelectorAll('.wr-stat')].map(el => ({
+                  label: el.querySelector('.wr-stat-label')?.textContent,
+                  value: el.querySelector('.wr-stat-value')?.textContent })),
+        rows:   [...root.querySelectorAll('.wr-song')].map(el => ({
+                  name: el.querySelector('.wr-song-title')?.textContent,
+                  sub:  el.querySelector('.wr-song-artist')?.textContent,
+                  val:  el.querySelector('.wr-song-value')?.textContent })),
+        btns:   [...root.querySelectorAll('.wr-artset .wr-sort-btn')]
+                  .map(b => `${b.textContent}${b.classList.contains('active') ? '*' : ''}`),
+        text:   root.textContent.replace(/\s+/g, ' '),
+      };
+    };
+    const all = read();
+    window.wrSetArtSet('campaign');
+    const campaign = read();
+    window.wrSetArtSet('all');
+    return { all, campaign, back: read() };
+  });
+
+  check(R.all.soon === false, 'the waiting card gives way to the real layout');
+  check(R.all.tiles.length === 3, 'three totals', `${R.all.tiles.length} tiles`);
+  check(R.all.tiles[0]?.value === '111,000' && R.all.tiles[1]?.value === '22,000'
+        && R.all.tiles[2]?.value === '3,300',
+        'each reading its own figure', R.all.tiles.map(t => t.value).join(' / '));
+  check(R.all.btns.join(' ') === 'ALL SONGS* CAMPAIGN',
+        'with the track set on ALL SONGS', R.all.btns.join(' '));
+
+  // THE TOGGLE MOVES THE TOTALS.
+  check(R.campaign.tiles[0]?.value === '444,000' && R.campaign.tiles[1]?.value === '55,000',
+        'switching to CAMPAIGN moves the totals',
+        R.campaign.tiles.map(t => t.value).join(' / '));
+  check(R.back.tiles[0]?.value === '111,000', 'and switching back restores them',
+        R.back.tiles[0]?.value);
+
+  // AND IT MUST NOT MOVE THE MEMBER RANKING. The 21 campaign tracks are
+  // spread LISA 8 · JENNIE 5 · BLACKPINK 4 · JISOO 3 · ROSÉ 1, so a
+  // per-member ranking over them puts ROSÉ last for having one tracked song
+  // rather than for anything anyone played. There is no campaign variant in
+  // the payload at all — if this ever fails, somebody has given it one.
+  check(R.all.rows.length === 3, 'the five are ranked', `${R.all.rows.length} rows`);
+  check(JSON.stringify(R.campaign.rows) === JSON.stringify(R.all.rows),
+        'and CAMPAIGN leaves the ranking untouched — it is all songs, always',
+        R.campaign.rows.map(r => `${r.name} ${r.val}`).join(' | '));
+  check(R.all.rows[0]?.name === 'LISA' && /90%/.test(R.all.rows[0]?.sub || ''),
+        'ranked by plays, with a share that names its denominator',
+        `${R.all.rows[0]?.name} ${R.all.rows[0]?.sub}`);
+  check(/of the five/.test(R.all.rows[0]?.sub || ''),
+        'and the denominator is the five rows themselves', R.all.rows[0]?.sub);
+
+  // Both surprises stated where the figures are, not in a footnote.
+  check(/not the other two added together/i.test(R.all.text),
+        'the deduped total says so on screen');
+  check(/counts for both/i.test(R.all.text),
+        'and the dual-credit double count says so too');
 }
 
 // ── 13b. which badge, which board, which fan ───────────────────────────

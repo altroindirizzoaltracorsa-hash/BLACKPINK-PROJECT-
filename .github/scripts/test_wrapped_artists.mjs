@@ -94,5 +94,68 @@ console.log('\n--- 3. the empty sections are honest, not blank');
   check(!/wrSoon\([^)]*\b0\b/.test(page), 'and no placeholder shows a zero');
 }
 
+// ── 4. the built-ahead layout, and the cell it refuses ──────────────────
+console.log('\n--- 4. the artist layout is built ahead of the data');
+{
+  // Decided 2026-12-05 and built 2026-12-12, so that when a scrobbler opens
+  // up this section needs numbers and nothing else. These are source
+  // assertions on purpose: wrArtistSection lives inside index.html's inline
+  // script and cannot be imported, and test_wrapped_page.mjs drives its
+  // BEHAVIOUR in a real browser. Neither half is a superset — the behavioural
+  // check cannot see a branch that was deleted, and this cannot see whether
+  // anything reached the screen.
+  const p = page;
+  check(/function wrArtistSection\(/.test(p), 'wrArtistSection exists');
+  check(/document\.getElementById\('wr-c-soon-members'\)[\s\S]{0,120}wrArtistSection\(/.test(p),
+        'the community panel calls it');
+  check(/document\.getElementById\('wr-y-soon-members'\)[\s\S]{0,120}wrArtistSection\(/.test(p),
+        'and so does the personal panel');
+  // The waiting card must still be the fallback, not a replaced branch.
+  check(/wrArtistSection\([^)]*\)\s*\n?\s*\|\|\s*\n?\s*wrSoon\(/.test(p),
+        'with the honest waiting card still behind it');
+
+  // THE REFUSED CELL. `artists.members` has no campaign variant, so the
+  // track-set toggle can only ever reach the three totals. If a future
+  // payload grows one, or the renderer starts reading members out of the
+  // selected set, this is the tripwire — re-adding it is four
+  // obvious-looking lines that produce a completely reasonable chart.
+  check(/artists\.members\b/.test(p) && !/totals[^\n]*\]\s*\.members/.test(p),
+        'the member ranking is read whole, never out of the selected track set');
+  check(!/_wrArtSet[^\n]*members/.test(p),
+        'and the track set never selects the member list', 'no _wrArtSet→members path');
+  // The copy is one sentence split across concatenated source lines, so the
+  // seams are rejoined before looking — the first version of this check used
+  // [^\n]* and failed on code that was correct, which is the "assert the
+  // anchor matched before believing a result" rule arriving as a false alarm.
+  // No leading \s* : the literals end with their trailing space INSIDE the
+  // quotes, so eating it would join "BLACKPINK 4," straight onto "JISOO".
+  const joined = p.replace(/'\s*\+\s*'/g, '').replace(/[ \t]+/g, ' ');
+  check(/LISA 8, JENNIE 5, BLACKPINK 4, JISOO 3, ROS\u00c9 1/.test(joined),
+        'the spread that makes it unfair is written in the copy, not only in a commit');
+
+  // EVERYONE IS NOT THE OTHER TWO ADDED UP. A play counts once in each total
+  // and a dual-credit song counts in both members' rows, so both surprises
+  // have to be stated where the figures are.
+  check(/WR_ART_DEDUP_NOTE\s*=/.test(p) && /added together/i.test(p),
+        'the deduped total says it is not the two beneath it');
+  check(/WR_ART_MEMBER_NOTE\s*=/.test(p) && /counts for both/i.test(p),
+        'and the member list says a dual credit counts twice');
+
+  // A PERCENTAGE MUST NAME WHAT IT IS A PERCENTAGE OF — wrRankRows throws
+  // without it, so the only way to get this wrong is to pass something that
+  // does not describe the rows. The five rows sum to the denominator by
+  // construction, which is what "of the five" says.
+  check(/wrRankRows\(members, 'plays', 'of the five'\)/.test(p),
+        'the ranking names its denominator');
+
+  // The stale catalogue payload used BOTH of these keys with different
+  // shapes, and the repo's own fixture still carried one. "Has the key" is
+  // not the question.
+  check(/Array\.isArray\(artists\)/.test(p),
+        'an old flat artists array cannot render the new section');
+  check(/function wrScrobbleAlbums\(/.test(p) && /a\.tracks === undefined/.test(p),
+        'and a catalogue album row cannot reach wrAlbumCards');
+}
+
 console.log(`\nFAILURES: ${fails}`);
 process.exit(fails ? 1 : 0);

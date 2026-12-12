@@ -1391,6 +1391,13 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
      above it. Same data shape, different measurement — so it gets its own
      border colour and its own explanation rather than blending in. */
   .wr-albums { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 0.6rem; }
+  /* The track-set toggle sits above the figures rather than in the <h3>, because
+     it is emitted with the section (which exists only once there is data) while
+     the heading is static markup. Right-aligned so it reads as a control on the
+     block beneath it, not as part of the title. */
+  .wr-artset-row { display: flex; justify-content: flex-end; margin-bottom: 0.2rem; }
+  .wr-sub-title { font-family: var(--mono); font-size: 0.62rem; letter-spacing: 0.18em; text-transform: uppercase;
+                  color: var(--muted); margin: 1.4rem 0 0.6rem; }
   .wr-album { border-radius: var(--wr-r); background: var(--card); border: 1px solid var(--border); padding: 0.6rem; min-width: 0; }
   .wr-album img { border-radius: var(--wr-r-sm); width: 100%; aspect-ratio: 1; object-fit: cover; display: block; background: var(--off-black); }
   .wr-album-name { font-family: var(--mono); font-size: 0.64rem; margin-top: 0.5rem; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
@@ -26432,6 +26439,111 @@ const WR_WAITING_MEMBERS =
   + 'for having one tracked song rather than for anything anyone played. The full per-member counts come from your scrobbler, '
   + 'and that is the same thing currently paused.';
 
+// ── the artist ranking: three totals and a ranking of the five ───────────
+//
+// Decided 2026-12-05 (CLAUDE.md) and built here AHEAD of the data, so that
+// when a scrobbler opens up this section needs numbers and nothing else. It
+// renders only when the payload carries `artists`; until then the caller
+// falls back to the waiting card, because four live controls over a "coming
+// soon" body read as broken rather than as honest.
+//
+// THE SHAPE IS THE DECISION. Two things it encodes that are easy to undo:
+//
+//  1. THE TRACK SET FLIPS THE TOTALS AND NEVER THE MEMBER RANKING. The 21
+//     campaign tracks are spread LISA 8 · JENNIE 5 · BLACKPINK 4 · JISOO 3 ·
+//     ROSÉ 1, so ranking the five over them measures the track LIST, not the
+//     listening, and puts ROSÉ last for having one tracked song. Across
+//     groups of members the counts even out enough to survive; member by
+//     member they do not. So `artists.members` has no campaign variant at
+//     all — the refusal lives in the data shape, not in a condition that can
+//     be deleted, and `artists.totals.campaign` carries no `members` key.
+//     This shipped once as "Your artist of the year" and was removed.
+//  2. EVERYONE IS NOT BLACKPINK PLUS SOLOS. A play counts once in each
+//     total, so adding the first tile's two neighbours does not reproduce
+//     it, and a song credited to two members counts in BOTH their rows. Both
+//     surprises are stated under the figures they belong to rather than in a
+//     caveat at the bottom of the page.
+//
+// The expected payload, which is what api/wrapped.js has to produce:
+//
+//   artists: {
+//     totals: {
+//       all:      { complete, group, solo },
+//       campaign: { complete, group, solo },   // no `members`, deliberately
+//     },
+//     members: [ { name: 'LISA', streams: n }, … ],   // ALL SONGS only
+//   }
+//
+// A missing figure must arrive as null, never 0: wrTile renders null as a
+// dash, and the whole page turns on 0 and "we could not look" being
+// different statements.
+// The same guard for albums, and for the same reason: the catalogue payload
+// used `albums` too. A catalogue row carries `tracks` (how many of the album's
+// songs we hold a figure for) and its streams are Spotify's worldwide count,
+// which is precisely what this page was stripped of on 2026-12-05 — 102M
+// against a lifetime 3.58B reads as an error, not as a partial figure. A
+// scrobble row is {album, streams} and nothing else, so the presence of
+// `tracks` is the tell.
+function wrScrobbleAlbums(albums) {
+  return Array.isArray(albums) && albums.length > 0
+      && albums.every(a => a && a.tracks === undefined);
+}
+
+let _wrArtSet = 'all';   // 'all' | 'campaign' — shared by both panels, like _wrSort
+
+function wrSetArtSet(set) {
+  _wrArtSet = set === 'campaign' ? 'campaign' : 'all';
+  wrRender();
+  if (_wrYouData) wrRenderYou();
+}
+
+// Said where the figures are, not in a footnote. "A percentage must name what
+// it is a percentage of" is this page's most-repeated lesson, and a total
+// needs it just as badly as a percentage.
+const WR_ART_DEDUP_NOTE =
+  'Everyone counts each play once, so it is not the other two added together — a song credited to '
+  + 'BLACKPINK and to a member on her own is one play, not two.';
+const WR_ART_MEMBER_NOTE =
+  'All BLACKPINK songs, never only the campaign tracks: those are spread LISA 8, JENNIE 5, BLACKPINK 4, '
+  + 'JISOO 3, ROSÉ 1, so ranking the five over them would measure which songs we track rather than what '
+  + 'anyone played. A song credited to two of them counts for both, which is why these five add up to '
+  + 'more than the plays above.';
+
+// `whose` completes every label on this block, because the community and the
+// personal panel show the identical layout over different denominators and a
+// figure that does not say whose it is gets read as the other one's.
+function wrArtistSection(artists, whose) {
+  // THE OLD SPOTIFY PAYLOAD USED THIS SAME KEY FOR A FLAT ARRAY of catalogue
+  // figures, and the repo's own page fixture still carried one when this was
+  // written — so "has an `artists` key" is NOT the question. A stale key
+  // outliving the thing it described is this project's most repeated bug, and
+  // here it would have rendered a section of dashes off data that must never
+  // reach this page at all (CLAUDE.md: do not point these renderers back at
+  // catalogue data). The new shape is an object carrying `totals` or
+  // `members`; an array can satisfy neither.
+  if (!artists || Array.isArray(artists)) return null;
+  if (!artists.totals && !artists.members) return null;
+  const t = (artists.totals || {})[_wrArtSet] || {};
+  const setWord = _wrArtSet === 'campaign' ? 'campaign songs' : 'all BLACKPINK songs';
+  const btn = (id, label) =>
+    `<button class="wr-sort-btn${_wrArtSet === id ? ' active' : ''}" onclick="wrSetArtSet('${id}')">${label}</button>`;
+
+  const members = artists.members || [];
+  return `<div class="wr-artset-row">
+      <span class="wr-sort wr-artset">${btn('all', 'ALL SONGS')}${btn('campaign', 'CAMPAIGN')}</span>
+    </div>
+    <div class="wr-stat-row">
+      ${wrTile('Everyone', t.complete, `${whose} plays of ${setWord}`)}
+      ${wrTile('BLACKPINK only', t.group, 'credited to the group')}
+      ${wrTile('Solos only', t.solo, 'credited to a member on her own')}
+    </div>
+    <p class="wr-sort-note">${escapeHtml(WR_ART_DEDUP_NOTE)}</p>
+    <h4 class="wr-sub-title">By artist</h4>
+    <p class="wr-sort-note">${escapeHtml(WR_ART_MEMBER_NOTE)}</p>
+    ${members.length ? wrRankRows(members, 'plays', 'of the five')
+                     : '<p class="wr-chart-empty">No per-artist figures yet.</p>'}`;
+}
+
 function wrRender() {
   const d = _wrData;
   if (!d) return;
@@ -26472,10 +26584,18 @@ function wrRender() {
     d.goal?.note ? escapeHtml(d.goal.note) : '',
   ].filter(Boolean).join('<br>');
 
+  // Built layout when the figures exist, honest waiting card when they do
+  // not. One expression, so the two states can never disagree about which
+  // section they are filling.
   document.getElementById('wr-c-soon-albums').innerHTML =
-    wrSoon('Which albums this fandom actually played the most.', WR_WAITING_ALBUMS);
+    (wrScrobbleAlbums(d.albums) ? wrAlbumCards(d.albums)
+                      : wrSoon('Which albums this fandom actually played the most.', WR_WAITING_ALBUMS));
+  document.getElementById('wr-c-soon-albums').classList.toggle('wr-albums', wrScrobbleAlbums(d.albums));
+  document.getElementById('wr-c-soon-albums').classList.toggle('wr-soon', !wrScrobbleAlbums(d.albums));
   document.getElementById('wr-c-soon-members').innerHTML =
-    wrSoon('Which of the five this fandom played the most.', WR_WAITING_MEMBERS);
+    (wrArtistSection(d.artists, "this fandom's")
+     || wrSoon('Which of the five this fandom played the most.', WR_WAITING_MEMBERS));
+  document.getElementById('wr-c-soon-members').classList.toggle('wr-soon', !d.artists);
 
   // Fan rankings. These are the same people the public leaderboard already
   // names, so nothing new is disclosed — but a fan with no profile row is
@@ -26580,9 +26700,14 @@ function wrRenderYou() {
 
   // ── your member and albums: built, waiting on data ───────────────
   document.getElementById('wr-y-soon-members').innerHTML =
-    wrSoon('Which member you played the most.', WR_WAITING_MEMBERS);
+    (wrArtistSection(y.artists, 'your')
+     || wrSoon('Which member you played the most.', WR_WAITING_MEMBERS));
+  document.getElementById('wr-y-soon-members').classList.toggle('wr-soon', !y.artists);
   document.getElementById('wr-y-soon-albums').innerHTML =
-    wrSoon('The albums you played the most.', WR_WAITING_ALBUMS);
+    (wrScrobbleAlbums(y.albums) ? wrAlbumCards(y.albums)
+                      : wrSoon('The albums you played the most.', WR_WAITING_ALBUMS));
+  document.getElementById('wr-y-soon-albums').classList.toggle('wr-albums', wrScrobbleAlbums(y.albums));
+  document.getElementById('wr-y-soon-albums').classList.toggle('wr-soon', !wrScrobbleAlbums(y.albums));
 
   // UNREADABLE IS NOT ZERO. The archive read can fail, and until 2026-12-05 it
   // failed silently and this tile printed 0 — which a fan reads as "you never
