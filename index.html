@@ -1402,10 +1402,15 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
      Honest or absent: the grid renders every unit or it is not drawn at all —
      a grid showing fewer marks than the number above it would be a picture
      that contradicts its own caption. */
-  .wr-s-marks { display: flex; flex-wrap: wrap; justify-content: center;
-                gap: var(--wr-mark-gap, 5px); max-width: 19rem; margin: 0.9rem auto 0.2rem; }
-  .wr-s-mark { width: var(--wr-mark-size, 7px); height: var(--wr-mark-size, 7px);
-               border-radius: 2px; background: var(--pink); opacity: 0.85; }
+  .wr-s-marks { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-end;
+                gap: var(--wr-mark-gap, 5px); max-width: 23rem; margin: 1rem auto 0.4rem; }
+  /* THE LIGHTSTICK, not an abstract dot. 213 blinks showing up reads as a
+     crowd holding them up, which is the thing the slide is actually about.
+     The art is 242x420, so the box keeps that ratio -- a square box would
+     squash it, and `height: auto` inside a flex row would let the rows
+     disagree about their height. */
+  .wr-s-mark { width: var(--wr-mark-size, 13px); height: calc(var(--wr-mark-size, 13px) / 0.576);
+               display: block; object-fit: contain; opacity: 0.9; }
   .wr-s-anim .wr-s-mark { opacity: 0; animation: wrMarkIn 420ms ease-out both; }
   @keyframes wrMarkIn { from { opacity: 0; transform: scale(0.3); }
                         to   { opacity: 0.85; transform: none; } }
@@ -27475,10 +27480,19 @@ function wrStoryShow(i) {
   if (s.marks > 0 && s.marks <= WR_MARKS_MAX) {
     // Smaller marks as the count climbs, so a bigger number stays one block
     // on screen instead of pushing the caption off the slide.
-    const size = s.marks > 260 ? 5 : s.marks > 140 ? 6 : 7;
-    const gap  = s.marks > 260 ? 3 : s.marks > 140 ? 4 : 5;
-    parts.push(`<div class="wr-s-marks" style="--wr-mark-size:${size}px;--wr-mark-gap:${gap}px">`
-      + '<i class="wr-s-mark"></i>'.repeat(s.marks) + '</div>');
+    // SIZED TO BE RECOGNISABLE, not merely present. At 12px the heart-tops
+    // read as dots and the black handle vanishes into the slide -- which is
+    // an abstract grid wearing a lightstick's file name. A lightstick needs
+    // ~18px of width before it is a lightstick.
+    const size = s.marks > 260 ? 15 : s.marks > 140 ? 18 : 22;
+    const gap  = s.marks > 260 ? 2 : s.marks > 140 ? 3 : 4;
+    // One <img> per mark, all the same URL: the browser fetches it once and
+    // repeats the decoded bitmap, so this is one request however many there
+    // are. aria-hidden because the figure above already says the number --
+    // a screen reader counting 213 images would be read the same fact 214
+    // times.
+    parts.push(`<div class="wr-s-marks" style="--wr-mark-size:${size}px;--wr-mark-gap:${gap}px" aria-hidden="true">`
+      + `<img class="wr-s-mark" src="/lightstick.png" alt="">`.repeat(s.marks) + '</div>');
   }
   if (s.badges?.length) {
     parts.push('<div class="wr-s-badges">' +
