@@ -27334,20 +27334,17 @@ function wrYouSlides(d) {
     // Named on the slide: "badges" alone would read as the pre-save ones
     // sitting two slides later, which are a different thing entirely.
     suffix: d.badges.stamps === 1 ? ' stamp' : ' stamps',
-    // ONE FIGURE PER SLIDE. This said "across 23 days of showing up", which
-    // was confusing twice over and is now gone entirely:
-    //   (1) a SECOND number on a slide whose whole job is the first one, and
-    //       the reader is left to reconcile 73 with 23 unaided;
-    //   (2) "showing up" is the exact phrase the days-active slide uses for a
-    //       DIFFERENT figure -- days you played, which is far larger -- so two
-    //       numbers measuring different things wore the same words a few
-    //       slides apart.
-    // The caption now only says what a stamp IS, which is the part that was
-    // actually missing: nothing on the slide said it was per song, so several
-    // landing in one day looked like an error. `d.badges.days` is still in
-    // the payload and deliberately unread here -- do not put it back without
-    // a slide of its own.
-    sub: 'One badge per song, for each day you played it.',
+    // NO SUBTITLE AT ALL. Asked for 2026-12-13, after two attempts at wording
+    // it. The slide is the figure; every caption tried so far has added a
+    // definition the reader did not ask for and then had to reconcile:
+    //   - "across 23 days of showing up" put a SECOND number on a slide whose
+    //     whole job is the first one, in the exact words the days-active
+    //     slide uses for a different and far larger figure;
+    //   - "one badge per song, for each day you played it" dropped the second
+    //     number but still read as a rule to work through mid-story.
+    // The badge rows on the very next slide show what a stamp is by example,
+    // which is what a caption here was reaching for. `d.badges.days` stays in
+    // the payload, deliberately unread -- do not reintroduce it here.
     tone: 'violet' });
 
   // The ones earned most, as a dealt list like the songs -- same renderer,
