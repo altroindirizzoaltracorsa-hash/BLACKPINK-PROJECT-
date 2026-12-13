@@ -27334,16 +27334,20 @@ function wrYouSlides(d) {
     // Named on the slide: "badges" alone would read as the pre-save ones
     // sitting two slides later, which are a different thing entirely.
     suffix: d.badges.stamps === 1 ? ' stamp' : ' stamps',
-    sub: d.badges?.days
-      // "ACROSS 23 DAYS OF SHOWING UP" WAS CONFUSING TWICE OVER, reported by
-      // the owner from the live page. (1) 73 stamps on 23 days leaves the
-      // reader to work out how, and nothing on the slide says a stamp is PER
-      // SONG, so several can land in one day. (2) "showing up" is the exact
-      // phrase the days-active slide uses for a different figure -- days you
-      // PLAYED, which is far larger -- so two numbers that measure different
-      // things were wearing the same words a few slides apart.
-      ? `one badge per song per day — earned across ${_wrFmt(d.badges.days)} different day${d.badges.days === 1 ? '' : 's'}.`
-      : 'daily badges, one for every day you showed up to a song.',
+    // ONE FIGURE PER SLIDE. This said "across 23 days of showing up", which
+    // was confusing twice over and is now gone entirely:
+    //   (1) a SECOND number on a slide whose whole job is the first one, and
+    //       the reader is left to reconcile 73 with 23 unaided;
+    //   (2) "showing up" is the exact phrase the days-active slide uses for a
+    //       DIFFERENT figure -- days you played, which is far larger -- so two
+    //       numbers measuring different things wore the same words a few
+    //       slides apart.
+    // The caption now only says what a stamp IS, which is the part that was
+    // actually missing: nothing on the slide said it was per song, so several
+    // landing in one day looked like an error. `d.badges.days` is still in
+    // the payload and deliberately unread here -- do not put it back without
+    // a slide of its own.
+    sub: 'One badge per song, for each day you played it.',
     tone: 'violet' });
 
   // The ones earned most, as a dealt list like the songs -- same renderer,
