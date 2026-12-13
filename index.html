@@ -1411,6 +1411,12 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
      disagree about their height. */
   .wr-s-mark { width: var(--wr-mark-size, 13px); height: calc(var(--wr-mark-size, 13px) / 0.576);
                display: block; object-fit: contain; opacity: 0.9; }
+  /* A DAY IS NOT A BLINK. One lightstick means one person, which is the whole
+     reason 213 of them reads as a crowd — so a count of DAYS gets its own mark
+     rather than borrowing that meaning. Square, because a day is a square on
+     every calendar anyone has ever read. */
+  .wr-s-mark.day { width: var(--wr-mark-size, 13px); height: var(--wr-mark-size, 13px);
+                   border-radius: 2px; background: var(--pink); opacity: 0.85; }
   .wr-s-anim .wr-s-mark { opacity: 0; animation: wrMarkIn 420ms ease-out both; }
   @keyframes wrMarkIn { from { opacity: 0; transform: scale(0.3); }
                         to   { opacity: 0.85; transform: none; } }
@@ -27219,6 +27225,7 @@ function wrYouSlides(d) {
     lede: (y.shareOfCommunity * 100).toFixed(2) + '%', sub: 'was you.',
     tone: 'violet' });
   if (y.daysActive) s.push({ kicker: 'You showed up on', big: y.daysActive, suffix: ' days',
+    marks: y.daysActive, markKind: 'day',
     sub: y.longestStreak > 1 ? `${y.longestStreak} of them in a row.` : '', tone: 'violet' });
   // The shape of a year says something a total cannot: when you were loudest,
   // and that you kept coming back. Drawn by the panel's own chart function.
@@ -27493,15 +27500,22 @@ function wrStoryShow(i) {
     // read as dots and the black handle vanishes into the slide -- which is
     // an abstract grid wearing a lightstick's file name. A lightstick needs
     // ~18px of width before it is a lightstick.
-    const size = s.marks > 260 ? 15 : s.marks > 140 ? 18 : 22;
-    const gap  = s.marks > 260 ? 2 : s.marks > 140 ? 3 : 4;
+    // Days are drawn smaller than lightsticks: a square reads at any size,
+    // while a lightstick stops being one below ~18px (measured, not guessed —
+    // at 12px the heart-tops read as dots and the handle vanishes).
+    const day  = s.markKind === 'day';
+    const size = day ? (s.marks > 200 ? 9 : 12)
+                     : (s.marks > 260 ? 15 : s.marks > 140 ? 18 : 22);
+    const gap  = day ? (s.marks > 200 ? 4 : 5)
+                     : (s.marks > 260 ? 2 : s.marks > 140 ? 3 : 4);
     // One <img> per mark, all the same URL: the browser fetches it once and
     // repeats the decoded bitmap, so this is one request however many there
     // are. aria-hidden because the figure above already says the number --
     // a screen reader counting 213 images would be read the same fact 214
     // times.
     parts.push(`<div class="wr-s-marks" style="--wr-mark-size:${size}px;--wr-mark-gap:${gap}px" aria-hidden="true">`
-      + `<img class="wr-s-mark" src="/lightstick.png" alt="">`.repeat(s.marks) + '</div>');
+      + (day ? '<i class="wr-s-mark day"></i>'
+             : `<img class="wr-s-mark" src="/lightstick.png" alt="">`).repeat(s.marks) + '</div>');
   }
   if (s.badges?.length) {
     parts.push('<div class="wr-s-badges">' +
