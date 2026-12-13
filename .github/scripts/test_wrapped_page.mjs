@@ -1168,6 +1168,54 @@ console.log('\n--- 7g. the story shows the badges themselves');
   check(/16 of the 20/.test(big.sub),
         'and the caption says it is showing a part, not the whole', big.sub);
 
+  // ── SWIPING THE CARD FLIPS IT ───────────────────────────────────────────
+  // The arrows worked; the thing a thumb is already on is the card. Driven
+  // through real touch events on the canvas rather than by calling
+  // wrCardStep, which would test nothing but that the function exists.
+  const SWIPE = await mine.evaluate(async () => {
+    await window.openWrappedCard('you');
+    for (let i = 0; i < 40 && !_wrCardData; i++) await new Promise(r => setTimeout(r, 100));
+    const cv = document.getElementById('card-canvas');
+    const r = cv.getBoundingClientRect();
+    const cy = r.top + r.height / 2;
+    const touch = (type, x, y) => {
+      const t = new Touch({ identifier: 1, target: cv, clientX: x, clientY: y });
+      cv.dispatchEvent(new TouchEvent(type, {
+        bubbles: true, cancelable: true,
+        touches: type === 'touchend' ? [] : [t],
+        changedTouches: [t], targetTouches: type === 'touchend' ? [] : [t],
+      }));
+    };
+    const swipe = (dx, dy = 0) => {
+      const x = r.left + r.width / 2;
+      touch('touchstart', x, cy);
+      touch('touchend', x + dx, cy + dy);
+    };
+    const start = _wrCardIdx;
+    swipe(-140);                 const left  = _wrCardIdx;
+    swipe(140);                  const back  = _wrCardIdx;
+    // A mostly-vertical drag is a scroll, not a page turn.
+    swipe(-70, 160);             const vert  = _wrCardIdx;
+    // A nudge is not a swipe.
+    swipe(-20);                  const tiny  = _wrCardIdx;
+    const n = wrCards().length;
+    // And it wraps rather than stopping at the end.
+    _wrCardIdx = n - 1; wrCardRedraw();
+    swipe(-140);                 const wrap  = _wrCardIdx;
+    window.closeCard();
+    return { start, left, back, vert, tiny, wrap, n };
+  });
+  check(SWIPE.left === SWIPE.start + 1, 'swiping left moves to the next card',
+        `${SWIPE.start} -> ${SWIPE.left}`);
+  check(SWIPE.back === SWIPE.start, 'and swiping right moves back', `${SWIPE.left} -> ${SWIPE.back}`);
+  // THESE TWO ARE THE POINT. A swipe handler that fires on anything is worse
+  // than none: the card box scrolls vertically on a short screen, so a
+  // mostly-vertical drag must stay a scroll, and a shaky tap must stay a tap.
+  check(SWIPE.vert === SWIPE.back, 'a mostly-vertical drag stays a scroll', String(SWIPE.vert));
+  check(SWIPE.tiny === SWIPE.back, 'and a nudge is not a page turn', String(SWIPE.tiny));
+  check(SWIPE.wrap === 0, 'swiping past the last card wraps to the first',
+        `${SWIPE.n - 1} -> ${SWIPE.wrap}`);
+
   // ── A BYLINE MUST NOT REPEAT THE HEADLINE ───────────────────────────────
   // The name falls back to null, never to a placeholder: the first version
   // used 'MY WRAPPED', which printed MY WRAPPED directly beneath the title MY
