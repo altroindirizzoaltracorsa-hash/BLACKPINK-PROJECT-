@@ -11250,8 +11250,17 @@ function showChartsfyResult() {
         // without one is refused rather than stored unattributable.
         chartsfy_no_profile: 'Chartsfy approved the connection but would not tell us which account it is. Try connecting again.',
       }[err] || (err.startsWith('chartsfy_token_')
-        ? 'Chartsfy refused the connection. Try connecting again.'
-        : 'Chartsfy connection failed.');
+        // THE REASON IS THE WHOLE MESSAGE. "Chartsfy refused the connection"
+        // is a conclusion, and the three things it covers need opposite
+        // responses: invalid_client is OUR client id or secret being wrong,
+        // invalid_grant is the code or the return URL, and a bare status is
+        // their endpoint refusing us. The server put the reason in the query
+        // string and this line dropped it on the floor -- so a real failure
+        // (2026-12-13, the first non-owner link after their fix) arrived with
+        // its cause already deleted. Same fault as every other label in this
+        // project that asserted a cause nobody checked.
+        ? `Chartsfy refused the connection (${err.replace('chartsfy_token_', '')}). Try connecting again.`
+        : `Chartsfy connection failed (${err}).`);
       out.textContent = why;
     }
   }
