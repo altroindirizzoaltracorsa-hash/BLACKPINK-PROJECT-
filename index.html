@@ -5145,7 +5145,7 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
          /wrapped — it is simply not advertised, which is the whole of what
          "not published yet" means here. To publish: delete this style
          attribute and the wrSetNoIndex call in showPage. -->
-    <li id="nav-wrapped-li" style="display:none;"><a href="/wrapped" onclick="showPage('wrapped'); closeMobileNav(); return false;" id="nav-wrapped">Wrapped</a></li>
+    <li id="nav-wrapped-li" style="display:none;"><a href="/recap" onclick="showPage('wrapped'); closeMobileNav(); return false;" id="nav-wrapped">Recap</a></li>
     <li><a href="/leaderboard" onclick="showPage('leaderboard'); closeMobileNav(); return false;" id="nav-leaderboard">Leaderboard</a></li>
     <li class="nav-has-dropdown" id="nav-streams-dropdown">
       <a href="/streams" class="nav-dropdown-trigger" id="nav-streams"
@@ -8154,7 +8154,7 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
 
     <div class="wr-header">
       <p class="wr-eyebrow" id="wr-eyebrow">Since 30 June 2026</p>
-      <h1 class="wr-title">BLINKS UNITED<br><span>WRAPPED</span></h1>
+      <h1 class="wr-title">BLINKS UNITED<br><span>RECAP</span></h1>
       <p class="wr-sub">Every campaign song this fandom has streamed since the first account was linked</p>
     </div>
 
@@ -8228,7 +8228,7 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
       <!-- ── YOU ────────────────────────────────────────────── -->
       <section id="wr-you" class="wr-panel" style="display:none;">
         <div id="wr-signin" class="wr-signin" style="display:none;">
-          <p class="wr-signin-title">Your Wrapped is waiting</p>
+          <p class="wr-signin-title">Your Recap is waiting</p>
           <p class="wr-signin-sub">Sign in and link a scrobbler to see your own year.</p>
           <a href="/badges" class="gen-card-btn" style="max-width:220px;margin:0.9rem auto 0;display:block;text-align:center;text-decoration:none;" onclick="goToMyBadges(); return false;">Go to My Badges</a>
           <!-- YOU is the default panel, so a signed-out visitor's first sight of
@@ -8326,7 +8326,7 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
      readable and selectable — only the canvas card at the end is pixels.
 ════════════════════════════════════════ -->
 <div id="wr-story" class="wr-story" role="dialog" aria-modal="true"
-     aria-label="Wrapped story" style="display:none;">
+     aria-label="Recap story" style="display:none;">
   <div class="wr-story-bars" id="wr-story-bars"></div>
 
   <!-- BRANDING. Every slide is a screenshot somebody may post, and until now
@@ -9576,7 +9576,7 @@ function closeMobileNav() {
 // /spotify-charts, /apple-charts and /itunes-charts — it was the only one
 // without the suffix. /youtube now serves `ytviews`, the view-milestone board,
 // which is what a reader typing that URL is overwhelmingly looking for.
-const PAGE_PATHS = { home: '/', countdowns: '/countdowns', badges: '/badges', leaderboard: '/leaderboard', vote: '/voting', feedback: '/feedback', streams: '/streams', ytviews: '/youtube', 'spotify-charts': '/spotify-charts', youtube: '/youtube-charts', apple: '/apple-charts', itunes: '/itunes-charts', kcharts: '/kcharts', charts: '/charts', wrapped: '/wrapped' };
+const PAGE_PATHS = { home: '/', countdowns: '/countdowns', badges: '/badges', leaderboard: '/leaderboard', vote: '/voting', feedback: '/feedback', streams: '/streams', ytviews: '/youtube', 'spotify-charts': '/spotify-charts', youtube: '/youtube-charts', apple: '/apple-charts', itunes: '/itunes-charts', kcharts: '/kcharts', charts: '/charts', wrapped: '/recap' };
 
 // Mirrors the per-route <title> the Vercel edge middleware sets on first
 // load, so client-side navigation keeps the tab title in sync too.
@@ -9597,7 +9597,7 @@ const PAGE_TITLES = {
   itunes: 'iTunes Charts | BLINKS UNITED',
   kcharts: 'K-Charts | BLINKS UNITED',
   charts: 'Charts | BLINKS UNITED',
-  wrapped: 'Wrapped | BLINKS UNITED',
+  wrapped: 'Recap | BLINKS UNITED',
 };
 
 function pathToPage(pathname) {
@@ -9611,6 +9611,12 @@ function pathToPage(pathname) {
   // The trailing slash matters: '/youtube-charts' must not match here, and
   // startsWith('/youtube') would swallow it.
   if (clean.startsWith('/youtube/')) return 'ytvideo';
+  // /wrapped WAS THIS PAGE'S PATH and is still honoured. The page was
+  // renamed on 2026-12-13 because "Wrapped" is Spotify's registered mark and
+  // their developer policy forbids the word outright -- but links already
+  // shared, and every card already downloaded, carry the old URL. The route
+  // id stays `wrapped` throughout the code; only what a reader sees moved.
+  if (clean === '/wrapped') return 'wrapped';
   const entry = Object.entries(PAGE_PATHS).find(([, p]) => p === clean);
   return entry ? entry[0] : 'home';
 }
@@ -26128,7 +26134,7 @@ async function loadWrappedPage() {
   } catch (e) {
     loading.style.display = 'none';
     err.style.display = 'block';
-    err.textContent = 'Could not load the Wrapped right now. ' + (e.message || '');
+    err.textContent = 'Could not load the Recap right now. ' + (e.message || '');
   } finally {
     _wrLoading = false;
   }
@@ -26257,7 +26263,7 @@ async function loadWrappedYou() {
     wrMaybeAutoStory('you');
   } catch (e) {
     document.getElementById('wr-error').style.display = 'block';
-    document.getElementById('wr-error').textContent = 'Could not load your Wrapped. ' + (e.message || '');
+    document.getElementById('wr-error').textContent = 'Could not load your Recap. ' + (e.message || '');
   } finally {
     loading.style.display = 'none';
   }
@@ -27213,7 +27219,7 @@ function wrCommunitySlides(d) {
   const s = [];
   s.push({
     kicker: `${_wrDate(d.window.from, true)} — ${_wrDate(d.window.to, true)}`,
-    lede: 'BLINKS UNITED<br><span style="color:var(--pink)">WRAPPED</span>',
+    lede: 'BLINKS UNITED<br><span style="color:var(--pink)">RECAP</span>',
     sub: 'Every campaign song this fandom has streamed since the first account was linked.',
     tone: 'rose',
   });
@@ -27284,7 +27290,7 @@ function wrCommunitySlides(d) {
 function wrYouSlides(d) {
   const y = d.you, s = [];
   s.push({ kicker: `${_wrDate(d.window.from, true)} — ${_wrDate(d.window.to, true)}`,
-           lede: 'YOUR<br><span style="color:var(--pink)">WRAPPED</span>',
+           lede: 'YOUR<br><span style="color:var(--pink)">RECAP</span>',
            sub: 'Every campaign song you have streamed since you joined us.', tone: 'rose' });
   s.push({ kicker: 'You streamed', big: y.plays, pink: true,
            // SCOPED, BECAUSE THE FIGURE IS -- it counts the campaign songs
@@ -28134,7 +28140,7 @@ async function openWrappedCard(scope, cardId) {
   drawWrappedCard(canvas, _wrCardData, _cardLogo);
   _markCardReady(canvas);
   wrCardSyncNav();
-  label.textContent = scope === 'you' ? 'YOUR WRAPPED' : 'BLINKS UNITED WRAPPED';
+  label.textContent = scope === 'you' ? 'YOUR RECAP' : 'BLINKS UNITED RECAP';
 }
 
 // ══════════════════════════════════════════════════════════════════════════
@@ -28282,7 +28288,7 @@ function wrCardFooter(ctx, W, H, logo) {
   ctx.fillStyle = 'rgba(245,240,240,0.35)';
   ctx.font = `600 22px ${WR_SANS}`;
   ctx.letterSpacing = '3px';
-  ctx.fillText('BLINKSUNITED.COM/WRAPPED', W / 2, H - 52);
+  ctx.fillText('BLINKSUNITED.COM/RECAP', W / 2, H - 52);
   ctx.letterSpacing = '0px';
 }
 
@@ -28472,7 +28478,11 @@ const _wrSongVal  = (d, s) => _wrFmt(d.unit === 'perday' ? Math.round(s.perDay ?
 
 // ── 1. THE NUMBERS ────────────────────────────────────────────────────────
 function drawWrCardNumbers(ctx, W, H, d, logo) {
-  wrCardTitle(ctx, W, d.scope === 'you' ? 'MY WRAPPED' : 'BLINKS UNITED WRAPPED', 236, 128);
+  // "MY RECAP" rather than "MY BLINKS UNITED RECAP": the footer of every
+  // card already carries the logo and BLINKS UNITED at 54px, so the full name
+  // reads top and bottom on one image. Same fault as a byline repeating its
+  // headline, which this card had once already.
+  wrCardTitle(ctx, W, d.scope === 'you' ? 'MY RECAP' : 'BLINKS UNITED RECAP', 236, 128);
 
   ctx.textAlign = 'center';
   wrCardLabel(ctx, d.scope === 'you' ? 'STREAMS I LOGGED' : 'STREAMS LOGGED BY THE FANDOM', W / 2, 360, 26, 0.5, 5);

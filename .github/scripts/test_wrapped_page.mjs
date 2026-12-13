@@ -235,12 +235,19 @@ const errs = [];
 page.on('pageerror', e => errs.push(e.message));
 
 // ── 1. the shared link works ────────────────────────────────────────────
-console.log('\n--- 1. /wrapped is a real URL, not only a click target');
+console.log('\n--- 1. the page is a real URL, not only a click target');
+check(spaPaths.has('/recap'),
+      'vercel.json rewrites /recap to index.html',
+      spaPaths.has('/recap') ? '' : 'a shared link would 404 for every fan');
+// THE OLD PATH HAS TO KEEP WORKING. The page was /wrapped until 2026-12-13,
+// renamed because "Wrapped" is Spotify's registered mark and their developer
+// policy forbids the word. Links already shared and cards already downloaded
+// carry the old URL, and a rename that 404s them is worse than the name.
 check(spaPaths.has('/wrapped'),
-      'vercel.json rewrites /wrapped to index.html',
-      spaPaths.has('/wrapped') ? '' : 'a shared link would 404 for every fan');
+      'and /wrapped still resolves, so links shared before the rename survive',
+      spaPaths.has('/wrapped') ? '' : 'every pre-rename share would 404');
 
-// EVERY /wrapped PAGE IN THIS FILE NOW OPENS WITH A STORY OVER IT.
+// EVERY RECAP PAGE IN THIS FILE NOW OPENS WITH A STORY OVER IT.
 //
 // Signed out it plays the fandom's year, signed in it plays the fan's own —
 // that is the feature, and sections 7b and 7c are where it is tested. But it
@@ -259,9 +266,42 @@ async function dismissAutoStory(p, label) {
   if (was) { await p.keyboard.press('Escape'); await p.waitForTimeout(250); }
 }
 
-const resp = await page.goto(base + '/wrapped', { waitUntil: 'domcontentloaded' });
-check(resp.status() === 200, 'a direct visit to /wrapped serves the app', `HTTP ${resp.status()}`);
+const resp = await page.goto(base + '/recap', { waitUntil: 'domcontentloaded' });
+check(resp.status() === 200, 'a direct visit to /recap serves the app', `HTTP ${resp.status()}`);
 await page.waitForTimeout(3500);
+
+// BOTH PATHS LAND ON THE PAGE, not just both rewrites existing. A rewrite
+// that serves index.html while the SPA's own router sends the reader to the
+// home page is a 200 that is still a broken link, and that is exactly what
+// renaming the route does if the old path is not kept in the lookup.
+const PATHS = await page.evaluate(() => ({
+  recap: pathToPage('/recap'), old: pathToPage('/wrapped'),
+}));
+check(PATHS.recap === 'wrapped', 'and /recap routes to the page', PATHS.recap);
+check(PATHS.old === 'wrapped',
+      'and so does /wrapped, so a link shared before the rename still opens it',
+      PATHS.old);
+
+// THE LAST.FM BANNER IS WITHHELD ON BOTH PATHS. It is suppressed on this page
+// only -- it took about 550px of the first 950 on a phone -- and the route
+// test for it lives in lfm-notice.js as a regex. Renaming the page without
+// widening that regex puts a long red warning back on top of the Recap for
+// exactly the readers arriving from a pre-rename share, which is the quietest
+// possible way to undo the fix.
+{
+  const notice = await readFile(new URL('../../lfm-notice.js', import.meta.url), 'utf8');
+  const m = notice.match(/return\s+(\/\^[^;]+?\/)\.test\(window\.location\.pathname/);
+  check(!!m, 'lfm-notice.js still tests the pathname with a regex',
+        m ? m[1] : 'pattern not found — the quiet-route check was restructured');
+  if (m) {
+    // eslint-disable-next-line no-eval
+    const re = eval(m[1]);
+    check(re.test('/recap'), 'and it silences the banner on /recap', String(re));
+    check(re.test('/wrapped'), 'and on /wrapped, for links shared before the rename', String(re));
+    check(!re.test('/badges'), 'but nowhere else, so the warning still reaches everyone else',
+          '/badges -> ' + re.test('/badges'));
+  }
+}
 
 // THE AUTOPLAYED STORY IS DISMISSED BEFORE THE REST OF THIS FILE RUNS.
 //
@@ -544,7 +584,7 @@ check(BANDS.length === EXPECT_BANDS,
 
 check(C.fmtToggleHidden, 'the square/landscape toggle is hidden for a portrait card');
 check(C.lit > 200, 'the footer band is drawn, so nothing fell off the bottom', `${C.lit} lit pixels`);
-check(/WRAPPED/.test(C.label), 'the card is labelled', C.label);
+check(/RECAP/.test(C.label), 'the card is labelled', C.label);
 
 // ── the card picker ───────────────────────────────────────────────────────
 console.log('\n--- 6b. five cards, and each one actually draws');

@@ -104,21 +104,27 @@
     return covered;
   };
 
-  // NOT ON /wrapped. Asked for by the owner 2026-12-13.
+  // NOT ON THE RECAP. Asked for by the owner 2026-12-13.
   //
-  // The Wrapped is a celebration a fan opens to see their own year, and this
-  // bar took the whole first screen of it -- about 550px of the first 950 on a
+  // The Recap is a celebration a fan opens to see their own year, and this bar
+  // took the whole first screen of it -- about 550px of the first 950 on a
   // phone -- so the first thing they met was a long warning in a red box. The
   // message is right everywhere else and wrong THERE; it is not dropped, it is
   // withheld on one route.
   //
-  // A ROUTE, NOT A PAGE LOAD. /wrapped is an SPA route reached through
+  // A ROUTE, NOT A PAGE LOAD. The Recap is an SPA route reached through
   // showPage(), so a fan can arrive by tapping a link (no load at all) or on a
   // shared URL (a real load). Both have to be covered, and leaving has to put
-  // the bar back -- otherwise the first tap into the Wrapped silences the
-  // notice for the rest of the visit, on every other page.
+  // the bar back -- otherwise the first tap into it silences the notice for
+  // the rest of the visit, on every other page.
+  //
+  // BOTH PATHS. The page was /wrapped until 2026-12-13 and is /recap now, and
+  // every link and downloaded card already out there carries the old one, so
+  // /wrapped still serves this page -- which means it still has to be quiet.
+  // Renaming the route without this line is how the bar comes back for
+  // exactly the readers arriving from a share.
   function onQuietRoute() {
-    try { return /^\/wrapped(\/|$)/.test(window.location.pathname || ''); }
+    try { return /^\/(recap|wrapped)(\/|$)/.test(window.location.pathname || ''); }
     catch (e) { return false; }
   }
   var routeHidden = false;    // hidden because of where we are
