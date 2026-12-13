@@ -67,11 +67,13 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
     --display: 'Bebas Neue', sans-serif;
     --serif: 'Bodoni Moda', serif;
     --light-serif: 'Cormorant Garamond', serif;
-    /* THE STORY SLIDES ONLY. Asked for 2026-12-13: drop the italic serif and
-       the typewriter face from the slides. Bebas Neue stays for the headlines
-       and cannot do the rest — it is all-caps and condensed, so a caption set
-       in it shouts and a long one is unreadable. The slides get one neutral
-       sans underneath the headlines instead.
+    /* THE STORY SLIDES ONLY. Asked for 2026-12-13: drop the TYPEWRITER face
+       from the slides — the song titles in the top five and the "you called
+       it" verdict are the two the owner marked. The italic serif caption was
+       taken out with it on the first pass and marked OK, so it went back;
+       see .wr-s-sub. Bebas Neue stays for the headlines and cannot do the
+       rest — it is all-caps and condensed, so a row title set in it shouts.
+       The slides get one neutral sans for the rows and labels instead.
        A SYSTEM STACK, NOT A WEBFONT: nothing to download on a page that
        already loads four families, on the one screen a fan opens expecting it
        to be instant. The scrolling /wrapped page keeps DM Mono, which is the
@@ -1607,14 +1609,19 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
   .wr-s-big { font-family: var(--display); font-size: clamp(4.6rem, 25vw, 10.5rem); line-height: 0.88; color: var(--white); letter-spacing: 0.02em; }
   .wr-s-big.pink { color: var(--pink); }
   .wr-s-lede { font-family: var(--display); font-size: clamp(2.4rem, 11vw, 4.2rem); line-height: 1.0; letter-spacing: 0.03em; }
-  /* SIZED DOWN WITH THE FACE, because a point size is not a size. The old
-     clamp was tuned for Cormorant Garamond, which has a small x-height and
-     runs visually small at any given rem; a system sans at the same numbers
-     came out so much larger that the caption outweighed the headline above
-     it. Swapping a typeface without re-reading its size leaves every
-     measurement describing the font that left. */
-  .wr-s-sub { font-family: var(--wr-sans); font-style: normal;
-              font-size: clamp(0.95rem, 3.9vw, 1.2rem); line-height: 1.45;
+  /* THE ITALIC SERIF STAYS HERE, and it is the ONE face on a slide that does.
+     It was taken out with the typewriter face on 2026-12-13 and put straight
+     back the same day: shown both, the owner marked this caption OK and the
+     monospaced lines CHANGE. So the slides are deliberately TWO faces plus
+     Bebas, not one -- the serif caption is the voice under a headline, and
+     the sans is for the rows and labels the typewriter face used to set.
+     Do not "tidy" this onto --wr-sans for consistency.
+     Its clamp is tuned to Cormorant Garamond's small x-height, which runs
+     visually small at any given rem; the sans needed 0.95-1.2rem to sit under
+     the same headline. A point size is not a size -- if this face ever moves
+     again, re-read the sizes with it. */
+  .wr-s-sub { font-family: var(--light-serif); font-style: italic;
+              font-size: clamp(1.25rem, 5.2vw, 1.6rem); line-height: 1.35;
               color: rgba(245,240,240,0.82); margin-top: 1.2rem; max-width: 26rem; }
   .wr-s-note { font-family: var(--wr-sans); font-size: 0.62rem; letter-spacing: 0.1em; color: var(--muted); margin-top: 1.4rem; line-height: 1.8; max-width: 22rem; }
   /* Bigger than the other lists on purpose: this is the slide people stop on
