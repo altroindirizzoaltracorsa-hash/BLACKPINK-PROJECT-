@@ -104,6 +104,26 @@
     return covered;
   };
 
+  // NOT ON /wrapped. Asked for by the owner 2026-12-13.
+  //
+  // The Wrapped is a celebration a fan opens to see their own year, and this
+  // bar took the whole first screen of it -- about 550px of the first 950 on a
+  // phone -- so the first thing they met was a long warning in a red box. The
+  // message is right everywhere else and wrong THERE; it is not dropped, it is
+  // withheld on one route.
+  //
+  // A ROUTE, NOT A PAGE LOAD. /wrapped is an SPA route reached through
+  // showPage(), so a fan can arrive by tapping a link (no load at all) or on a
+  // shared URL (a real load). Both have to be covered, and leaving has to put
+  // the bar back -- otherwise the first tap into the Wrapped silences the
+  // notice for the rest of the visit, on every other page.
+  function onQuietRoute() {
+    try { return /^\/wrapped(\/|$)/.test(window.location.pathname || ''); }
+    catch (e) { return false; }
+  }
+  var routeHidden = false;    // hidden because of where we are
+  var userDismissed = false;  // hidden because the fan closed it
+
   if (suppressed()) return;
 
   // PAGE-LEVEL CSS — the only rules that touch the host document. Everything
@@ -249,6 +269,7 @@
 
   function dismiss() {
     if (!el) return;
+    userDismissed = true;
     el.hidden = true;
     document.body.classList.remove('has-lfm-notice');
     var s = document.documentElement.style;
@@ -309,7 +330,17 @@
     // than something that arrives underneath the footer.
     document.body.insertBefore(el, document.body.firstChild);
     (root || el).querySelector('.x').addEventListener('click', dismiss);
-    document.body.classList.add('has-lfm-notice');
+
+    // Decided BEFORE the class goes on, not undone after: mounting it visible
+    // and hiding it a tick later is a red band that flashes on the one page
+    // it is meant to stay off.
+    routeHidden = onQuietRoute();
+    if (routeHidden) {
+      el.hidden = true;
+      document.documentElement.style.setProperty('--lfm-notice-h', '0px');
+    } else {
+      document.body.classList.add('has-lfm-notice');
+    }
 
     measure();
     window.addEventListener('resize', measure);
@@ -330,12 +361,34 @@
     // re-measure. Coalesced into one pass per frame, because toggling a
     // banner touches several attributes in a row and each would otherwise
     // force its own layout read.
+    // The same observer carries the route check. An SPA navigation toggles
+    // `.page` elements' class and display, which is exactly the mutation this
+    // is already watching -- so there is nothing new to hook, and no coupling
+    // to index.html's own routing.
+    function syncRoute() {
+      var hide = onQuietRoute();
+      if (hide === routeHidden) return;
+      routeHidden = hide;
+      // A fan who closed it stays closed. Route hiding is a second, separate
+      // reason to be invisible and must not undo the first.
+      if (!el || userDismissed) return;
+      if (hide) {
+        el.hidden = true;
+        document.body.classList.remove('has-lfm-notice');
+        document.documentElement.style.setProperty('--lfm-notice-h', '0px');
+      } else {
+        el.hidden = false;
+        document.body.classList.add('has-lfm-notice');
+      }
+    }
     var queued = false;
     function remeasure() {
       if (queued) return;
       queued = true;
-      window.requestAnimationFrame(function () { queued = false; measure(); });
+      window.requestAnimationFrame(function () { queued = false; syncRoute(); measure(); });
     }
+    // Back/forward changes the route without touching the DOM first.
+    window.addEventListener('popstate', remeasure);
     if (window.MutationObserver) {
       try {
         new window.MutationObserver(remeasure).observe(document.body, {
