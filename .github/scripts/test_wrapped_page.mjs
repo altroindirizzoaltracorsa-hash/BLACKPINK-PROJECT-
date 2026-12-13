@@ -487,9 +487,27 @@ check(C.w === C.wantW && C.h === C.wantH && C.w === 1080 && C.h === 1920,
 // goes up by five for a layout that overlaps nothing. The guard is about TEXT
 // colliding with text, so it reads the text column and leaves the art gutter
 // out. Keep this clear of the sleeve if the sleeve ever grows.
+//
+// PANELS ARE SUPPRESSED FOR THE MEASUREMENT, and that is what keeps this
+// guard meaningful now that the stat tiles sit on rounded surfaces. A panel
+// is a translucent fill spanning the whole scan width; against a mesh ground
+// it crosses the ink threshold in some columns and not others, so the stats
+// row shattered into six meaningless fragments and the count went 9 -> 14.
+// Chasing it with a higher threshold is the wrong fix: the question this
+// guard asks is whether two pieces of TEXT print through each other, and a
+// surface is not text. wrCardPanel is a top-level function declaration, so it
+// really is window.wrCardPanel and can be stubbed for one render — the same
+// distinction as drawNoise below, and the opposite of the `let`s, which
+// cannot be reached through window at all.
 const BANDS = await page.evaluate(() => {
   const cv = document.getElementById('card-canvas');
   const ctx = cv.getContext('2d');
+  const panel = window.wrCardPanel;
+  window.wrCardPanel = () => {};
+  const noise = window.drawNoise;
+  window.drawNoise = () => {};
+  try {
+  window.wrCardRedraw();
   const lum = (d, i) => 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
   const ink = (y) => {
     const d = ctx.getImageData(0, y, cv.width, 1).data;
@@ -508,6 +526,11 @@ const BANDS = await page.evaluate(() => {
   if (cur) { cur.to = 1760; bands.push(cur); }
   // Drop 1-2px antialiasing fragments shed by the larger glyphs.
   return bands.filter(b => b.to - b.from >= 3).map(b => `${b.from}-${b.to}`);
+  } finally {
+    window.wrCardPanel = panel;
+    window.drawNoise = noise;
+    window.wrCardRedraw();
+  }
 });
 // Five fixed blocks — the hero caption, the total, the stat labels, the stat
 // values and the MOST PLAYED label — plus one per song row the card draws.
