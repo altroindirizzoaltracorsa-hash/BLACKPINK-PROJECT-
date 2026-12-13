@@ -67,6 +67,18 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
     --display: 'Bebas Neue', sans-serif;
     --serif: 'Bodoni Moda', serif;
     --light-serif: 'Cormorant Garamond', serif;
+    /* THE STORY SLIDES ONLY. Asked for 2026-12-13: drop the italic serif and
+       the typewriter face from the slides. Bebas Neue stays for the headlines
+       and cannot do the rest — it is all-caps and condensed, so a caption set
+       in it shouts and a long one is unreadable. The slides get one neutral
+       sans underneath the headlines instead.
+       A SYSTEM STACK, NOT A WEBFONT: nothing to download on a page that
+       already loads four families, on the one screen a fan opens expecting it
+       to be instant. The scrolling /wrapped page keeps DM Mono, which is the
+       SITE's body font (body { font-family: var(--mono) }) rather than a
+       Wrapped choice — moving that would make this page look unlike every
+       other one on the site. */
+    --wr-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   }
 
   *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
@@ -1540,7 +1552,7 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
     flex-shrink: 0;
   }
   .wr-s-sign span {
-    font-family: var(--mono); font-size: 0.64rem; letter-spacing: 0.26em;
+    font-family: var(--wr-sans); font-size: 0.64rem; letter-spacing: 0.26em;
     text-transform: uppercase; color: rgba(245,240,240,0.62); line-height: 1;
     /* It sits under artwork on the collage and top-five slides, where a
        muted line on a light sleeve disappears. */
@@ -1571,7 +1583,7 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
 
   .wr-story-foot { position: relative; z-index: 2; flex-shrink: 0; pointer-events: none;
                    display: flex; flex-direction: column; align-items: center; gap: 0.55rem; }
-  .wr-story-hint { font-family: var(--mono); font-size: 0.55rem; letter-spacing: 0.22em; text-transform: uppercase; color: rgba(245,240,240,0.28); }
+  .wr-story-hint { font-family: var(--wr-sans); font-size: 0.55rem; letter-spacing: 0.22em; text-transform: uppercase; color: rgba(245,240,240,0.28); }
 
   /* BIGGER THAN THE PANEL'S EQUIVALENTS, both of them. A story slide is read
      at arm's length for five seconds, not scrolled; at 0.65rem the label and
@@ -1595,17 +1607,23 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
   .wr-s-big { font-family: var(--display); font-size: clamp(4.6rem, 25vw, 10.5rem); line-height: 0.88; color: var(--white); letter-spacing: 0.02em; }
   .wr-s-big.pink { color: var(--pink); }
   .wr-s-lede { font-family: var(--display); font-size: clamp(2.4rem, 11vw, 4.2rem); line-height: 1.0; letter-spacing: 0.03em; }
-  .wr-s-sub { font-family: var(--light-serif); font-style: italic;
-              font-size: clamp(1.25rem, 5.2vw, 1.6rem); line-height: 1.35;
+  /* SIZED DOWN WITH THE FACE, because a point size is not a size. The old
+     clamp was tuned for Cormorant Garamond, which has a small x-height and
+     runs visually small at any given rem; a system sans at the same numbers
+     came out so much larger that the caption outweighed the headline above
+     it. Swapping a typeface without re-reading its size leaves every
+     measurement describing the font that left. */
+  .wr-s-sub { font-family: var(--wr-sans); font-style: normal;
+              font-size: clamp(0.95rem, 3.9vw, 1.2rem); line-height: 1.45;
               color: rgba(245,240,240,0.82); margin-top: 1.2rem; max-width: 26rem; }
-  .wr-s-note { font-family: var(--mono); font-size: 0.62rem; letter-spacing: 0.1em; color: var(--muted); margin-top: 1.4rem; line-height: 1.8; max-width: 22rem; }
+  .wr-s-note { font-family: var(--wr-sans); font-size: 0.62rem; letter-spacing: 0.1em; color: var(--muted); margin-top: 1.4rem; line-height: 1.8; max-width: 22rem; }
   /* Bigger than the other lists on purpose: this is the slide people stop on
      and screenshot, and at 34px the sleeves were thumbnails beside the
      numbers rather than part of the thing. */
   .wr-s-list { width: 100%; max-width: 27rem; margin-top: 1.5rem; display: flex; flex-direction: column; gap: 0.95rem; }
   .wr-s-row { display: flex; align-items: center; gap: 0.95rem; text-align: left; }
   .wr-s-row b { font-family: var(--display); font-size: 2rem; color: var(--pink); width: 1.7rem; flex-shrink: 0; font-weight: 400; }
-  .wr-s-row span { font-family: var(--mono); font-size: 0.95rem; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .wr-s-row span { font-family: var(--wr-sans); font-size: 0.95rem; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* ── A ROW ARRIVES IN THREE BEATS ───────────────────────────────────────
      Rank, then how many times, and only then the title and its cover
      together. The point is that the figure lands while the song is still
@@ -1681,7 +1699,7 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
      under the figure, the way the panel's own rows carry theirs. */
   /* A second line under a row's title, for what the row is beyond its name.
      Block inside the ellipsised span so a long one still clips cleanly. */
-  .wr-s-row > span i { display: block; font-family: var(--mono); font-style: normal;
+  .wr-s-row > span i { display: block; font-family: var(--wr-sans); font-style: normal;
                        font-size: 0.56rem; letter-spacing: 0.12em; text-transform: uppercase;
                        color: var(--muted); margin-top: 0.2rem;
                        white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1693,7 +1711,7 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
     background: rgba(245,240,240,0.05); border: 1px solid rgba(245,240,240,0.12);
     border-radius: 10px;
   }
-  .wr-s-row em i { display: block; font-family: var(--mono); font-style: normal;
+  .wr-s-row em i { display: block; font-family: var(--wr-sans); font-style: normal;
                    font-size: 0.5rem; letter-spacing: 0.14em; text-transform: uppercase;
                    color: var(--muted); margin-top: 0.1rem; }
 
@@ -1889,7 +1907,7 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
      point of the slide rather than a marker beside a row. */
   .wr-s-badges .wr-flip-front img { max-height: 44px !important; max-width: 86% !important; }
   .wr-s-badge-names {
-    font-family: var(--mono); font-size: 0.56rem; letter-spacing: 0.1em;
+    font-family: var(--wr-sans); font-size: 0.56rem; letter-spacing: 0.1em;
     text-transform: uppercase; color: var(--muted); margin-top: 0.9rem;
     line-height: 1.9; max-width: 22rem;
   }
@@ -1899,7 +1917,7 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
   .wr-story-bar.hold i { width: 38%; }
 
   /* The verdict, once they have answered. */
-  .wr-s-verdict { font-family: var(--mono); font-size: 0.68rem; letter-spacing: 0.16em;
+  .wr-s-verdict { font-family: var(--wr-sans); font-size: 0.68rem; letter-spacing: 0.16em;
                   text-transform: uppercase; margin-top: 0.9rem; }
   .wr-s-verdict.right { color: #18c964; }
   .wr-s-verdict.wrong { color: var(--muted); }
@@ -1918,6 +1936,9 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
     .wr-s-chart rect.wr-bar-in { animation: none; }
   }
   .wr-s-chart svg { width: 100%; height: auto; display: block; }
+  /* SVG text inherits from the document, so without this the chart's end
+     labels stay on the site's body font while everything around them moved. */
+  .wr-s-chart text { font-family: var(--wr-sans); }
 
   /* ── A COLOUR PER SLIDE ─────────────────────────────────────────────────
      Same palette as the site, moved around. The transition is what makes it
@@ -27232,7 +27253,11 @@ function wrYouSlides(d) {
   if ((y.daily || []).filter(x => x.plays > 0).length > 1) s.push({
     kicker: 'Your year, day by day', chart: y.daily, tone: 'deep',
     hold: wrChartHold(),
-    sub: 'One bar for every day you played a campaign song.' });
+    // "a campaign song" reads as ONE song on that day. A bar is a day on
+    // which at least one campaign play landed, whatever it was and however
+    // many -- so the caption says that rather than leaving the reader to
+    // assume a stricter rule than the chart uses.
+    sub: 'One bar for every day you played at least one campaign song.' });
   if (y.bestDay) s.push({ kicker: 'Your biggest day', lede: _wrDate(y.bestDay.day, true),
     sub: `${_wrFmt(y.bestDay.plays)} streams, just from you.`, tone: 'gold' });
   const top = wrSortSongs(y.songs);
@@ -27303,7 +27328,14 @@ function wrYouSlides(d) {
     // sitting two slides later, which are a different thing entirely.
     suffix: d.badges.stamps === 1 ? ' stamp' : ' stamps',
     sub: d.badges?.days
-      ? `daily badges, across ${_wrFmt(d.badges.days)} day${d.badges.days === 1 ? '' : 's'} of showing up.`
+      // "ACROSS 23 DAYS OF SHOWING UP" WAS CONFUSING TWICE OVER, reported by
+      // the owner from the live page. (1) 73 stamps on 23 days leaves the
+      // reader to work out how, and nothing on the slide says a stamp is PER
+      // SONG, so several can land in one day. (2) "showing up" is the exact
+      // phrase the days-active slide uses for a different figure -- days you
+      // PLAYED, which is far larger -- so two numbers that measure different
+      // things were wearing the same words a few slides apart.
+      ? `one badge per song per day — earned across ${_wrFmt(d.badges.days)} different day${d.badges.days === 1 ? '' : 's'}.`
       : 'daily badges, one for every day you showed up to a song.',
     tone: 'violet' });
 
