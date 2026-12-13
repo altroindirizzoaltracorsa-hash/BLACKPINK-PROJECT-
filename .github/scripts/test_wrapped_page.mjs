@@ -32,9 +32,10 @@ const ROOT = new URL('../..', import.meta.url).pathname.replace(/\/$/, '');
 // Built from vercel.json, NOT hand-written. A hand-kept copy here would let the
 // route be missing from the real rewrites while this test happily served it —
 // the test passing because of its own fixture is the failure mode.
-const rewrites = JSON.parse(await readFile(ROOT + '/vercel.json', 'utf8')).rewrites
-  .map(r => r.source);
+const vercel = JSON.parse(await readFile(ROOT + '/vercel.json', 'utf8'));
+const rewrites = vercel.rewrites.map(r => r.source);
 const spaPaths = new Set(rewrites.filter(s => !s.includes(':')));
+const redirects = vercel.redirects || [];
 
 const MOCK_COMMUNITY = {
   scope: 'community',
@@ -239,13 +240,20 @@ console.log('\n--- 1. the page is a real URL, not only a click target');
 check(spaPaths.has('/recap'),
       'vercel.json rewrites /recap to index.html',
       spaPaths.has('/recap') ? '' : 'a shared link would 404 for every fan');
-// THE OLD PATH HAS TO KEEP WORKING. The page was /wrapped until 2026-12-13,
-// renamed because "Wrapped" is Spotify's registered mark and their developer
-// policy forbids the word. Links already shared and cards already downloaded
-// carry the old URL, and a rename that 404s them is worse than the name.
-check(spaPaths.has('/wrapped'),
-      'and /wrapped still resolves, so links shared before the rename survive',
-      spaPaths.has('/wrapped') ? '' : 'every pre-rename share would 404');
+// THE OLD PATH REDIRECTS, it does not merely serve. The page was /wrapped
+// until 2026-12-13, renamed because "Wrapped" is Spotify's registered mark
+// and their developer policy forbids the word. Links already shared and cards
+// already downloaded carry the old URL, so it cannot 404 -- but serving the
+// page AT the old URL would leave the word in the address bar, and every
+// share made from that tab would carry it onwards. A 308 both rescues the old
+// link and retires it.
+const oldRedirect = redirects.find(r => r.source === '/wrapped');
+check(!!oldRedirect && oldRedirect.destination === '/recap',
+      '/wrapped redirects to /recap rather than serving the page',
+      oldRedirect ? `-> ${oldRedirect.destination}` : 'no redirect: the old word would stay in the URL');
+check(!!oldRedirect && oldRedirect.permanent === true,
+      'and permanently, so it is cached and search engines move the page',
+      String(oldRedirect && oldRedirect.permanent));
 
 // EVERY RECAP PAGE IN THIS FILE NOW OPENS WITH A STORY OVER IT.
 //
@@ -278,8 +286,12 @@ const PATHS = await page.evaluate(() => ({
   recap: pathToPage('/recap'), old: pathToPage('/wrapped'),
 }));
 check(PATHS.recap === 'wrapped', 'and /recap routes to the page', PATHS.recap);
+// STILL NEEDED ALONGSIDE THE REDIRECT, for a different reason: the edge is
+// not involved when the browser walks its own history. A reader who was on
+// /wrapped before the redirect deployed, and presses Back to it, is routed
+// entirely in the page.
 check(PATHS.old === 'wrapped',
-      'and so does /wrapped, so a link shared before the rename still opens it',
+      'and /wrapped still maps to it in the client router, for history entries',
       PATHS.old);
 
 // THE LAST.FM BANNER IS WITHHELD ON BOTH PATHS. It is suppressed on this page

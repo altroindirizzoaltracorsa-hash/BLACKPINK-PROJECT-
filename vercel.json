@@ -4,7 +4,13 @@
       "maxDuration": 30
     }
   },
-  "redirects": [],
+  "redirects": [
+    {
+      "source": "/wrapped",
+      "destination": "/recap",
+      "permanent": true
+    }
+  ],
   "rewrites": [
     {
       "source": "/countdowns",
