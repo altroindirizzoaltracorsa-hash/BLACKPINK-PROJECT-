@@ -427,11 +427,19 @@ const C = await page.evaluate(async () => {
   for (let i = 0; i < d.length; i += 4) if (d[i] > 40 || d[i + 1] > 40 || d[i + 2] > 40) lit++;
   return {
     w: cv.width, h: cv.height, lit,
+    // Read from the page rather than written here: a literal 1080x1920 in
+    // this file says the canvas is the size the TEST expects, which is the
+    // one thing it cannot usefully assert. These are what the card layouts
+    // are drawn against.
+    wantW: WR_CARD_W, wantH: WR_CARD_H,
     fmtToggleHidden: document.getElementById('card-fmt-toggle').style.display === 'none',
     label: document.getElementById('card-box-label').textContent,
   };
 });
-check(C.w === 1080 && C.h === 1350, 'the canvas is 1080x1350', `${C.w}x${C.h}`);
+// 9:16, THE STORY FRAME. 4:5 posted to a story sits letterboxed under the
+// app's own furniture, and every card it will be seen beside is 9:16.
+check(C.w === C.wantW && C.h === C.wantH && C.w === 1080 && C.h === 1920,
+      'the canvas is the 1080x1920 story frame', `${C.w}x${C.h}`);
 
 // NOTHING OVERLAPS. Two elements were printed straight through each other in
 // the first version of this card — the hero caption through the total, and
@@ -465,7 +473,15 @@ check(C.w === 1080 && C.h === 1350, 'the canvas is 1080x1350', `${C.w}x${C.h}`);
 // card has a 104px cap ending at 286, and counting a title as a block would
 // make the expectation scope-dependent.
 //
-// X FROM 140, not 70. The song rows now carry a 56px sleeve at x=70-126, and
+// RE-TUNED AGAIN FOR THE 1080x1920 STORY FRAME, and that is now TWICE this
+// window has had to move because the layout did. It is the known weakness of
+// a scan-window guard and the reason both bounds are derived from what the
+// card draws rather than rounded off: the floor clears the title (128px caps
+// ending at 236), the ceiling clears the footer block (logo at H-118), and
+// the left edge clears the row sleeves. If a card is re-laid-out again, read
+// these four numbers against it before trusting a passing count.
+//
+// X FROM 215, not 72. The song rows carry a 128px sleeve at x=72-200, and
 // a sleeve is a filled rectangle whose top and bottom edges do not line up
 // with the row's text — so it splits each row into two bands and the count
 // goes up by five for a layout that overlaps nothing. The guard is about TEXT
@@ -479,17 +495,17 @@ const BANDS = await page.evaluate(() => {
     const d = ctx.getImageData(0, y, cv.width, 1).data;
     const bg = lum(d, 20 * 4);
     let n = 0;
-    for (let i = 140 * 4; i < (cv.width - 70) * 4; i += 4) if (lum(d, i) > bg + 28) n++;
+    for (let i = 215 * 4; i < (cv.width - 72) * 4; i += 4) if (lum(d, i) > bg + 28) n++;
     return n;
   };
   const bands = [];
   let cur = null;
-  for (let y = 295; y <= 1200; y++) {
+  for (let y = 300; y <= 1760; y++) {
     const has = ink(y) > 2;
     if (has && !cur) cur = { from: y };
     else if (!has && cur) { cur.to = y - 1; bands.push(cur); cur = null; }
   }
-  if (cur) { cur.to = 1200; bands.push(cur); }
+  if (cur) { cur.to = 1760; bands.push(cur); }
   // Drop 1-2px antialiasing fragments shed by the larger glyphs.
   return bands.filter(b => b.to - b.from >= 3).map(b => `${b.from}-${b.to}`);
 });
