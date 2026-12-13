@@ -1583,6 +1583,39 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
   .wr-story-prev { left: 0; width: 32%; }
   .wr-story-next { left: 32%; right: 0; width: auto; }
 
+  /* The card gallery. Horizontal because five 9:16 thumbnails stacked would
+     be most of a screen, and a row says "there are more" by being cut off at
+     the edge — which is the whole job, since the complaint was that nobody
+     knew the cards were there. */
+  .wr-cards-strip {
+    display: flex; gap: 0.7rem; overflow-x: auto; margin: 1rem 0 0.4rem;
+    padding-bottom: 0.4rem; -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  .wr-cards-strip::-webkit-scrollbar { display: none; }
+  /* NOT display:none WHILE EMPTY, which is the obvious way to keep an
+     unbuilt strip from leaving a gap and is a deadlock: the strip starts
+     empty, display:none means it never intersects, the observer never fires,
+     so it is never filled and stays empty for ever. It keeps a 2px box and
+     no margins instead -- invisible to a reader, visible to the observer. */
+  .wr-cards-strip:empty { min-height: 2px; margin: 0; padding: 0; }
+  .wr-card-thumb {
+    flex: 0 0 auto; background: none; border: 0; padding: 0; cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; gap: 0.4rem;
+  }
+  .wr-card-thumb canvas {
+    display: block; width: 150px; height: auto; border-radius: 10px;
+    border: 1px solid var(--border);
+    transition: transform 0.18s, border-color 0.18s;
+  }
+  .wr-card-thumb:hover canvas, .wr-card-thumb:focus-visible canvas {
+    transform: translateY(-3px); border-color: var(--pink);
+  }
+  .wr-card-thumb span {
+    font-family: var(--wr-sans); font-size: 0.56rem; letter-spacing: 0.14em;
+    text-transform: uppercase; color: var(--muted); max-width: 150px;
+  }
+
   .wr-story-foot { position: relative; z-index: 2; flex-shrink: 0; pointer-events: none;
                    display: flex; flex-direction: column; align-items: center; gap: 0.55rem; }
   .wr-story-hint { font-family: var(--wr-sans); font-size: 0.55rem; letter-spacing: 0.22em; text-transform: uppercase; color: rgba(245,240,240,0.28); }
@@ -8138,6 +8171,8 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
       <!-- ── THE FANDOM ─────────────────────────────────────── -->
       <section id="wr-community" class="wr-panel" style="display:none;">
         <button class="wr-play" onclick="wrOpenStory('community')">▶ PLAY THE YEAR</button>
+        <!-- The cards, reachable without replaying the story. -->
+        <div class="wr-cards-strip" id="wr-c-cards" aria-label="Share cards"></div>
         <div class="wr-hero">
           <span class="wr-hero-label">Streams logged by the fandom</span>
           <span class="wr-hero-value" id="wr-c-total">—</span>
@@ -8206,6 +8241,7 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
 
         <div id="wr-you-body" style="display:none;">
           <button class="wr-play" onclick="wrOpenStory('you')">▶ PLAY MY YEAR</button>
+          <div class="wr-cards-strip" id="wr-y-cards" aria-label="Share cards"></div>
           <div class="wr-hero">
             <span class="wr-hero-label">Your streams, counted here</span>
             <span class="wr-hero-value" id="wr-y-total">—</span>
@@ -26118,6 +26154,7 @@ function wrApplyScope(scope) {
   document.getElementById('wr-you').style.display       = scope === 'you' ? 'block' : 'none';
   if (scope === 'you') loadWrappedYou();
   else wrRender();
+  wrStripObserve();
 }
 
 function wrSetScope(scope) { wrApplyScope(scope); }
@@ -26134,6 +26171,10 @@ function wrSetSort(sort, btn) {
     other.querySelectorAll('.wr-sort-btn').forEach((b, i) =>
       b.classList.toggle('active', (i === 0) === (sort === 'total')));
   }
+  // THE STRIP IS NOW WRONG. _wrSort flips every card between totals and
+  // per-day, and a thumbnail still showing totals beside a modal showing
+  // per-day is the two disagreeing about what they are measuring.
+  wrStripInvalidate();
   wrRender();
   if (_wrYouData) wrRenderYou();
 }
@@ -26627,6 +26668,7 @@ function wrArtistSection(artists, whose) {
 function wrRender() {
   const d = _wrData;
   if (!d) return;
+  wrStripObserve();
   document.getElementById('wr-eyebrow').textContent = `${_wrDate(d.window.from, true)} — ${_wrDate(d.window.to, true)}`;
 
   wrSetNum('wr-c-total', d.totalPlays);
@@ -26766,6 +26808,7 @@ function wrRender() {
 function wrRenderYou() {
   const d = _wrYouData;
   if (!d?.you) return;
+  wrStripObserve();
   const y = d.you;
   wrSetNum('wr-y-total', y.plays);
   document.getElementById('wr-y-share').textContent = y.shareOfCommunity != null
@@ -27791,6 +27834,142 @@ function wrCardRedraw() {
   wrCardSyncNav();
 }
 
+// ── THE CARD GALLERY ──────────────────────────────────────────────────────
+//
+// Asked for 2026-12-13: "I also want the cards to be accessible without
+// looking through the story mode again."
+//
+// They already were — ⬡ Generate Share Card has been on both panels all
+// along. It sits at the BOTTOM of them, and the YOU panel is about eight
+// thousand pixels tall, so in practice replaying the story was the shortest
+// route to it. A feature nobody can reach is not a feature, and "it is there
+// if you scroll" is not reachable.
+//
+// So the cards are shown, near the top, as the things they are: a row of
+// thumbnails, each opening the modal ON that card. Seeing the five is also
+// the only way a fan learns there are five.
+//
+// RENDERED FROM THE REAL DRAW FUNCTIONS AT FULL SIZE AND SCALED DOWN, never
+// re-laid-out small. A second, small-format layout would be a second set of
+// coordinates to keep in step, and the first time they drifted the thumbnail
+// would advertise a card that does not exist.
+const WR_THUMB_W = 150;
+let _wrStripDone = { you: false, community: false };
+
+async function wrRenderCardStrip(scope) {
+  const el = document.getElementById(scope === 'you' ? 'wr-y-cards' : 'wr-c-cards');
+  if (!el || _wrStripDone[scope]) return;
+  // ON SCREEN, not "the scope variable says so". offsetParent is the question
+  // actually being asked -- is this panel visible -- and unlike _wrScope it
+  // cannot be read before whoever sets it has run.
+  //
+  // NOT marked done on this path, so the strip builds the moment the panel is
+  // shown rather than being skipped for the rest of the session.
+  if (!el.offsetParent) return;
+  const data = wrBuildCardData(scope);
+  if (!data) return;
+
+  // The picker reads module state, so the strip has to borrow it and put it
+  // back: a fan who opens the modal mid-render must not find it pointing at
+  // whichever card the strip happened to reach.
+  const keepData = _wrCardData, keepIdx = _wrCardIdx;
+  _wrCardData = data;
+  try {
+    await document.fonts.ready;
+    _cardLogo = await getBuLogo();
+    await _wrLoadCardArt(data.songs.map(s => s.id));
+    const list = wrCards();
+    if (!list.length) return;
+    _wrStripDone[scope] = true;
+    el.innerHTML = '';
+
+    const off = document.createElement('canvas');
+    off.width = WR_CARD_W; off.height = WR_CARD_H;
+    const th = Math.round(WR_THUMB_W * WR_CARD_H / WR_CARD_W);
+
+    for (let i = 0; i < list.length; i++) {
+      _wrCardIdx = i;
+      drawWrappedCard(off, data, _cardLogo);
+
+      const btn = document.createElement('button');
+      btn.className = 'wr-card-thumb';
+      btn.type = 'button';
+      // The label is the card's name, not "card 3": a thumbnail at 150px is
+      // legible as a shape and not as a headline.
+      btn.setAttribute('aria-label', `Open the ${list[i].label} card`);
+      const cv = document.createElement('canvas');
+      cv.width = WR_THUMB_W; cv.height = th;
+      const c2 = cv.getContext('2d');
+      c2.imageSmoothingQuality = 'high';
+      c2.drawImage(off, 0, 0, WR_THUMB_W, th);
+      btn.appendChild(cv);
+      const cap = document.createElement('span');
+      cap.textContent = list[i].label;
+      btn.appendChild(cap);
+      btn.onclick = () => openWrappedCard(scope, list[i].id);
+      el.appendChild(btn);
+      // One card per frame. Five full 1080x1920 renders back to back is a
+      // visible freeze on a phone, and this is decoration on a page the fan
+      // is already reading.
+      await new Promise(r => requestAnimationFrame(r));
+    }
+  } finally {
+    _wrCardData = keepData;
+    _wrCardIdx = keepIdx;
+  }
+}
+
+// The strip has to be rebuilt when the figures it drew change. _wrSort flips
+// every card between totals and per-day, so a stale strip would show totals
+// next to a modal showing per-day — the two disagreeing about what they are.
+// WHEN TO BUILD IT: when it is on the screen, which is a different question
+// from any of the ones tried first and the only one that is always right.
+//
+// Calling the builder from the panel renderers did not work and the reason is
+// worth keeping. /wrapped OPENS INTO THE STORY -- the panel renders behind a
+// full-screen overlay -- so at the moment wrRenderYou() runs, the strip has
+// no offsetParent and the build is correctly skipped. Nothing then re-ran it
+// when the story closed. Each fix for that (check _wrScope, check
+// offsetParent, re-call on tab switch) addressed one path and missed the
+// others; an observer covers every path there is, including ones not thought
+// of, because it is driven by the element rather than by a guess about when
+// the element becomes visible.
+//
+// It is also the laziest option: the renders happen when a fan scrolls to the
+// strip, not on load.
+let _wrStripObserver = null;
+function wrStripObserve() {
+  const els = ['wr-y-cards', 'wr-c-cards']
+    .map(id => document.getElementById(id)).filter(Boolean);
+  if (!els.length) return;
+  // No IntersectionObserver (old Safari, some in-app browsers): build both
+  // now rather than leave the gallery permanently empty. The cost is five
+  // renders the fan might not have scrolled to, which is the right way round.
+  if (typeof IntersectionObserver !== 'function') {
+    wrRenderCardStrip('you'); wrRenderCardStrip('community');
+    return;
+  }
+  if (!_wrStripObserver) {
+    _wrStripObserver = new IntersectionObserver((entries) => {
+      for (const e of entries) {
+        if (!e.isIntersecting) continue;
+        wrRenderCardStrip(e.target.id === 'wr-y-cards' ? 'you' : 'community');
+      }
+    }, { rootMargin: '300px' });
+  }
+  // observe() on an element already observed is a no-op, so this is safe to
+  // call from every render.
+  els.forEach(el => _wrStripObserver.observe(el));
+}
+
+function wrStripInvalidate() {
+  _wrStripDone = { you: false, community: false };
+  for (const id of ['wr-y-cards', 'wr-c-cards']) {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = '';
+  }
+}
+
 function wrCardSyncNav() {
   const nav = document.getElementById('wr-card-nav');
   const lbl = document.getElementById('wr-card-nav-label');
@@ -27800,32 +27979,16 @@ function wrCardSyncNav() {
   if (lbl) lbl.textContent = `${wrCardCur().label}  ${_wrCardIdx + 1}/${list.length}`;
 }
 
-async function openWrappedCard(scope) {
+// THE DATA, SEPARATE FROM THE MODAL. Pulled out of openWrappedCard on
+// 2026-12-13 so the card gallery on the page can build the same object: the
+// strip renders every card as a thumbnail, and a thumbnail drawn from a
+// second, parallel assembly of the same figures is a card that can disagree
+// with the one it opens.
+function wrBuildCardData(scope) {
   const src = scope === 'you' ? _wrYouData : _wrData;
-  if (!src) return;
-  const overlay = document.getElementById('card-overlay');
-  const label   = document.getElementById('card-box-label');
-  overlay.style.display = 'flex';
-  label.textContent = 'GENERATING…';
-  document.getElementById('lb-card-range-toggle').style.display = 'none';
-  document.getElementById('release-pic-picker').style.display = 'none';
-  _cardType = 'wrapped';
-  _cardTrackId = null;
-  _cardFormat = 'square';
-  document.getElementById('fmt-landscape')?.classList.remove('active');
-  document.getElementById('fmt-square')?.classList.add('active');
-  // STORY FRAME ONLY (1080x1920), and the toggle is hidden rather than left
-  // to be clicked. These cards are laid out to 1920 of height; one tap of
-  // □ Square would crop two thirds of every one of them off the bottom.
-  // 9:16 is the point rather than a constraint — a Wrapped card is posted to
-  // a story, and a 4:5 image there sits letterboxed under the app's own
-  // furniture. closeCard() puts the toggle back for every other card type.
-  document.getElementById('card-fmt-toggle').style.display = 'none';
-  const canvas = document.getElementById('card-canvas');
-  canvas.width = WR_CARD_W; canvas.height = WR_CARD_H;
-
+  if (!src) return null;
   const y = scope === 'you' ? src.you : null;
-  _wrCardData = {
+  return {
     scope,
     window: src.window,
     total:  scope === 'you' ? y.plays : src.totalPlays,
@@ -27862,13 +28025,44 @@ async function openWrappedCard(scope) {
       stamps: src.badges?.stamps ?? null,
     } : null,
   };
+}
+
+// `cardId` opens straight onto a named card — what the gallery below needs,
+// and what makes a thumbnail a link to that card rather than a link to the
+// first one. Unknown or absent falls back to card 1, never to an error.
+async function openWrappedCard(scope, cardId) {
+  const data = wrBuildCardData(scope);
+  if (!data) return;
+  const overlay = document.getElementById('card-overlay');
+  const label   = document.getElementById('card-box-label');
+  overlay.style.display = 'flex';
+  label.textContent = 'GENERATING…';
+  document.getElementById('lb-card-range-toggle').style.display = 'none';
+  document.getElementById('release-pic-picker').style.display = 'none';
+  _cardType = 'wrapped';
+  _cardTrackId = null;
+  _cardFormat = 'square';
+  document.getElementById('fmt-landscape')?.classList.remove('active');
+  document.getElementById('fmt-square')?.classList.add('active');
+  // STORY FRAME ONLY (1080x1920), and the toggle is hidden rather than left
+  // to be clicked. These cards are laid out to 1920 of height; one tap of
+  // □ Square would crop two thirds of every one of them off the bottom.
+  // 9:16 is the point rather than a constraint — a Wrapped card is posted to
+  // a story, and a 4:5 image there sits letterboxed under the app's own
+  // furniture. closeCard() puts the toggle back for every other card type.
+  document.getElementById('card-fmt-toggle').style.display = 'none';
+  const canvas = document.getElementById('card-canvas');
+  canvas.width = WR_CARD_W; canvas.height = WR_CARD_H;
+
+  _wrCardData = data;
 
   await document.fonts.ready;
   _cardLogo = await getBuLogo();
   // The sleeves before the first draw, or card 1 of 5 paints empty boxes and
   // only looks right once the fan has flipped away and back.
   await _wrLoadCardArt(_wrCardData.songs.map(s => s.id));
-  _wrCardIdx = 0;
+  const want = cardId ? wrCards().findIndex(c => c.id === cardId) : 0;
+  _wrCardIdx = want > 0 ? want : 0;
   drawWrappedCard(canvas, _wrCardData, _cardLogo);
   _markCardReady(canvas);
   wrCardSyncNav();

@@ -1181,6 +1181,79 @@ console.log('\n--- 7g. the story shows the badges themselves');
   // entirely. It read `ok (null)` and it passed against the placeholder put
   // back. A check must be shown the case it is about -- `scope` is asserted
   // first so it can never again report on a card it was not looking at.
+  // ── THE CARD GALLERY ────────────────────────────────────────────────────
+  // The cards have to be reachable without replaying the story. They were
+  // nominally reachable before this too -- a button at the BOTTOM of an
+  // ~8000px panel -- so this checks the strip is BUILT and DRAWN, not merely
+  // present in the markup.
+  const STRIP = await mine.evaluate(async () => {
+    const el = document.getElementById('wr-y-cards');
+    el.scrollIntoView({ block: 'center' });
+    // The observer fires on a frame; give it a few.
+    for (let i = 0; i < 40 && !el.children.length; i++) {
+      await new Promise(r => setTimeout(r, 100));
+    }
+    const btns = [...el.querySelectorAll('.wr-card-thumb')];
+    const inkOf = (c) => {
+      const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      let n = 0;
+      for (let i = 0; i < d.length; i += 40) if (d[i] > 45 || d[i+1] > 45 || d[i+2] > 45) n++;
+      return n;
+    };
+    return {
+      display: getComputedStyle(el).display,
+      count: btns.length,
+      labels: btns.map(b => b.querySelector('span')?.textContent),
+      ink: btns.map(b => inkOf(b.querySelector('canvas'))),
+    };
+  });
+  check(STRIP.count === 5, 'every card is offered on the page, not only in the story',
+        `${STRIP.count} thumbnails: ${STRIP.labels.join(', ')}`);
+  // A THUMBNAIL THAT DREW NOTHING IS THE FAILURE THAT LOOKS LIKE SUCCESS: the
+  // button is there, it is the right size, it opens the right card, and it is
+  // a blank rectangle. Every one has to carry real ink.
+  check(STRIP.ink.every(n => n > 400), 'and each thumbnail is drawn, not an empty canvas',
+        STRIP.ink.join(', '));
+
+  // THE DEADLOCK, PINNED. `.wr-cards-strip:empty { display: none }` is the
+  // obvious way to stop an unbuilt strip leaving a gap, and it is a trap: the
+  // strip starts empty, display:none means it never intersects, the observer
+  // never fires, it is never filled, and it stays empty for ever. It cost
+  // three wrong diagnoses before the CSS was the thing looked at. An empty
+  // strip must keep a box.
+  const EMPTY = await mine.evaluate(() => {
+    const probe = document.createElement('div');
+    probe.className = 'wr-cards-strip';
+    document.getElementById('wr-you-body').appendChild(probe);
+    const cs = getComputedStyle(probe);
+    const out = { display: cs.display, h: probe.getBoundingClientRect().height };
+    probe.remove();
+    return out;
+  });
+  check(EMPTY.display !== 'none' && EMPTY.h > 0,
+        'an empty strip still occupies a box, or the observer can never fire',
+        `display:${EMPTY.display} height:${EMPTY.h}`);
+
+  // A thumbnail opens ITS OWN card, not card 1 -- which is the whole point of
+  // showing five of them.
+  const TAP = await mine.evaluate(async () => {
+    const btns = [...document.querySelectorAll('#wr-y-cards .wr-card-thumb')];
+    if (btns.length < 3) return { skip: true };
+    btns[2].click();
+    for (let i = 0; i < 40; i++) {
+      await new Promise(r => setTimeout(r, 100));
+      if (document.getElementById('card-overlay').style.display === 'flex'
+          && _wrCardData && _wrCardIdx === 2) break;
+    }
+    const r = { skip: false, idx: _wrCardIdx, id: wrCardCur().id,
+                nav: document.getElementById('wr-card-nav-label').textContent };
+    window.closeCard();
+    return r;
+  });
+  check(!TAP.skip && TAP.idx === 2 && TAP.id === 'song',
+        'and tapping one opens the modal on that card, not on the first',
+        `${TAP.id} @ ${TAP.idx} (${TAP.nav})`);
+
   const NAME = await mine.evaluate(async () => {
     await window.openWrappedCard('you');
     return { scope: _wrCardData.scope, name: _wrCardData.name };
