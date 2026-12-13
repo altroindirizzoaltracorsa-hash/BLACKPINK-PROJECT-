@@ -1735,6 +1735,24 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
   /* Right-aligned in its own column so the figures line up however long the
      titles are — ragged numbers read as a list of unrelated facts. */
   .wr-s-row em { font-family: var(--display); font-size: 1.75rem; font-style: normal; color: var(--white); text-align: right; min-width: 5.6rem; flex-shrink: 0; }
+
+  /* ── A LIST OF PEOPLE ──────────────────────────────────────────────────
+     Its own rows rather than .wr-s-row, because the song list is built
+     around a 56px sleeve that turns over and a name has no sleeve. Ten of
+     those rows would be ~710px before the kicker, which does not fit a
+     slide; these are ~44px and the ten fit with room to read them. */
+  .wr-s-names { width: 100%; max-width: 27rem; margin-top: 1.3rem;
+                display: flex; flex-direction: column; gap: 0.5rem; }
+  .wr-s-name  { display: flex; align-items: baseline; gap: 0.85rem; text-align: left;
+                animation: wrPartIn 520ms cubic-bezier(.2,.75,.3,1) both;
+                animation-delay: var(--wr-d0, 0ms); }
+  .wr-s-name b   { font-family: var(--display); font-size: 1.5rem; font-weight: 400;
+                   color: var(--pink); width: 1.9rem; flex-shrink: 0; }
+  .wr-s-name.top b { color: var(--pink); }
+  .wr-s-name span { font-family: var(--wr-sans); font-size: 1rem; flex: 1; min-width: 0;
+                    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .wr-s-name em  { font-family: var(--display); font-size: 1.45rem; font-style: normal;
+                   color: var(--white); text-align: right; min-width: 5.2rem; flex-shrink: 0; }
   /* A bare number on a badge row is unreadable: "24" of what? The unit rides
      under the figure, the way the panel's own rows carry theirs. */
   /* A second line under a row's title, for what the row is beyond its name.
@@ -27209,6 +27227,16 @@ function wrAnimateMarks(root) {
   marks.forEach((m, i) => { m.style.animationDelay = Math.round(i * step) + 'ms'; });
 }
 
+// A NAME LIST IS NOT A SONG LIST, and the stagger is the difference. The song
+// rows land a second apart because the figure arriving before the title is the
+// trick; a name has no reveal to withhold, and ten rows at that pace would be
+// a ten-second slide nobody waits out.
+const WR_NAME_STEP_MS = 260;
+function wrNamesHold(rows) {
+  const lastSettled = (Math.max(1, rows) - 1) * WR_NAME_STEP_MS + 520;
+  return Math.max(WR_SLIDE_MS, Math.round(lastSettled + 3800));
+}
+
 function wrListHold(rows) {
   const lastSettled = (Math.max(1, rows) - 1) * WR_ROW_STEP_MS
                     + 2 * WR_ROW_PART_MS + 520 + 880;
@@ -27274,6 +27302,19 @@ function wrCommunitySlides(d) {
     badges: held.map(b => ({ icon: wrSpecialBadgeIcon(b.id), name: b.song })),
     sub: `${_wrFmt(held[0].holders)} of us got there first on ${_wrTrackMeta(held[0].id).title !== held[0].id ? _wrTrackMeta(held[0].id).title : held[0].song}.`,
     tone: 'violet' });
+  // WHO CARRIED IT. The panel has listed these ten all along; the story --
+  // which is what most fans actually watch -- never named one of them.
+  //
+  // The count is whatever the payload holds, not a hardcoded ten: topStreamers
+  // drops fans with no board entry to name, so the list can legitimately come
+  // back shorter, and a caption promising ten above nine rows is the kind of
+  // wrong nobody reports.
+  const streamers = (d.topStreamers || []).filter(r => r?.name && r.streams > 0);
+  if (streamers.length >= 3) s.push({
+    kicker: streamers.length >= 10 ? 'The ten who streamed the most' : 'Who streamed the most',
+    names: streamers.slice(0, 10),
+    sub: 'Campaign songs only — the ones this site counts.',
+    tone: 'deep', hold: wrNamesHold(Math.min(10, streamers.length)) });
   if (d.og?.members) s.push({
     kicker: 'Here from the very start', big: d.og.members,
     sub: d.og.onBoard != null
@@ -27668,6 +27709,14 @@ function wrStoryShow(i) {
              `<b>${n + 1}</b>` + card +
              `<span>${escapeHtml(m.title)}${note}</span><em>${_wrFmt(v)}${unit}</em></div>`;
     }).join('') + '</div>');
+  }
+  // A ranked list of PEOPLE. Shares the reveal animation with the song rows
+  // and nothing else: no flip card, no track lookup.
+  if (s.names) {
+    parts.push('<div class="wr-s-names">' + s.names.map((r, n) =>
+      `<div class="wr-s-name${n === 0 ? ' top' : ''}" style="--wr-d0:${n * WR_NAME_STEP_MS}ms">` +
+      `<b>${n + 1}</b><span>${escapeHtml(r.name)}</span>` +
+      `<em>${_wrFmt(r.streams)}</em></div>`).join('') + '</div>');
   }
   // The daily shape, drawn by the SAME function as the panel's chart rather
   // than a second one -- two drawers would disagree about what a quiet day

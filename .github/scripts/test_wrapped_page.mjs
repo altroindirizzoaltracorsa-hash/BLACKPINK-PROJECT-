@@ -105,7 +105,17 @@ const MOCK_COMMUNITY = {
     { id: 'jisoo-click',        song: 'CLICK — JISOO',                         holders: 92 },
     { id: 'jennie-ltal-presave', song: 'Less Than a Lover — JENNIE',           holders: 0 },
   ] },
-  topStreamers: [{ name: 'alice', streams: 9000 }, { name: 'bo', streams: 4000 }],
+  // TEN, because the story slide shows up to ten and a two-row fixture would
+  // have exercised the fallback caption and never the full list -- which is
+  // the case that has to fit on a slide. `alice` stays first so the panel
+  // checks below are unchanged.
+  topStreamers: [
+    { name: 'alice', streams: 9000 }, { name: 'bo', streams: 4000 },
+    { name: 'carmen-with-a-long-display-name', streams: 3800 }, { name: 'dae', streams: 3100 },
+    { name: 'eun', streams: 2600 }, { name: 'fay', streams: 2200 },
+    { name: 'gi', streams: 1800 }, { name: 'hana', streams: 1500 },
+    { name: 'iris', streams: 1200 }, { name: 'jo', streams: 900 },
+  ],
   topVoters:    [{ name: 'cass', streams: 120000 }, { name: 'dee', streams: 80000 }],
   caveats: {
     noDailyHistory: ['v12', 'cobra', 'tarantino', 'cutuoff', 'sweat'],
@@ -2586,6 +2596,72 @@ console.log('\n--- 13b. counts name the thing they counted');
 }
 
 // ── 14. a zero is never dressed up as an achievement ────────────────────
+console.log('\n--- 13c. the fandom story names who streamed the most');
+{
+  const ST = await page.evaluate(async () => {
+    const slides = wrCommunitySlides(_wrData);
+    const i = slides.findIndex(x => x.names);
+    if (i < 0) return { missing: true };
+    wrOpenStory('community');
+    wrStoryShow(i);
+    await new Promise(r => setTimeout(r, 3600));
+    const list = document.querySelector('.wr-s-names');
+    const foot = document.querySelector('.wr-story-foot');
+    const r = list.getBoundingClientRect(), f = foot.getBoundingClientRect();
+    const out = {
+      rows: list.children.length,
+      kicker: document.querySelector('.wr-s-kicker')?.textContent || '',
+      sub: slides[i].sub || '',
+      // TEN ROWS IS THE TALL CASE, and the thing to measure is the VIEWPORT,
+      // not the footer. Measured: a story slide GROWS to fit its content --
+      // at a 7rem row gap the list ran to 1479px and the footer obligingly
+      // moved to 1531, so "does the list overlap the footer" stayed false
+      // while five rows sat below the fold. The first version of this check
+      // asserted exactly that and passed against a layout nobody could read.
+      // What a reader experiences is rows off the bottom of the screen.
+      lastBottom: Math.round(list.lastElementChild.getBoundingClientRect().bottom),
+      kickerTop: Math.round((document.querySelector('.wr-s-kicker')?.getBoundingClientRect().top) ?? 0),
+      vh: window.innerHeight,
+      footTop: Math.round(f.top),
+      // Every row visible at rest -- the stagger must not leave the tail at
+      // opacity 0 if its animation never runs.
+      hidden: [...list.children].filter(c => +getComputedStyle(c).opacity < 0.9).length,
+      first: list.children[0]?.querySelector('span')?.textContent,
+    };
+    wrCloseStory();
+    return out;
+  });
+  check(!ST.missing, 'the fandom story has a who-streamed-the-most slide');
+  check(ST.rows === 10, 'with all ten of them', `${ST.rows} rows`);
+  check(ST.lastBottom <= ST.vh, 'and the tenth row is on screen, which is the tall case',
+        `last row ends at ${ST.lastBottom} of ${ST.vh}`);
+  check(ST.kickerTop >= 0, 'without pushing the kicker off the top', `kicker at ${ST.kickerTop}`);
+  check(ST.lastBottom <= ST.footTop, 'and clear of the footer', `${ST.lastBottom} vs ${ST.footTop}`);
+  check(ST.hidden === 0, 'and every row is visible once the stagger has run',
+        `${ST.hidden} still faded`);
+  check(/ten/i.test(ST.kicker), 'the kicker says ten when there are ten', ST.kicker);
+  // THE FIGURE NAMES WHAT IT COUNTS. These are campaign-song plays this site
+  // logged, not a fan's whole listening -- the same rule the headline figures
+  // on the story already follow.
+  check(/campaign/i.test(ST.sub), 'and the caption says which plays these are', ST.sub);
+
+  // THE GATE. topStreamers drops fans with no board entry to name, so a short
+  // list is a real outcome; three names is not a top ten and a slide that
+  // says so is worse than no slide.
+  const SHORT = await page.evaluate(() => {
+    const d = JSON.parse(JSON.stringify(_wrData));
+    d.topStreamers = [{ name: 'solo', streams: 10 }];
+    const one = wrCommunitySlides(d).some(x => x.names);
+    d.topStreamers = [{ name: 'a', streams: 3 }, { name: 'b', streams: 2 }, { name: 'c', streams: 1 }];
+    const three = wrCommunitySlides(d).find(x => x.names);
+    return { one, three: !!three, kicker: three?.kicker || '' };
+  });
+  check(SHORT.one === false, 'one streamer is not a ranking, so no slide is built');
+  check(SHORT.three === true, 'but three are', String(SHORT.three));
+  check(!/ten/i.test(SHORT.kicker),
+        'and the kicker does not promise ten above three rows', SHORT.kicker);
+}
+
 console.log('\n--- 14. the story skips what did not happen');
 {
   // The fixture has leaderboard.daily = 0. "Times you were #1: 0" is a slide
