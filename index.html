@@ -8783,6 +8783,15 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
         <span class="card-range-label" id="lb-card-range-label">1–20</span>
         <button class="card-fmt" onclick="shiftLbCardRange(1)">›</button>
       </div>
+      <!-- The Wrapped card picker. Same markup as the leaderboard's range
+           stepper on purpose: one control shape in this modal, and the label
+           names the card rather than only counting it, so a fan knows what
+           they are about to share without flipping to look. -->
+      <div class="card-range-toggle" id="wr-card-nav" style="display:none;">
+        <button class="card-fmt" onclick="wrCardStep(-1)" aria-label="Previous card">‹</button>
+        <span class="card-range-label" id="wr-card-nav-label">THE NUMBERS  1/5</span>
+        <button class="card-fmt" onclick="wrCardStep(1)" aria-label="Next card">›</button>
+      </div>
       <div class="card-fmt-toggle" id="card-fmt-toggle">
         <button class="card-fmt active" id="fmt-landscape" onclick="setCardFormat('landscape',this)">▬ Landscape</button>
         <button class="card-fmt" id="fmt-square" onclick="setCardFormat('square',this)">□ Square</button>
@@ -25218,6 +25227,11 @@ function closeCard() {
   // by one card type would silently disappear from all the others.
   const fmt = document.getElementById('card-fmt-toggle');
   if (fmt) fmt.style.display = 'flex';
+  // Same argument for the Wrapped picker: it is shown by openWrappedCard and
+  // would otherwise sit above every other card type's canvas, stepping
+  // through cards that are no longer on screen.
+  const wn = document.getElementById('wr-card-nav');
+  if (wn) wn.style.display = 'none';
 }
 
 async function downloadCard() {
@@ -27703,7 +27717,88 @@ function wrShareFromStory() {
 })();
 
 // ── the share card ────────────────────────────────────────────────────────
+//
+// FIVE CARDS, NOT ONE, and the reason is what the single card was: a receipt.
+// It carried the window, one total, three stats and five titles -- nine of the
+// twenty-odd figures the payload holds -- set entirely in type, with 184px of
+// nothing between the title and the hero number. Everything that makes this
+// fandom's year legible (the sleeves, the shape of the daily chart, where one
+// fan sits inside 213 of them) was sitting in `_wrYouData` unread.
+//
+// One card per IDEA rather than one card with everything on it. A share image
+// is looked at for about a second, so a card that answers one question lands
+// and a card that answers five is skimmed past -- the same argument as one
+// figure per story slide.
 let _wrCardData = null;
+let _wrCardIdx  = 0;
+// Sleeves, loaded once per open and reused across every card that draws them.
+// Keyed by our track id, value an Image or null (null = asked and failed, so
+// the loader does not retry on every flip).
+let _wrCardArt  = {};
+
+// SAME-ORIGIN ART, DELIBERATELY. /api/artwork hands back the upstream URL
+// (i.scdn.co, mzstatic, Last.fm), and drawing a cross-origin image TAINTS the
+// canvas -- after which toBlob() throws SecurityError and Share, Copy and
+// Download all fail together. Not the sleeve: the whole card. /api/proxy-image
+// serves the same bytes from our own origin, which is why the page already
+// uses it for every other card's artwork.
+function _wrSpotifyId(id) {
+  const t = TRACKS.find(x => x.id === id);
+  const m = /track\/([A-Za-z0-9]{22})/.exec(t?.spotify || '');
+  return m ? m[1] : null;
+}
+
+async function _wrLoadCardArt(ids) {
+  await Promise.all(ids.map(async id => {
+    if (id in _wrCardArt) return;
+    const sid = _wrSpotifyId(id);
+    if (!sid) { _wrCardArt[id] = null; return; }
+    // A missing sleeve is a drawn placeholder, never a failed card.
+    _wrCardArt[id] = await loadImg('/api/proxy-image?spotify_art=' + sid).catch(() => null);
+  }));
+}
+
+// THE CARD LIST. `ok` is what keeps a card off the picker when the data behind
+// it is not there -- a fan with one day of plays has no chart worth drawing,
+// and the community scope has no OG rank or streak of its own. A card that
+// renders an empty frame is worse than a card that is not offered.
+const WR_CARDS = [
+  { id: 'numbers', label: 'THE NUMBERS',       ok: () => true,                         draw: drawWrCardNumbers },
+  { id: 'top5',    label: 'TOP FIVE',          ok: d => d.songs.length >= 3,            draw: drawWrCardTop5 },
+  { id: 'song',    label: 'SONG OF THE YEAR',  ok: d => d.songs.length >= 1,            draw: drawWrCardSong },
+  { id: 'chart',   label: 'DAY BY DAY',        ok: d => (d.daily || []).length >= 7,    draw: drawWrCardChart },
+  { id: 'fandom',  label: 'ME IN THE FANDOM',  ok: d => d.scope === 'you' && !!d.fandom, draw: drawWrCardFandom },
+];
+
+function wrCards()    { return WR_CARDS.filter(c => _wrCardData && c.ok(_wrCardData)); }
+function wrCardCur()  { return wrCards()[_wrCardIdx] || WR_CARDS[0]; }
+
+function wrCardStep(n) {
+  const list = wrCards();
+  if (!list.length) return;
+  _wrCardIdx = (_wrCardIdx + n + list.length) % list.length;
+  wrCardRedraw();
+}
+
+function wrCardRedraw() {
+  const canvas = document.getElementById('card-canvas');
+  if (!canvas || !_wrCardData) return;
+  drawWrappedCard(canvas, _wrCardData, _cardLogo);
+  // RE-ARM THE BLOB. _cardShareBlob is generated once when a card finishes
+  // drawing, and Share/Copy read it rather than the canvas -- so flipping a
+  // card without this shares the card the fan was looking at two taps ago.
+  _markCardReady(canvas);
+  wrCardSyncNav();
+}
+
+function wrCardSyncNav() {
+  const nav = document.getElementById('wr-card-nav');
+  const lbl = document.getElementById('wr-card-nav-label');
+  const list = wrCards();
+  if (!nav) return;
+  nav.style.display = list.length > 1 ? 'flex' : 'none';
+  if (lbl) lbl.textContent = `${wrCardCur().label}  ${_wrCardIdx + 1}/${list.length}`;
+}
 
 async function openWrappedCard(scope) {
   const src = scope === 'you' ? _wrYouData : _wrData;
@@ -27734,24 +27829,68 @@ async function openWrappedCard(scope) {
     total:  scope === 'you' ? y.plays : src.totalPlays,
     songs:  wrSortSongs(scope === 'you' ? y.songs : src.songs).slice(0, 5),
     unit:   _wrSort,
+    // WHO THE CARD BELONGS TO. A share image with no name on it is anonymous
+    // the moment it leaves this page, which is most of why the old one read as
+    // a generic poster.
+    //
+    // NULL WHEN THERE IS NO NAME, never a stand-in. The first version fell
+    // back to 'MY WRAPPED', which on the numbers card printed MY WRAPPED
+    // directly under the title MY WRAPPED -- a byline repeating the headline
+    // reads as a rendering fault, and it is exactly what a signed-in fan who
+    // has not set a display name would have got.
+    name: scope === 'you'
+      ? (currentUser?.info?.displayName || currentUser?.info?.username || null)
+      : null,
+    daily: scope === 'you' ? (y.daily || []) : (src.daily || []),
+    bestDay: scope === 'you' ? y.bestDay : src.busiestDay,
     stats: scope === 'you'
       ? [['DAYS', _wrFmt(y.daysActive)], ['STREAK', y.longestStreak ? y.longestStreak + 'd' : '—'],
          ['BEST DAY', y.bestDay ? _wrFmt(y.bestDay.plays) : '—']]
       : [['BLINKS', _wrFmt(src.fans)], ['DAYS', _wrFmt(src.window.daysWithPlays)],
          ['GOAL DAYS', _wrFmt(src.goal?.daysReached || 0)]],
+    // Everything the fandom card needs, gathered here so the draw function is
+    // layout only. Each entry is null when unreadable -- NEVER 0, which would
+    // be a claim the data does not support (same rule as the artist tiles).
+    fandom: scope === 'you' ? {
+      share:  y.shareOfCommunity,
+      fans:   src.community?.fans ?? null,
+      og:     src.og || null,
+      wins:   src.leaderboard ? (src.leaderboard.daily ?? 0) + (src.leaderboard.weekly ?? 0) : null,
+      votes:  src.votes?.total ?? null,
+      stamps: src.badges?.stamps ?? null,
+    } : null,
   };
 
   await document.fonts.ready;
   _cardLogo = await getBuLogo();
+  // The sleeves before the first draw, or card 1 of 5 paints empty boxes and
+  // only looks right once the fan has flipped away and back.
+  await _wrLoadCardArt(_wrCardData.songs.map(s => s.id));
+  _wrCardIdx = 0;
   drawWrappedCard(canvas, _wrCardData, _cardLogo);
   _markCardReady(canvas);
+  wrCardSyncNav();
   label.textContent = scope === 'you' ? 'YOUR WRAPPED' : 'BLINKS UNITED WRAPPED';
 }
 
+// THE DISPATCHER KEEPS ITS NAME ON PURPOSE. Three call sites outside this
+// section (the redraw on format change, the story's share button, the modal's
+// own re-render) call drawWrappedCard(canvas, data, logo) and know nothing
+// about which card is showing.
 function drawWrappedCard(canvas, d, logo) {
   const ctx = canvas.getContext('2d');
   const W = canvas.width, H = canvas.height;
+  wrCardGround(ctx, W, H);
+  wrCardEyebrow(ctx, W, d);
+  (wrCardCur().draw || drawWrCardNumbers)(ctx, W, H, d, logo);
+  wrCardFooter(ctx, W, H, logo);
+}
 
+// ── shared chrome ─────────────────────────────────────────────────────────
+// Every card is the same object with different content on it, so the ground,
+// the eyebrow and the footer are drawn once here. Five copies of a footer is
+// five places for the URL to go stale.
+function wrCardGround(ctx, W, H) {
   ctx.fillStyle = '#080808';
   ctx.fillRect(0, 0, W, H);
   const g = ctx.createRadialGradient(W / 2, 0, 0, W / 2, 0, H * 0.75);
@@ -27760,111 +27899,24 @@ function drawWrappedCard(canvas, d, logo) {
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, W, H);
   if (typeof drawNoise === 'function') drawNoise(ctx, W, H, 0.03);
-
   ctx.fillStyle = '#FF0066';
   ctx.fillRect(0, 0, W, 6);
   ctx.fillRect(0, H - 6, W, 6);
+}
 
+// The window, spelled out. A Wrapped that does not say which days it covers is
+// the one thing this whole feature must not ship as — so it is on EVERY card,
+// not only the one that happens to have room.
+function wrCardEyebrow(ctx, W, d) {
   ctx.textAlign = 'center';
-
-  // Eyebrow — the window, spelled out. A Wrapped that does not say which days
-  // it covers is the one thing this whole feature must not ship as.
   ctx.fillStyle = 'rgba(245,240,240,0.5)';
   ctx.font = '500 20px "DM Mono", monospace';
   ctx.letterSpacing = '5px';
   ctx.fillText(`${_wrDate(d.window.from, true).toUpperCase()} — ${_wrDate(d.window.to, true).toUpperCase()}`, W / 2, 86);
+  ctx.letterSpacing = '0px';
+}
 
-  ctx.fillStyle = '#F5F0F0';
-  ctx.font = '104px "Bebas Neue", sans-serif';
-  ctx.letterSpacing = '6px';
-  ctx.fillText(d.scope === 'you' ? 'MY WRAPPED' : 'BLINKS UNITED', W / 2, 190);
-  if (d.scope !== 'you') {
-    ctx.fillStyle = '#FF0066';
-    ctx.fillText('WRAPPED', W / 2, 286);
-  }
-
-  // ── vertical rhythm ──────────────────────────────────────────────────
-  // Explicit baselines, ONE set for both scopes. The first version derived
-  // them from a `heroY` that moved with the scope, and two things collided:
-  // the hero label sat 76px above a 168px number whose digits rise ~120px, so
-  // the caption was printed THROUGH the total; and 'MOST PLAYED' sat 36px
-  // above a row of 50px rank digits, so it was printed through row 01. Both
-  // were invisible in the numbers and obvious in a screenshot — this card is
-  // the output nobody re-reads, so it is laid out to measured heights rather
-  // than to offsets that look about right.
-  //
-  // One geometry for both scopes on purpose: the 'you' card simply omits the
-  // second title line and carries a little more air under the first. Two sets
-  // of constants would be two things to keep in step.
-  const HERO_LABEL_Y = 374;
-  const HERO_NUM_Y   = 510;   // max 140px type → digits rise to ~410
-  const STAT_LBL_Y   = 596;
-  const STAT_VAL_Y   = 658;
-  const DIV_Y        = 700;
-  const MP_Y         = 752;
-  const SONG_Y0      = 822;
-  const SONG_STEP    = 76;    // 5 rows → last baseline 1126, clear of the 1190 rule
-
-  ctx.fillStyle = 'rgba(245,240,240,0.45)';
-  ctx.font = '500 20px "DM Mono", monospace';
-  ctx.letterSpacing = '5px';
-  ctx.fillText(d.scope === 'you' ? 'STREAMS I LOGGED' : 'STREAMS LOGGED BY THE FANDOM', W / 2, HERO_LABEL_Y);
-
-  // fillTextFit so a seven-digit total shrinks instead of running off the card.
-  ctx.fillStyle = '#FF0066';
-  ctx.letterSpacing = '2px';
-  fillTextFit(ctx, _wrFmt(d.total), W / 2, HERO_NUM_Y, 140, W - 140, '"Bebas Neue", sans-serif');
-
-  // Three stats
-  const colW = (W - 120) / 3;
-  d.stats.forEach(([k, v], i) => {
-    const cx = 60 + colW * i + colW / 2;
-    ctx.fillStyle = 'rgba(245,240,240,0.4)';
-    ctx.font = '500 17px "DM Mono", monospace';
-    ctx.letterSpacing = '3px';
-    ctx.fillText(k, cx, STAT_LBL_Y);
-    ctx.fillStyle = '#F5F0F0';
-    ctx.font = '54px "Bebas Neue", sans-serif';
-    ctx.letterSpacing = '2px';
-    ctx.fillText(v, cx, STAT_VAL_Y);
-  });
-
-  ctx.fillStyle = 'rgba(255,0,102,0.25)';
-  ctx.fillRect(70, DIV_Y, W - 140, 1);
-
-  // Top five, with the unit named — a per-day figure next to a total with no
-  // label is how the two get quoted as the same thing.
-  ctx.textAlign = 'left';
-  ctx.fillStyle = 'rgba(245,240,240,0.45)';
-  ctx.font = '500 18px "DM Mono", monospace';
-  ctx.letterSpacing = '4px';
-  ctx.fillText(d.unit === 'perday' ? 'MOST PLAYED · A DAY' : 'MOST PLAYED · TOTAL', 70, MP_Y);
-
-  d.songs.forEach((s, i) => {
-    const { title } = _wrTrackMeta(s.id);
-    const yy = SONG_Y0 + i * SONG_STEP;
-    ctx.textAlign = 'left';
-    ctx.fillStyle = i === 0 ? '#FF0066' : 'rgba(245,240,240,0.3)';
-    ctx.font = '50px "Bebas Neue", sans-serif';
-    ctx.letterSpacing = '2px';
-    ctx.fillText(String(i + 1).padStart(2, '0'), 70, yy);
-
-    ctx.fillStyle = i === 0 ? '#F5F0F0' : 'rgba(245,240,240,0.7)';
-    ctx.font = '500 27px "DM Mono", monospace';
-    ctx.letterSpacing = '0px';
-    let t = title;
-    while (ctx.measureText(t).width > W - 420 && t.length > 6) t = t.slice(0, -1);
-    if (t !== title) t += '…';
-    ctx.fillText(t, 150, yy);
-
-    ctx.textAlign = 'right';
-    ctx.fillStyle = i === 0 ? '#FF0066' : '#F5F0F0';
-    ctx.font = '46px "Bebas Neue", sans-serif';
-    ctx.letterSpacing = '2px';
-    ctx.fillText(_wrFmt(d.unit === 'perday' ? Math.round(s.perDay ?? 0) : s.plays), W - 70, yy);
-  });
-
-  // Footer
+function wrCardFooter(ctx, W, H, logo) {
   ctx.textAlign = 'center';
   ctx.fillStyle = 'rgba(255,0,102,0.2)';
   ctx.fillRect(70, H - 150, W - 140, 1);
@@ -27895,6 +27947,436 @@ function drawWrappedCard(canvas, d, logo) {
   ctx.font = '500 15px "DM Mono", monospace';
   ctx.letterSpacing = '2px';
   ctx.fillText('blinksunited.com/wrapped', W / 2, H - 38);
+  ctx.letterSpacing = '0px';
+}
+
+// A rounded sleeve, or the placeholder. THE PLACEHOLDER IS NOT OPTIONAL: three
+// of the five rows arriving and two leaving holes reads as a broken card,
+// while five consistent tiles read as a design.
+function wrCardSleeve(ctx, img, x, y, s, rank) {
+  const r = Math.round(s * 0.12);
+  ctx.save();
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(x, y, s, s, r);
+  else ctx.rect(x, y, s, s);
+  ctx.clip();
+  if (img) {
+    ctx.drawImage(img, x, y, s, s);
+  } else {
+    const g = ctx.createLinearGradient(x, y, x + s, y + s);
+    g.addColorStop(0, '#2a0f1c'); g.addColorStop(1, '#53122f');
+    ctx.fillStyle = g; ctx.fillRect(x, y, s, s);
+    if (rank != null) {
+      ctx.fillStyle = 'rgba(245,240,240,0.5)';
+      ctx.textAlign = 'center';
+      ctx.font = `${Math.round(s * 0.42)}px "Bebas Neue", sans-serif`;
+      ctx.fillText(String(rank), x + s / 2, y + s * 0.66);
+    }
+  }
+  ctx.restore();
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(x + 0.5, y + 0.5, s - 1, s - 1, r);
+  else ctx.rect(x + 0.5, y + 0.5, s - 1, s - 1);
+  ctx.strokeStyle = 'rgba(245,240,240,0.14)'; ctx.lineWidth = 1; ctx.stroke();
+}
+
+// Clip to a pixel width rather than a character count: a monospaced ellipsis
+// at a fixed length cuts "DDU-DU DDU-DU" and leaves "CLICK" with half the row
+// empty.
+function wrCardClip(ctx, text, maxW) {
+  let t = text;
+  while (ctx.measureText(t).width > maxW && t.length > 4) t = t.slice(0, -1);
+  return t === text ? t : t.trimEnd() + '…';
+}
+
+// The name line under a card's title. Only on the personal scope: the
+// community card's own title already names the fandom, and printing "BLINKS
+// UNITED" twice is not a byline.
+function wrCardName(ctx, W, d, y) {
+  if (d.scope !== 'you' || !d.name) return;
+  ctx.textAlign = 'center';
+  ctx.fillStyle = 'rgba(245,240,240,0.55)';
+  ctx.font = '500 22px "DM Mono", monospace';
+  ctx.letterSpacing = '3px';
+  ctx.fillText(wrCardClip(ctx, d.name.toUpperCase(), W - 200), W / 2, y);
+  ctx.letterSpacing = '0px';
+}
+
+// ── 1. THE NUMBERS ────────────────────────────────────────────────────────
+// The original card, with the 184px void between the title and the hero
+// closed and the fan's name in it. Everything below HERO_LABEL_Y is unchanged
+// geometry: the comment it carried is still the reason for it.
+function drawWrCardNumbers(ctx, W, H, d, logo) {
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#F5F0F0';
+  ctx.font = '104px "Bebas Neue", sans-serif';
+  ctx.letterSpacing = '6px';
+  ctx.fillText(d.scope === 'you' ? 'MY WRAPPED' : 'BLINKS UNITED', W / 2, 190);
+  if (d.scope !== 'you') {
+    ctx.fillStyle = '#FF0066';
+    ctx.fillText('WRAPPED', W / 2, 286);
+  }
+  ctx.letterSpacing = '0px';
+  wrCardName(ctx, W, d, 238);
+
+  // ── vertical rhythm ──────────────────────────────────────────────────
+  // Explicit baselines, ONE set for both scopes. The first version derived
+  // them from a `heroY` that moved with the scope, and two things collided:
+  // the hero label sat 76px above a 168px number whose digits rise ~120px, so
+  // the caption was printed THROUGH the total; and 'MOST PLAYED' sat 36px
+  // above a row of 50px rank digits, so it was printed through row 01. Both
+  // were invisible in the numbers and obvious in a screenshot — this card is
+  // the output nobody re-reads, so it is laid out to measured heights rather
+  // than to offsets that look about right.
+  //
+  // RAISED 56px ON 2026-12-13 to close a void. The title baseline was 190 and
+  // the hero label 374 — 184px, 14% of the card, holding nothing, which is
+  // most of why the card read as empty however big the number on it was.
+  const HERO_LABEL_Y = 318;
+  const HERO_NUM_Y   = 454;   // max 140px type → digits rise to ~354
+  const STAT_LBL_Y   = 544;
+  const STAT_VAL_Y   = 606;
+  const DIV_Y        = 650;
+  const MP_Y         = 704;
+  const SONG_Y0      = 784;
+  const SONG_STEP    = 88;    // 5 rows → last baseline 1136, clear of the 1200 rule
+
+  ctx.fillStyle = 'rgba(245,240,240,0.45)';
+  ctx.font = '500 20px "DM Mono", monospace';
+  ctx.letterSpacing = '5px';
+  ctx.fillText(d.scope === 'you' ? 'STREAMS I LOGGED' : 'STREAMS LOGGED BY THE FANDOM', W / 2, HERO_LABEL_Y);
+  ctx.letterSpacing = '0px';
+
+  // fillTextFit so a seven-digit total shrinks instead of running off the card.
+  ctx.fillStyle = '#FF0066';
+  ctx.letterSpacing = '2px';
+  fillTextFit(ctx, _wrFmt(d.total), W / 2, HERO_NUM_Y, 140, W - 140, '"Bebas Neue", sans-serif');
+  ctx.letterSpacing = '0px';
+
+  const colW = (W - 120) / 3;
+  d.stats.forEach(([k, v], i) => {
+    const cx = 60 + colW * i + colW / 2;
+    ctx.fillStyle = 'rgba(245,240,240,0.4)';
+    ctx.font = '500 17px "DM Mono", monospace';
+    ctx.letterSpacing = '3px';
+    ctx.fillText(k, cx, STAT_LBL_Y);
+    ctx.fillStyle = '#F5F0F0';
+    ctx.font = '54px "Bebas Neue", sans-serif';
+    ctx.letterSpacing = '2px';
+    ctx.fillText(v, cx, STAT_VAL_Y);
+  });
+  ctx.letterSpacing = '0px';
+
+  ctx.fillStyle = 'rgba(255,0,102,0.25)';
+  ctx.fillRect(70, DIV_Y, W - 140, 1);
+
+  // The unit is named — a per-day figure next to a total with no label is how
+  // the two get quoted as the same thing.
+  ctx.textAlign = 'left';
+  ctx.fillStyle = 'rgba(245,240,240,0.45)';
+  ctx.font = '500 18px "DM Mono", monospace';
+  ctx.letterSpacing = '4px';
+  ctx.fillText(d.unit === 'perday' ? 'MOST PLAYED · A DAY' : 'MOST PLAYED · TOTAL', 70, MP_Y);
+  ctx.letterSpacing = '0px';
+
+  d.songs.forEach((s, i) => {
+    const { title } = _wrTrackMeta(s.id);
+    const yy = SONG_Y0 + i * SONG_STEP;
+    const S  = 56;
+    wrCardSleeve(ctx, _wrCardArt[s.id], 70, yy - S + 12, S, i + 1);
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = i === 0 ? '#FF0066' : 'rgba(245,240,240,0.3)';
+    ctx.font = '46px "Bebas Neue", sans-serif';
+    ctx.letterSpacing = '2px';
+    ctx.fillText(String(i + 1).padStart(2, '0'), 146, yy);
+    ctx.letterSpacing = '0px';
+
+    ctx.fillStyle = i === 0 ? '#F5F0F0' : 'rgba(245,240,240,0.7)';
+    ctx.font = '500 27px "DM Mono", monospace';
+    ctx.fillText(wrCardClip(ctx, title, W - 470), 226, yy);
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = i === 0 ? '#FF0066' : '#F5F0F0';
+    ctx.font = '46px "Bebas Neue", sans-serif';
+    ctx.letterSpacing = '2px';
+    ctx.fillText(_wrFmt(d.unit === 'perday' ? Math.round(s.perDay ?? 0) : s.plays), W - 70, yy);
+    ctx.letterSpacing = '0px';
+  });
+}
+
+// ── 2. TOP FIVE ───────────────────────────────────────────────────────────
+// The sleeves at a size worth looking at. This is the Wrapped shape people
+// recognise, and the one the old card came closest to without ever showing a
+// cover.
+function drawWrCardTop5(ctx, W, H, d, logo) {
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#F5F0F0';
+  ctx.font = '96px "Bebas Neue", sans-serif';
+  ctx.letterSpacing = '6px';
+  ctx.fillText(d.scope === 'you' ? 'MY TOP FIVE' : 'OUR TOP FIVE', W / 2, 200);
+  ctx.letterSpacing = '0px';
+  wrCardName(ctx, W, d, 248);
+
+  ctx.fillStyle = 'rgba(245,240,240,0.4)';
+  ctx.font = '500 18px "DM Mono", monospace';
+  ctx.letterSpacing = '4px';
+  ctx.fillText(d.unit === 'perday' ? 'STREAMS A DAY' : 'STREAMS, ALL IN', W / 2, d.scope === 'you' ? 296 : 266);
+  ctx.letterSpacing = '0px';
+
+  // THE BAND IS FILLED, NOT THE ROW HEIGHT FIXED. A fan with three songs got
+  // three rows at the top of an 830px band and 330px of nothing under them —
+  // and three songs is not an edge case, it is every fan who joined in
+  // November. The rows grow to fill instead, and the sleeve grows with them.
+  const songs = d.songs.slice(0, 5);
+  const BAND_TOP = 340, BAND_BOT = 1170;
+  const STEP = Math.min(168, (BAND_BOT - BAND_TOP) / Math.max(1, songs.length));
+  const S  = Math.min(140, Math.round(STEP - 28));
+  const Y0 = BAND_TOP + ((BAND_BOT - BAND_TOP) - STEP * songs.length) / 2;
+  songs.forEach((s, i) => {
+    const { title, artist } = _wrTrackMeta(s.id);
+    const top = Y0 + i * STEP;
+    wrCardSleeve(ctx, _wrCardArt[s.id], 70, top, S, i + 1);
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = i === 0 ? '#FF0066' : 'rgba(245,240,240,0.28)';
+    ctx.font = '72px "Bebas Neue", sans-serif';
+    ctx.fillText(String(i + 1), 236, top + S * 0.62);
+
+    const tx = 236 + (i === 0 ? 56 : 48);
+    ctx.fillStyle = '#F5F0F0';
+    ctx.font = '44px "Bebas Neue", sans-serif';
+    ctx.letterSpacing = '2px';
+    ctx.fillText(wrCardClip(ctx, title.toUpperCase(), W - tx - 300), tx, top + S * 0.46);
+    ctx.letterSpacing = '0px';
+    ctx.fillStyle = 'rgba(245,240,240,0.42)';
+    ctx.font = '500 20px "DM Mono", monospace';
+    ctx.fillText(wrCardClip(ctx, (artist || '').toUpperCase(), W - tx - 300), tx, top + S * 0.73);
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = i === 0 ? '#FF0066' : '#F5F0F0';
+    ctx.font = '54px "Bebas Neue", sans-serif';
+    ctx.letterSpacing = '2px';
+    ctx.fillText(_wrFmt(d.unit === 'perday' ? Math.round(s.perDay ?? 0) : s.plays), W - 70, top + S * 0.61);
+    ctx.letterSpacing = '0px';
+  });
+}
+
+// ── 3. SONG OF THE YEAR ───────────────────────────────────────────────────
+// One idea, one sleeve, one number. The card most likely to be posted, so it
+// carries the least.
+function drawWrCardSong(ctx, W, H, d, logo) {
+  const s = d.songs[0];
+  if (!s) return;
+  const { title, artist } = _wrTrackMeta(s.id);
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#FF0066';
+  ctx.font = '500 24px "DM Mono", monospace';
+  ctx.letterSpacing = '7px';
+  ctx.fillText(d.scope === 'you' ? 'MY SONG OF THE YEAR' : 'OUR SONG OF THE YEAR', W / 2, 190);
+  ctx.letterSpacing = '0px';
+  wrCardName(ctx, W, d, 238);
+
+  // SIZED FROM THE FOOTER UP, not from the top down. At 580 the sleeve pushed
+  // the unit label onto the footer rule at H-150 — and the label is the line
+  // that says whether the number is a total or a per-day figure, so losing it
+  // is how the two get quoted as each other.
+  const S = 520, x = (W - S) / 2, y = 272;
+  wrCardSleeve(ctx, _wrCardArt[s.id], x, y, S, 1);
+
+  ctx.fillStyle = '#F5F0F0';
+  ctx.letterSpacing = '3px';
+  fillTextFit(ctx, title.toUpperCase(), W / 2, y + S + 110, 112, W - 140, '"Bebas Neue", sans-serif');
+  ctx.letterSpacing = '0px';
+
+  ctx.fillStyle = 'rgba(245,240,240,0.5)';
+  ctx.font = '500 24px "DM Mono", monospace';
+  ctx.letterSpacing = '4px';
+  ctx.fillText((artist || '').toUpperCase(), W / 2, y + S + 156);
+  ctx.letterSpacing = '0px';
+
+  ctx.fillStyle = '#FF0066';
+  ctx.letterSpacing = '2px';
+  fillTextFit(ctx, _wrFmt(d.unit === 'perday' ? Math.round(s.perDay ?? 0) : s.plays),
+              W / 2, y + S + 264, 96, W - 220, '"Bebas Neue", sans-serif');
+  ctx.letterSpacing = '0px';
+
+  ctx.fillStyle = 'rgba(245,240,240,0.4)';
+  ctx.font = '500 20px "DM Mono", monospace';
+  ctx.letterSpacing = '5px';
+  ctx.fillText(d.unit === 'perday' ? 'STREAMS A DAY' : (d.scope === 'you' ? 'STREAMS, BY ME' : 'STREAMS, BY US'),
+               W / 2, y + S + 304);   // 1096 — clear of the footer rule at 1200
+  ctx.letterSpacing = '0px';
+}
+
+// ── 4. DAY BY DAY ─────────────────────────────────────────────────────────
+// The daily series, which the payload has carried since day one and no card
+// has ever drawn. The best day is marked rather than merely listed, because
+// the point of a shape is where its peak is.
+function drawWrCardChart(ctx, W, H, d, logo) {
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#F5F0F0';
+  ctx.font = '92px "Bebas Neue", sans-serif';
+  ctx.letterSpacing = '5px';
+  ctx.fillText(d.scope === 'you' ? 'MY YEAR, DAY BY DAY' : 'OUR YEAR, DAY BY DAY', W / 2, 194);
+  ctx.letterSpacing = '0px';
+  wrCardName(ctx, W, d, 242);
+
+  ctx.fillStyle = 'rgba(245,240,240,0.45)';
+  ctx.font = '500 20px "DM Mono", monospace';
+  ctx.letterSpacing = '5px';
+  ctx.fillText(d.scope === 'you' ? 'STREAMS I LOGGED' : 'STREAMS LOGGED BY THE FANDOM', W / 2, d.scope === 'you' ? 310 : 280);
+  ctx.letterSpacing = '0px';
+  ctx.fillStyle = '#FF0066';
+  ctx.letterSpacing = '2px';
+  fillTextFit(ctx, _wrFmt(d.total), W / 2, d.scope === 'you' ? 428 : 398, 118, W - 160, '"Bebas Neue", sans-serif');
+  ctx.letterSpacing = '0px';
+
+  // ── the chart ──
+  const PX = 70, CW = W - PX * 2, CY = 500, CH = 380;
+  const days = d.daily || [];
+  const max  = Math.max(1, ...days.map(x => x.plays || 0));
+  // One bar per day, but never thinner than a pixel: at 160+ days a gap of 2
+  // eats the bar entirely and the chart renders as an empty strip.
+  const bw   = CW / days.length;
+  const gap  = bw > 6 ? Math.min(3, bw * 0.25) : 0;
+  const peak = days.reduce((b, x, i) => (x.plays > (days[b]?.plays || 0) ? i : b), 0);
+
+  days.forEach((x, i) => {
+    const h = Math.max(2, Math.round((x.plays || 0) / max * CH));
+    ctx.fillStyle = i === peak ? '#F5F0F0' : '#FF0066';
+    ctx.fillRect(PX + i * bw, CY + CH - h, Math.max(1, bw - gap), h);
+  });
+
+  ctx.fillStyle = 'rgba(255,0,102,0.3)';
+  ctx.fillRect(PX, CY + CH, CW, 1);
+
+  // Ends labelled, so the shape is anchored to real dates.
+  ctx.font = '500 18px "DM Mono", monospace';
+  ctx.fillStyle = 'rgba(245,240,240,0.4)';
+  ctx.textAlign = 'left';
+  if (days[0]) ctx.fillText(_wrDate(days[0].day, true).toUpperCase(), PX, CY + CH + 32);
+  ctx.textAlign = 'right';
+  if (days[days.length - 1]) ctx.fillText(_wrDate(days[days.length - 1].day, true).toUpperCase(), W - PX, CY + CH + 32);
+
+  // The peak, named FROM THE SERIES ITSELF — never from d.bestDay.
+  //
+  // The first version marked the tallest bar and labelled it with bestDay,
+  // which are two different sources for one claim. They agree in production
+  // and they did NOT agree in the fixture: the white bar sat on 30 November
+  // under a label reading 8 OCTOBER. A card that points at one day and names
+  // another is wrong in the one way nobody re-checks, because both halves
+  // look plausible alone. The marked bar and its label are now the same row
+  // by construction, so they cannot drift.
+  const pk = days[peak];
+  if (pk) {
+    const bx = Math.min(W - PX - 120, Math.max(PX + 120, PX + peak * bw + bw / 2));
+    const bh = Math.max(2, Math.round((pk.plays || 0) / max * CH));
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#F5F0F0';
+    ctx.font = '38px "Bebas Neue", sans-serif';
+    ctx.fillText(_wrFmt(pk.plays), bx, CY + CH - bh - 44);
+    ctx.fillStyle = 'rgba(245,240,240,0.5)';
+    ctx.font = '500 17px "DM Mono", monospace';
+    ctx.fillText(_wrDate(pk.day, true).toUpperCase(), bx, CY + CH - bh - 18);
+  }
+
+  // The BEST DAY tile is re-derived from the SAME series, for the same reason
+  // the label above is: this card draws the peak, so a tile underneath it
+  // quoting a different figure would be the card disagreeing with itself in
+  // one glance. Every other tile passes through untouched.
+  const colW = (W - 140) / 3;
+  d.stats.forEach(([k, v], i) => {
+    const val = (k === 'BEST DAY' && pk) ? _wrFmt(pk.plays) : v;
+    const cx = 70 + colW * i + colW / 2;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(245,240,240,0.4)';
+    ctx.font = '500 17px "DM Mono", monospace';
+    ctx.letterSpacing = '3px';
+    ctx.fillText(k, cx, CY + CH + 130);
+    ctx.fillStyle = '#F5F0F0';
+    ctx.font = '72px "Bebas Neue", sans-serif';
+    ctx.letterSpacing = '2px';
+    ctx.fillText(val, cx, CY + CH + 206);
+  });
+  ctx.letterSpacing = '0px';
+}
+
+// ── 5. ME IN THE FANDOM ───────────────────────────────────────────────────
+// The only card about belonging rather than listening, and the one with the
+// most unread data behind it: shareOfCommunity, og.rank, leaderboard wins and
+// votes have all been in the payload from the start.
+//
+// A FIGURE NOBODY COULD READ IS A DASH, NEVER A ZERO. "0 votes" is a claim
+// about the fan; a dash says we could not read it. Same rule as the artist
+// tiles, and the reason every value here is `?? null` upstream.
+function drawWrCardFandom(ctx, W, H, d, logo) {
+  const f = d.fandom || {};
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#F5F0F0';
+  ctx.font = '92px "Bebas Neue", sans-serif';
+  ctx.letterSpacing = '5px';
+  ctx.fillText('ME IN BLINKS UNITED', W / 2, 194);
+  ctx.letterSpacing = '0px';
+  wrCardName(ctx, W, d, 242);
+
+  // The share, as a percentage with its denominator spelled out underneath —
+  // a bare "2.4%" on a card about a fandom reads as a share of anything.
+  const pct = f.share == null ? '—'
+    : (f.share * 100 >= 1 ? (f.share * 100).toFixed(1) : (f.share * 100).toFixed(2)) + '%';
+  ctx.fillStyle = '#FF0066';
+  ctx.letterSpacing = '2px';
+  fillTextFit(ctx, pct, W / 2, 440, 168, W - 180, '"Bebas Neue", sans-serif');
+  ctx.letterSpacing = '0px';
+
+  ctx.fillStyle = 'rgba(245,240,240,0.45)';
+  ctx.font = '500 20px "DM Mono", monospace';
+  ctx.letterSpacing = '4px';
+  ctx.fillText('OF EVERY STREAM BLINKS UNITED LOGGED', W / 2, 496);
+  if (f.fans != null) {
+    ctx.fillStyle = 'rgba(245,240,240,0.3)';
+    ctx.font = '500 18px "DM Mono", monospace';
+    ctx.letterSpacing = '3px';
+    ctx.fillText(`ONE OF ${_wrFmt(f.fans)} BLINKS`, W / 2, 536);
+  }
+  ctx.letterSpacing = '0px';
+
+  ctx.fillStyle = 'rgba(255,0,102,0.25)';
+  ctx.fillRect(70, 590, W - 140, 1);
+
+  // Four tiles, two by two. Every one of them was in the payload and on no
+  // card until now.
+  const tiles = [
+    ['OG NUMBER', f.og?.rank ? '#' + _wrFmt(f.og.rank) : '—',
+                  f.og?.total ? `OF ${_wrFmt(f.og.total)}` : ''],
+    ['BOARD WINS', f.wins == null ? '—' : _wrFmt(f.wins), 'DAILY + WEEKLY'],
+    ['VOTES CAST', f.votes == null ? '—' : _wrFmt(f.votes), 'THIS YEAR'],
+    ['STAMPS', f.stamps == null ? '—' : _wrFmt(f.stamps), 'DAILY BADGES'],
+  ];
+  // SPREAD TO THE FOOTER, not stacked under the divider. At a 230px step the
+  // two rows finished at 1018 and left ~180px of nothing above the rule —
+  // which is the same void that made the old single card read as empty, back
+  // on a new card within the hour of fixing it there.
+  const TW = (W - 140) / 2;
+  tiles.forEach(([k, v, sub], i) => {
+    const cx = 70 + TW * (i % 2) + TW / 2;
+    const ty = 676 + Math.floor(i / 2) * 320;   // last sub lands at 1124
+    ctx.fillStyle = 'rgba(245,240,240,0.4)';
+    ctx.font = '500 18px "DM Mono", monospace';
+    ctx.letterSpacing = '4px';
+    ctx.fillText(k, cx, ty);
+    ctx.fillStyle = '#F5F0F0';
+    ctx.letterSpacing = '2px';
+    fillTextFit(ctx, v, cx, ty + 92, 96, TW - 60, '"Bebas Neue", sans-serif');
+    if (sub) {
+      ctx.fillStyle = 'rgba(245,240,240,0.28)';
+      ctx.font = '500 16px "DM Mono", monospace';
+      ctx.letterSpacing = '3px';
+      ctx.fillText(sub, cx, ty + 128);
+    }
+  });
+  ctx.letterSpacing = '0px';
 }
 
 // ── SHARE TO SOCIAL ──────────────────────────────────────────────────────────

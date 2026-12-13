@@ -452,6 +452,25 @@ check(C.w === 1080 && C.h === 1350, 'the canvas is 1080x1350', `${C.w}x${C.h}`);
 // LOCAL background sampled at x=20 (nothing is drawn inside the 70px margin),
 // because the card background is a gradient and the dim labels sit at alpha
 // 0.4 over it — a fixed threshold cannot tell those apart.
+//
+// ── TWO WINDOWS, AND BOTH ARE LOAD-BEARING ───────────────────────────────
+// Y FROM 295, not 320. The hero caption's baseline moved from 374 to 318 when
+// the card's 184px void was closed, which put its ink at ~303-318 — ABOVE the
+// old scan start. The guard did not fail; it silently stopped looking at one
+// of the two blocks it was written for (the caption printed through the
+// total), and the count still matched because the caption's band went missing
+// at the same moment a song row's sleeve added one. A scan window tied to a
+// layout is the same trap as the hardcoded bands this replaced.
+// The floor stays below the second title line: 'WRAPPED' on the community
+// card has a 104px cap ending at 286, and counting a title as a block would
+// make the expectation scope-dependent.
+//
+// X FROM 140, not 70. The song rows now carry a 56px sleeve at x=70-126, and
+// a sleeve is a filled rectangle whose top and bottom edges do not line up
+// with the row's text — so it splits each row into two bands and the count
+// goes up by five for a layout that overlaps nothing. The guard is about TEXT
+// colliding with text, so it reads the text column and leaves the art gutter
+// out. Keep this clear of the sleeve if the sleeve ever grows.
 const BANDS = await page.evaluate(() => {
   const cv = document.getElementById('card-canvas');
   const ctx = cv.getContext('2d');
@@ -460,12 +479,12 @@ const BANDS = await page.evaluate(() => {
     const d = ctx.getImageData(0, y, cv.width, 1).data;
     const bg = lum(d, 20 * 4);
     let n = 0;
-    for (let i = 70 * 4; i < (cv.width - 70) * 4; i += 4) if (lum(d, i) > bg + 28) n++;
+    for (let i = 140 * 4; i < (cv.width - 70) * 4; i += 4) if (lum(d, i) > bg + 28) n++;
     return n;
   };
   const bands = [];
   let cur = null;
-  for (let y = 320; y <= 1200; y++) {
+  for (let y = 295; y <= 1200; y++) {
     const has = ink(y) > 2;
     if (has && !cur) cur = { from: y };
     else if (!has && cur) { cur.to = y - 1; bands.push(cur); cur = null; }
@@ -488,11 +507,121 @@ check(C.fmtToggleHidden, 'the square/landscape toggle is hidden for a portrait c
 check(C.lit > 200, 'the footer band is drawn, so nothing fell off the bottom', `${C.lit} lit pixels`);
 check(/WRAPPED/.test(C.label), 'the card is labelled', C.label);
 
+// ── the card picker ───────────────────────────────────────────────────────
+console.log('\n--- 6b. five cards, and each one actually draws');
+
+// EVERY CARD IS RENDERED AND MEASURED, not just counted. A draw function that
+// throws half way leaves the ground and the footer on the canvas and nothing
+// else, which from outside looks exactly like a card that simply has little
+// on it. So each one is required to put real ink in the BODY of the card —
+// the band between the eyebrow and the footer rule, which the shared chrome
+// never touches.
+// THESE REACH THE PAGE'S BINDINGS BY BARE NAME, NEVER THROUGH `window`.
+// _wrCardIdx, _wrCardData and _cardShareBlob are top-level `let`s, which live
+// in the global LEXICAL environment and are never window properties. Writing
+// window._wrCardIdx therefore creates a second, unrelated variable: the page
+// keeps its own, the picker never moves, and every assertion here reports on
+// card 1 while claiming to walk all five. It passed nothing and looked like
+// three product bugs. (Functions declared at top level DO become window
+// properties, which is why window.openWrappedCard works and is what makes the
+// mixture so easy to get wrong.)
+const CARDS = await page.evaluate(async () => {
+  await window.openWrappedCard('community');
+  const cv = document.getElementById('card-canvas');
+  const ctx = cv.getContext('2d');
+  const lum = (d, i) => 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+  const bodyInk = () => {
+    let n = 0;
+    for (let y = 300; y < 1180; y += 4) {
+      const d = ctx.getImageData(0, y, cv.width, 1).data;
+      const bg = lum(d, 20 * 4);
+      for (let i = 70 * 4; i < (cv.width - 70) * 4; i += 16) if (lum(d, i) > bg + 28) n++;
+    }
+    return n;
+  };
+  const out = [];
+  const list = window.wrCards();
+  for (let i = 0; i < list.length; i++) {
+    _wrCardIdx = i;
+    window.wrCardRedraw();
+    out.push({ id: list[i].id, label: list[i].label, ink: bodyInk(),
+               nav: document.getElementById('wr-card-nav-label').textContent });
+  }
+  return out;
+});
+check(CARDS.length === 4, 'the community scope offers four cards', CARDS.map(c => c.id).join(','));
+// The fandom card is personal-only BY DESIGN: a community card has no OG
+// rank, no streak and no share-of-itself, so it would render four dashes.
+check(!CARDS.some(c => c.id === 'fandom'),
+      'and not the fandom card, which has no community meaning',
+      CARDS.map(c => c.id).join(','));
+for (const c of CARDS) {
+  check(c.ink > 400, `${c.label} draws a card, not an empty frame`, `${c.ink} ink samples`);
+  check(c.nav.includes(c.label), 'and the picker names the card it is showing', c.nav);
+}
+
+// THE SHARED BLOB MUST FOLLOW THE FLIP. Share and Copy read _cardShareBlob,
+// not the canvas, so a picker that redraws without re-arming it posts the
+// card the fan was looking at two taps ago — right picture on screen, wrong
+// picture in the tweet, and nothing about the page looks wrong.
+const BLOB = await page.evaluate(async () => {
+  const sizeOf = () => (_cardShareBlob ? _cardShareBlob.size : 0);
+  _wrCardIdx = 0; window.wrCardRedraw();
+  await new Promise(r => setTimeout(r, 450));
+  const a = sizeOf();
+  window.wrCardStep(1);
+  await new Promise(r => setTimeout(r, 450));
+  const b = sizeOf();
+  return { a, b };
+});
+check(BLOB.a > 0 && BLOB.b > 0 && BLOB.a !== BLOB.b,
+      'flipping a card re-arms the blob that Share and Copy send',
+      `${BLOB.a} -> ${BLOB.b}`);
+
+// THE CHART'S PEAK COMES FROM THE SERIES, NOT FROM bestDay. These are two
+// sources for one claim and they agree in production — so the only way to
+// test it is to make them disagree and require the picture not to move. The
+// first version of this card marked the tallest bar and labelled it from
+// bestDay; in a fixture where the two differed it drew a white bar on 30
+// November under a label reading 8 OCTOBER, which is wrong in the one way
+// nobody re-checks, because each half looks right on its own.
+//
+// THE GROUND IS STUBBED OUT FOR THE COMPARISON, because wrCardGround() lays
+// Math.random() noise over the whole card. Two renders of an identical card
+// are never byte-identical, so the first version of this check failed against
+// correct code and would have been "fixed" by loosening it into something
+// that proved nothing. drawNoise is a top-level FUNCTION declaration, so it
+// genuinely is window.drawNoise and can be swapped — unlike the `let`s above,
+// which is the same distinction, from the other side.
+const PEAK = await page.evaluate(async () => {
+  const cv = document.getElementById('card-canvas');
+  const idx = window.wrCards().findIndex(c => c.id === 'chart');
+  if (idx < 0) return { skipped: true };
+  const noise = window.drawNoise;
+  window.drawNoise = () => {};
+  try {
+    _wrCardIdx = idx; window.wrCardRedraw();
+    const before = cv.toDataURL('image/png');
+    const keep = _wrCardData.bestDay;
+    _wrCardData.bestDay = { day: '2026-01-01', plays: 999999 };
+    window.wrCardRedraw();
+    const after = cv.toDataURL('image/png');
+    _wrCardData.bestDay = keep;
+    return { same: before === after, skipped: false };
+  } finally { window.drawNoise = noise; }
+});
+check(!PEAK.skipped && PEAK.same,
+      'the chart card ignores bestDay, so its marked bar and its label cannot disagree',
+      PEAK.skipped ? 'no chart card offered' : `identical: ${PEAK.same}`);
+
 // The toggle must come back for every other card type.
 await page.evaluate(() => window.closeCard());
 const restored = await page.evaluate(() =>
   document.getElementById('card-fmt-toggle').style.display);
 check(restored === 'flex', 'and closing the card restores it for other cards', restored);
+const navHidden = await page.evaluate(() =>
+  document.getElementById('wr-card-nav').style.display);
+check(navHidden === 'none', 'and hides the card picker, which belongs to this card only', navHidden);
 
 // ── 7. the signed-out YOU panel ─────────────────────────────────────────
 console.log('\n--- 7. signed out, YOU asks for a sign-in rather than breaking');
@@ -999,6 +1128,28 @@ console.log('\n--- 7g. the story shows the badges themselves');
         `${big.tiles} tiles`);
   check(/16 of the 20/.test(big.sub),
         'and the caption says it is showing a part, not the whole', big.sub);
+
+  // ── A BYLINE MUST NOT REPEAT THE HEADLINE ───────────────────────────────
+  // The name falls back to null, never to a placeholder: the first version
+  // used 'MY WRAPPED', which printed MY WRAPPED directly beneath the title MY
+  // WRAPPED — for every signed-in fan who has not set a display name, which
+  // is the DEFAULT, not an edge case.
+  //
+  // THIS LIVES HERE BECAUSE IT HAS TO. The first version of this check sat in
+  // the card section above, which runs on the SIGNED-OUT page: there
+  // openWrappedCard('you') returns early for want of _wrYouData, _wrCardData
+  // is still the community card, and its name is null for a different reason
+  // entirely. It read `ok (null)` and it passed against the placeholder put
+  // back. A check must be shown the case it is about -- `scope` is asserted
+  // first so it can never again report on a card it was not looking at.
+  const NAME = await mine.evaluate(async () => {
+    await window.openWrappedCard('you');
+    return { scope: _wrCardData.scope, name: _wrCardData.name };
+  });
+  check(NAME.scope === 'you', 'the personal card is the one under test', NAME.scope);
+  check(NAME.name === null || !/^MY WRAPPED$/i.test(String(NAME.name)),
+        'and a fan with no display name gets no byline rather than a repeated title',
+        String(NAME.name));
   await mine.close();
 }
 
