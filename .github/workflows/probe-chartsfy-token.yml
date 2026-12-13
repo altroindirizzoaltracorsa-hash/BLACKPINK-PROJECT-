@@ -1,0 +1,66 @@
+name: Probe Chartsfy token endpoint
+
+# WHY THIS EXISTS: a 403 cannot be told from a 403 by looking at it.
+#
+# The first non-owner link (2026-12-13) got through Chartsfy's authorize
+# screen and then failed at our server-to-server token exchange with a bare
+# 403 -- no OAuth error body. That covers two situations with opposite fixes:
+#
+#   * their APPLICATION refusing the request (wrong client, spent code,
+#     mismatched redirect) -- which answers with JSON like {"error":"..."}
+#   * their EDGE refusing us before the application sees it (a WAF, an IP
+#     block, Cloudflare bot protection) -- which answers with an HTML page
+#
+# This project has already paid for that distinction once: libre.fm 403s every
+# request from a datacenter IP while a fan's own browser gets through, and the
+# only way that was settled was by asking about something that CANNOT exist
+# and reading the headers rather than the status.
+#
+# NO SECRET IS SENT. The request carries the PUBLIC client_id and a code that
+# was never issued. If the application layer is reachable it must answer with
+# an OAuth error (invalid_grant, or a complaint about the missing secret). An
+# HTML refusal means we never reached it, and the credentials are not the
+# story.
+on:
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ask the token endpoint, with no secret
+        env:
+          CLIENT_ID: ${{ secrets.CHARTSFY_CLIENT_ID }}
+        run: |
+          ID="${CLIENT_ID:-cfy_f88264b165fcdfda}"   # public either way
+          echo "=== POST /oauth/token (bogus code, NO secret) ==="
+          curl -sS -D /tmp/h -o /tmp/b -w 'status=%{http_code}\n' \
+            -X POST 'https://developers-api.chartsfy.com.br/oauth/token' \
+            -H 'Content-Type: application/x-www-form-urlencoded' \
+            -H 'Accept: application/json' \
+            --data-urlencode 'grant_type=authorization_code' \
+            --data-urlencode 'code=THIS_CODE_WAS_NEVER_ISSUED' \
+            --data-urlencode "client_id=$ID" \
+            --data-urlencode 'redirect_uri=https://blinksunited.com/api/chartsfy-auth' || true
+          echo "--- headers that say WHO refused ---"
+          grep -iE '^(server|cf-ray|cf-mitigated|content-type|x-powered-by|via):' /tmp/h || echo '(none of interest)'
+          echo "--- first 500 bytes of body ---"
+          head -c 500 /tmp/b; echo
+
+          echo
+          echo "=== GET the API host root ==="
+          curl -sS -D /tmp/h2 -o /tmp/b2 -w 'status=%{http_code}\n' \
+            'https://developers-api.chartsfy.com.br/' || true
+          grep -iE '^(server|cf-ray|content-type):' /tmp/h2 || echo '(none of interest)'
+          head -c 300 /tmp/b2; echo
+
+          echo
+          echo "=== GET the authorize host, which the BROWSER reaches fine ==="
+          curl -sS -D /tmp/h3 -o /tmp/b3 -w 'status=%{http_code}\n' \
+            'https://chartsfy.com.br/' || true
+          grep -iE '^(server|cf-ray|content-type):' /tmp/h3 || echo '(none of interest)'
+
+          echo
+          echo "READ IT LIKE THIS:"
+          echo "  JSON OAuth error  -> their app answered; the 403 is about our request"
+          echo "  HTML / cf-ray     -> an edge refused us; nothing we send changes it"
