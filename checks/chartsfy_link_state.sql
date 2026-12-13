@@ -5,7 +5,15 @@
 -- enforced by Postgres rather than by intention.
 set default_transaction_read_only = on;
 
+-- IS THIS EVEN THE RIGHT DATABASE? All-zero rows above have two completely
+-- different causes: nothing was written, or this check is pointed somewhere
+-- the site never writes to (SUPABASE_DB_URL here vs SUPABASE_URL on Vercel --
+-- two separate settings that nothing forces to agree). linked_accounts has
+-- hundreds of rows in the live project, so it tells the two apart in one
+-- number. A zero here means the check is wrong, not the link.
 select
+  (select count(*) from linked_accounts)                                   as linked_accounts_total,
+  (select count(*) from profiles)                                          as profiles_total,
   (select count(*) from chartsfy_tokens)                                   as token_rows,
   -- One row per fan PER ACCOUNT, so these two differ once anybody links a
   -- second Chartsfy account -- which is the normal case for a fan with two
