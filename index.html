@@ -27497,6 +27497,15 @@ function wrCloseStory() {
   document.body.style.overflow = '';
   document.body.classList.remove('wr-story-open');
   document.removeEventListener('keydown', wrStoryKey);
+  // AND BUILD THE GALLERY, IF IT IS NOT BUILT. Reported from the live site:
+  // "you can see the sharable cards only after watching the full story at
+  // least once". That could not be reproduced here -- in the harness the
+  // strip builds while the story is still open -- so this is not a diagnosis,
+  // it is a second route to the same place: whatever stops the observer
+  // firing behind the overlay on a real device, closing the story is the one
+  // moment the panel is certainly both present and unobstructed.
+  // wrRenderCardStrip is a no-op once a scope has been built.
+  setTimeout(() => wrRenderCardStrip(_wrScope), 0);
 }
 
 function wrStoryKey(e) {
@@ -27919,7 +27928,6 @@ async function wrRenderCardStrip(scope) {
   try {
     await document.fonts.ready;
     _cardLogo = await getBuLogo();
-    await _wrLoadCardArt(data.songs.map(s => s.id));
     const list = wrCards();
     if (!list.length) return;
     _wrStripDone[scope] = true;
@@ -27928,11 +27936,18 @@ async function wrRenderCardStrip(scope) {
     const off = document.createElement('canvas');
     off.width = WR_CARD_W; off.height = WR_CARD_H;
     const th = Math.round(WR_THUMB_W * WR_CARD_H / WR_CARD_W);
+    const thumbs = [];
 
-    for (let i = 0; i < list.length; i++) {
+    const paint = (i, cv) => {
       _wrCardIdx = i;
       drawWrappedCard(off, data, _cardLogo);
+      const c2 = cv.getContext('2d');
+      c2.imageSmoothingQuality = 'high';
+      c2.clearRect(0, 0, cv.width, cv.height);
+      c2.drawImage(off, 0, 0, WR_THUMB_W, th);
+    };
 
+    for (let i = 0; i < list.length; i++) {
       const btn = document.createElement('button');
       btn.className = 'wr-card-thumb';
       btn.type = 'button';
@@ -27941,20 +27956,31 @@ async function wrRenderCardStrip(scope) {
       btn.setAttribute('aria-label', `Open the ${list[i].label} card`);
       const cv = document.createElement('canvas');
       cv.width = WR_THUMB_W; cv.height = th;
-      const c2 = cv.getContext('2d');
-      c2.imageSmoothingQuality = 'high';
-      c2.drawImage(off, 0, 0, WR_THUMB_W, th);
+      paint(i, cv);
       btn.appendChild(cv);
       const cap = document.createElement('span');
       cap.textContent = list[i].label;
       btn.appendChild(cap);
       btn.onclick = () => openWrappedCard(scope, list[i].id);
       el.appendChild(btn);
+      thumbs.push(cv);
       // One card per frame. Five full 1080x1920 renders back to back is a
       // visible freeze on a phone, and this is decoration on a page the fan
       // is already reading.
       await new Promise(r => requestAnimationFrame(r));
     }
+
+    // THE SLEEVES ARE AWAITED AFTER THE STRIP EXISTS, NOT BEFORE IT.
+    //
+    // They used to be awaited first, which meant five artwork fetches stood
+    // between landing on the page and seeing that the cards are there at all.
+    // On a cold cache that is seconds of empty space where the gallery should
+    // be — and the gallery is the thing whose whole purpose is being FOUND.
+    // wrCardSleeve already draws a placeholder tile for art it does not have,
+    // so the first pass is a complete card with blank sleeves rather than a
+    // broken one, and the second pass fills them in.
+    await _wrLoadCardArt(data.songs.map(s => s.id));
+    for (let i = 0; i < thumbs.length; i++) paint(i, thumbs[i]);
   } finally {
     _wrCardData = keepData;
     _wrCardIdx = keepIdx;

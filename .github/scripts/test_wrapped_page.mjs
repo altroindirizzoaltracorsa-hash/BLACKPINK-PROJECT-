@@ -1168,6 +1168,41 @@ console.log('\n--- 7g. the story shows the badges themselves');
   check(/16 of the 20/.test(big.sub),
         'and the caption says it is showing a part, not the whole', big.sub);
 
+  // THE GALLERY DOES NOT WAIT ON ARTWORK. Five sleeve fetches used to stand
+  // between landing on the page and seeing that the cards exist at all; on a
+  // cold cache that is seconds of empty space where the gallery should be,
+  // and being FOUND is this gallery's entire purpose. Driven with the art
+  // loader stalled for ever, so a thumbnail that appears is one that did not
+  // wait for it. (_wrLoadCardArt is a top-level function declaration, so it
+  // genuinely is window._wrLoadCardArt and can be stubbed.)
+  const NOART = await mine.evaluate(async () => {
+    const real = window._wrLoadCardArt;
+    window._wrLoadCardArt = () => new Promise(() => {});   // never resolves
+    window.wrStripInvalidate();
+    try {
+      wrRenderCardStrip('you');
+      const el = document.getElementById('wr-y-cards');
+      for (let i = 0; i < 50 && el.children.length < 5; i++) {
+        await new Promise(r => setTimeout(r, 100));
+      }
+      const btns = [...el.querySelectorAll('.wr-card-thumb')];
+      return {
+        count: btns.length,
+        ink: btns.map(b => {
+          const c = b.querySelector('canvas');
+          const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+          let n = 0;
+          for (let i = 0; i < d.length; i += 40) if (d[i] > 45 || d[i+1] > 45 || d[i+2] > 45) n++;
+          return n;
+        }),
+      };
+    } finally { window._wrLoadCardArt = real; }
+  });
+  check(NOART.count === 5, 'the gallery appears before the artwork does',
+        `${NOART.count} thumbnails with art still loading`);
+  check(NOART.ink.every(n => n > 400), 'and those thumbnails are drawn, with placeholder sleeves',
+        NOART.ink.join(', '));
+
   // ── SWIPING THE CARD FLIPS IT ───────────────────────────────────────────
   // The arrows worked; the thing a thumb is already on is the card. Driven
   // through real touch events on the canvas rather than by calling
