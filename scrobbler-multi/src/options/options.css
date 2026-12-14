@@ -108,6 +108,21 @@ button:hover { filter: brightness(1.1); }
 .stat-chip:hover { border-color: var(--accent); }
 .stat-chip.sel { border-color: var(--accent); background: rgba(255,255,255,0.04); }
 .stat-chip b { color: var(--accent); font-size: 13px; }
+/* State markers on account chips: ✓ finished (idle) · ▶ playing · ⏸ stopped. */
+.stat-chip.done    { border-color: rgba(120,200,140,0.5); }
+.stat-chip.playing { border-color: rgba(120,180,255,0.45); }
+.stat-chip.stopped { border-color: rgba(240,180,90,0.5); }
+.stat-chip .chip-mark { font-style: normal; font-size: 12px; font-weight: 700; line-height: 1; }
+.stat-chip.done .chip-mark    { color: #4ade80; }
+.stat-chip.playing .chip-mark { color: #7ab8ff; }
+.stat-chip.stopped .chip-mark { color: #f0b45a; }
+
+/* "Where it stopped" status line above the per-track breakdown. */
+.bd-status { font-size: 12px; padding: 6px 8px; margin-bottom: 8px; border-radius: 6px;
+  border: 1px solid var(--line); background: #0e0e0e; color: rgba(255,255,255,0.75); }
+.bd-status.st-playing   { border-color: rgba(120,180,255,0.4); color: #b9d5ff; }
+.bd-status.st-completed { border-color: rgba(120,200,140,0.4); color: #b6ecc4; }
+.bd-status.st-stopped   { border-color: rgba(240,180,90,0.45); color: #f4cf97; }
 
 .stat-breakdown { display: flex; flex-direction: column; gap: 3px; margin-bottom: 10px; }
 .stat-breakdown .bd-head {
@@ -153,43 +168,57 @@ button:hover { filter: brightness(1.1); }
 .adv summary { cursor: pointer; color: var(--muted); font-size: 12px; }
 .adv .grid { margin-top: 8px; }
 
+/* Date divider in the scrobble history (inserted when the UTC day changes). */
+.hist-day {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: .05em;
+  color: var(--muted);
+  background: var(--card);
+  padding: 4px 2px;
+  margin-top: 2px;
+}
+.hist-day::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+
+/* "Blinks streaming now" — who's live, as leaderboard-handle chips. */
+.live-who { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.who-chip {
+  display: inline-block;
+  background: #0e0e0e;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 12px;
+  color: var(--text);
+}
+.who-chip::before {
+  content: "●";
+  color: var(--accent);
+  font-size: 9px;
+  margin-right: 5px;
+  vertical-align: 1px;
+}
+
+/* "A newer build exists" bar across the top of the popup (pink = the update
+   arrow's colour, so the toolbar ↑ and this bar read as the same signal). */
+.update-bar {
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+  background: #ff0066; color: #fff;
+  font-size: 13px; font-weight: 600;
+  padding: 8px 12px; border-radius: 8px; margin-bottom: 14px;
+}
+.update-bar[hidden] { display: none !important; }
+.update-bar a { color: #fff; text-decoration: underline; }
+
 .hidden { display: none !important; }
-
-/* Update bar — see src/update-check.js. Removed along with it if this ever
-   moves to the Chrome Web Store, which auto-updates and makes it pointless. */
-#update-bar {
-  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
-  margin: 0 0 14px; padding: 10px 12px;
-  background: rgba(255, 0, 102, 0.10);
-  border: 1px solid rgba(255, 0, 102, 0.45);
-  border-radius: 8px; font-size: 13px;
-}
-#update-bar[hidden] { display: none; }
-#update-text { flex: 1 1 auto; min-width: 0; }
-#update-link {
-  flex: 0 0 auto; color: #ff0066; font-weight: 700; text-decoration: none;
-  border: 1px solid #ff0066; border-radius: 6px; padding: 4px 10px;
-}
-#update-link:hover { background: #ff0066; color: #fff; }
-
-/* Live "blinks streaming now" pulse — see options.js renderLive() + update-check.js. */
-.live-pill {
-  display: flex; align-items: center; gap: 8px;
-  margin: 0 0 14px; padding: 9px 12px;
-  background: rgba(29, 185, 84, 0.10);
-  border: 1px solid rgba(29, 185, 84, 0.45);
-  border-radius: 8px; font-size: 13px;
-}
-.live-pill[hidden] { display: none; }
-.live-pill #live-blinks-num { font-size: 15px; color: #1DB954; }
-.live-dot {
-  width: 8px; height: 8px; border-radius: 50%;
-  background: #1DB954; flex: 0 0 auto;
-  box-shadow: 0 0 0 0 rgba(29, 185, 84, 0.6);
-  animation: live-pulse 2s infinite;
-}
-@keyframes live-pulse {
-  0%   { box-shadow: 0 0 0 0 rgba(29, 185, 84, 0.6); }
-  70%  { box-shadow: 0 0 0 7px rgba(29, 185, 84, 0); }
-  100% { box-shadow: 0 0 0 0 rgba(29, 185, 84, 0); }
-}

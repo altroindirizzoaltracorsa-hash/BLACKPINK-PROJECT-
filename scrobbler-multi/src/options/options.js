@@ -1,7 +1,16 @@
 const $ = (sel, root = document) => root.querySelector(sel);
 
 function send(msg) {
-  return new Promise((resolve) => chrome.runtime.sendMessage(msg, resolve));
+  return new Promise((resolve) => {
+    try {
+      chrome.runtime.sendMessage(msg, (r) => {
+        // Touch lastError so a dropped response (service worker restarting) doesn't
+        // spam the console; resolve undefined and let callers keep their current UI.
+        void chrome.runtime.lastError;
+        resolve(r);
+      });
+    } catch (e) { resolve(undefined); }
+  });
 }
 
 let toastTimer;
@@ -14,12 +23,14 @@ function toast(text, isErr = false) {
   toastTimer = setTimeout(() => el.classList.add('hidden'), 3500);
 }
 
-// ---------- blinksunited connection ----------
+// Base URL of the blinksunited site, for the live "streaming now" fetch.
+let liveSite = 'https://blinksunited.com';
 
-let currentSettings = null;
+// ---------- settings ----------
 
 function loadSettings(settings) {
   const b = settings.blinks || {};
+  liveSite = b.site || liveSite;
   $('#blinks-enabled').checked = !!b.enabled;
   $('#blinks-token').value = b.token || '';
   $('#blinks-site').value = b.site || '';
@@ -50,39 +61,12 @@ $('#save-blinks').addEventListener('click', async () => {
   refresh();
 });
 
-// Toggling "On" without re-logging in: keep the stored token/site, flip enabled.
-$('#blinks-enabled').addEventListener('change', async () => {
-  await send({
-    type: 'saveBlinks',
-    enabled: $('#blinks-enabled').checked,
-    token: $('#blinks-token').value.trim(),
-    site: $('#blinks-site').value.trim(),
-  });
-  refresh();
-});
-
 // When the link page saves the token via the content script, reflect it live.
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && changes.settings) refresh();
 });
 
-// ---------- live "blinks streaming now" ----------
-
-async function renderLive() {
-  const el = $('#live-blinks');
-  try {
-    const site = ((currentSettings && currentSettings.blinks && currentSettings.blinks.site) || 'https://blinksunited.com').replace(/\/$/, '');
-    const res = await fetch(`${site}/api/ingest-scrobble?live=1`, { cache: 'no-store' });
-    const d = await res.json().catch(() => ({}));
-    const n = typeof d.liveBlinks === 'number' ? d.liveBlinks : null;
-    if (n == null) { el.hidden = true; return; }
-    $('#live-blinks-num').textContent = n;
-    $('#live-blinks-label').textContent = n === 1 ? 'blink streaming now' : 'blinks streaming now';
-    el.hidden = false;
-  } catch (e) { el.hidden = true; }
-}
-
-// ---------- per-profile (Spotify accounts) ----------
+// ---------- Spotify account rows ----------
 
 function renderProfile(profile) {
   const node = $('#profile-tpl').content.firstElementChild.cloneNode(true);
@@ -104,9 +88,7 @@ function renderProfile(profile) {
 
 async function refresh() {
   const { settings, profiles } = await send({ type: 'getState' });
-  currentSettings = settings;
   loadSettings(settings);
-  renderLive();
 
   const list = $('#profiles');
   list.innerHTML = '';
@@ -115,17 +97,92 @@ async function refresh() {
   for (const p of entries) list.appendChild(renderProfile(p));
 }
 
+// ---------- live "blinks streaming now" ----------
+
+async function renderLive() {
+  let data = null;
+  try {
+    const site = (liveSite || 'https://blinksunited.com').replace(/\/$/, '');
+    const res = await fetch(`${site}/api/ingest-scrobble?live=1`, { cache: 'no-store' });
+    data = await res.json();
+  } catch (e) { data = null; }
+  if (!data) return; // leave whatever's on screen (offline / worker restarting)
+
+  const n = typeof data.liveBlinks === 'number' ? data.liveBlinks : 0;
+  $('#live-count').textContent = n;
+
+  // Names are optional — the server adds `liveStreamers` only once deployed. Until
+  // then we still show the count; the list just stays empty.
+  const streamers = Array.isArray(data.liveStreamers) ? data.liveStreamers : [];
+  const who = $('#live-who');
+  who.innerHTML = '';
+  for (const s of streamers) {
+    const name = typeof s === 'string' ? s : (s && (s.name || s.handle)) || '';
+    if (!name) continue;
+    const chip = document.createElement('span');
+    chip.className = 'who-chip';
+    chip.textContent = name;
+    who.appendChild(chip);
+  }
+  $('#live-empty').classList.toggle('hidden', n > 0);
+}
+
 // ---------- scrobble activity (live) ----------
 
 function fmtTime(ms) {
   try { return new Date(ms).toLocaleTimeString(); } catch (e) { return ''; }
 }
 
+// UTC wall-clock (HH:MM), shown next to local time so the UTC day divider's
+// grouping is unambiguous even in the hour where local and UTC days differ.
+function fmtTimeUTC(ms) {
+  try {
+    return new Date(ms).toLocaleTimeString([], {
+      hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'UTC',
+    }) + ' UTC';
+  } catch (e) {
+    return new Date(ms).toISOString().slice(11, 16) + ' UTC';
+  }
+}
+
+// The scrobbling day is the UTC day (00:00 UTC) — the same boundary blinksunited
+// counts by — so these dividers line up with the leaderboard/goal instead of
+// drifting by timezone. Row times stay in local time; the divider is labelled UTC
+// so the two don't look contradictory in the hour around midnight.
+function utcDayKey(ms) {
+  const d = new Date(ms);
+  return `${d.getUTCFullYear()}-${d.getUTCMonth()}-${d.getUTCDate()}`;
+}
+function utcDayLabel(ms) {
+  try {
+    return new Date(ms).toLocaleDateString(undefined, {
+      weekday: 'short', year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC',
+    }) + ' · UTC';
+  } catch (e) {
+    return new Date(ms).toISOString().slice(0, 10) + ' · UTC';
+  }
+}
+
 // Which account the activity panel is filtered to ('__all__' = every account).
 let selectedAccount = '__all__';
 
+// One-line description of an account's live state (for the status line).
+function describeStatus(s) {
+  const mmss = (x) => `${Math.floor((x || 0) / 60)}:${String(Math.floor((x || 0) % 60)).padStart(2, '0')}`;
+  const pos = s.dur ? `${mmss(s.pos)} / ${mmss(s.dur)}` : mmss(s.pos);
+  const track = s.track ? s.track : '—';
+  if (s.state === 'playing')   return `▶ Now playing — ${track} · ${pos}`;
+  if (s.state === 'completed') return `✓ Playlist finished${s.playlist ? ` (“${s.playlist}”)` : ''} — idle (won't restart on its own)`;
+  if (s.state === 'stopped')   return `⏸ Stopped — ${track} · ${pos} · extension will reload & resume shortly`;
+  return '· Idle';
+}
+
 async function renderStats() {
-  const stats = await send({ type: 'getStats' }) || { total: 0, counts: {}, history: [] };
+  const stats = await send({ type: 'getStats' });
+  // Background momentarily unavailable (MV3 service worker restarting, or a tab
+  // reload causing a burst) → keep whatever is on screen instead of blanking the
+  // list to "No scrobbles yet". It repopulates on the next 3s tick.
+  if (!stats || typeof stats !== 'object') return;
   const countsMap = stats.counts || {};
   const history = stats.history || [];
   $('#stat-total').textContent = stats.total || 0;
@@ -134,6 +191,8 @@ async function renderStats() {
   if (selectedAccount !== '__all__' && !countsMap[selectedAccount]) selectedAccount = '__all__';
 
   const entries = Object.entries(countsMap).sort((a, b) => b[1].count - a[1].count);
+  const states = stats.states || {};
+  const completedPlaylists = stats.completedPlaylists || {};
 
   // ---- account chips act as filters ----
   const counts = $('#stat-counts');
@@ -141,8 +200,21 @@ async function renderStats() {
   const mkChip = (id, label, count) => {
     const chip = document.createElement('button');
     chip.type = 'button';
-    chip.className = 'stat-chip' + (selectedAccount === id ? ' sel' : '');
-    chip.innerHTML = `<span>${escapeHtml(label)}</span><b>${count}</b>`;
+    // State marker: ▶ playing · ✓ playlist finished (idle) · ⏸ stopped (not
+    // restarting on its own). Hover for detail.
+    const st = states[id];
+    const mark = st === 'completed' ? '✓' : st === 'playing' ? '▶' : st === 'stopped' ? '⏸' : '';
+    const cls = st === 'completed' ? 'done' : st === 'playing' ? 'playing' : st === 'stopped' ? 'stopped' : '';
+    chip.className = 'stat-chip' + (selectedAccount === id ? ' sel' : '') + (cls ? ' ' + cls : '');
+    if (st === 'completed') {
+      const pl = completedPlaylists[id];
+      chip.title = pl ? `Playlist completed — “${pl}”. Idle (not restarting).` : 'Playlist completed — idle (not restarting).';
+    } else if (st === 'stopped') {
+      chip.title = 'Stopped mid-track — the extension will reload & resume it shortly. Click to see where.';
+    } else if (st === 'playing') {
+      chip.title = 'Playing now.';
+    }
+    chip.innerHTML = `<span>${escapeHtml(label)}</span><b>${count}</b>${mark ? `<i class="chip-mark" aria-hidden="true">${mark}</i>` : ''}`;
     chip.addEventListener('click', () => { selectedAccount = id; renderStats(); });
     counts.appendChild(chip);
   };
@@ -152,6 +224,17 @@ async function renderStats() {
   // ---- per-track breakdown for the current selection ----
   const bd = $('#stat-breakdown');
   bd.innerHTML = '';
+
+  // Live status for the selected account: is it playing, did its playlist finish
+  // (idle), or did it stop somewhere and not restart — and exactly where.
+  const statusMap = stats.status || {};
+  if (selectedAccount !== '__all__' && statusMap[selectedAccount]) {
+    const s = statusMap[selectedAccount];
+    const line = document.createElement('div');
+    line.className = 'bd-status st-' + s.state;
+    line.textContent = describeStatus(s);
+    bd.appendChild(line);
+  }
   const relevant = selectedAccount === '__all__'
     ? entries.map((e) => e[1])
     : [countsMap[selectedAccount]].filter(Boolean);
@@ -187,7 +270,17 @@ async function renderStats() {
     ? history
     : history.filter((h) => h.accountId === selectedAccount);
   $('#stat-empty').classList.toggle('hidden', shown.length > 0);
+  let lastDay = null;
   for (const h of shown) {
+    // Insert a date divider whenever the UTC day changes (history is newest-first).
+    const day = utcDayKey(h.t);
+    if (day !== lastDay) {
+      const divider = document.createElement('div');
+      divider.className = 'hist-day';
+      divider.textContent = utcDayLabel(h.t);
+      hist.appendChild(divider);
+      lastDay = day;
+    }
     const el = document.createElement('div');
     el.className = 'hist';
     const at = h.played != null ? ` at ${h.played}s` : '';
@@ -195,7 +288,7 @@ async function renderStats() {
     el.innerHTML = `<div class="hist-line1"><span class="hist-n">[${h.n}]</span> `
       + `<span class="hist-verb">Scrobbled</span>${at}${to}</div>`
       + `<div class="hist-track">${escapeHtml(h.title)} • ${escapeHtml(h.artist)}</div>`
-      + `<div class="hist-meta">${escapeHtml(h.account)} · ${fmtTime(h.t)}</div>`;
+      + `<div class="hist-meta">${escapeHtml(h.account)} · ${fmtTime(h.t)} · ${fmtTimeUTC(h.t)}</div>`;
     hist.appendChild(el);
   }
 }
@@ -213,6 +306,7 @@ $('#clear-stats').addEventListener('click', async () => {
 $('#refresh').addEventListener('click', refresh);
 refresh();
 renderStats();
-// Keep the activity panel and the live "streaming now" pulse fresh while open.
+renderLive();
+// Keep the activity panel + live count fresh while the popup is open.
 setInterval(renderStats, 3000);
-setInterval(renderLive, 20000);
+setInterval(renderLive, 15000);
