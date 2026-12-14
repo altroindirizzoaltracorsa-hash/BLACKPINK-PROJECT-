@@ -1608,6 +1608,75 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
   .rs-pile i:nth-child(1) { transform: rotate(-10deg) translateX(26px) scale(0.86); }
   .rs-pile i:nth-child(3) { transform: rotate(10deg)  translateX(-26px) scale(0.86); }
   .rs-pile i:nth-child(2) { position: relative; z-index: 2; }
+
+  /* ── THE CARDS ARRIVE, THEN BREATHE ─────────────────────────────────────
+     Asked for 2026-12-14: make the boxes appear and move.
+
+     EACH CARD NEEDS ITS OWN KEYFRAMES, which looks like triplication and is
+     not avoidable here: the resting state is a different transform per card
+     (two tilts, two offsets, a scale), and a keyframe that animates transform
+     REPLACES it rather than composing with it. Animating a shared `translateY`
+     would silently drop the tilt the moment the animation started. So each
+     card's keyframes carry its own resting transform and vary one term.
+
+     Two animations on the same property, chained by delay: the entrance holds
+     its end state with `both`, and the float takes over when its delay
+     expires. Dealt left, right, centre -- the one on top lands last, which is
+     the order a hand deals a pile.
+
+     The float is 10px over six seconds. It has to read as alive at a glance
+     and be ignorable while someone reads the six pills underneath it; a
+     bigger or faster one is a distraction on a page whose job is a sentence
+     and a button. */
+  @keyframes rsIn1 {
+    from { opacity: 0; transform: rotate(-10deg) translateX(26px) scale(0.86) translateY(54px); }
+    to   { opacity: 1; transform: rotate(-10deg) translateX(26px) scale(0.86) translateY(0); }
+  }
+  @keyframes rsIn2 {
+    from { opacity: 0; transform: translateY(54px) scale(0.94); }
+    to   { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  @keyframes rsIn3 {
+    from { opacity: 0; transform: rotate(10deg) translateX(-26px) scale(0.86) translateY(54px); }
+    to   { opacity: 1; transform: rotate(10deg) translateX(-26px) scale(0.86) translateY(0); }
+  }
+  @keyframes rsFloat1 {
+    0%, 100% { transform: rotate(-10deg) translateX(26px) scale(0.86) translateY(0); }
+    50%      { transform: rotate(-10deg) translateX(26px) scale(0.86) translateY(-11px); }
+  }
+  @keyframes rsFloat2 {
+    0%, 100% { transform: translateY(0); }
+    50%      { transform: translateY(-14px); }
+  }
+  @keyframes rsFloat3 {
+    0%, 100% { transform: rotate(10deg) translateX(-26px) scale(0.86) translateY(0); }
+    50%      { transform: rotate(10deg) translateX(-26px) scale(0.86) translateY(-11px); }
+  }
+  .rs-pile i:nth-child(1) {
+    animation: rsIn1 0.72s cubic-bezier(.2,.75,.3,1) 0.05s both,
+               rsFloat1 6.4s ease-in-out 0.95s infinite;
+  }
+  .rs-pile i:nth-child(3) {
+    animation: rsIn3 0.72s cubic-bezier(.2,.75,.3,1) 0.19s both,
+               rsFloat3 6.4s ease-in-out 1.35s infinite;
+  }
+  /* Last, and the only one that arrives straight: it is the card on top. */
+  .rs-pile i:nth-child(2) {
+    animation: rsIn2 0.72s cubic-bezier(.2,.75,.3,1) 0.33s both,
+               rsFloat2 5.6s ease-in-out 1.15s infinite;
+  }
+  /* A SETTLED PAGE, NOT A STILL ONE. `opacity: 1` here is explicit rather
+     than load-bearing: the base rule sets no opacity, so it is already 1 and
+     removing this line changes nothing today (mutated, and nothing failed).
+     It stays, with a test on it, because it stops being harmless the moment
+     anyone gives .rs-pile i a hidden base state -- then `animation: none`
+     would hold three invisible boxes there for exactly the readers who asked
+     for less movement. */
+  @media (prefers-reduced-motion: reduce) {
+    .rs-pile i:nth-child(1),
+    .rs-pile i:nth-child(2),
+    .rs-pile i:nth-child(3) { animation: none; opacity: 1; }
+  }
   .rs-kicker { font-family: var(--wr-sans); font-size: 0.68rem; letter-spacing: 0.3em;
                text-transform: uppercase; color: var(--pink); margin-bottom: 0.7rem; }
   .rs-title { font-family: var(--display); font-size: clamp(2.6rem, 14vw, 5.2rem);

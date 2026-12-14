@@ -2806,6 +2806,62 @@ console.log('\n--- 13b1. the landing takeover');
         `${TK.after.path} ${TK.after.active.join(',')}`);
 }
 
+console.log('\n--- 13b1a. the takeover cards arrive and keep moving');
+{
+  // `settle` waits past the float's delay before reading. Without it the
+  // entrance is still holding its end state (fill: both) and the transform
+  // read back is the RESTING one -- so a float that had dropped the tilt
+  // looked perfectly tilted. Caught by mutating the float keyframes and
+  // watching nothing fail.
+  const read = (settle = 0) => page.evaluate(async (ms) => {
+    history.replaceState({}, '', '/soon');
+    showPage('recapsoon');
+    if (ms) await new Promise(r => setTimeout(r, ms));
+    return [...document.querySelectorAll('.rs-pile i')].map(e => {
+      const cs = getComputedStyle(e);
+      const r = e.getBoundingClientRect();
+      return { names: cs.animationName, iter: cs.animationIterationCount,
+               opacity: Number(cs.opacity), transform: cs.transform,
+               w: Math.round(r.width), h: Math.round(r.height) };
+    });
+  }, settle);
+  const PILE = await read(1600);   // past the entrance AND the float's delay
+  check(PILE.length === 3, 'the takeover has its three cards', `${PILE.length}`);
+  check(PILE.every(c => /rsIn/.test(c.names)), 'each one animates in',
+        PILE.map(c => c.names).join(' | '));
+  // "MOVE" MEANS KEEPS MOVING. An entrance alone is a page that is still
+  // again a second later, which is what was asked against.
+  check(PILE.every(c => /rsFloat/.test(c.names) && /infinite/.test(c.iter)),
+        'and keeps floating afterwards, not just on arrival',
+        PILE.map(c => c.iter).join(' | '));
+  // THE TILT HAS TO SURVIVE THE ANIMATION. A keyframe that animates transform
+  // REPLACES it rather than composing with it, so a single shared translateY
+  // keyframe would silently flatten the two outer cards the moment it ran.
+  // Each card's keyframes carry its own resting transform; this is what says
+  // so. matrix(a,b,...) with b≈0 is an untilted card.
+  const tilt = (t) => Math.abs(Number((t.match(/matrix\(([^,]+), *([^,]+)/) || [0, 0, 0])[2]));
+  check(tilt(PILE[0].transform) > 0.05 && tilt(PILE[2].transform) > 0.05,
+        'and the outer two are still tilted while it runs',
+        `${PILE[0].transform.slice(0, 28)} / ${PILE[2].transform.slice(0, 28)}`);
+
+  // REDUCED MOTION MUST LEAVE THEM VISIBLE, not still -- and the honest
+  // version of that: the `opacity: 1` in the reduced-motion block is NOT what
+  // makes this work. The base rule has no opacity, so it is already 1, and
+  // removing the line fails nothing (mutated, and it did not). It is written
+  // explicitly, and this check is kept, as a guard against a future base rule
+  // that starts the cards hidden -- at which point `animation: none` really
+  // would leave three invisible boxes for exactly the readers who asked for
+  // less movement.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const CALM = await read();
+  check(CALM.every(c => c.names === 'none'), 'with reduced motion nothing animates',
+        CALM.map(c => c.names).join(' | '));
+  check(CALM.every(c => c.opacity === 1 && c.w > 0 && c.h > 0),
+        'and the cards are still there, not left invisible by the entrance',
+        CALM.map(c => `${c.opacity} ${c.w}x${c.h}`).join(' | '));
+  await page.emulateMedia({ reducedMotion: null });
+}
+
 console.log('\n--- 13b1b. the Last.fm bar is really gone, not just marked hidden');
 {
   // THE OLD CHECK PASSED AGAINST A VISIBLE BAR. lfm-notice sets the host's
