@@ -203,6 +203,72 @@ export default async function handler(req, res) {
       `${preview}\ncounting=${chartsfyCountingEnabled() ? 'ON' : 'off'}`);
   }
 
+  // ── REACHABILITY, FROM VERCEL ────────────────────────────────────────────
+  // GET ?probe=1&key=ADMIN_SECRET
+  //
+  // WHY THIS IS NOT probe-chartsfy-token.yml. That workflow asks the same
+  // question from a GITHUB runner, and on 2026-12-14 -- after Chartsfy said
+  // they had added a Cloudflare rule to allow the API -- it still came back
+  // `cf-mitigated: challenge` from a Pittsburgh edge. That answers whether
+  // GITHUB can reach them, which nothing depends on. The exchange runs HERE,
+  // from Vercel, and an allowlist written for one set of addresses says
+  // nothing about another: reading the GitHub result as "still blocked for us"
+  // would be the same error as every other label in this repo that asserted a
+  // cause nobody checked.
+  //
+  // NO SECRET IS SENT and no token is minted: the code was never issued, so
+  // the best possible outcome is their application answering `invalid_grant`.
+  // That answer is the whole point -- an OAuth error in JSON means we are
+  // through the edge and the integration can proceed; an HTML challenge page
+  // means we are not, whatever anyone has been told.
+  if (url.searchParams.get('probe')) {
+    const secret = process.env.ADMIN_SECRET;
+    const given = req.headers['x-admin-secret'] || url.searchParams.get('key');
+    if (!secret || given !== secret) return res.status(401).json({ ok: false, error: 'unauthorized' });
+    const out = {};
+    for (const [name, target, init] of [
+      ['token', TOKEN_URL, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
+        body: new URLSearchParams({
+          grant_type: 'authorization_code',
+          code: 'THIS_CODE_WAS_NEVER_ISSUED',
+          client_id: clientId || 'unset',
+          redirect_uri: 'https://blinksunited.com/api/chartsfy-auth',
+        }).toString(),
+      }],
+      ['apiRoot', API_BASE + '/', { method: 'GET' }],
+    ]) {
+      try {
+        const r = await fetch(target, init);
+        const body = (await r.text()).slice(0, 300);
+        out[name] = {
+          status: r.status,
+          server: r.headers.get('server'),
+          // THE HEADER THAT DECIDES IT. `cf-mitigated: challenge` is
+          // Cloudflare's JS challenge, which a server-to-server client cannot
+          // pass by construction -- it is not a credential problem and no
+          // header we send changes it.
+          cfMitigated: r.headers.get('cf-mitigated'),
+          cfRay: r.headers.get('cf-ray'),
+          contentType: r.headers.get('content-type'),
+          looksLikeChallenge: /just a moment|cdn-cgi\/challenge/i.test(body),
+          body,
+        };
+      } catch (e) {
+        out[name] = { error: String(e && e.message || e) };
+      }
+    }
+    const t = out.token || {};
+    out.verdict = t.error ? 'unreachable: ' + t.error
+      : (t.looksLikeChallenge || t.cfMitigated) ? 'EDGE STILL REFUSES US (Cloudflare challenge) — not a credential problem'
+      : /json/i.test(t.contentType || '') ? 'THROUGH THE EDGE — their application answered; read the OAuth error'
+      : 'reached something that is neither a challenge nor JSON — read the body';
+    out.from = 'vercel';
+    res.setHeader('cache-control', 'no-store');
+    return res.status(200).json(out);
+  }
+
   // ── CALLBACK ─────────────────────────────────────────────────────────────
   const code  = url.searchParams.get('code');
   const state = url.searchParams.get('state');

@@ -1634,6 +1634,16 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
     content: '?';
     font-family: var(--display); font-weight: 400; line-height: 1;
     color: rgba(245,240,240,0.52);
+    /* OPTICALLY CENTRED, NOT BOX CENTRED. Flex centres the LINE BOX, and in
+       Bebas the '?' ink runs 62/86 above the baseline with NOTHING below it
+       (measured: actualBoundingBoxAscent 62, Descent 0) -- so the painted
+       mark sits ~0.058em above the middle of the card while every box in the
+       layout says it is centred. Reported as "the ? should be more centred".
+       The nudge is the ink's own offset, in em so it follows the size, and
+       test_wrapped_page §13b1ba asserts the INK centre against the card
+       centre from the browser's live font metrics rather than trusting this
+       number to stay right. */
+    transform: translateY(0.058em);
   }
   .rs-pile i::after { font-size: 5.4rem; }
   .rs-pile i:nth-child(1) { transform: rotate(-10deg) translateX(26px) scale(0.86); }
@@ -29204,15 +29214,17 @@ function wrTeaserPile(ctx, cx, cy, h) {
     if (ctx.roundRect) ctx.roundRect(-cw / 2, -ch / 2, cw, ch, 22); else ctx.rect(-cw / 2, -ch / 2, cw, ch);
     ctx.clip();
     ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
     ctx.font = `${Math.round(ch * 0.52)}px ${WR_HEAD}`;
     ctx.fillStyle = 'rgba(245,240,240,0.52)';
-    ctx.fillText('?', 0, ch * 0.02);
-    // BASELINE PUT BACK. It is canvas-wide state and every other draw on this
-    // card assumes the default -- leaving it on 'middle' moved the title and
-    // the pills half a line up, which looks like a layout bug a long way from
-    // the line that caused it.
-    ctx.textBaseline = 'alphabetic';
+    // CENTRED ON THE INK, MEASURED. `textBaseline = 'middle'` centres the em
+    // square, and Bebas puts the '?' entirely above the baseline (ascent ~62
+    // of 86, descent 0), so the em square's middle leaves the painted mark
+    // visibly high -- which is what was reported. Asking the font where the
+    // ink actually is costs one measureText and cannot go stale the way a
+    // hand-tuned offset does.
+    const qm = ctx.measureText('?');
+    const qAsc = qm.actualBoundingBoxAscent, qDesc = qm.actualBoundingBoxDescent;
+    ctx.fillText('?', 0, (qAsc - qDesc) / 2);
     ctx.restore();
     ctx.restore();
   }

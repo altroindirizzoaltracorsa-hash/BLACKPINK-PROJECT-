@@ -3067,6 +3067,35 @@ console.log('\n--- 13b1ba. the three cards carry a question mark');
   check(MARK.soon.every(r => r.size >= r.box * 0.35),
         'and it is big against the card it sits on, not a footnote',
         MARK.soon.map(r => `${Math.round(r.size)}px on ${r.box}px`).join(', '));
+
+  // CENTRED ON ITS INK, which is not the same as centred by the box. Flex
+  // centres the LINE BOX; Bebas draws the '?' entirely above the baseline
+  // (ascent ~62 of 86, descent 0), so a perfectly box-centred mark paints
+  // high -- reported as "the ? should be more centred". Computed from the
+  // browser's own metrics, so a font change or a wrong nudge both fail here
+  // rather than being noticed on a phone.
+  const INK = await q.evaluate(() => {
+    const card = document.querySelector('#recap-soon .rs-pile i');
+    const cs = getComputedStyle(card, '::after');
+    const size = parseFloat(cs.fontSize);
+    const cv = document.createElement('canvas');
+    const ctx = cv.getContext('2d');
+    ctx.font = `${size}px ${cs.fontFamily}`;
+    const m = ctx.measureText('?');
+    // Where the line box puts the baseline, then where the ink sits on it.
+    const lineH = parseFloat(cs.lineHeight);
+    const halfLead = (lineH - (m.fontBoundingBoxAscent + m.fontBoundingBoxDescent)) / 2;
+    const baselineFromLineTop = halfLead + m.fontBoundingBoxAscent;
+    const inkMidFromLineTop = baselineFromLineTop - (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2;
+    // The nudge the rule applies, in px.
+    const tr = cs.transform;
+    const shift = tr && tr !== 'none' ? parseFloat(tr.split(',')[5] || '0') : 0;
+    return { off: (inkMidFromLineTop + shift) - lineH / 2, size, shift,
+             asc: m.actualBoundingBoxAscent, desc: m.actualBoundingBoxDescent };
+  });
+  check(Math.abs(INK.off) <= 2.5,
+        'and it is centred on its INK, not on its line box',
+        `ink centre is ${INK.off.toFixed(1)}px off (nudge ${INK.shift.toFixed(1)}px, ascent ${INK.asc}, descent ${INK.desc})`);
   // ::after RATHER THAN A CHARACTER IN THE MARKUP. The pile is decoration
   // (aria-hidden), and three literal '?' in the DOM is three question marks
   // read out to anyone on a screen reader.
@@ -3178,11 +3207,37 @@ console.log('\n--- 13b1bc. the takeover can actually share the two cards');
     const drawn = [];
     const realFill = ctx.fillText.bind(ctx);
     ctx.fillText = (txt, x, y) => { drawn.push(String(txt)); return realFill(txt, x, y); };
+    // Capture where the mark was asked to land, in the card's own frame, AND
+    // THE FONT IT WAS ASKED IN. Reading ctx.font after the draw gives
+    // whatever the pile restored, and measuring the glyph in the wrong size
+    // reported a 47px error against correct code -- a check that was wrong
+    // about the thing it was checking.
+    let markY = null, markFont = null;
+    ctx.fillText = (txt, x, y) => {
+      drawn.push(String(txt));
+      if (txt === '?' && markY === null) { markY = y; markFont = ctx.font; }
+      return realFill(txt, x, y);
+    };
     wrTeaserPile(ctx, WR_CARD_W / 2, 300, 330);
-    return { marks: drawn.filter(t => t === '?').length, baseline: ctx.textBaseline };
+    // The pile translates to each card's centre, so y is relative to it; the
+    // ink's midpoint should land on 0.
+    const keep = ctx.font;
+    if (markFont) ctx.font = markFont;
+    const m = ctx.measureText('?');
+    ctx.font = keep;
+    const inkMid = markY === null ? NaN : markY - (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2;
+    return { marks: drawn.filter(t => t === '?').length, baseline: ctx.textBaseline,
+             inkOff: inkMid, markFont };
   });
   check(PILE.marks === 3, 'the card\'s own pile draws a "?" on each of its three cards',
         `${PILE.marks} marks`);
+  // THE SAME CENTRING ON THE CANVAS, and here it is measured at draw time
+  // rather than nudged: `textBaseline = 'middle'` centres the em square, not
+  // the ink. The y the card passes must put the ink's own midpoint on the
+  // card's centre.
+  check(Math.abs(PILE.inkOff) <= 1.5,
+        'and centres it on its ink, not on the em square',
+        `${PILE.inkOff.toFixed(1)}px off centre`);
   check(PILE.baseline === 'alphabetic',
         'and puts textBaseline back, so nothing below it shifts half a line',
         PILE.baseline);
