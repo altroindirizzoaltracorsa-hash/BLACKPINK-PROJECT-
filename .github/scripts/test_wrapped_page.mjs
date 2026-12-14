@@ -199,6 +199,16 @@ const server = createServer(async (req, res) => {
     res.writeHead(200, { 'content-type': 'application/json' });
     return res.end(JSON.stringify({ art, missing: [] }));
   }
+  // A REAL PLAYLIST, so the fixed banner EXISTS in the test. It did not
+  // before: this endpoint fell through to the 404 below, loadTodaysPlaylist
+  // threw, the bar never mounted, and the takeover was measured on a page
+  // that production never serves. The pile shipped with its top sliced off
+  // by that bar and nothing here failed.
+  if (p === '/api/playlist') {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    return res.end(JSON.stringify({ id: 'testplaylistid', day: 9,
+      url: 'https://open.spotify.com/playlist/testplaylistid' }));
+  }
   if (p === '/api/wrapped') {
     // Keyed on the parameter the page actually sends, so a request built
     // without it is served the community payload here exactly as in production.
@@ -2900,6 +2910,35 @@ console.log('\n--- 13b1bb. nothing is opened on top of the takeover');
     const host = document.getElementById('recap-soon');
     return { over, pills: host ? host.querySelectorAll('.rs-pills span').length : 0 };
   });
+  // AND THE BAR IS REALLY THERE in this run -- asserted, because the whole
+  // point of mocking the playlist is defeated silently if it is not.
+  const BAR = await t.evaluate(() => {
+    const b = document.getElementById('playlist-banner');
+    const pile = document.querySelector('#recap-soon .rs-pile');
+    if (!b || getComputedStyle(b).display === 'none') return { bar: false };
+    const nav = document.querySelector('nav');
+    const br = b.getBoundingClientRect(), pr = pile.getBoundingClientRect();
+    const nr = nav.getBoundingClientRect();
+    const cs = getComputedStyle(document.documentElement);
+    return { bar: true, barBottom: Math.round(br.bottom), pileTop: Math.round(pr.top),
+             navBottom: Math.round(nr.bottom), navH: Math.round(nr.height),
+             reservedNav: cs.getPropertyValue('--site-nav-h').trim(),
+             reserved: cs.getPropertyValue('--pl-banner-h').trim(),
+             h: Math.round(br.height) };
+  });
+  check(BAR.bar, 'the playlist bar is mounted, so this is the real page', BAR.bar ? 'shown' : 'NOT SHOWN');
+  check(BAR.reserved === `${BAR.h}px`,
+        'and the space reserved for it is its measured height, not a constant',
+        `--pl-banner-h: ${BAR.reserved} vs ${BAR.h}px`);
+  // THE REPORTED BUG. The bar is fixed, so it paints over the top of the
+  // takeover; the card pile was sliced in half by it on a phone.
+  check(BAR.reservedNav === `${BAR.navH}px`,
+        'and the nav is measured too, not assumed to be 80px',
+        `--site-nav-h: ${BAR.reservedNav} vs ${BAR.navH}px`);
+  check(BAR.pileTop >= BAR.barBottom && BAR.pileTop >= BAR.navBottom,
+        'and the card pile starts below both, not underneath them',
+        `pile top ${BAR.pileTop}, bar bottom ${BAR.barBottom}, nav bottom ${BAR.navBottom}`);
+
   const LAND = await seen();
   check(LAND.over.length === 0,
         'the takeover lands with nothing covering it',

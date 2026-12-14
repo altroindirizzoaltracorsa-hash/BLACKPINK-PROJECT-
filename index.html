@@ -140,6 +140,17 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
   }
   .nav-links a:hover, .nav-links a.active { opacity: 1; color: var(--pink); }
 
+  /* THE BANNER IS FIXED, SO IT COVERS WHATEVER IS UNDER IT. The pages below
+     clear it with a hand-written list of class names, which is a list that has
+     to be edited on every new page and says nothing when it is not: the Recap
+     takeover shipped with the pile's top sliced off by this bar, and every
+     test passed because the harness's /api/playlist mock returns no playlist,
+     so the banner never existed in a test. --pl-banner-h is the same clearance
+     as a MEASURED number instead (set in loadTodaysPlaylist), so a page can
+     reserve the space without joining the list and without guessing a height
+     that changes the moment the bar wraps to two lines on a narrow phone. */
+  :root { --pl-banner-h: 0px; --site-nav-h: 80px; }
+
   .playlist-banner {
     position: fixed;
     top: 80px; left: 0; right: 0;
@@ -1592,10 +1603,15 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
      way a takeover should. Same furniture as the share card and the hero
      block -- blank tilted cards, then pills -- at the size a landing gets. */
   .rs-wrap {
-    min-height: calc(100vh - 70px);
+    /* BOTH pieces of fixed furniture, both measured. The nav is fixed too, so
+       a page that clears only the banner is still sliced -- and the banner's
+       own `top: 80px` is a hardcoded guess at the nav's height that this does
+       not inherit. */
+    min-height: calc(100vh - var(--site-nav-h, 80px) - var(--pl-banner-h, 0px));
     display: flex; flex-direction: column; align-items: center; justify-content: center;
     text-align: center; gap: 0;
-    padding: 3rem max(16px, env(safe-area-inset-left, 0px)) 4rem;
+    padding: calc(var(--site-nav-h, 80px) + 1.5rem + var(--pl-banner-h, 0px))
+             max(16px, env(safe-area-inset-left, 0px)) 4rem;
   }
   .rs-pile { display: flex; justify-content: center; align-items: flex-end;
              height: 190px; margin-bottom: 1.6rem; }
@@ -24981,6 +24997,42 @@ function saveJennieCountdown() {
   countPresaveOnce(JENNIE_COUNTED_LS, 'jennie_save', renderJennieSaveCount);
 }
 
+// Publishes the bar's real height as --pl-banner-h, re-measured when it
+// changes. MEASURED, not a constant: `flex-wrap: wrap` means the bar is one
+// line on a phone in landscape and two in portrait, so any number written
+// here would be right at one width and wrong at another.
+function setPlaylistBannerHeight(banner) {
+  const root = document.documentElement;
+  if (!banner) { root.style.setProperty('--pl-banner-h', '0px'); return; }
+  const put = () => root.style.setProperty('--pl-banner-h', `${Math.round(banner.offsetHeight)}px`);
+  put();
+  try {
+    if (!banner._plRO && typeof ResizeObserver === 'function') {
+      banner._plRO = new ResizeObserver(put);
+      banner._plRO.observe(banner);
+    }
+  } catch (e) {}
+}
+
+// The nav is fixed as well, and its height is NOT the 80px the banner's own
+// `top` assumes -- padding and the logo change it between breakpoints. Same
+// treatment: measure it, publish it, re-measure when it changes.
+function measureSiteNav() {
+  const nav = document.querySelector('nav');
+  if (!nav) return;
+  const put = () => document.documentElement.style
+    .setProperty('--site-nav-h', `${Math.round(nav.offsetHeight)}px`);
+  put();
+  try {
+    if (!nav._navRO && typeof ResizeObserver === 'function') {
+      nav._navRO = new ResizeObserver(put);
+      nav._navRO.observe(nav);
+    }
+  } catch (e) {}
+}
+try { measureSiteNav(); } catch (e) {}
+document.addEventListener('DOMContentLoaded', () => { try { measureSiteNav(); } catch (e) {} });
+
 async function loadTodaysPlaylist() {
   const banner = document.getElementById('playlist-banner');
   const homeSection = document.getElementById('todays-playlist-home');
@@ -24991,12 +25043,14 @@ async function loadTodaysPlaylist() {
       banner.style.display = 'none';
       homeSection.style.display = 'none';
       document.body.classList.remove('has-playlist-banner');
+      setPlaylistBannerHeight(null);
       return;
     }
     banner.href = d.url || `https://open.spotify.com/playlist/${d.id}`;
     document.getElementById('playlist-banner-day').textContent = d.day ? `[Day ${d.day}]` : '';
     banner.style.display = 'flex';
     document.body.classList.add('has-playlist-banner');
+    setPlaylistBannerHeight(banner);
 
     document.getElementById('todays-playlist-embed-home').innerHTML =
       `<iframe style="border-radius:12px" src="https://open.spotify.com/embed/playlist/${d.id}?utm_source=generator&theme=0" width="100%" height="352" frameborder="0" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" loading="lazy"></iframe>`;
