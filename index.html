@@ -28718,10 +28718,17 @@ function drawWrCardChart(ctx, W, H, d, logo) {
 }
 
 // ── 7. THE TEASER ─────────────────────────────────────────────────────────
-// Something to post BEFORE the Recap opens. It carries the fandom's real
-// running figures rather than a promise, because "your year in listening,
-// coming soon" is a poster for anything and 2.3 million streams is a poster
-// for this.
+// Something to post BEFORE the Recap opens.
+//
+// NO FIGURES ON IT. Asked for 2026-12-14, and the first version was the
+// opposite -- it carried the fandom's running totals on the argument that a
+// number is a better hook than a promise. Whatever that is worth, a teaser
+// that shows the numbers has spent the thing it is teasing: the Recap's whole
+// payload is figures, and seeing them a fortnight early is the reveal.
+//
+// It also makes this the one card that reads NOTHING from `d`. Keep it that
+// way: a teaser that cannot be wrong about the data cannot be wrong at all,
+// and it will still render on a day the payload is thin.
 //
 // THE CALL TO ACTION IS THE POINT, not the date. A fan who has never linked a
 // scrobbler gets an empty Recap however loudly it is announced, and the only
@@ -28731,46 +28738,30 @@ function drawWrCardTeaser(ctx, W, H, d, logo) {
   ctx.fillStyle = '#FF0066';
   ctx.font = `700 26px ${WR_SANS}`;
   ctx.letterSpacing = '9px';
-  ctx.fillText('COMING', W / 2, 300);
+  ctx.fillText('COMING', W / 2, 330);
   ctx.letterSpacing = '0px';
 
   // The date, spelled the way the rest of the site spells dates.
   const launch = new Date(WR_RECAP_LAUNCH);
-  wrCardTitle(ctx, W, _wrDate(launch.toISOString().slice(0, 10), true).toUpperCase(), 430, 150);
+  wrCardTitle(ctx, W, _wrDate(launch.toISOString().slice(0, 10), true).toUpperCase(), 480, 150);
 
-  wrCardTitle(ctx, W, 'THE BLINKS UNITED', 640, 86);
+  wrCardTitle(ctx, W, 'THE BLINKS UNITED', 770, 92);
   ctx.fillStyle = '#FF0066';
   ctx.letterSpacing = '6px';
-  fillTextFit(ctx, 'RECAP', W / 2, 790, 180, W - 150, WR_HEAD);
+  fillTextFit(ctx, 'RECAP', W / 2, 960, 196, W - 150, WR_HEAD);
   ctx.letterSpacing = '0px';
 
   ctx.textAlign = 'center';
-  wrCardLabel(ctx, 'EVERY CAMPAIGN SONG WE PLAYED THIS YEAR', W / 2, 860, 24, 0.5, 4);
+  wrCardLabel(ctx, 'YOUR YEAR IN CAMPAIGN SONGS', W / 2, 1036, 26, 0.5, 5);
 
-  // The hook: what is already counted. Same tiles as every other card, so the
-  // teaser looks like the thing it is teasing rather than an advert for it.
-  const PW = (W - 144 - 48) / 3;
-  const tiles = [
-    ['STREAMS', _wrFmt(d.total)],
-    ...(d.stats || []).filter(([k]) => k === 'BLINKS' || k === 'DAYS'),
-  ].slice(0, 3);
-  tiles.forEach(([k, v], i) => wrCardStatTile(ctx, 72 + (PW + 24) * i, 940, PW, 210, k, v));
-
-  // COUNTED SO FAR, not "in 2026": the window starts at the first linked
-  // account, not in January, and every other surface on this page says so.
-  // This line is the teaser's whole window statement, since it carries no
-  // eyebrow -- so it names both ends, exactly as the eyebrow would have.
-  wrCardLabel(ctx, `COUNTED ${_wrDate(d.window.from, true).toUpperCase()} — ${_wrDate(d.window.to, true).toUpperCase()}`,
-              W / 2, 1222, 21, 0.35, 3);
-
-  wrCardPanel(ctx, 72, 1310, W - 144, 300);
+  wrCardPanel(ctx, 72, 1230, W - 144, 340);
   ctx.textAlign = 'center';
   ctx.fillStyle = '#F5F0F0';
   ctx.letterSpacing = '3px';
-  fillTextFit(ctx, 'LINK A SCROBBLER', W / 2, 1420, 76, W - 240, WR_HEAD);
+  fillTextFit(ctx, 'LINK A SCROBBLER', W / 2, 1360, 80, W - 240, WR_HEAD);
   ctx.letterSpacing = '0px';
-  wrCardLabel(ctx, 'BEFORE IT OPENS, OR YOURS WILL BE EMPTY', W / 2, 1478, 24, 0.55, 3);
-  wrCardLabel(ctx, 'BLINKSUNITED.COM', W / 2, 1546, 26, 0.85, 5);
+  wrCardLabel(ctx, 'BEFORE IT OPENS, OR YOURS WILL BE EMPTY', W / 2, 1422, 24, 0.55, 3);
+  wrCardLabel(ctx, 'BLINKSUNITED.COM', W / 2, 1500, 28, 0.85, 5);
 }
 
 // ── 6. TOP STREAMERS ──────────────────────────────────────────────────────

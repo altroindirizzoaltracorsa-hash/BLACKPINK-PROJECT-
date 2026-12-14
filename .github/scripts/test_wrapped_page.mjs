@@ -685,6 +685,52 @@ check(TEASE.personal === false, 'and never on a fan\'s own cards', String(TEASE.
 // It announces a date; the shared eyebrow announces a window. Two dates at
 // the top of one poster is the reader working out which is which.
 check(TEASE.noEyebrow, 'and it opts out of the window eyebrow', String(TEASE.noEyebrow));
+
+// NO FIGURES ON THE TEASER. Asked for, and the reason outlives the request: a
+// teaser that shows the numbers has spent the thing it is teasing, since the
+// Recap's whole payload IS figures.
+//
+// Checked by rendering it twice -- once against the real payload, once
+// against one where every figure has been poisoned -- and requiring the two
+// images to be identical. That is the actual property ("this card is not a
+// function of the data"), rather than a search for digits, which would pass
+// happily on a card showing a count that happened to be spelled out.
+// drawNoise is stubbed because wrCardGround lays Math.random() over
+// everything and no two renders are otherwise alike.
+const TEASE_BLIND = await page.evaluate(() => {
+  const i = wrCards().findIndex(c => c.id === 'teaser');
+  if (i < 0) return { skip: true };
+  const cv = document.getElementById('card-canvas');
+  const noise = window.drawNoise; window.drawNoise = () => {};
+  const keep = _wrCardData, keepIdx = _wrCardIdx;
+  try {
+    _wrCardIdx = i;
+    drawWrappedCard(cv, keep, _cardLogo);
+    const real = cv.toDataURL('image/png');
+    _wrCardData = { ...keep,
+      total: 999999999, songs: [], daily: [], streamers: [], stats: [['X', '1'], ['Y', '2'], ['Z', '3']],
+      window: { from: '2001-01-01', to: '2001-01-02', daysWithPlays: 1 },
+      // `name` IS NOT POISONED, and that is not a loophole. It feeds the
+      // shared watermark down the right edge of every card, which is chrome
+      // rather than a figure -- setting it made this check fail on a
+      // correct card. The window IS poisoned, because the teaser printing
+      // the window is exactly the thing that was removed.
+      bestDay: null, fandom: null, unit: 'perday' };
+    // THE INDEX HAS TO BE RE-RESOLVED, not reused. wrCards() filters on
+    // _wrCardData, so emptying `streamers` drops that card out of the list
+    // and every index after it shifts -- the first version of this check
+    // held index 5 and compared the teaser against whatever card had moved
+    // into its slot. Two cards differing is not the finding this is after.
+    _wrCardIdx = wrCards().findIndex(c => c.id === 'teaser');
+    if (_wrCardIdx < 0) return { skip: true, why: 'teaser gone from the poisoned list' };
+    drawWrappedCard(cv, _wrCardData, _cardLogo);
+    const poisoned = cv.toDataURL('image/png');
+    return { skip: false, same: real === poisoned };
+  } finally { window.drawNoise = noise; _wrCardData = keep; _wrCardIdx = keepIdx; wrCardRedraw(); }
+});
+check(!TEASE_BLIND.skip && TEASE_BLIND.same,
+      'and it draws nothing from the payload, so it cannot leak a figure',
+      TEASE_BLIND.skip ? 'no teaser offered' : `identical: ${TEASE_BLIND.same}`);
 // The fandom card is personal-only BY DESIGN: a community card has no OG
 // rank, no streak and no share-of-itself, so it would render four dashes.
 check(!CARDS.some(c => c.id === 'fandom'),
