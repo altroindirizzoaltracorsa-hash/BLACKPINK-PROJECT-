@@ -28727,10 +28727,21 @@ function drawWrCardChart(ctx, W, H, d, logo) {
 // which says "something is coming" and could be an advert for anything. A
 // list of what is inside says what the thing IS without opening it.
 //
+// IT IS DRAWN AS CARDS, NOT AS A BULLETED LIST. The first version of the
+// category list was six dots and six lines, which is a table of contents --
+// legible and no reason to stop scrolling. The blanks at the top say "there
+// are cards coming" in the shape the real ones have, and the categories are
+// set as pills so the block reads as an object rather than as prose.
+//
+// THE BLANK CARDS ARE ABSTRACT, NOT BLURRED REAL ONES. Blurring the real
+// cards was the obvious way to do this and is the wrong one twice over: it
+// would make the teaser a function of the payload (the thing this card
+// deliberately is not, and a test pins it), and a blur is reversible enough
+// that it is not a safe way to withhold a figure.
+//
 // It still reads NOTHING from `d`. Keep it that way: a teaser that cannot be
 // wrong about the data cannot be wrong at all, and it renders on a day the
-// payload is thin. test_wrapped_page pins it by rendering the card against a
-// poisoned payload and requiring the image not to move.
+// payload is thin.
 //
 // EVERY LINE IS SOMETHING THE RECAP ACTUALLY SHOWS. A teaser is a promise,
 // and the cheapest way to break one is to list a section that is still
@@ -28741,59 +28752,132 @@ const WR_TEASER_LINES = [
   'YOUR TOP FIVE',
   'YOUR BIGGEST DAY',
   'YOUR LONGEST STREAK',
-  'YOUR BADGES AND STAMPS',
-  'WHERE YOU SIT IN THE FANDOM',
+  'YOUR BADGES',
+  'YOUR PLACE IN THE FANDOM',
 ];
 
+// Three blank cards, tilted and overlapping, in the proportion the real ones
+// have (9:16). The ruled lines inside are the shape of a card's content with
+// none of it -- enough to read as "a card", not enough to read as anything.
+function wrTeaserPile(ctx, cx, cy, h) {
+  const w = h * 0.5625;                       // 9:16, same frame as the cards
+  const specs = [[-0.66, 0.06, 0.82, -0.17], [0.66, 0.06, 0.82, 0.17], [0, 0, 1, 0]];
+  for (const [dx, dy, sc, rot] of specs) {
+    const cw = w * sc, ch = h * sc;
+    ctx.save();
+    ctx.translate(cx + w * dx, cy + h * dy);
+    ctx.rotate(rot);
+    ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 40; ctx.shadowOffsetY = 12;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(-cw / 2, -ch / 2, cw, ch, 22); else ctx.rect(-cw / 2, -ch / 2, cw, ch);
+    // AN OPAQUE BASE FIRST. With a translucent fill alone the three cards
+    // showed through one another and the pile read as one muddy shape rather
+    // than as three things in front of each other -- the whole point of a
+    // pile being that something is on top.
+    ctx.fillStyle = '#120812';
+    ctx.fill();
+    const g = ctx.createLinearGradient(0, -ch / 2, 0, ch / 2);
+    g.addColorStop(0, 'rgba(255,0,102,0.42)');
+    g.addColorStop(1, 'rgba(120,20,90,0.20)');
+    ctx.fillStyle = g; ctx.fill();
+    ctx.shadowColor = 'transparent';
+    ctx.strokeStyle = 'rgba(245,240,240,0.22)'; ctx.lineWidth = 2; ctx.stroke();
+
+    // The blanks: a wide bar, a short one, then a few rows. Proportional, so
+    // the two smaller cards are the same card at a smaller size.
+    ctx.save();
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(-cw / 2, -ch / 2, cw, ch, 22); else ctx.rect(-cw / 2, -ch / 2, cw, ch);
+    ctx.clip();
+    const bar = (fx, fy, fw, fh, a) => {
+      ctx.fillStyle = `rgba(245,240,240,${a})`;
+      ctx.fillRect(-cw / 2 + cw * fx, -ch / 2 + ch * fy, cw * fw, ch * fh);
+    };
+    bar(0.12, 0.13, 0.76, 0.045, 0.30);
+    bar(0.26, 0.21, 0.48, 0.075, 0.16);
+    for (let i = 0; i < 4; i++) {
+      bar(0.12, 0.40 + i * 0.105, 0.34, 0.035, 0.18);
+      bar(0.62, 0.40 + i * 0.105, 0.26, 0.035, 0.12);
+    }
+    ctx.restore();
+    ctx.restore();
+  }
+}
+
+// The categories as pills, packed into centred rows. Measured rather than
+// laid out by hand: the labels are edited far more often than this function,
+// and a hand-packed row is wrong the first time one of them grows a word.
+function wrTeaserPills(ctx, W, labels, y0, size, rowStep) {
+  const padX = 30, gap = 16, maxW = W - 120, H = Math.round(size * 1.62);
+  ctx.font = `${size}px ${WR_HEAD}`;
+  ctx.letterSpacing = '2px';
+  const rows = [];
+  let cur = [], curW = 0, widest = 0;
+  for (const raw of labels) {
+    // CLIPPED TO ONE ROW. Packing alone cannot save a label that is wider
+    // than the card: it gets a row to itself and still runs off both edges.
+    // The list is six editable strings, so the renderer has to be the thing
+    // that cannot produce a broken card, not the discipline of whoever edits
+    // them next.
+    const l = wrCardClip(ctx, raw, maxW - padX * 2);
+    const w = Math.round(ctx.measureText(l).width) + padX * 2;
+    if (cur.length && curW + gap + w > maxW) { rows.push({ items: cur, w: curW }); cur = []; curW = 0; }
+    curW += (cur.length ? gap : 0) + w;
+    widest = Math.max(widest, w);
+    cur.push({ l, w });
+  }
+  if (cur.length) rows.push({ items: cur, w: curW });
+
+  rows.forEach((row, r) => {
+    let x = (W - row.w) / 2;
+    const y = y0 + r * rowStep;
+    for (const { l, w } of row.items) {
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(x, y, w, H, H / 2); else ctx.rect(x, y, w, H);
+      ctx.fillStyle = 'rgba(245,240,240,0.06)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,0,102,0.45)'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#F5F0F0';
+      ctx.fillText(l, x + w / 2, y + H * 0.70);
+      x += w + gap;
+    }
+  });
+  ctx.letterSpacing = '0px';
+  // `widest` is reported so a test can prove no pill can outgrow the card,
+  // which is otherwise only visible in a render nobody re-looks at.
+  return { end: y0 + rows.length * rowStep, widest, rows: rows.length };
+}
+
 function drawWrCardTeaser(ctx, W, H, d, logo) {
-  ctx.textAlign = 'center';
+  wrTeaserPile(ctx, W / 2, 400, 430);
+
+  wrCardTitle(ctx, W, 'THE BLINKS UNITED', 724, 72);
   ctx.fillStyle = '#FF0066';
-  ctx.font = `700 26px ${WR_SANS}`;
-  ctx.letterSpacing = '9px';
-  ctx.fillText('COMING', W / 2, 272);
+  ctx.letterSpacing = '6px';
+  fillTextFit(ctx, 'RECAP', W / 2, 880, 170, W - 150, WR_HEAD);
   ctx.letterSpacing = '0px';
 
   // The date, spelled the way the rest of the site spells dates.
   const launch = new Date(WR_RECAP_LAUNCH);
-  wrCardTitle(ctx, W, _wrDate(launch.toISOString().slice(0, 10), true).toUpperCase(), 406, 132);
-
-  wrCardTitle(ctx, W, 'THE BLINKS UNITED', 622, 78);
-  ctx.fillStyle = '#FF0066';
-  ctx.letterSpacing = '6px';
-  fillTextFit(ctx, 'RECAP', W / 2, 782, 164, W - 150, WR_HEAD);
-  ctx.letterSpacing = '0px';
-
   ctx.textAlign = 'center';
-  wrCardLabel(ctx, 'WHAT IS IN IT', W / 2, 858, 24, 0.45, 6);
+  wrCardLabel(ctx, `COMING ${_wrDate(launch.toISOString().slice(0, 10), true).toUpperCase()}`,
+              W / 2, 942, 29, 0.78, 5);
 
-  // Left-aligned, because a ranked-feeling list reads as a list and six
-  // centred lines read as a paragraph. The dot is the only ornament.
-  const Y0 = 940, STEP = 82;
-  WR_TEASER_LINES.forEach((line, i) => {
-    const y = Y0 + i * STEP;
-    ctx.beginPath();
-    ctx.arc(132, y - 14, 7, 0, Math.PI * 2);
-    ctx.fillStyle = '#FF0066';
-    ctx.fill();
-    ctx.textAlign = 'left';
-    ctx.fillStyle = 'rgba(245,240,240,0.92)';
-    ctx.letterSpacing = '2px';
-    fillTextFit(ctx, line, 176, y, 56, W - 250, WR_HEAD);
-    ctx.letterSpacing = '0px';
-  });
+  const pills = wrTeaserPills(ctx, W, WR_TEASER_LINES, 1016, 46, 96);
 
-  const panelY = Y0 + WR_TEASER_LINES.length * STEP + 36;   // 1468
-  wrCardPanel(ctx, 72, panelY, W - 144, 250);
+  const panelY = Math.round(pills.end + 40);
+  wrCardPanel(ctx, 72, panelY, W - 144, 236);
   ctx.textAlign = 'center';
   ctx.fillStyle = '#F5F0F0';
   ctx.letterSpacing = '3px';
-  fillTextFit(ctx, 'LINK A SCROBBLER', W / 2, panelY + 108, 72, W - 240, WR_HEAD);
+  fillTextFit(ctx, 'LINK A SCROBBLER', W / 2, panelY + 104, 70, W - 240, WR_HEAD);
   ctx.letterSpacing = '0px';
   // THE CALL TO ACTION IS THE POINT, not the date. A fan who has never linked
   // one gets an empty Recap however loudly it is announced, and the only
   // window to fix that is before it opens.
-  wrCardLabel(ctx, 'BEFORE IT OPENS, OR YOURS WILL BE EMPTY', W / 2, panelY + 160, 23, 0.55, 3);
-  wrCardLabel(ctx, 'BLINKSUNITED.COM', W / 2, panelY + 216, 26, 0.85, 5);
+  wrCardLabel(ctx, 'BEFORE IT OPENS, OR YOURS WILL BE EMPTY', W / 2, panelY + 152, 23, 0.55, 3);
+  wrCardLabel(ctx, 'BLINKSUNITED.COM', W / 2, panelY + 204, 26, 0.85, 5);
 }
 
 // ── 6. TOP STREAMERS ──────────────────────────────────────────────────────

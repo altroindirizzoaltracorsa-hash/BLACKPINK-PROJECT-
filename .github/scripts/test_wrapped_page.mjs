@@ -746,6 +746,26 @@ check(LINES.length >= 4, 'the teaser lists what is inside', `${LINES.length} lin
 check(!LINES.some(l => /\bARTISTS?\b|\bALBUMS?\b/i.test(l)),
       'and promises no artist or album section, which are not built yet',
       LINES.filter(l => /\bARTISTS?\b|\bALBUMS?\b/i.test(l)).join(', ') || 'none');
+
+// NO PILL CAN OUTGROW THE CARD. The labels are six editable strings packed
+// by measurement, and packing alone cannot save one that is wider than the
+// card -- it gets a row to itself and still runs off both edges. Driven with
+// a deliberately absurd label, because the real six fit and would prove
+// nothing.
+const PILLS = await page.evaluate(() => {
+  const cv = document.createElement('canvas');
+  cv.width = WR_CARD_W; cv.height = WR_CARD_H;
+  const ctx = cv.getContext('2d');
+  const real = wrTeaserPills(ctx, WR_CARD_W, WR_TEASER_LINES, 1016, 46, 96);
+  const huge = wrTeaserPills(ctx, WR_CARD_W,
+    ['YOUR PLACE IN THE WHOLE OF THE BLINKS UNITED FANDOM ACROSS THE ENTIRE YEAR'], 1016, 46, 96);
+  return { real, huge, limit: WR_CARD_W - 120 };
+});
+check(PILLS.real.widest <= PILLS.limit, 'every pill fits inside the card',
+      `widest ${Math.round(PILLS.real.widest)} of ${PILLS.limit}`);
+check(PILLS.huge.widest <= PILLS.limit,
+      'and a label too long for any row is clipped rather than drawn off the edge',
+      `widest ${Math.round(PILLS.huge.widest)} of ${PILLS.limit}`);
 // The fandom card is personal-only BY DESIGN: a community card has no OG
 // rank, no streak and no share-of-itself, so it would render four dashes.
 check(!CARDS.some(c => c.id === 'fandom'),
