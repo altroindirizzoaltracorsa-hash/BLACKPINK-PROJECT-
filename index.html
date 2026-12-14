@@ -29051,6 +29051,11 @@ const WR_TEASER_LINES = [
   'YOUR BIGGEST DAY',
   'YOUR LONGEST STREAK',
   'YOUR BADGES',
+  // NOT ONLY STREAMS. Votes and board wins are slides wrYouSlides() builds
+  // ('You voted N times', 'You topped a streaming board N times'), and a list
+  // that stops at songs and days describes a smaller year than the Recap
+  // actually gives back.
+  'YOUR VOTES',
   'YOUR PLACE IN THE FANDOM',
 ];
 // Each of these is a slide wrCommunitySlides() actually builds -- checked
@@ -29066,6 +29071,14 @@ const WR_TEASER_LINES_US = [
 ];
 // The headings. Named here so the card, the home block and the takeover
 // cannot word the same split three ways.
+// THE SUBTITLE IS NOT ABOUT STREAMS, and it said it was. 'Your year in
+// campaign songs' named the one input and left out the badges, the votes and
+// the board wins that the Recap gives back -- a smaller promise than the page
+// keeps. This is a page's subject line, NOT a figure: the story's own headline
+// NUMBERS still have to say "campaign songs", because a bare "you streamed
+// 118,315" reads as a claim about everything the fan listened to all year.
+// test_wrapped_page §7h pins that, and it is a different rule from this one.
+const WR_TEASER_SUB = 'Your year with Blinks United';
 const WR_TEASER_MINE = 'YOURS';
 const WR_TEASER_OURS = 'AND THE FANDOM\'S';
 
@@ -29189,7 +29202,7 @@ function renderHomeRecap() {
   const head = '<div class="hr-pile" aria-hidden="true"><i></i><i></i><i></i></div>'
     + `<p class="hr-kicker">${open ? 'Out now' : `Coming ${escapeHtml(launch)}`}</p>`
     + '<h2 class="hr-title">The Blinks United<br><span>Recap</span></h2>'
-    + '<p class="hr-sub">Your year in campaign songs</p>';
+    + `<p class="hr-sub">${escapeHtml(WR_TEASER_SUB)}</p>`;
   el.innerHTML = head + wrTeaserPillsHtml('hr') + (open
     ? '<a class="btn-primary" href="/recap" onclick="showPage(\'wrapped\'); return false;">Open my Recap →</a>'
     : '<a class="btn-primary" href="/badges" onclick="showPage(\'badges\'); return false;">Link a scrobbler →</a>'
@@ -29263,7 +29276,7 @@ function renderRecapSoon() {
       '<div class="rs-pile" aria-hidden="true"><i></i><i></i><i></i></div>'
     + `<p class="rs-kicker">${open ? 'Out now' : `Coming ${escapeHtml(launch)}`}</p>`
     + '<h1 class="rs-title">The Blinks United<br><span>Recap</span></h1>'
-    + '<p class="rs-sub">Your year in campaign songs</p>'
+    + `<p class="rs-sub">${escapeHtml(WR_TEASER_SUB)}</p>`
     + wrTeaserPillsHtml('rs')
     + (open
         ? '<a class="btn-primary rs-cta" href="/recap" onclick="showPage(\'wrapped\'); return false;">Open my Recap →</a>'

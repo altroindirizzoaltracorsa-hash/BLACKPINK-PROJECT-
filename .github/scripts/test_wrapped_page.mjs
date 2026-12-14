@@ -788,6 +788,28 @@ check(PILLS.real.widest <= PILLS.limit, 'every pill fits inside the card',
 check(PILLS.huge.widest <= PILLS.limit,
       'and a label too long for any row is clipped rather than drawn off the edge',
       `widest ${Math.round(PILLS.huge.widest)} of ${PILLS.limit}`);
+// AND IT HAS TO FIT DOWNWARDS, which the width check says nothing about. The
+// card is a fixed 1920 tall and everything below the first group is placed
+// from where that group ENDED, so adding one category pushes the second
+// heading, the second group and the whole call-to-action panel down together.
+// Nothing clips -- it just draws off the bottom edge, silently.
+const FIT = await page.evaluate(() => {
+  const cv = document.createElement('canvas');
+  cv.width = WR_CARD_W; cv.height = WR_CARD_H;
+  const ctx = cv.getContext('2d');
+  const mine = wrTeaserPills(ctx, WR_CARD_W, WR_TEASER_LINES, 868, 40, 76);
+  const ours = wrTeaserPills(ctx, WR_CARD_W, WR_TEASER_LINES_US, mine.end + 86, 40, 76);
+  // The panel's own geometry, read from the card: top at ours.end + 46, 216
+  // tall, with the last line of text 188 below its top.
+  return { mineEnd: Math.round(mine.end), oursEnd: Math.round(ours.end),
+           panelBottom: Math.round(ours.end + 46 + 216),
+           lastText: Math.round(ours.end + 46 + 188), H: WR_CARD_H };
+});
+// 1860 leaves the footer rule and the watermark their own room at the foot of
+// the card; the panel reaching the very edge is already too far.
+check(FIT.panelBottom <= 1860,
+      'the whole teaser still fits above the foot of the card',
+      `panel ends at ${FIT.panelBottom} of ${FIT.H}`);
 // The fandom card is personal-only BY DESIGN: a community card has no OG
 // rank, no streak and no share-of-itself, so it would render four dashes.
 check(!CARDS.some(c => c.id === 'fandom'),
@@ -2944,6 +2966,24 @@ console.log('\n--- 13b1bb. nothing is opened on top of the takeover');
         'the takeover lands with nothing covering it',
         LAND.over.join(', ') || 'nothing over the page');
   check(LAND.pills > 0, 'and the categories are the thing on screen', `${LAND.pills} boxes`);
+  // ONE SUBTITLE, ONE WORDING. The home block and the takeover tease the same
+  // thing and used to carry their own copy of the line; this is the surface a
+  // visitor reads first, so a drift between them is a drift in what the Recap
+  // claims to be. It also must not describe the Recap by ONE of its inputs --
+  // it said 'your year in campaign songs', which leaves out the badges, the
+  // votes and the board wins the Recap gives back.
+  const SUB = await t.evaluate(() => {
+    const rs = document.querySelector('#recap-soon .rs-sub');
+    const hr = document.querySelector('#home-recap .hr-sub');
+    return { rs: rs && rs.textContent.trim(), hr: hr && hr.textContent.trim(),
+             want: typeof WR_TEASER_SUB === 'string' ? WR_TEASER_SUB : null };
+  });
+  check(SUB.want && SUB.rs === SUB.want && SUB.hr === SUB.want,
+        'both teaser surfaces carry one shared subtitle',
+        `takeover "${SUB.rs}" / home "${SUB.hr}"`);
+  check(!!SUB.want && !/campaign songs/i.test(SUB.want),
+        'which names the Recap, not just the streams inside it',
+        SUB.want || 'no WR_TEASER_SUB');
   // AND THE TOUR IS HELD BACK, NOT LOST. A first-time visitor still needs the
   // account walkthrough; it runs when they continue.
   const AFTER = await t.evaluate(async () => {
@@ -3014,6 +3054,20 @@ console.log('\n--- 13b1c. the category boxes deal out and keep drifting');
   await page.emulateMedia({ reducedMotion: null });
 
   if (process.env.SHOT_SOON) {
+    // The share card too, drawn by the real draw function on a real canvas.
+    const cardPng = await page.evaluate(async () => {
+      const cv = document.createElement('canvas');
+      cv.width = WR_CARD_W; cv.height = WR_CARD_H;
+      const ctx = cv.getContext('2d');
+      wrCardGround(ctx, WR_CARD_W, WR_CARD_H);
+      drawWrCardTeaser(ctx, WR_CARD_W, WR_CARD_H, { scope: 'community', name: null }, null);
+      wrCardFooter(ctx, WR_CARD_W, WR_CARD_H, null);   // 4th arg is the LOGO, not the payload
+      return cv.toDataURL('image/png').split(',')[1];
+    }).catch(e => { console.log('  (teaser card render failed: ' + e.message.slice(0, 160) + ')'); return null; });
+    if (cardPng) {
+      const { writeFile } = await import('node:fs/promises');
+      await writeFile(`${process.env.SHOT_SOON}/teaser-card.png`, Buffer.from(cardPng, 'base64'));
+    }
     const sh = await browser.newPage({ viewport: { width: 430, height: 932 }, deviceScaleFactor: 2 });
     await sh.goto(base + '/soon', { waitUntil: 'domcontentloaded' });
     await sh.waitForTimeout(400);
