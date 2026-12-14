@@ -781,9 +781,21 @@ check(LINES.ours.length >= 3, 'including the fandom\'s own half',
 check(LINES.ours.every(l => !/\bYOUR\b/i.test(l)),
       'and the fandom half is worded as the fandom, not as the fan',
       LINES.ours.filter(l => /\bYOUR\b/i.test(l)).join(', ') || 'none');
-check(!ALL.some(l => /\bARTISTS?\b|\bALBUMS?\b/i.test(l)),
-      'and promises no artist or album section, which are not built yet',
-      ALL.filter(l => /\bARTISTS?\b|\bALBUMS?\b/i.test(l)).join(', ') || 'none');
+// ARTIST AND ALBUM ARE NOW TEASED, asked for 2026-12-14. This check used to
+// assert the OPPOSITE -- that neither was named, because neither had data --
+// and it fired on the change, which is the tripwire working rather than a
+// test to delete. What replaces it is the condition that actually has to
+// hold now: a teased section must EXIST on the page. The sections are built
+// and render a "waiting" card until Last.fm clears, so the promise is about
+// their DATA arriving, not about a page that was never written. A line
+// naming a section with no container at all would be a promise of nothing.
+const ART = ALL.filter(l => /\bARTISTS?\b|\bALBUMS?\b/i.test(l));
+check(ART.length >= 2, 'the teaser names the artist and album sections', ART.join(', '));
+const SECTIONS = await page.evaluate(() => ['wr-c-soon-albums', 'wr-y-soon-albums',
+  'wr-c-soon-members', 'wr-y-soon-members'].filter(id => !document.getElementById(id)));
+check(SECTIONS.length === 0,
+      'and every one of them is a section that exists on the page, in both scopes',
+      SECTIONS.length ? `missing: ${SECTIONS.join(', ')}` : 'all four containers present');
 
 // NO PILL CAN OUTGROW THE CARD. The labels are six editable strings packed
 // by measurement, and packing alone cannot save one that is wider than the
@@ -809,23 +821,32 @@ check(PILLS.huge.widest <= PILLS.limit,
 // from where that group ENDED, so adding one category pushes the second
 // heading, the second group and the whole call-to-action panel down together.
 // Nothing clips -- it just draws off the bottom edge, silently.
+// MEASURED BY DRAWING THE REAL CARDS, not by re-deriving their geometry
+// here. The first version of this check modelled the combined card's
+// constants (868/40/76) -- and when the card was split in two, those numbers
+// described a layout nothing drew any more, so it went on reporting a
+// comfortable fit for a card that no longer existed. A fit check pinned to
+// copied constants measures the copy.
 const FIT = await page.evaluate(() => {
-  const cv = document.createElement('canvas');
-  cv.width = WR_CARD_W; cv.height = WR_CARD_H;
-  const ctx = cv.getContext('2d');
-  const mine = wrTeaserPills(ctx, WR_CARD_W, WR_TEASER_LINES, 868, 40, 76);
-  const ours = wrTeaserPills(ctx, WR_CARD_W, WR_TEASER_LINES_US, mine.end + 86, 40, 76);
-  // The panel's own geometry, read from the card: top at ours.end + 46, 216
-  // tall, with the last line of text 188 below its top.
-  return { mineEnd: Math.round(mine.end), oursEnd: Math.round(ours.end),
-           panelBottom: Math.round(ours.end + 46 + 216),
-           lastText: Math.round(ours.end + 46 + 188), H: WR_CARD_H };
+  const out = {};
+  for (const [name, fn] of [['mine', 'drawWrCardTeaser'], ['ours', 'drawWrCardTeaserUs']]) {
+    const cv = document.createElement('canvas');
+    cv.width = WR_CARD_W; cv.height = WR_CARD_H;
+    const ctx = cv.getContext('2d');
+    // The pills are the lowest thing on the card now that the call-to-action
+    // panel is gone, and the draw returns where they ended.
+    out[name] = Math.round(window[fn](ctx, WR_CARD_W, WR_CARD_H, {}, null));
+  }
+  out.H = WR_CARD_H;
+  return out;
 });
 // 1860 leaves the footer rule and the watermark their own room at the foot of
 // the card; the panel reaching the very edge is already too far.
-check(FIT.panelBottom <= 1860,
-      'the whole teaser still fits above the foot of the card',
-      `panel ends at ${FIT.panelBottom} of ${FIT.H}`);
+check(FIT.mine > 0 && FIT.ours > 0, 'both teaser cards report where they ended',
+      `${FIT.mine} / ${FIT.ours}`);
+check(FIT.mine <= 1860 && FIT.ours <= 1860,
+      'and the whole of each still fits above the foot of the card',
+      `yours ends at ${FIT.mine}, the fandom's at ${FIT.ours}, of ${FIT.H}`);
 // The fandom card is personal-only BY DESIGN: a community card has no OG
 // rank, no streak and no share-of-itself, so it would render four dashes.
 check(!CARDS.some(c => c.id === 'fandom'),
@@ -3019,6 +3040,93 @@ console.log('\n--- 13b1bb. nothing is opened on top of the takeover');
   await t.close();
 }
 
+console.log('\n--- 13b1ba. the three cards carry a question mark');
+{
+  const q = await browser.newPage({ viewport: { width: 430, height: 950 } });
+  await q.goto(base + '/soon', { waitUntil: 'domcontentloaded' });
+  await q.waitForTimeout(900);
+  const MARK = await q.evaluate(() => {
+    const read = (sel) => [...document.querySelectorAll(sel)].map(e => {
+      const cs = getComputedStyle(e, '::after');
+      return { content: cs.content, size: parseFloat(cs.fontSize),
+               box: Math.round(e.getBoundingClientRect().height) };
+    });
+    return { soon: read('#recap-soon .rs-pile i'), home: read('#home-recap .hr-pile i'),
+             aria: document.querySelector('#recap-soon .rs-pile')?.getAttribute('aria-hidden') };
+  });
+  const isQ = (r) => /\?/.test(r.content);
+  check(MARK.soon.length === 3 && MARK.soon.every(isQ),
+        'all three cards on the takeover carry a "?"',
+        MARK.soon.map(r => r.content).join(' '));
+  check(MARK.home.length === 3 && MARK.home.every(isQ),
+        'and so do the three in the home block',
+        MARK.home.map(r => r.content).join(' '));
+  // BIG, which is the whole request -- a small one reads as a footnote. Half
+  // the card's height is the floor; the mark is set at ~5.4rem on a 174px
+  // card, so this has room before it bites on a tweak.
+  check(MARK.soon.every(r => r.size >= r.box * 0.35),
+        'and it is big against the card it sits on, not a footnote',
+        MARK.soon.map(r => `${Math.round(r.size)}px on ${r.box}px`).join(', '));
+
+  // CENTRED ON ITS INK, which is not the same as centred by the box. Flex
+  // centres the LINE BOX; Bebas draws the '?' entirely above the baseline
+  // (ascent ~62 of 86, descent 0), so a perfectly box-centred mark paints
+  // high -- reported as "the ? should be more centred". Computed from the
+  // browser's own metrics, so a font change or a wrong nudge both fail here
+  // rather than being noticed on a phone.
+  const INK = await q.evaluate(() => {
+    const card = document.querySelector('#recap-soon .rs-pile i');
+    const cs = getComputedStyle(card, '::after');
+    const size = parseFloat(cs.fontSize);
+    const cv = document.createElement('canvas');
+    const ctx = cv.getContext('2d');
+    ctx.font = `${size}px ${cs.fontFamily}`;
+    const m = ctx.measureText('?');
+    // Where the line box puts the baseline, then where the ink sits on it.
+    const lineH = parseFloat(cs.lineHeight);
+    const halfLead = (lineH - (m.fontBoundingBoxAscent + m.fontBoundingBoxDescent)) / 2;
+    const baselineFromLineTop = halfLead + m.fontBoundingBoxAscent;
+    const inkMidFromLineTop = baselineFromLineTop - (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2;
+    // The nudge the rule applies, in px.
+    const tr = cs.transform;
+    const shift = tr && tr !== 'none' ? parseFloat(tr.split(',')[5] || '0') : 0;
+    return { off: (inkMidFromLineTop + shift) - lineH / 2, size, shift,
+             asc: m.actualBoundingBoxAscent, desc: m.actualBoundingBoxDescent };
+  });
+  check(Math.abs(INK.off) <= 2.5,
+        'and it is centred on its INK, not on its line box',
+        `ink centre is ${INK.off.toFixed(1)}px off (nudge ${INK.shift.toFixed(1)}px, ascent ${INK.asc}, descent ${INK.desc})`);
+  // ::after RATHER THAN A CHARACTER IN THE MARKUP. The pile is decoration
+  // (aria-hidden), and three literal '?' in the DOM is three question marks
+  // read out to anyone on a screen reader.
+  check(MARK.aria === 'true', 'the pile stays decoration, not three spoken question marks',
+        `aria-hidden: ${MARK.aria}`);
+
+  // NOTHING ON THE TAKEOVER MAY OVERLAP ANYTHING ELSE. The call to action
+  // landed ON TOP of the last pill once the list grew -- `:last-of-type`
+  // picks the LAST .rs-pills block, and with the groups the earlier one
+  // stops matching, so the margin that separated the pills from the button
+  // moved to the wrong element. Measured as boxes, because the page still
+  // looks plausible in a screenshot until you notice the pink button has a
+  // pill behind it.
+  const LAYOUT = await q.evaluate(() => {
+    const host = document.getElementById('recap-soon');
+    const pills = [...host.querySelectorAll('.rs-pills span')];
+    const cta = host.querySelector('.rs-cta');
+    const share = host.querySelector('.rs-share');
+    const r = (e) => { const b = e.getBoundingClientRect(); return { t: Math.round(b.top), b: Math.round(b.bottom) }; };
+    const lowestPill = Math.max(...pills.map(p => r(p).b));
+    return { lowestPill, cta: cta && r(cta), share: share && r(share) };
+  });
+  check(LAYOUT.cta && LAYOUT.cta.t >= LAYOUT.lowestPill,
+        'the call to action sits clear of the last category, not on top of it',
+        `pills end ${LAYOUT.lowestPill}, button starts ${LAYOUT.cta && LAYOUT.cta.t}`);
+  check(LAYOUT.share && LAYOUT.share.t >= LAYOUT.cta.b,
+        'and the share buttons sit below it, not through it',
+        `button ends ${LAYOUT.cta && LAYOUT.cta.b}, share starts ${LAYOUT.share && LAYOUT.share.t}`);
+  await q.close();
+}
+
 console.log('\n--- 13b1bc. the takeover can actually share the two cards');
 {
   const t = await browser.newPage({ viewport: { width: 430, height: 950 } });
@@ -3085,6 +3193,54 @@ console.log('\n--- 13b1bc. the takeover can actually share the two cards');
         OPENED.map(o => `${o.w}x${o.h}`).join(', '));
   check(OPENED.every(o => o.ink > 400), 'with a drawn card in it, not an empty frame',
         OPENED.map(o => o.ink).join(', '));
+  // THE SAME '?' ON THE CARD. The second check below reads as the important
+  // one -- textBaseline is canvas-wide, so leaving it on 'middle' would move
+  // the title and every pill half a line up -- and it is NOT load-bearing:
+  // the mark is drawn inside a ctx.save()/ctx.restore() pair, and restore()
+  // puts textBaseline back by itself. Mutated by deleting the explicit line:
+  // nothing failed. It stays written out, and this check stays, as a guard
+  // for a future edit that draws the mark outside that pair.
+  const PILE = await t.evaluate(() => {
+    const cv = document.createElement('canvas');
+    cv.width = WR_CARD_W; cv.height = WR_CARD_H;
+    const ctx = cv.getContext('2d');
+    const drawn = [];
+    const realFill = ctx.fillText.bind(ctx);
+    ctx.fillText = (txt, x, y) => { drawn.push(String(txt)); return realFill(txt, x, y); };
+    // Capture where the mark was asked to land, in the card's own frame, AND
+    // THE FONT IT WAS ASKED IN. Reading ctx.font after the draw gives
+    // whatever the pile restored, and measuring the glyph in the wrong size
+    // reported a 47px error against correct code -- a check that was wrong
+    // about the thing it was checking.
+    let markY = null, markFont = null;
+    ctx.fillText = (txt, x, y) => {
+      drawn.push(String(txt));
+      if (txt === '?' && markY === null) { markY = y; markFont = ctx.font; }
+      return realFill(txt, x, y);
+    };
+    wrTeaserPile(ctx, WR_CARD_W / 2, 300, 330);
+    // The pile translates to each card's centre, so y is relative to it; the
+    // ink's midpoint should land on 0.
+    const keep = ctx.font;
+    if (markFont) ctx.font = markFont;
+    const m = ctx.measureText('?');
+    ctx.font = keep;
+    const inkMid = markY === null ? NaN : markY - (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2;
+    return { marks: drawn.filter(t => t === '?').length, baseline: ctx.textBaseline,
+             inkOff: inkMid, markFont };
+  });
+  check(PILE.marks === 3, 'the card\'s own pile draws a "?" on each of its three cards',
+        `${PILE.marks} marks`);
+  // THE SAME CENTRING ON THE CANVAS, and here it is measured at draw time
+  // rather than nudged: `textBaseline = 'middle'` centres the em square, not
+  // the ink. The y the card passes must put the ink's own midpoint on the
+  // card's centre.
+  check(Math.abs(PILE.inkOff) <= 1.5,
+        'and centres it on its ink, not on the em square',
+        `${PILE.inkOff.toFixed(1)}px off centre`);
+  check(PILE.baseline === 'alphabetic',
+        'and puts textBaseline back, so nothing below it shifts half a line',
+        PILE.baseline);
   // THE TWO ARE DIFFERENT CARDS. Two buttons opening one drawing is the
   // likeliest way this ships wrong, and it looks perfectly healthy: both
   // open, both draw, both share.
@@ -3121,10 +3277,16 @@ console.log('\n--- 13b1bc. the takeover can actually share the two cards');
     };
     return { mine: read(drawWrCardTeaser), ours: read(drawWrCardTeaserUs) };
   });
-  check(/LINK A SCROBBLER/.test(CTA.mine),
-        'the personal teaser asks for the one thing that makes a Recap exist', CTA.mine.slice(0, 90));
-  check(!/SCROBBLER/i.test(CTA.ours),
-        'and the fandom teaser does NOT, because its half needs no account',
+  // NEITHER CARD CARRIES AN INSTRUCTION, asked for 2026-12-14. An image is
+  // the one surface where "link a scrobbler" cannot be followed -- nobody
+  // taps a screenshot -- so the ask lives on the page, where it is a link.
+  // This used to assert the opposite on the personal card, and the change is
+  // deliberate rather than a check that rotted.
+  check(!/SCROBBLER/i.test(CTA.mine) && !/SCROBBLER/i.test(CTA.ours),
+        'neither share card prints an instruction nobody can follow from an image',
+        `${CTA.mine.slice(0, 80)} || ${CTA.ours.slice(0, 80)}`);
+  check(!/ACCOUNT NEEDED/i.test(CTA.ours),
+        'and the fandom card drops its own call to action with it',
         CTA.ours.slice(0, 120));
   // THE HEADING ITSELF, not "the card mentions the word somewhere". The page
   // reads "AND THE FANDOM'S" because it follows the personal group; standing
@@ -3160,7 +3322,13 @@ console.log('\n--- 13b1c. the category boxes deal out and keep drifting');
                w: Math.round(r.width), h: Math.round(r.height) };
     });
   }, settle);
-  const PILLS = await read(2200);   // past the longest stagger AND the drift's delay
+  // SETTLE TIME DERIVED FROM THE LIST, not written down. At 70ms a pill the
+  // last one lands at 0.5s + 70ms x (n-1) + 0.5s, so a hardcoded wait is
+  // correct until somebody adds a category -- and the symptom is not a clear
+  // failure, it is one pill reading `opacity: 0.999968` and a test that goes
+  // red for no reason anyone can see. Caught by mutating two extra lines in.
+  const nPills = await page.evaluate(() => WR_TEASER_LINES.length + WR_TEASER_LINES_US.length);
+  const PILLS = await read(1200 + 70 * nPills + 900);   // past the stagger AND the drift's delay
   const WANT = (await page.evaluate(() => WR_TEASER_LINES.length + WR_TEASER_LINES_US.length));
   check(PILLS.length === WANT, 'every category is a box on the takeover',
         `${PILLS.length} of ${WANT}`);
