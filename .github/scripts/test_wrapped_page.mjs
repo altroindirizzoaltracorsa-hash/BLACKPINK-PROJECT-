@@ -105,7 +105,17 @@ const MOCK_COMMUNITY = {
     { id: 'jisoo-click',        song: 'CLICK — JISOO',                         holders: 92 },
     { id: 'jennie-ltal-presave', song: 'Less Than a Lover — JENNIE',           holders: 0 },
   ] },
-  topStreamers: [{ name: 'alice', streams: 9000 }, { name: 'bo', streams: 4000 }],
+  // TEN, because the story slide shows up to ten and a two-row fixture would
+  // have exercised the fallback caption and never the full list -- which is
+  // the case that has to fit on a slide. `alice` stays first so the panel
+  // checks below are unchanged.
+  topStreamers: [
+    { name: 'alice', streams: 9000 }, { name: 'bo', streams: 4000 },
+    { name: 'carmen-with-a-long-display-name', streams: 3800 }, { name: 'dae', streams: 3100 },
+    { name: 'eun', streams: 2600 }, { name: 'fay', streams: 2200 },
+    { name: 'gi', streams: 1800 }, { name: 'hana', streams: 1500 },
+    { name: 'iris', streams: 1200 }, { name: 'jo', streams: 900 },
+  ],
   topVoters:    [{ name: 'cass', streams: 120000 }, { name: 'dee', streams: 80000 }],
   caveats: {
     noDailyHistory: ['v12', 'cobra', 'tarantino', 'cutuoff', 'sweat'],
@@ -188,6 +198,16 @@ const server = createServer(async (req, res) => {
     for (const id of ids) art[id] = 'data:image/png;base64,' + px;
     res.writeHead(200, { 'content-type': 'application/json' });
     return res.end(JSON.stringify({ art, missing: [] }));
+  }
+  // A REAL PLAYLIST, so the fixed banner EXISTS in the test. It did not
+  // before: this endpoint fell through to the 404 below, loadTodaysPlaylist
+  // threw, the bar never mounted, and the takeover was measured on a page
+  // that production never serves. The pile shipped with its top sliced off
+  // by that bar and nothing here failed.
+  if (p === '/api/playlist') {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    return res.end(JSON.stringify({ id: 'testplaylistid', day: 9,
+      url: 'https://open.spotify.com/playlist/testplaylistid' }));
   }
   if (p === '/api/wrapped') {
     // Keyed on the parameter the page actually sends, so a request built
@@ -310,6 +330,7 @@ check(PATHS.old === 'wrapped',
     const re = eval(m[1]);
     check(re.test('/recap'), 'and it silences the banner on /recap', String(re));
     check(re.test('/wrapped'), 'and on /wrapped, for links shared before the rename', String(re));
+    check(re.test('/soon'), 'and on /soon, the landing takeover', String(re));
     check(!re.test('/badges'), 'but nowhere else, so the warning still reaches everyone else',
           '/badges -> ' + re.test('/badges'));
   }
@@ -640,7 +661,171 @@ const CARDS = await page.evaluate(async () => {
   }
   return out;
 });
-check(CARDS.length === 4, 'the community scope offers four cards', CARDS.map(c => c.id).join(','));
+// SEVEN before the launch date, five after it: the two teasers retire
+// themselves together.
+const wantCards = Date.now() < 1798675200000 ? 7 : 5;   // Date.UTC(2026,11,31)
+check(CARDS.length === wantCards,
+      `the community scope offers ${wantCards} cards`, CARDS.map(c => c.id).join(','));
+
+// THE TEASER RETIRES ITSELF, which is the only part of it worth a test. A
+// "coming soon" card still on offer in January is the kind of thing that sits
+// there for a year because taking it down is nobody's job -- so the gate is
+// driven at three instants rather than trusted.
+const TEASE = await page.evaluate(() => {
+  // BOTH of them, driven together: two cards with one gate between them is
+  // one card still on offer in January.
+  const ids = ['teaser', 'teaserus'];
+  const cards = ids.map(id => WR_CARDS.find(c => c.id === id));
+  const d = { ..._wrCardData, scope: 'community' };
+  const at = (t, dd = d) => { const real = Date.now; Date.now = () => t;
+                      try { return cards.map(c => c.ok(dd)); } finally { Date.now = real; } };
+  const all = (a) => a.every(Boolean), none = (a) => a.every(v => v === false);
+  return {
+    found: cards.every(Boolean),
+    launch: WR_RECAP_LAUNCH,
+    before: all(at(WR_RECAP_LAUNCH - 86400000)),
+    onTheDay: !none(at(WR_RECAP_LAUNCH)),
+    after: !none(at(WR_RECAP_LAUNCH + 86400000)),
+    // BOTH SCOPES NOW, and that is the change rather than an oversight: the
+    // fandom's teaser is the one a signed-out visitor shares, and the
+    // personal one is what a fan posts about their own -- neither reads a
+    // figure, so neither needs a payload to be honest.
+    personal: all(at(WR_RECAP_LAUNCH - 86400000, { ...d, scope: 'you' })),
+    noEyebrow: cards.every(c => c.noEyebrow === true),
+    draws: cards.map(c => c.draw && c.draw.name),
+  };
+});
+check(TEASE.found, 'both teaser cards exist', TEASE.draws.join(' / '));
+check(new Set(TEASE.draws).size === 2,
+      'and they are two different drawings, not one card listed twice',
+      TEASE.draws.join(' / '));
+check(TEASE.launch === Date.UTC(2026, 11, 31),
+      'the launch date is 31 December 2026, in UTC like everything else here',
+      new Date(TEASE.launch).toISOString());
+check(TEASE.before === true, 'the teaser is offered the day before');
+check(TEASE.onTheDay === false && TEASE.after === false,
+      'and gone from the day it opens, without anyone taking it down',
+      `on the day: ${TEASE.onTheDay}, after: ${TEASE.after}`);
+check(TEASE.personal === true,
+      'and both are offered on a fan\'s own cards too, since neither reads a figure',
+      String(TEASE.personal));
+// It announces a date; the shared eyebrow announces a window. Two dates at
+// the top of one poster is the reader working out which is which.
+check(TEASE.noEyebrow, 'and it opts out of the window eyebrow', String(TEASE.noEyebrow));
+
+// NO FIGURES ON THE TEASER. Asked for, and the reason outlives the request: a
+// teaser that shows the numbers has spent the thing it is teasing, since the
+// Recap's whole payload IS figures.
+//
+// Checked by rendering it twice -- once against the real payload, once
+// against one where every figure has been poisoned -- and requiring the two
+// images to be identical. That is the actual property ("this card is not a
+// function of the data"), rather than a search for digits, which would pass
+// happily on a card showing a count that happened to be spelled out.
+// drawNoise is stubbed because wrCardGround lays Math.random() over
+// everything and no two renders are otherwise alike.
+const TEASE_BLIND = await page.evaluate(() => {
+  const i = wrCards().findIndex(c => c.id === 'teaser');
+  if (i < 0) return { skip: true };
+  const cv = document.getElementById('card-canvas');
+  const noise = window.drawNoise; window.drawNoise = () => {};
+  const keep = _wrCardData, keepIdx = _wrCardIdx;
+  try {
+    _wrCardIdx = i;
+    drawWrappedCard(cv, keep, _cardLogo);
+    const real = cv.toDataURL('image/png');
+    _wrCardData = { ...keep,
+      total: 999999999, songs: [], daily: [], streamers: [], stats: [['X', '1'], ['Y', '2'], ['Z', '3']],
+      window: { from: '2001-01-01', to: '2001-01-02', daysWithPlays: 1 },
+      // `name` IS NOT POISONED, and that is not a loophole. It feeds the
+      // shared watermark down the right edge of every card, which is chrome
+      // rather than a figure -- setting it made this check fail on a
+      // correct card. The window IS poisoned, because the teaser printing
+      // the window is exactly the thing that was removed.
+      bestDay: null, fandom: null, unit: 'perday' };
+    // THE INDEX HAS TO BE RE-RESOLVED, not reused. wrCards() filters on
+    // _wrCardData, so emptying `streamers` drops that card out of the list
+    // and every index after it shifts -- the first version of this check
+    // held index 5 and compared the teaser against whatever card had moved
+    // into its slot. Two cards differing is not the finding this is after.
+    _wrCardIdx = wrCards().findIndex(c => c.id === 'teaser');
+    if (_wrCardIdx < 0) return { skip: true, why: 'teaser gone from the poisoned list' };
+    drawWrappedCard(cv, _wrCardData, _cardLogo);
+    const poisoned = cv.toDataURL('image/png');
+    return { skip: false, same: real === poisoned };
+  } finally { window.drawNoise = noise; _wrCardData = keep; _wrCardIdx = keepIdx; wrCardRedraw(); }
+});
+check(!TEASE_BLIND.skip && TEASE_BLIND.same,
+      'and it draws nothing from the payload, so it cannot leak a figure',
+      TEASE_BLIND.skip ? 'no teaser offered' : `identical: ${TEASE_BLIND.same}`);
+
+// A TEASER IS A PROMISE, and the cheapest way to break one is to list a
+// section that is not built. "Your top artist" is exactly that -- the artist
+// and album sections are blocked on Last.fm being Pro-gated, so a card
+// promising them would be lying to every fan who opened it on the day.
+// NO .catch() AND NO `if` AROUND THE CHECKS. The first version wrapped this
+// in both: the evaluate threw (it called wrYouSlides on the signed-out page,
+// where _wrYouData is null), the catch turned that into null, the `if`
+// skipped every assertion, and the run printed nothing at all where two oks
+// should have been. A check that can quietly not run is worse than no check.
+const LINES = await page.evaluate(() => ({
+  mine: WR_TEASER_LINES.slice(), ours: WR_TEASER_LINES_US.slice(),
+}));
+const ALL = [...LINES.mine, ...LINES.ours];
+check(LINES.mine.length >= 4, 'the teaser lists what is inside', `${LINES.mine.length} lines`);
+// THE RECAP IS TWO RECAPS, and the fandom half needs no account at all. A
+// teaser that lists only the personal sections tells a visitor with no
+// scrobbler that there is nothing here for them, by omission.
+check(LINES.ours.length >= 3, 'including the fandom\'s own half',
+      `${LINES.ours.length} lines: ${LINES.ours.join(' · ')}`);
+check(LINES.ours.every(l => !/\bYOUR\b/i.test(l)),
+      'and the fandom half is worded as the fandom, not as the fan',
+      LINES.ours.filter(l => /\bYOUR\b/i.test(l)).join(', ') || 'none');
+check(!ALL.some(l => /\bARTISTS?\b|\bALBUMS?\b/i.test(l)),
+      'and promises no artist or album section, which are not built yet',
+      ALL.filter(l => /\bARTISTS?\b|\bALBUMS?\b/i.test(l)).join(', ') || 'none');
+
+// NO PILL CAN OUTGROW THE CARD. The labels are six editable strings packed
+// by measurement, and packing alone cannot save one that is wider than the
+// card -- it gets a row to itself and still runs off both edges. Driven with
+// a deliberately absurd label, because the real six fit and would prove
+// nothing.
+const PILLS = await page.evaluate(() => {
+  const cv = document.createElement('canvas');
+  cv.width = WR_CARD_W; cv.height = WR_CARD_H;
+  const ctx = cv.getContext('2d');
+  const real = wrTeaserPills(ctx, WR_CARD_W, [...WR_TEASER_LINES, ...WR_TEASER_LINES_US], 1016, 46, 96);
+  const huge = wrTeaserPills(ctx, WR_CARD_W,
+    ['YOUR PLACE IN THE WHOLE OF THE BLINKS UNITED FANDOM ACROSS THE ENTIRE YEAR'], 1016, 46, 96);
+  return { real, huge, limit: WR_CARD_W - 120 };
+});
+check(PILLS.real.widest <= PILLS.limit, 'every pill fits inside the card',
+      `widest ${Math.round(PILLS.real.widest)} of ${PILLS.limit}`);
+check(PILLS.huge.widest <= PILLS.limit,
+      'and a label too long for any row is clipped rather than drawn off the edge',
+      `widest ${Math.round(PILLS.huge.widest)} of ${PILLS.limit}`);
+// AND IT HAS TO FIT DOWNWARDS, which the width check says nothing about. The
+// card is a fixed 1920 tall and everything below the first group is placed
+// from where that group ENDED, so adding one category pushes the second
+// heading, the second group and the whole call-to-action panel down together.
+// Nothing clips -- it just draws off the bottom edge, silently.
+const FIT = await page.evaluate(() => {
+  const cv = document.createElement('canvas');
+  cv.width = WR_CARD_W; cv.height = WR_CARD_H;
+  const ctx = cv.getContext('2d');
+  const mine = wrTeaserPills(ctx, WR_CARD_W, WR_TEASER_LINES, 868, 40, 76);
+  const ours = wrTeaserPills(ctx, WR_CARD_W, WR_TEASER_LINES_US, mine.end + 86, 40, 76);
+  // The panel's own geometry, read from the card: top at ours.end + 46, 216
+  // tall, with the last line of text 188 below its top.
+  return { mineEnd: Math.round(mine.end), oursEnd: Math.round(ours.end),
+           panelBottom: Math.round(ours.end + 46 + 216),
+           lastText: Math.round(ours.end + 46 + 188), H: WR_CARD_H };
+});
+// 1860 leaves the footer rule and the watermark their own room at the foot of
+// the card; the panel reaching the very edge is already too far.
+check(FIT.panelBottom <= 1860,
+      'the whole teaser still fits above the foot of the card',
+      `panel ends at ${FIT.panelBottom} of ${FIT.H}`);
 // The fandom card is personal-only BY DESIGN: a community card has no OG
 // rank, no streak and no share-of-itself, so it would render four dashes.
 check(!CARDS.some(c => c.id === 'fandom'),
@@ -649,6 +834,53 @@ check(!CARDS.some(c => c.id === 'fandom'),
 for (const c of CARDS) {
   check(c.ink > 400, `${c.label} draws a card, not an empty frame`, `${c.ink} ink samples`);
   check(c.nav.includes(c.label), 'and the picker names the card it is showing', c.nav);
+}
+
+// THE FANDOM GETS A TOP STREAMERS CARD, the personal scope does not: the
+// personal payload carries no topStreamers at all, so there would be nothing
+// to draw on it.
+check(CARDS.some(c => c.id === 'streamers'),
+      'the community scope offers a top streamers card', CARDS.map(c => c.id).join(','));
+
+// TWO-DIGIT RANKS DO NOT RUN INTO THE NAME. This list goes to ten and the
+// rank column was a fixed offset, so "10" overlapped row ten's name while
+// rows 1-9 looked perfect -- the kind of thing that ships because nine
+// tenths of the card is right. The name's x is measured from the rank now,
+// and this drives the real draw at ten rows to prove it.
+const RANK10 = await page.evaluate(() => {
+  const i = wrCards().findIndex(c => c.id === 'streamers');
+  if (i < 0) return { skip: true };
+  const rows = _wrCardData.streamers || [];
+  if (rows.length < 10) return { skip: true, rows: rows.length };
+  const cv = document.createElement('canvas');
+  cv.width = WR_CARD_W; cv.height = WR_CARD_H;
+  const ctx = cv.getContext('2d');
+  // Measure the same way the draw does, at the same size, for ranks 9 and 10.
+  const size = Math.round(Math.min(136, (1740 - 380) / rows.length) * 0.74);
+  ctx.font = `${Math.round(size * 0.55)}px "Bebas Neue", sans-serif`;
+  const w9 = ctx.measureText('9').width, w10 = ctx.measureText('10').width;
+  const x = (r) => 72 + Math.max(ctx.measureText(r).width, size * 0.26) + Math.round(size * 0.20);
+  return { skip: false, w9, w10, start9: x('9'), start10: x('10'),
+           clear10: x('10') >= 72 + w10 };
+});
+check(!RANK10.skip, 'and the fixture has ten of them, which is the case that collides',
+      RANK10.skip ? `only ${RANK10.rows} rows` : 'ten');
+check(!RANK10.skip && RANK10.w10 > RANK10.w9,
+      'a two-digit rank really is wider than a one-digit one', `${RANK10.w10} vs ${RANK10.w9}`);
+check(!RANK10.skip && RANK10.clear10,
+      'and row ten\'s name starts clear of its rank',
+      `name at ${Math.round(RANK10.start10 || 0)}, rank ends at ${Math.round(72 + (RANK10.w10 || 0))}`);
+// THE CHECK ABOVE MIRRORS THE FORMULA, so it cannot notice the formula being
+// removed -- it would go on computing a correct x while the card drew a fixed
+// one. wrCardRankList lives inside no module and cannot be imported, so the
+// source is asserted next to it: same pattern as the statsfm matcher.
+{
+  const src = await readFile(ROOT + '/index.html', 'utf8');
+  const fn = src.slice(src.indexOf('function wrCardRankList'),
+                       src.indexOf('function wrCardRankList') + 2200);
+  check(/measureText\(rank\)\.width/.test(fn),
+        'and the draw measures the rank rather than assuming its width',
+        /measureText\(rank\)/.test(fn) ? 'measured' : 'a fixed offset is back');
 }
 
 // THE SHARED BLOB MUST FOLLOW THE FLIP. Share and Copy read _cardShareBlob,
@@ -1227,14 +1459,18 @@ console.log('\n--- 7g. the story shows the badges themselves');
   // loader stalled for ever, so a thumbnail that appears is one that did not
   // wait for it. (_wrLoadCardArt is a top-level function declaration, so it
   // genuinely is window._wrLoadCardArt and can be stubbed.)
-  const NOART = await mine.evaluate(async () => {
+  const NOART = await mine.evaluate(async (want) => {
     const real = window._wrLoadCardArt;
     window._wrLoadCardArt = () => new Promise(() => {});   // never resolves
     window.wrStripInvalidate();
     try {
       wrRenderCardStrip('you');
       const el = document.getElementById('wr-y-cards');
-      for (let i = 0; i < 50 && el.children.length < 5; i++) {
+      // WAIT FOR THE WHOLE LIST, not for a number written here. The strip
+      // paints one card per animation frame, so a hardcoded target silently
+      // measures a half-built gallery the moment a card is added -- which is
+      // exactly what adding the second teaser did.
+      for (let i = 0; i < 50 && el.children.length < want; i++) {
         await new Promise(r => setTimeout(r, 100));
       }
       const btns = [...el.querySelectorAll('.wr-card-thumb')];
@@ -1249,8 +1485,8 @@ console.log('\n--- 7g. the story shows the badges themselves');
         }),
       };
     } finally { window._wrLoadCardArt = real; }
-  });
-  check(NOART.count === 5, 'the gallery appears before the artwork does',
+  }, wantCards);
+  check(NOART.count === wantCards, 'the gallery appears before the artwork does',
         `${NOART.count} thumbnails with art still loading`);
   check(NOART.ink.every(n => n > 400), 'and those thumbnails are drawn, with placeholder sleeves',
         NOART.ink.join(', '));
@@ -1321,11 +1557,12 @@ console.log('\n--- 7g. the story shows the badges themselves');
   // nominally reachable before this too -- a button at the BOTTOM of an
   // ~8000px panel -- so this checks the strip is BUILT and DRAWN, not merely
   // present in the markup.
-  const STRIP = await mine.evaluate(async () => {
+  const STRIP = await mine.evaluate(async (want) => {
     const el = document.getElementById('wr-y-cards');
     el.scrollIntoView({ block: 'center' });
-    // The observer fires on a frame; give it a few.
-    for (let i = 0; i < 40 && !el.children.length; i++) {
+    // The observer fires on a frame, then one card per frame after that --
+    // so this waits for the full list, not merely for the first thumbnail.
+    for (let i = 0; i < 40 && el.children.length < want; i++) {
       await new Promise(r => setTimeout(r, 100));
     }
     const btns = [...el.querySelectorAll('.wr-card-thumb')];
@@ -1341,8 +1578,8 @@ console.log('\n--- 7g. the story shows the badges themselves');
       labels: btns.map(b => b.querySelector('span')?.textContent),
       ink: btns.map(b => inkOf(b.querySelector('canvas'))),
     };
-  });
-  check(STRIP.count === 5, 'every card is offered on the page, not only in the story',
+  }, wantCards);
+  check(STRIP.count === wantCards, 'every card is offered on the page, not only in the story',
         `${STRIP.count} thumbnails: ${STRIP.labels.join(', ')}`);
   // A THUMBNAIL THAT DREW NOTHING IS THE FAILURE THAT LOOKS LIKE SUCCESS: the
   // button is there, it is the right size, it opens the right card, and it is
@@ -2586,6 +2823,548 @@ console.log('\n--- 13b. counts name the thing they counted');
 }
 
 // ── 14. a zero is never dressed up as an achievement ────────────────────
+console.log('\n--- 13b1. the landing takeover');
+{
+  const TK = await page.evaluate(() => {
+    // RESET TO HOME FIRST. routeInitial() on `/` deliberately does nothing --
+    // on a real load #page-home already carries .active in the markup, so
+    // there is nothing to switch to. Calling it repeatedly on one live page
+    // without resetting leaves whatever the previous case activated still
+    // active, and the assertion then reports on that instead. The first
+    // version of this did exactly that and failed against correct code.
+    const at = (t, path) => {
+      showPage('home');
+      const real = Date.now; Date.now = () => t;
+      try {
+        history.replaceState({}, '', path);
+        routeInitial();
+        return { path: location.pathname,
+                 active: [...document.querySelectorAll('.page.active')].map(e => e.id) };
+      } finally { Date.now = real; }
+    };
+    try { sessionStorage.removeItem('bu_recap_soon_seen_v1'); } catch (e) {}
+    const before = at(WR_RECAP_LAUNCH - 86400000, '/');
+    // A DEEP LINK IS SOMEBODY WHO ASKED FOR A PAGE. Redirecting those would
+    // break every shared link on the site for a fortnight.
+    const deep = at(WR_RECAP_LAUNCH - 86400000, '/badges');
+    // Continue, then come back to `/` in the same tab.
+    try { sessionStorage.setItem('bu_recap_soon_seen_v1', '1'); } catch (e) {}
+    const skipped = at(WR_RECAP_LAUNCH - 86400000, '/');
+    try { sessionStorage.removeItem('bu_recap_soon_seen_v1'); } catch (e) {}
+    const after = at(WR_RECAP_LAUNCH, '/');
+    return { before, deep, skipped, after };
+  });
+  check(TK.before.path === '/soon' && TK.before.active.includes('page-recapsoon'),
+        'blinksunited.com lands on the Recap takeover before launch',
+        `${TK.before.path} ${TK.before.active.join(',')}`);
+  check(TK.deep.path === '/badges' && !TK.deep.active.includes('page-recapsoon'),
+        'but a deep link is left alone, so shared links still work',
+        `${TK.deep.path} ${TK.deep.active.join(',')}`);
+  check(TK.skipped.path === '/' && TK.skipped.active.includes('page-home'),
+        'and once you continue past it, the home page stays reachable in that tab',
+        `${TK.skipped.path} ${TK.skipped.active.join(',')}`);
+  // IT ENDS BY ITSELF. No server redirect is involved, so there is nothing
+  // cached in a browser or a crawler to undo on the day.
+  check(TK.after.path === '/' && TK.after.active.includes('page-home'),
+        'and from the launch instant the takeover is over',
+        `${TK.after.path} ${TK.after.active.join(',')}`);
+}
+
+console.log('\n--- 13b1a. the takeover cards arrive and keep moving');
+{
+  // `settle` waits past the float's delay before reading. Without it the
+  // entrance is still holding its end state (fill: both) and the transform
+  // read back is the RESTING one -- so a float that had dropped the tilt
+  // looked perfectly tilted. Caught by mutating the float keyframes and
+  // watching nothing fail.
+  const read = (settle = 0) => page.evaluate(async (ms) => {
+    history.replaceState({}, '', '/soon');
+    showPage('recapsoon');
+    if (ms) await new Promise(r => setTimeout(r, ms));
+    return [...document.querySelectorAll('.rs-pile i')].map(e => {
+      const cs = getComputedStyle(e);
+      const r = e.getBoundingClientRect();
+      return { names: cs.animationName, iter: cs.animationIterationCount,
+               opacity: Number(cs.opacity), transform: cs.transform,
+               w: Math.round(r.width), h: Math.round(r.height) };
+    });
+  }, settle);
+  const PILE = await read(1600);   // past the entrance AND the float's delay
+  check(PILE.length === 3, 'the takeover has its three cards', `${PILE.length}`);
+  check(PILE.every(c => /rsIn/.test(c.names)), 'each one animates in',
+        PILE.map(c => c.names).join(' | '));
+  // "MOVE" MEANS KEEPS MOVING. An entrance alone is a page that is still
+  // again a second later, which is what was asked against.
+  check(PILE.every(c => /rsFloat/.test(c.names) && /infinite/.test(c.iter)),
+        'and keeps floating afterwards, not just on arrival',
+        PILE.map(c => c.iter).join(' | '));
+  // THE TILT HAS TO SURVIVE THE ANIMATION. A keyframe that animates transform
+  // REPLACES it rather than composing with it, so a single shared translateY
+  // keyframe would silently flatten the two outer cards the moment it ran.
+  // Each card's keyframes carry its own resting transform; this is what says
+  // so. matrix(a,b,...) with b≈0 is an untilted card.
+  const tilt = (t) => Math.abs(Number((t.match(/matrix\(([^,]+), *([^,]+)/) || [0, 0, 0])[2]));
+  check(tilt(PILE[0].transform) > 0.05 && tilt(PILE[2].transform) > 0.05,
+        'and the outer two are still tilted while it runs',
+        `${PILE[0].transform.slice(0, 28)} / ${PILE[2].transform.slice(0, 28)}`);
+
+  // REDUCED MOTION MUST LEAVE THEM VISIBLE, not still -- and the honest
+  // version of that: the `opacity: 1` in the reduced-motion block is NOT what
+  // makes this work. The base rule has no opacity, so it is already 1, and
+  // removing the line fails nothing (mutated, and it did not). It is written
+  // explicitly, and this check is kept, as a guard against a future base rule
+  // that starts the cards hidden -- at which point `animation: none` really
+  // would leave three invisible boxes for exactly the readers who asked for
+  // less movement.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const CALM = await read();
+  check(CALM.every(c => c.names === 'none'), 'with reduced motion nothing animates',
+        CALM.map(c => c.names).join(' | '));
+  check(CALM.every(c => c.opacity === 1 && c.w > 0 && c.h > 0),
+        'and the cards are still there, not left invisible by the entrance',
+        CALM.map(c => `${c.opacity} ${c.w}x${c.h}`).join(' | '));
+  await page.emulateMedia({ reducedMotion: null });
+}
+
+console.log('\n--- 13b1bb. nothing is opened on top of the takeover');
+{
+  // THE TUTORIAL COVERED IT. `maybeShowTutorial()` fires on a first visit,
+  // which is precisely the visit the takeover exists for, so the five-step
+  // welcome modal opened over the teaser and dimmed the whole page behind
+  // it. Caught by screenshotting the landing instead of trusting that the
+  // teaser renders -- every programmatic check passed, because the teaser
+  // DID render; it was just behind a scrim. The tour runs when the visitor
+  // continues to the site.
+  const t = await browser.newPage({ viewport: { width: 430, height: 950 } });
+  await t.goto(base + '/soon', { waitUntil: 'domcontentloaded' });
+  await t.waitForTimeout(2200);   // past the site's own intro splash, which fades out
+  const seen = () => t.evaluate(() => {
+    const over = [...document.querySelectorAll('body > *')].filter(e => {
+      const cs = getComputedStyle(e);
+      if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0) return false;
+      // pointer-events:none is the site's confetti layer and the intro splash
+      // on its way out -- neither takes the page away from the reader. What
+      // this is looking for is a MODAL.
+      if (cs.pointerEvents === 'none') return false;
+      if (cs.position !== 'fixed') return false;
+      const r = e.getBoundingClientRect();
+      return r.width > innerWidth * 0.6 && r.height > innerHeight * 0.4;
+    }).map(e => e.id || e.className || e.tagName);
+    const host = document.getElementById('recap-soon');
+    return { over, pills: host ? host.querySelectorAll('.rs-pills span').length : 0 };
+  });
+  // AND THE BAR IS REALLY THERE in this run -- asserted, because the whole
+  // point of mocking the playlist is defeated silently if it is not.
+  const BAR = await t.evaluate(() => {
+    const b = document.getElementById('playlist-banner');
+    const pile = document.querySelector('#recap-soon .rs-pile');
+    if (!b || getComputedStyle(b).display === 'none') return { bar: false };
+    const nav = document.querySelector('nav');
+    const br = b.getBoundingClientRect(), pr = pile.getBoundingClientRect();
+    const nr = nav.getBoundingClientRect();
+    const cs = getComputedStyle(document.documentElement);
+    return { bar: true, barBottom: Math.round(br.bottom), pileTop: Math.round(pr.top),
+             navBottom: Math.round(nr.bottom), navH: Math.round(nr.height),
+             reservedNav: cs.getPropertyValue('--site-nav-h').trim(),
+             reserved: cs.getPropertyValue('--pl-banner-h').trim(),
+             h: Math.round(br.height) };
+  });
+  check(BAR.bar, 'the playlist bar is mounted, so this is the real page', BAR.bar ? 'shown' : 'NOT SHOWN');
+  check(BAR.reserved === `${BAR.h}px`,
+        'and the space reserved for it is its measured height, not a constant',
+        `--pl-banner-h: ${BAR.reserved} vs ${BAR.h}px`);
+  // THE REPORTED BUG. The bar is fixed, so it paints over the top of the
+  // takeover; the card pile was sliced in half by it on a phone.
+  check(BAR.reservedNav === `${BAR.navH}px`,
+        'and the nav is measured too, not assumed to be 80px',
+        `--site-nav-h: ${BAR.reservedNav} vs ${BAR.navH}px`);
+  check(BAR.pileTop >= BAR.barBottom && BAR.pileTop >= BAR.navBottom,
+        'and the card pile starts below both, not underneath them',
+        `pile top ${BAR.pileTop}, bar bottom ${BAR.barBottom}, nav bottom ${BAR.navBottom}`);
+
+  const LAND = await seen();
+  check(LAND.over.length === 0,
+        'the takeover lands with nothing covering it',
+        LAND.over.join(', ') || 'nothing over the page');
+  check(LAND.pills > 0, 'and the categories are the thing on screen', `${LAND.pills} boxes`);
+  // ONE SUBTITLE, ONE WORDING. The home block and the takeover tease the same
+  // thing and used to carry their own copy of the line; this is the surface a
+  // visitor reads first, so a drift between them is a drift in what the Recap
+  // claims to be. It also must not describe the Recap by ONE of its inputs --
+  // it said 'your year in campaign songs', which leaves out the badges, the
+  // votes and the board wins the Recap gives back.
+  const SUB = await t.evaluate(() => {
+    const rs = document.querySelector('#recap-soon .rs-sub');
+    const hr = document.querySelector('#home-recap .hr-sub');
+    return { rs: rs && rs.textContent.trim(), hr: hr && hr.textContent.trim(),
+             want: typeof WR_TEASER_SUB === 'string' ? WR_TEASER_SUB : null };
+  });
+  check(SUB.want && SUB.rs === SUB.want && SUB.hr === SUB.want,
+        'both teaser surfaces carry one shared subtitle',
+        `takeover "${SUB.rs}" / home "${SUB.hr}"`);
+  check(!!SUB.want && !/campaign songs/i.test(SUB.want),
+        'which names the Recap, not just the streams inside it',
+        SUB.want || 'no WR_TEASER_SUB');
+  // AND THE TOUR IS HELD BACK, NOT LOST. A first-time visitor still needs the
+  // account walkthrough; it runs when they continue.
+  const AFTER = await t.evaluate(async () => {
+    leaveRecapSoon();
+    await new Promise(r => setTimeout(r, 700));
+    const m = document.getElementById('tutorial-overlay') || document.querySelector('.tutorial-overlay, #tutorial');
+    return { shown: !!m && getComputedStyle(m).display !== 'none', page: document.querySelector('.page.active')?.id || '' };
+  });
+  check(AFTER.page === 'page-home', 'continuing leaves the takeover for the site', AFTER.page);
+  check(AFTER.shown, 'and the welcome tour runs there instead of being skipped',
+        AFTER.shown ? 'tutorial opened on home' : 'NOT SHOWN -- the tour was lost, not deferred');
+  await t.close();
+}
+
+console.log('\n--- 13b1bc. the takeover can actually share the two cards');
+{
+  const t = await browser.newPage({ viewport: { width: 430, height: 950 } });
+  await t.goto(base + '/soon', { waitUntil: 'domcontentloaded' });
+  await t.waitForTimeout(900);
+
+  // THE PAYLOAD IS NOT THERE ON THIS PAGE, and that is the whole difficulty:
+  // /soon is a landing page, the Recap API is never fetched, and
+  // wrBuildCardData used to answer null -- so a share button here would have
+  // opened nothing at all, silently, which is worse than no button.
+  const GATE = await t.evaluate(() => {
+    const d = wrBuildCardData('community');
+    return { teaserOnly: !!(d && d.teaserOnly),
+             offers: d ? WR_CARDS.filter(c => c.ok(d)).map(c => c.id) : null };
+  });
+  check(GATE.teaserOnly, 'without a Recap payload the card data says so',
+        GATE.offers ? GATE.offers.join(',') : 'null');
+  // AND ONLY THE CARDS THAT READ NOTHING SURVIVE IT. `numbers` has no gate of
+  // its own (`ok: () => true` before this), so it would have drawn a poster
+  // of dashes on a page that has no figures at all.
+  check(GATE.offers && GATE.offers.length === 2 &&
+        GATE.offers.every(id => id === 'teaser' || id === 'teaserus'),
+        'and only the two teasers are offered from it, never a card of dashes',
+        (GATE.offers || []).join(','));
+
+  const BTNS = await t.evaluate(() =>
+    [...document.querySelectorAll('#recap-soon .rs-share button')].map(b => b.textContent.trim()));
+  check(BTNS.length === 2, 'the takeover offers both share cards', BTNS.join(' | '));
+
+  // DOES IT OPEN? Pressing it is the test; a button wired to a function that
+  // returns early looks identical from the markup.
+  const OPENED = [];
+  for (const id of ['teaser', 'teaserus']) {
+    const r = await t.evaluate(async (which) => {
+      // THE NOISE LAYER IS RANDOM, so two renders of ONE card differ by a few
+      // hundred bytes -- which means the "two different cards" comparison
+      // below passed against two IDENTICAL drawings until this was stubbed.
+      // Caught by mutating both list entries to the same draw function and
+      // watching the comparison report `5370214 vs 5370394` as a difference.
+      // A check that can never fail is worse than no check.
+      const realNoise = window.drawNoise;
+      window.drawNoise = () => {};
+      try {
+      await openTeaserCard(which);
+      const ov = document.getElementById('card-overlay');
+      const cv = document.getElementById('card-canvas');
+      const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
+      let ink = 0;
+      for (let i = 0; i < d.length; i += 400) if (d[i] > 45 || d[i+1] > 45 || d[i+2] > 45) ink++;
+      const label = document.getElementById('wr-card-nav-label')?.textContent || '';
+      const out = { shown: getComputedStyle(ov).display !== 'none', ink, label,
+                    w: cv.width, h: cv.height,
+                    png: cv.toDataURL('image/png') };
+      closeCard();
+      return out;
+      } finally { window.drawNoise = realNoise; }
+    }, id);
+    OPENED.push(r);
+  }
+  check(OPENED.every(o => o.shown), 'and pressing one opens the card modal',
+        OPENED.map(o => o.shown).join(', '));
+  check(OPENED.every(o => o.w === 1080 && o.h === 1920),
+        'in the 9:16 story frame both cards are laid out to',
+        OPENED.map(o => `${o.w}x${o.h}`).join(', '));
+  check(OPENED.every(o => o.ink > 400), 'with a drawn card in it, not an empty frame',
+        OPENED.map(o => o.ink).join(', '));
+  // THE TWO ARE DIFFERENT CARDS. Two buttons opening one drawing is the
+  // likeliest way this ships wrong, and it looks perfectly healthy: both
+  // open, both draw, both share.
+  check(OPENED[0].png !== OPENED[1].png,
+        'and they are two different cards, not one card behind two buttons',
+        `${OPENED[0].png.length} vs ${OPENED[1].png.length} bytes, identical: ${OPENED[0].png === OPENED[1].png}`);
+  // SHARE/COPY/DOWNLOAD ALL GO THROUGH toBlob, which throws on a tainted
+  // canvas -- so a card that renders perfectly can still be unshareable.
+  // toDataURL above would have thrown too; this says so explicitly.
+  const CLEAN = await t.evaluate(async () => {
+    await openTeaserCard('teaserus');
+    const cv = document.getElementById('card-canvas');
+    const okBlob = await new Promise(r => { try { cv.toBlob(b => r(!!b)); } catch (e) { r(false); } });
+    closeCard();
+    return okBlob;
+  });
+  check(CLEAN, 'and the canvas is clean, so Share, Copy and Download work', String(CLEAN));
+
+  // THE WRONG ASK IS THE POINT OF SPLITTING THEM. The fandom's half needs no
+  // account; telling its reader to link a scrobbler says the Recap is for
+  // somebody else.
+  const CTA = await t.evaluate(() => {
+    const read = (fn) => {
+      const cv = document.createElement('canvas');
+      cv.width = WR_CARD_W; cv.height = WR_CARD_H;
+      const ctx = cv.getContext('2d');
+      const said = [];
+      const realFit = window.fillTextFit, realLabel = window.wrCardLabel;
+      window.fillTextFit = (c, t) => { said.push(String(t)); };
+      window.wrCardLabel = (c, t) => { said.push(String(t)); };
+      try { fn(ctx, WR_CARD_W, WR_CARD_H, {}, null); }
+      finally { window.fillTextFit = realFit; window.wrCardLabel = realLabel; }
+      return said.join(' | ');
+    };
+    return { mine: read(drawWrCardTeaser), ours: read(drawWrCardTeaserUs) };
+  });
+  check(/LINK A SCROBBLER/.test(CTA.mine),
+        'the personal teaser asks for the one thing that makes a Recap exist', CTA.mine.slice(0, 90));
+  check(!/SCROBBLER/i.test(CTA.ours),
+        'and the fandom teaser does NOT, because its half needs no account',
+        CTA.ours.slice(0, 120));
+  // THE HEADING ITSELF, not "the card mentions the word somewhere". The page
+  // reads "AND THE FANDOM'S" because it follows the personal group; standing
+  // alone on its own card that is a sentence continuing from nothing, so the
+  // card must carry the solo wording.
+  check(/\| THE FANDOM'S \|/.test(` | ${CTA.ours} | `.replace(/ \| /g, ' | ')) ||
+        CTA.ours.split(' | ').includes("THE FANDOM'S"),
+        'the fandom card heads with the solo wording, not the page\'s "AND ..." form',
+        CTA.ours.split(' | ').slice(0, 5).join(' | '));
+  check(!CTA.ours.split(' | ').includes("AND THE FANDOM'S"),
+        'and never the continuing form', CTA.ours.split(' | ').slice(0, 5).join(' | '));
+  check(CTA.mine.split(' | ').includes('YOURS'),
+        'while the personal card heads with YOURS', CTA.mine.split(' | ').slice(0, 5).join(' | '));
+  await t.close();
+}
+
+console.log('\n--- 13b1c. the category boxes deal out and keep drifting');
+{
+  // THE BOXES THE USER MEANT. "Make boxes appear and move" was first read as
+  // the card pile above; it was the CATEGORY pills. Both groups are listed --
+  // the fandom half needs no account, so a teaser that animates only the
+  // personal pills still reads as "nothing here for me".
+  const read = (settle = 0) => page.evaluate(async (ms) => {
+    history.replaceState({}, '', '/soon');
+    showPage('recapsoon');
+    if (ms) await new Promise(r => setTimeout(r, ms));
+    const host = document.getElementById('recap-soon');
+    return [...host.querySelectorAll('.rs-pills span')].map(e => {
+      const cs = getComputedStyle(e);
+      const r = e.getBoundingClientRect();
+      return { names: cs.animationName, iter: cs.animationIterationCount,
+               delay: cs.animationDelay, opacity: Number(cs.opacity),
+               w: Math.round(r.width), h: Math.round(r.height) };
+    });
+  }, settle);
+  const PILLS = await read(2200);   // past the longest stagger AND the drift's delay
+  const WANT = (await page.evaluate(() => WR_TEASER_LINES.length + WR_TEASER_LINES_US.length));
+  check(PILLS.length === WANT, 'every category is a box on the takeover',
+        `${PILLS.length} of ${WANT}`);
+  check(PILLS.every(c => /rsPillIn/.test(c.names)), 'each one appears',
+        PILLS.map(c => c.names).join(' | '));
+  check(PILLS.every(c => /rsPillDrift/.test(c.names) && /infinite/.test(c.iter)),
+        'and keeps drifting afterwards, not only on arrival',
+        PILLS.map(c => c.iter).join(' | '));
+  // THEY DEAL OUT, they do not all land at once -- and the stagger has to run
+  // ACROSS both groups, or the fandom's five start over from zero and the two
+  // halves arrive on top of each other.
+  const ds = PILLS.map(c => parseFloat(c.delay));
+  check(new Set(ds).size === PILLS.length && ds.every((v, i) => i === 0 || v > ds[i - 1]),
+        'and they arrive in sequence, the stagger running across both groups',
+        ds.join(', '));
+  check(PILLS.every(c => c.w > 0 && c.h > 0 && c.opacity === 1),
+        'and all of them are visible once settled',
+        PILLS.map(c => `${c.opacity} ${c.w}x${c.h}`).join(' | '));
+
+  // REDUCED MOTION. The `opacity: 1` in that block reads as load-bearing --
+  // `rsPillIn` starts at opacity 0 -- and it is NOT, for the same reason as
+  // the pile's: `animation: none` means the keyframe never applies at all, so
+  // the element falls back to the base rule, which sets no opacity and is
+  // therefore already 1. Mutated by removing the line: nothing failed. It
+  // stays written out, and this check stays, as a guard against a future base
+  // rule that starts the boxes hidden.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const CALM = await read();
+  check(CALM.every(c => c.names === 'none'), 'with reduced motion nothing animates',
+        CALM.map(c => c.names).join(' | '));
+  check(CALM.length === WANT && CALM.every(c => c.opacity === 1 && c.w > 0),
+        'and every box is still legible, not left at the keyframe\'s opacity 0',
+        CALM.map(c => c.opacity).join(' | '));
+  await page.emulateMedia({ reducedMotion: null });
+
+  if (process.env.SHOT_SOON) {
+    // Both share cards too, drawn by the real draw functions on a real canvas.
+    for (const [name, fn] of [['teaser-card', 'drawWrCardTeaser'], ['teaser-card-us', 'drawWrCardTeaserUs']]) {
+      const cardPng = await page.evaluate(async (which) => {
+        const cv = document.createElement('canvas');
+        cv.width = WR_CARD_W; cv.height = WR_CARD_H;
+        const ctx = cv.getContext('2d');
+        wrCardGround(ctx, WR_CARD_W, WR_CARD_H);
+        window[which](ctx, WR_CARD_W, WR_CARD_H, { scope: 'community', name: null }, null);
+        wrCardFooter(ctx, WR_CARD_W, WR_CARD_H, null);   // 4th arg is the LOGO, not the payload
+        return cv.toDataURL('image/png').split(',')[1];
+      }, fn).catch(e => { console.log('  (' + fn + ' render failed: ' + e.message.slice(0, 160) + ')'); return null; });
+      if (cardPng) {
+        const { writeFile } = await import('node:fs/promises');
+        await writeFile(`${process.env.SHOT_SOON}/${name}.png`, Buffer.from(cardPng, 'base64'));
+      }
+    }
+    const sh = await browser.newPage({ viewport: { width: 430, height: 932 }, deviceScaleFactor: 2 });
+    await sh.goto(base + '/soon', { waitUntil: 'domcontentloaded' });
+    await sh.waitForTimeout(400);
+    let prev = 0;
+    for (const [i, ms] of [700, 1000, 1400, 3200].entries()) {
+      await sh.waitForTimeout(ms - prev); prev = ms;
+      await sh.screenshot({ path: `${process.env.SHOT_SOON}/soon-f${i}.png`, fullPage: true });
+    }
+    await sh.close();
+  }
+}
+
+console.log('\n--- 13b1b. the Last.fm bar is really gone, not just marked hidden');
+{
+  // THE OLD CHECK PASSED AGAINST A VISIBLE BAR. lfm-notice sets the host's
+  // layout inline with !important -- including `display: block` -- which
+  // outranks the `display:none` that the `hidden` attribute gets from the UA
+  // stylesheet. So `el.hidden = true` set the attribute, cleared the body
+  // padding, satisfied every assertion anyone wrote, and left the bar
+  // painted over the top of the page. Asserting on el.hidden is exactly how
+  // that shipped looking correct, so this measures the BOX.
+  const BAR = await page.evaluate(async () => {
+    const read = () => {
+      const el = document.getElementById('lfm-notice');
+      if (!el) return { absent: true };
+      const r = el.getBoundingClientRect();
+      return { absent: false, attr: el.hidden,
+               display: getComputedStyle(el).display, h: Math.round(r.height) };
+    };
+    history.replaceState({}, '', '/soon');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    await new Promise(r => setTimeout(r, 400));
+    return read();
+  });
+  if (BAR.absent) {
+    check(true, 'no Last.fm bar on this build to hide', 'not mounted');
+  } else {
+    check(BAR.display === 'none' && BAR.h === 0,
+          'on the takeover it takes no space and is not painted',
+          `display:${BAR.display} height:${BAR.h} hidden:${BAR.attr}`);
+  }
+}
+
+console.log('\n--- 13b2. the Recap teaser on the home page');
+{
+  const HOME = await page.evaluate(() => {
+    const el = document.getElementById('home-recap');
+    if (!el) return { missing: true };
+    const read = () => ({
+      hidden: el.hidden,
+      pills: [...el.querySelectorAll('.hr-pills span')].map(x => x.textContent),
+      cta: el.querySelector('a')?.getAttribute('href'),
+      label: el.querySelector('a')?.textContent || '',
+    });
+    const at = (t) => { const real = Date.now; Date.now = () => t;
+                        try { renderHomeRecap(); return read(); } finally { Date.now = real; } };
+    const out = { missing: false, lines: [...WR_TEASER_LINES, ...WR_TEASER_LINES_US],
+                  before: at(WR_RECAP_LAUNCH - 86400000), after: at(WR_RECAP_LAUNCH) };
+    renderHomeRecap();
+    return out;
+  });
+  check(!HOME.missing, 'the home page carries a Recap teaser');
+  check(HOME.before.hidden === false, 'and it is shown once filled, not an empty box',
+        `hidden: ${HOME.before.hidden}`);
+  // ONE LIST, TWO SURFACES. The pills are rendered from the share card's own
+  // WR_TEASER_LINES; a second hand-kept copy of what the Recap contains is
+  // two promises that can disagree, and the one that disagrees is the one
+  // nobody re-reads.
+  check(JSON.stringify(HOME.before.pills) === JSON.stringify(HOME.lines),
+        'its pills are the share card\'s own lists, both of them, not a second copy',
+        HOME.before.pills.join(' · '));
+  // IT MUST NOT OPEN THE RECAP EARLY. The page is unlisted until it launches,
+  // and a teaser that quietly links straight in has opened it for everyone
+  // who reads carefully.
+  check(HOME.before.cta === '/badges',
+        'before launch it sends people to link a scrobbler, not into the Recap',
+        HOME.before.cta);
+  check(!/recap/i.test(HOME.before.label),
+        'and does not offer to open it', HOME.before.label.trim());
+  // AND IT BECOMES THE DOOR rather than vanishing: a teaser that disappears
+  // leaves the home page with no mention of the thing it spent a fortnight
+  // promising.
+  check(HOME.after.cta === '/recap', 'from the launch instant it opens the Recap', HOME.after.cta);
+  check(HOME.after.hidden === false, 'and is still shown', `hidden: ${HOME.after.hidden}`);
+}
+
+console.log('\n--- 13c. the fandom story names who streamed the most');
+{
+  const ST = await page.evaluate(async () => {
+    const slides = wrCommunitySlides(_wrData);
+    const i = slides.findIndex(x => x.names);
+    if (i < 0) return { missing: true };
+    wrOpenStory('community');
+    wrStoryShow(i);
+    await new Promise(r => setTimeout(r, 3600));
+    const list = document.querySelector('.wr-s-names');
+    const foot = document.querySelector('.wr-story-foot');
+    const r = list.getBoundingClientRect(), f = foot.getBoundingClientRect();
+    const out = {
+      rows: list.children.length,
+      kicker: document.querySelector('.wr-s-kicker')?.textContent || '',
+      sub: slides[i].sub || '',
+      // TEN ROWS IS THE TALL CASE, and the thing to measure is the VIEWPORT,
+      // not the footer. Measured: a story slide GROWS to fit its content --
+      // at a 7rem row gap the list ran to 1479px and the footer obligingly
+      // moved to 1531, so "does the list overlap the footer" stayed false
+      // while five rows sat below the fold. The first version of this check
+      // asserted exactly that and passed against a layout nobody could read.
+      // What a reader experiences is rows off the bottom of the screen.
+      lastBottom: Math.round(list.lastElementChild.getBoundingClientRect().bottom),
+      kickerTop: Math.round((document.querySelector('.wr-s-kicker')?.getBoundingClientRect().top) ?? 0),
+      vh: window.innerHeight,
+      footTop: Math.round(f.top),
+      // Every row visible at rest -- the stagger must not leave the tail at
+      // opacity 0 if its animation never runs.
+      hidden: [...list.children].filter(c => +getComputedStyle(c).opacity < 0.9).length,
+      first: list.children[0]?.querySelector('span')?.textContent,
+    };
+    wrCloseStory();
+    return out;
+  });
+  check(!ST.missing, 'the fandom story has a who-streamed-the-most slide');
+  check(ST.rows === 10, 'with all ten of them', `${ST.rows} rows`);
+  check(ST.lastBottom <= ST.vh, 'and the tenth row is on screen, which is the tall case',
+        `last row ends at ${ST.lastBottom} of ${ST.vh}`);
+  check(ST.kickerTop >= 0, 'without pushing the kicker off the top', `kicker at ${ST.kickerTop}`);
+  check(ST.lastBottom <= ST.footTop, 'and clear of the footer', `${ST.lastBottom} vs ${ST.footTop}`);
+  check(ST.hidden === 0, 'and every row is visible once the stagger has run',
+        `${ST.hidden} still faded`);
+  check(/ten/i.test(ST.kicker), 'the kicker says ten when there are ten', ST.kicker);
+  // THE FIGURE NAMES WHAT IT COUNTS. These are campaign-song plays this site
+  // logged, not a fan's whole listening -- the same rule the headline figures
+  // on the story already follow.
+  check(/campaign/i.test(ST.sub), 'and the caption says which plays these are', ST.sub);
+
+  // THE GATE. topStreamers drops fans with no board entry to name, so a short
+  // list is a real outcome; three names is not a top ten and a slide that
+  // says so is worse than no slide.
+  const SHORT = await page.evaluate(() => {
+    const d = JSON.parse(JSON.stringify(_wrData));
+    d.topStreamers = [{ name: 'solo', streams: 10 }];
+    const one = wrCommunitySlides(d).some(x => x.names);
+    d.topStreamers = [{ name: 'a', streams: 3 }, { name: 'b', streams: 2 }, { name: 'c', streams: 1 }];
+    const three = wrCommunitySlides(d).find(x => x.names);
+    return { one, three: !!three, kicker: three?.kicker || '' };
+  });
+  check(SHORT.one === false, 'one streamer is not a ranking, so no slide is built');
+  check(SHORT.three === true, 'but three are', String(SHORT.three));
+  check(!/ten/i.test(SHORT.kicker),
+        'and the kicker does not promise ten above three rows', SHORT.kicker);
+}
+
 console.log('\n--- 14. the story skips what did not happen');
 {
   // The fixture has leaderboard.daily = 0. "Times you were #1: 0" is a slide

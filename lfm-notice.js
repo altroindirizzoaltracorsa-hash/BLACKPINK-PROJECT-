@@ -97,7 +97,7 @@
       else localStorage.removeItem(COVERED_KEY);
     } catch (e) {}
     if (covered && el) {
-      el.hidden = true;
+      setShown(el, false);
       document.body.classList.remove('has-lfm-notice');
       document.documentElement.style.setProperty('--lfm-notice-h', '0px');
     }
@@ -118,15 +118,44 @@
   // the bar back -- otherwise the first tap into it silences the notice for
   // the rest of the visit, on every other page.
   //
-  // BOTH PATHS. The page was /wrapped until 2026-12-13 and is /recap now, and
-  // every link and downloaded card already out there carries the old one, so
-  // /wrapped still serves this page -- which means it still has to be quiet.
-  // Renaming the route without this line is how the bar comes back for
-  // exactly the readers arriving from a share.
+  // THREE PATHS. /wrapped was this page's address until 2026-12-13 and every
+  // link and downloaded card already out there carries it, so it still serves
+  // the page and still has to be quiet. /soon is the landing takeover, which
+  // is the FIRST thing a visitor sees until the Recap opens -- the bar there
+  // is 450px of red warning above a celebration, which is the exact
+  // complaint that produced this function.
+  //
+  // The takeover's own call to action is "link a scrobbler", so the bar is
+  // not even adding anything there: it is the same ask, at ten times the
+  // size, in a colour that reads as an error.
   function onQuietRoute() {
-    try { return /^\/(recap|wrapped)(\/|$)/.test(window.location.pathname || ''); }
+    try { return /^\/(recap|wrapped|soon)(\/|$)/.test(window.location.pathname || ''); }
     catch (e) { return false; }
   }
+  // HIDING IT TAKES BOTH, and this is why.
+  //
+  // The host's layout is set inline with !important (see the `host` map
+  // below) because page stylesheets on fifteen hand-written documents were
+  // reaching it as a plain `div`. One of those declarations is
+  // `display: block !important` -- which OUTRANKS the `display: none` that
+  // the `hidden` attribute gets from the UA stylesheet. So `el.hidden = true`
+  // set the attribute, satisfied every assertion anyone wrote against it, and
+  // did not hide anything.
+  //
+  // That is how "keep the bar off the Recap" shipped on 2026-12-13 looking
+  // correct: el.hidden was true, --lfm-notice-h was 0px, body.has-lfm-notice
+  // was gone, and the bar was still painted over the top of the page. It went
+  // unreported because anyone who had dismissed the bar once never saw it
+  // again anyway.
+  //
+  // So visibility is set in the same place and the same way as the rest of
+  // the host's layout, and the attribute is kept in step for assistive tech.
+  function setShown(el, shown) {
+    if (!el) return;
+    el.hidden = !shown;
+    el.style.setProperty('display', shown ? 'block' : 'none', 'important');
+  }
+
   var routeHidden = false;    // hidden because of where we are
   var userDismissed = false;  // hidden because the fan closed it
 
@@ -276,7 +305,11 @@
   function dismiss() {
     if (!el) return;
     userDismissed = true;
-    el.hidden = true;
+    // setShown, not el.hidden: the X had the same bug as the route hide --
+    // it set the attribute, cleared the body padding, and left the bar
+    // painted over the page. It only LOOKED like it worked because dismiss
+    // also writes the session key, so the next page load never mounts it.
+    setShown(el, false);
     document.body.classList.remove('has-lfm-notice');
     var s = document.documentElement.style;
     s.setProperty('--lfm-notice-h', '0px');
@@ -342,7 +375,7 @@
     // it is meant to stay off.
     routeHidden = onQuietRoute();
     if (routeHidden) {
-      el.hidden = true;
+      setShown(el, false);
       document.documentElement.style.setProperty('--lfm-notice-h', '0px');
     } else {
       document.body.classList.add('has-lfm-notice');
@@ -379,11 +412,11 @@
       // reason to be invisible and must not undo the first.
       if (!el || userDismissed) return;
       if (hide) {
-        el.hidden = true;
+        setShown(el, false);
         document.body.classList.remove('has-lfm-notice');
         document.documentElement.style.setProperty('--lfm-notice-h', '0px');
       } else {
-        el.hidden = false;
+        setShown(el, true);
         document.body.classList.add('has-lfm-notice');
       }
     }

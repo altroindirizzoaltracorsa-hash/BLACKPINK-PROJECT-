@@ -140,6 +140,17 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
   }
   .nav-links a:hover, .nav-links a.active { opacity: 1; color: var(--pink); }
 
+  /* THE BANNER IS FIXED, SO IT COVERS WHATEVER IS UNDER IT. The pages below
+     clear it with a hand-written list of class names, which is a list that has
+     to be edited on every new page and says nothing when it is not: the Recap
+     takeover shipped with the pile's top sliced off by this bar, and every
+     test passed because the harness's /api/playlist mock returns no playlist,
+     so the banner never existed in a test. --pl-banner-h is the same clearance
+     as a MEASURED number instead (set in loadTodaysPlaylist), so a page can
+     reserve the space without joining the list and without guessing a height
+     that changes the moment the bar wraps to two lines on a narrow phone. */
+  :root { --pl-banner-h: 0px; --site-nav-h: 80px; }
+
   .playlist-banner {
     position: fixed;
     top: 80px; left: 0; right: 0;
@@ -1587,6 +1598,234 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
      be most of a screen, and a row says "there are more" by being cut off at
      the edge — which is the whole job, since the complaint was that nobody
      knew the cards were there. */
+  /* ── THE RECAP LANDING TAKEOVER (/soon) ─────────────────────────────────
+     A full page rather than a block on one, so it fills the first screen the
+     way a takeover should. Same furniture as the share card and the hero
+     block -- blank tilted cards, then pills -- at the size a landing gets. */
+  .rs-wrap {
+    /* BOTH pieces of fixed furniture, both measured. The nav is fixed too, so
+       a page that clears only the banner is still sliced -- and the banner's
+       own `top: 80px` is a hardcoded guess at the nav's height that this does
+       not inherit. */
+    min-height: calc(100vh - var(--site-nav-h, 80px) - var(--pl-banner-h, 0px));
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; gap: 0;
+    padding: calc(var(--site-nav-h, 80px) + 1.5rem + var(--pl-banner-h, 0px))
+             max(16px, env(safe-area-inset-left, 0px)) 4rem;
+  }
+  .rs-pile { display: flex; justify-content: center; align-items: flex-end;
+             height: 190px; margin-bottom: 1.6rem; }
+  .rs-pile i {
+    display: block; width: 98px; height: 174px; border-radius: 14px;
+    border: 1px solid rgba(245,240,240,0.22);
+    background: linear-gradient(180deg, rgba(255,0,102,0.42), rgba(120,20,90,0.20)), #120812;
+    box-shadow: 0 14px 34px rgba(0,0,0,0.5);
+  }
+  .rs-pile i:nth-child(1) { transform: rotate(-10deg) translateX(26px) scale(0.86); }
+  .rs-pile i:nth-child(3) { transform: rotate(10deg)  translateX(-26px) scale(0.86); }
+  .rs-pile i:nth-child(2) { position: relative; z-index: 2; }
+
+  /* ── THE CARDS ARRIVE, THEN BREATHE ─────────────────────────────────────
+     Asked for 2026-12-14: make the boxes appear and move.
+
+     EACH CARD NEEDS ITS OWN KEYFRAMES, which looks like triplication and is
+     not avoidable here: the resting state is a different transform per card
+     (two tilts, two offsets, a scale), and a keyframe that animates transform
+     REPLACES it rather than composing with it. Animating a shared `translateY`
+     would silently drop the tilt the moment the animation started. So each
+     card's keyframes carry its own resting transform and vary one term.
+
+     Two animations on the same property, chained by delay: the entrance holds
+     its end state with `both`, and the float takes over when its delay
+     expires. Dealt left, right, centre -- the one on top lands last, which is
+     the order a hand deals a pile.
+
+     The float is 10px over six seconds. It has to read as alive at a glance
+     and be ignorable while someone reads the six pills underneath it; a
+     bigger or faster one is a distraction on a page whose job is a sentence
+     and a button. */
+  @keyframes rsIn1 {
+    from { opacity: 0; transform: rotate(-10deg) translateX(26px) scale(0.86) translateY(54px); }
+    to   { opacity: 1; transform: rotate(-10deg) translateX(26px) scale(0.86) translateY(0); }
+  }
+  @keyframes rsIn2 {
+    from { opacity: 0; transform: translateY(54px) scale(0.94); }
+    to   { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  @keyframes rsIn3 {
+    from { opacity: 0; transform: rotate(10deg) translateX(-26px) scale(0.86) translateY(54px); }
+    to   { opacity: 1; transform: rotate(10deg) translateX(-26px) scale(0.86) translateY(0); }
+  }
+  @keyframes rsFloat1 {
+    0%, 100% { transform: rotate(-10deg) translateX(26px) scale(0.86) translateY(0); }
+    50%      { transform: rotate(-10deg) translateX(26px) scale(0.86) translateY(-11px); }
+  }
+  @keyframes rsFloat2 {
+    0%, 100% { transform: translateY(0); }
+    50%      { transform: translateY(-14px); }
+  }
+  @keyframes rsFloat3 {
+    0%, 100% { transform: rotate(10deg) translateX(-26px) scale(0.86) translateY(0); }
+    50%      { transform: rotate(10deg) translateX(-26px) scale(0.86) translateY(-11px); }
+  }
+  .rs-pile i:nth-child(1) {
+    animation: rsIn1 0.72s cubic-bezier(.2,.75,.3,1) 0.05s both,
+               rsFloat1 6.4s ease-in-out 0.95s infinite;
+  }
+  .rs-pile i:nth-child(3) {
+    animation: rsIn3 0.72s cubic-bezier(.2,.75,.3,1) 0.19s both,
+               rsFloat3 6.4s ease-in-out 1.35s infinite;
+  }
+  /* Last, and the only one that arrives straight: it is the card on top. */
+  .rs-pile i:nth-child(2) {
+    animation: rsIn2 0.72s cubic-bezier(.2,.75,.3,1) 0.33s both,
+               rsFloat2 5.6s ease-in-out 1.15s infinite;
+  }
+  /* A SETTLED PAGE, NOT A STILL ONE. `opacity: 1` here is explicit rather
+     than load-bearing: the base rule sets no opacity, so it is already 1 and
+     removing this line changes nothing today (mutated, and nothing failed).
+     It stays, with a test on it, because it stops being harmless the moment
+     anyone gives .rs-pile i a hidden base state -- then `animation: none`
+     would hold three invisible boxes there for exactly the readers who asked
+     for less movement. */
+  @media (prefers-reduced-motion: reduce) {
+    .rs-pile i:nth-child(1),
+    .rs-pile i:nth-child(2),
+    .rs-pile i:nth-child(3) { animation: none; opacity: 1; }
+  }
+  .rs-kicker { font-family: var(--wr-sans); font-size: 0.68rem; letter-spacing: 0.3em;
+               text-transform: uppercase; color: var(--pink); margin-bottom: 0.7rem; }
+  .rs-title { font-family: var(--display); font-size: clamp(2.6rem, 14vw, 5.2rem);
+              letter-spacing: 0.04em; line-height: 0.92; color: var(--white); }
+  .rs-title span { color: var(--pink); }
+  .rs-sub { font-family: var(--wr-sans); font-size: 0.8rem; letter-spacing: 0.18em;
+            text-transform: uppercase; color: var(--muted); margin-top: 0.9rem; }
+  .rs-group { font-family: var(--wr-sans); font-size: 0.6rem; letter-spacing: 0.3em;
+              text-transform: uppercase; color: rgba(245,240,240,0.42);
+              margin: 1.6rem 0 0.7rem; }
+  .rs-pills { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.5rem;
+              margin: 0 auto; max-width: 640px; }
+  .rs-pills + .rs-group { margin-top: 1.5rem; }
+  .rs-pills:last-of-type { margin-bottom: 2rem; }
+  .rs-pills span {
+    font-family: var(--display); font-size: 1.05rem; letter-spacing: 0.06em;
+    padding: 0.36rem 0.9rem 0.26rem; border-radius: 999px;
+    border: 1px solid rgba(255,0,102,0.45); background: rgba(245,240,240,0.06);
+    color: var(--white);
+    /* ── THE PILLS ARRIVE, THEN DRIFT ───────────────────────────────────
+       Asked for 2026-12-14, pointing at these rather than at the cards
+       above them: make the boxes appear and move.
+
+       `--d` is set per pill in the markup and runs ACROSS both groups, so
+       the eleven deal out in one sweep instead of two that restart. The
+       entrance is offset by 0.5s so the cards above have landed first --
+       everything arriving at once is a page that pops rather than
+       assembles.
+
+       THE DRIFT IS 3px OVER SEVEN SECONDS and that is not timidity.
+       Eleven boxes moving is a lot of motion at once; anything bigger
+       reads as a page that will not settle, directly over the six lines
+       it is asking somebody to read. The stagger is what makes it legible
+       as breathing rather than as a wobble -- they are never in step.
+
+       Both animations touch only transform and opacity, so nothing here
+       triggers layout. */
+    animation: rsPillIn 0.5s cubic-bezier(.2,.75,.3,1) calc(0.5s + var(--d, 0ms)) both,
+               rsPillDrift 7s ease-in-out calc(1.1s + var(--d, 0ms)) infinite;
+  }
+  @keyframes rsPillIn {
+    from { opacity: 0; transform: translateY(14px) scale(0.94); }
+    to   { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  @keyframes rsPillDrift {
+    0%, 100% { transform: translateY(0); }
+    50%      { transform: translateY(-3px); }
+  }
+  /* Resting state, not an empty page: the entrance starts at opacity 0, so
+     stopping the animation without this would leave eleven invisible boxes
+     for exactly the readers who asked for less movement. Unlike the card
+     pile's equivalent, this one IS load-bearing -- the opacity here comes
+     from the keyframe, not from a base rule. */
+  @media (prefers-reduced-motion: reduce) {
+    .rs-pills span { animation: none; opacity: 1; transform: none; }
+  }
+  .rs-note { font-family: var(--wr-sans); font-size: 0.64rem; letter-spacing: 0.1em;
+             text-transform: uppercase; color: var(--muted); margin-top: 0.9rem; }
+  /* Quiet, but a real target: the campaigns are behind it. */
+  /* THE TWO SHARE BUTTONS. Secondary to the call to action above them on
+     purpose: linking a scrobbler is what makes a fan's Recap exist, and a
+     pair of buttons the same weight as it would compete with it. Same rule
+     on the home block, where the class differs and the look does not. */
+  .rs-share, .hr-share {
+    display: flex; flex-wrap: wrap; gap: 0.6rem; justify-content: center;
+    margin-top: 1.5rem;
+  }
+  .rs-share button, .hr-share button {
+    font-family: var(--mono); font-size: 0.6rem; letter-spacing: 0.14em;
+    text-transform: uppercase; color: var(--white);
+    padding: 0.62rem 1.1rem; border-radius: 999px; cursor: pointer;
+    border: 1px solid rgba(255,0,102,0.5); background: rgba(255,0,102,0.08);
+    transition: background 0.2s ease, border-color 0.2s ease;
+  }
+  .rs-share button:hover, .hr-share button:hover {
+    background: rgba(255,0,102,0.2); border-color: var(--pink);
+  }
+  .hr-share { margin-top: 1rem; }
+
+  .rs-skip { display: inline-block; margin-top: 2.4rem; padding: 0.5rem 0.2rem;
+             font-family: var(--wr-sans); font-size: 0.66rem; letter-spacing: 0.16em;
+             text-transform: uppercase; color: var(--muted); text-decoration: underline;
+             text-underline-offset: 4px; }
+  .rs-skip:hover { color: var(--white); }
+
+  /* ── THE RECAP TEASER ON THE HOME PAGE ──────────────────────────────────
+     Deliberately the same furniture as the share card -- blank tilted cards,
+     then pills -- so a fan who meets the teaser here and the card in someone
+     else's story recognises the second one. */
+  .home-recap {
+    margin: 2.4rem auto 0; max-width: 760px; width: 100%; text-align: center;
+    padding: 1.9rem 1.2rem 1.6rem;
+    border: 1px solid rgba(255,0,102,0.3); border-radius: 22px;
+    background: linear-gradient(180deg, rgba(255,0,102,0.10), rgba(255,0,102,0.02));
+  }
+  .hr-pile { display: flex; justify-content: center; align-items: flex-end;
+             gap: 0; height: 104px; margin-bottom: 1.1rem; }
+  /* 9:16, the frame the real cards are in. */
+  .hr-pile i {
+    display: block; width: 54px; height: 96px; border-radius: 9px;
+    border: 1px solid rgba(245,240,240,0.22);
+    background: linear-gradient(180deg, rgba(255,0,102,0.42), rgba(120,20,90,0.20)), #120812;
+    box-shadow: 0 8px 22px rgba(0,0,0,0.45);
+  }
+  .hr-pile i:nth-child(1) { transform: rotate(-10deg) translateX(14px) scale(0.86); }
+  .hr-pile i:nth-child(3) { transform: rotate(10deg)  translateX(-14px) scale(0.86); }
+  .hr-pile i:nth-child(2) { position: relative; z-index: 2; }
+  .hr-kicker { font-family: var(--wr-sans); font-size: 0.6rem; letter-spacing: 0.26em;
+               text-transform: uppercase; color: var(--pink); margin-bottom: 0.5rem; }
+  .hr-title { font-family: var(--display); font-size: clamp(2rem, 9vw, 3.1rem);
+              letter-spacing: 0.04em; line-height: 0.95; color: var(--white); }
+  .hr-title span { color: var(--pink); }
+  .hr-sub { font-family: var(--wr-sans); font-size: 0.72rem; letter-spacing: 0.16em;
+            text-transform: uppercase; color: var(--muted); margin-top: 0.6rem; }
+  .hr-group { font-family: var(--wr-sans); font-size: 0.54rem; letter-spacing: 0.28em;
+              text-transform: uppercase; color: rgba(245,240,240,0.4);
+              margin: 1rem 0 0.55rem; }
+  .hr-pills { display: flex; flex-wrap: wrap; justify-content: center;
+              gap: 0.45rem; margin: 0 0 0.2rem; }
+  /* NO ENTRANCE ANIMATION HERE, deliberately. This block sits in the home
+     page's hero, which a reader scrolls past repeatedly in a session; eleven
+     pills dealing themselves out every time is a tic. The takeover is a
+     landing someone arrives at once. */
+  .hr-pills:last-of-type { margin-bottom: 1.3rem; }
+  .hr-pills span {
+    font-family: var(--display); font-size: 0.95rem; letter-spacing: 0.06em;
+    padding: 0.32rem 0.8rem 0.22rem; border-radius: 999px;
+    border: 1px solid rgba(255,0,102,0.45); background: rgba(245,240,240,0.06);
+    color: var(--white);
+  }
+  .hr-note { font-family: var(--wr-sans); font-size: 0.6rem; letter-spacing: 0.1em;
+             text-transform: uppercase; color: var(--muted); margin-top: 0.7rem; }
+
   .wr-cards-strip {
     display: flex; gap: 0.7rem; overflow-x: auto; margin: 1rem 0 0.4rem;
     padding-bottom: 0.4rem; -webkit-overflow-scrolling: touch;
@@ -1735,6 +1974,24 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
   /* Right-aligned in its own column so the figures line up however long the
      titles are — ragged numbers read as a list of unrelated facts. */
   .wr-s-row em { font-family: var(--display); font-size: 1.75rem; font-style: normal; color: var(--white); text-align: right; min-width: 5.6rem; flex-shrink: 0; }
+
+  /* ── A LIST OF PEOPLE ──────────────────────────────────────────────────
+     Its own rows rather than .wr-s-row, because the song list is built
+     around a 56px sleeve that turns over and a name has no sleeve. Ten of
+     those rows would be ~710px before the kicker, which does not fit a
+     slide; these are ~44px and the ten fit with room to read them. */
+  .wr-s-names { width: 100%; max-width: 27rem; margin-top: 1.3rem;
+                display: flex; flex-direction: column; gap: 0.5rem; }
+  .wr-s-name  { display: flex; align-items: baseline; gap: 0.85rem; text-align: left;
+                animation: wrPartIn 520ms cubic-bezier(.2,.75,.3,1) both;
+                animation-delay: var(--wr-d0, 0ms); }
+  .wr-s-name b   { font-family: var(--display); font-size: 1.5rem; font-weight: 400;
+                   color: var(--pink); width: 1.9rem; flex-shrink: 0; }
+  .wr-s-name.top b { color: var(--pink); }
+  .wr-s-name span { font-family: var(--wr-sans); font-size: 1rem; flex: 1; min-width: 0;
+                    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .wr-s-name em  { font-family: var(--display); font-size: 1.45rem; font-style: normal;
+                   color: var(--white); text-align: right; min-width: 5.2rem; flex-shrink: 0; }
   /* A bare number on a badge row is unreadable: "24" of what? The unit rides
      under the figure, the way the panel's own rows carry theirs. */
   /* A second line under a row's title, for what the row is beyond its name.
@@ -5305,6 +5562,17 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
         <a href="/voting" class="btn-primary" onclick="showPage('vote'); return false;">Vote</a>
       </div>
 
+      <!-- THE RECAP TEASER, first thing under the hero buttons, the same slot
+           the 10th-anniversary block and then the countdowns have had.
+           Built by renderHomeRecap() rather than written out here, so its
+           category pills come from WR_TEASER_LINES -- the share card's own
+           list. Two hand-kept copies of what the Recap contains is two
+           promises that can disagree, and this repo has lost a day to that
+           shape more than once.
+           `hidden` until the script fills it: an empty bordered box above the
+           fold is worse than no box. -->
+      <section id="home-recap" class="home-recap" hidden></section>
+
       <!-- YouTube milestones: a view switch, not an expansion. Opening it
            hides the homepage's own content (see body.ytm-mode in the CSS). -->
       <button class="ytm-toggle" id="ytm-toggle" aria-expanded="false" aria-controls="ytm-panel"
@@ -7074,6 +7342,15 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
 </div><!-- end home page -->
 
 <!-- BADGE CHALLENGE PAGE -->
+<!-- ── THE RECAP LANDING TAKEOVER ────────────────────────────────────────
+     A real page at /soon that blinksunited.com sends people to until the
+     Recap opens. Filled by renderRecapSoon() rather than written out here,
+     for the same reason the hero block is: its categories come from
+     WR_TEASER_LINES, the share card's own list. -->
+<div id="page-recapsoon" class="page">
+  <section class="rs-wrap" id="recap-soon"></section>
+</div>
+
 <div id="page-countdowns" class="page">
   <section class="cd-hub">
     <p class="cd-section-label">◇ Countdowns</p>
@@ -9576,7 +9853,7 @@ function closeMobileNav() {
 // /spotify-charts, /apple-charts and /itunes-charts — it was the only one
 // without the suffix. /youtube now serves `ytviews`, the view-milestone board,
 // which is what a reader typing that URL is overwhelmingly looking for.
-const PAGE_PATHS = { home: '/', countdowns: '/countdowns', badges: '/badges', leaderboard: '/leaderboard', vote: '/voting', feedback: '/feedback', streams: '/streams', ytviews: '/youtube', 'spotify-charts': '/spotify-charts', youtube: '/youtube-charts', apple: '/apple-charts', itunes: '/itunes-charts', kcharts: '/kcharts', charts: '/charts', wrapped: '/recap' };
+const PAGE_PATHS = { home: '/', countdowns: '/countdowns', badges: '/badges', leaderboard: '/leaderboard', vote: '/voting', feedback: '/feedback', streams: '/streams', ytviews: '/youtube', 'spotify-charts': '/spotify-charts', youtube: '/youtube-charts', apple: '/apple-charts', itunes: '/itunes-charts', kcharts: '/kcharts', charts: '/charts', wrapped: '/recap', recapsoon: '/soon' };
 
 // Mirrors the per-route <title> the Vercel edge middleware sets on first
 // load, so client-side navigation keeps the tab title in sync too.
@@ -9598,6 +9875,7 @@ const PAGE_TITLES = {
   kcharts: 'K-Charts | BLINKS UNITED',
   charts: 'Charts | BLINKS UNITED',
   wrapped: 'Recap | BLINKS UNITED',
+  recapsoon: 'The Recap is coming | BLINKS UNITED',
 };
 
 function pathToPage(pathname) {
@@ -11115,6 +11393,7 @@ function showPage(page, { replace = false } = {}) {
   if (page === 'itunes') loadItunesCharts();
   if (page === 'feedback') initFeedbackPage();
   if (page === 'wrapped') loadWrappedPage();
+  if (page === 'recapsoon') renderRecapSoon();
   // An unpublished page should not be indexed if a crawler ever reaches it
   // with JS. Set on the route rather than in <head>, which is shared by every
   // page of this SPA, and removed again on the way out.
@@ -11209,9 +11488,24 @@ window.addEventListener('popstate', () => {
 // before we call into page-specific init code like tryAutoLoad().
 function routeInitial() {
   const page = pathToPage(location.pathname);
+  // THE TAKEOVER. Only from the bare `/`: a deep link is somebody who asked
+  // for a particular page, and redirecting those would break every shared
+  // link on the site for a fortnight.
+  if (page === 'home' && Date.now() < WR_RECAP_LAUNCH && !recapSoonSkipped()) {
+    showPage('recapsoon', { replace: true });
+    // NO TUTORIAL HERE, deliberately. A first-time visitor is exactly who the
+    // takeover is for, and `maybeShowTutorial()` fires on exactly that visit
+    // -- so the five-step modal opened on top of the teaser and dimmed the
+    // one screen this page exists to show. It runs instead the moment they
+    // continue to the site, which is where the account tour belongs.
+    return;
+  }
   if (page !== 'home') showPage(page, { replace: true });
   else history.replaceState({ page: 'home' }, '', '/');
-  maybeShowTutorial();
+  // Same reason as the takeover above, for somebody who opened /soon directly
+  // from a shared link: the teaser is the whole page, and a modal over it is
+  // the first thing they would see. Everywhere else the tour runs as before.
+  if (page !== 'recapsoon') maybeShowTutorial();
   checkLegacyMigrationGate();
   try { paintResetNotes(); } catch {}
   // Fallback (onAuthStateChange is the primary trigger): resume the guide if the
@@ -24723,6 +25017,42 @@ function saveJennieCountdown() {
   countPresaveOnce(JENNIE_COUNTED_LS, 'jennie_save', renderJennieSaveCount);
 }
 
+// Publishes the bar's real height as --pl-banner-h, re-measured when it
+// changes. MEASURED, not a constant: `flex-wrap: wrap` means the bar is one
+// line on a phone in landscape and two in portrait, so any number written
+// here would be right at one width and wrong at another.
+function setPlaylistBannerHeight(banner) {
+  const root = document.documentElement;
+  if (!banner) { root.style.setProperty('--pl-banner-h', '0px'); return; }
+  const put = () => root.style.setProperty('--pl-banner-h', `${Math.round(banner.offsetHeight)}px`);
+  put();
+  try {
+    if (!banner._plRO && typeof ResizeObserver === 'function') {
+      banner._plRO = new ResizeObserver(put);
+      banner._plRO.observe(banner);
+    }
+  } catch (e) {}
+}
+
+// The nav is fixed as well, and its height is NOT the 80px the banner's own
+// `top` assumes -- padding and the logo change it between breakpoints. Same
+// treatment: measure it, publish it, re-measure when it changes.
+function measureSiteNav() {
+  const nav = document.querySelector('nav');
+  if (!nav) return;
+  const put = () => document.documentElement.style
+    .setProperty('--site-nav-h', `${Math.round(nav.offsetHeight)}px`);
+  put();
+  try {
+    if (!nav._navRO && typeof ResizeObserver === 'function') {
+      nav._navRO = new ResizeObserver(put);
+      nav._navRO.observe(nav);
+    }
+  } catch (e) {}
+}
+try { measureSiteNav(); } catch (e) {}
+document.addEventListener('DOMContentLoaded', () => { try { measureSiteNav(); } catch (e) {} });
+
 async function loadTodaysPlaylist() {
   const banner = document.getElementById('playlist-banner');
   const homeSection = document.getElementById('todays-playlist-home');
@@ -24733,12 +25063,14 @@ async function loadTodaysPlaylist() {
       banner.style.display = 'none';
       homeSection.style.display = 'none';
       document.body.classList.remove('has-playlist-banner');
+      setPlaylistBannerHeight(null);
       return;
     }
     banner.href = d.url || `https://open.spotify.com/playlist/${d.id}`;
     document.getElementById('playlist-banner-day').textContent = d.day ? `[Day ${d.day}]` : '';
     banner.style.display = 'flex';
     document.body.classList.add('has-playlist-banner');
+    setPlaylistBannerHeight(banner);
 
     document.getElementById('todays-playlist-embed-home').innerHTML =
       `<iframe style="border-radius:12px" src="https://open.spotify.com/embed/playlist/${d.id}?utm_source=generator&theme=0" width="100%" height="352" frameborder="0" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" loading="lazy"></iframe>`;
@@ -27209,6 +27541,16 @@ function wrAnimateMarks(root) {
   marks.forEach((m, i) => { m.style.animationDelay = Math.round(i * step) + 'ms'; });
 }
 
+// A NAME LIST IS NOT A SONG LIST, and the stagger is the difference. The song
+// rows land a second apart because the figure arriving before the title is the
+// trick; a name has no reveal to withhold, and ten rows at that pace would be
+// a ten-second slide nobody waits out.
+const WR_NAME_STEP_MS = 260;
+function wrNamesHold(rows) {
+  const lastSettled = (Math.max(1, rows) - 1) * WR_NAME_STEP_MS + 520;
+  return Math.max(WR_SLIDE_MS, Math.round(lastSettled + 3800));
+}
+
 function wrListHold(rows) {
   const lastSettled = (Math.max(1, rows) - 1) * WR_ROW_STEP_MS
                     + 2 * WR_ROW_PART_MS + 520 + 880;
@@ -27274,6 +27616,19 @@ function wrCommunitySlides(d) {
     badges: held.map(b => ({ icon: wrSpecialBadgeIcon(b.id), name: b.song })),
     sub: `${_wrFmt(held[0].holders)} of us got there first on ${_wrTrackMeta(held[0].id).title !== held[0].id ? _wrTrackMeta(held[0].id).title : held[0].song}.`,
     tone: 'violet' });
+  // WHO CARRIED IT. The panel has listed these ten all along; the story --
+  // which is what most fans actually watch -- never named one of them.
+  //
+  // The count is whatever the payload holds, not a hardcoded ten: topStreamers
+  // drops fans with no board entry to name, so the list can legitimately come
+  // back shorter, and a caption promising ten above nine rows is the kind of
+  // wrong nobody reports.
+  const streamers = (d.topStreamers || []).filter(r => r?.name && r.streams > 0);
+  if (streamers.length >= 3) s.push({
+    kicker: streamers.length >= 10 ? 'The ten who streamed the most' : 'Who streamed the most',
+    names: streamers.slice(0, 10),
+    sub: 'Campaign songs only — the ones this site counts.',
+    tone: 'deep', hold: wrNamesHold(Math.min(10, streamers.length)) });
   if (d.og?.members) s.push({
     kicker: 'Here from the very start', big: d.og.members,
     sub: d.og.onBoard != null
@@ -27669,6 +28024,14 @@ function wrStoryShow(i) {
              `<span>${escapeHtml(m.title)}${note}</span><em>${_wrFmt(v)}${unit}</em></div>`;
     }).join('') + '</div>');
   }
+  // A ranked list of PEOPLE. Shares the reveal animation with the song rows
+  // and nothing else: no flip card, no track lookup.
+  if (s.names) {
+    parts.push('<div class="wr-s-names">' + s.names.map((r, n) =>
+      `<div class="wr-s-name${n === 0 ? ' top' : ''}" style="--wr-d0:${n * WR_NAME_STEP_MS}ms">` +
+      `<b>${n + 1}</b><span>${escapeHtml(r.name)}</span>` +
+      `<em>${_wrFmt(r.streams)}</em></div>`).join('') + '</div>');
+  }
   // The daily shape, drawn by the SAME function as the panel's chart rather
   // than a second one -- two drawers would disagree about what a quiet day
   // looks like, and this one already handles "not enough days yet".
@@ -27821,12 +28184,43 @@ async function _wrLoadCardArt(ids) {
 // and the community scope has no OG rank or streak of its own. A card that
 // renders an empty frame is worse than a card that is not offered.
 const WR_CARDS = [
-  { id: 'numbers', label: 'THE NUMBERS',       ok: () => true,                         draw: drawWrCardNumbers },
+  // `!d.teaserOnly` is the one gate that cannot be inferred from the figures:
+  // the teaser payload has no numbers in it at all, and a card whose answer
+  // is always yes would draw a frame of dashes on /soon.
+  { id: 'numbers', label: 'THE NUMBERS',       ok: d => !d.teaserOnly,                  draw: drawWrCardNumbers },
   { id: 'top5',    label: 'TOP FIVE',          ok: d => d.songs.length >= 3,            draw: drawWrCardTop5 },
   { id: 'song',    label: 'SONG OF THE YEAR',  ok: d => d.songs.length >= 1,            draw: drawWrCardSong },
   { id: 'chart',   label: 'DAY BY DAY',        ok: d => (d.daily || []).length >= 7,    draw: drawWrCardChart },
   { id: 'fandom',  label: 'ME IN THE FANDOM',  ok: d => d.scope === 'you' && !!d.fandom, draw: drawWrCardFandom },
+  // COMMUNITY ONLY, and the mirror of the fandom card above: that one is a
+  // fan's place inside the fandom, this one is the fandom's own roll of
+  // honour. The personal payload carries no topStreamers at all, so there is
+  // nothing to draw on a `you` card even if it belonged there.
+  { id: 'streamers', label: 'TOP STREAMERS',
+    ok: d => d.scope !== 'you' && (d.streamers || []).length >= 3, draw: drawWrCardStreamers },
+  // THE TEASER, and it RETIRES ITSELF. It is offered on the fandom scope only
+  // and only before the launch date, so nobody has to remember to take it
+  // down -- a "coming soon" card still on offer in January is the kind of
+  // thing that sits there for a year because removing it is nobody's job.
+  // TWO OF THEM, one per half of the Recap. A fan sharing "mine is coming"
+  // and the account posting "the fandom's is coming" are different posts with
+  // different calls to action -- the single combined card had to end on ONE
+  // of them, and it ended on "link a scrobbler", which is the wrong ask to
+  // put in front of somebody who will never link one and is still getting the
+  // fandom's year.
+  //
+  // Both are offered in both scopes, and neither reads anything from `d`:
+  // they are also opened from /soon, where no Recap payload exists.
+  { id: 'teaser', label: 'TEASER · YOURS', noEyebrow: true,
+    ok: () => Date.now() < WR_RECAP_LAUNCH, draw: drawWrCardTeaser },
+  { id: 'teaserus', label: 'TEASER · THE FANDOM\'S', noEyebrow: true,
+    ok: () => Date.now() < WR_RECAP_LAUNCH, draw: drawWrCardTeaserUs },
 ];
+
+// When the Recap opens to everyone. ONE definition: the card's date line, the
+// countdown on it and the gate above all read this, so the day cannot move in
+// one place and not the others. UTC, like everything else dated on this site.
+const WR_RECAP_LAUNCH = Date.UTC(2026, 11, 31, 0, 0, 0);   // 31 December 2026
 
 function wrCards()    { return WR_CARDS.filter(c => _wrCardData && c.ok(_wrCardData)); }
 function wrCardCur()  { return wrCards()[_wrCardIdx] || WR_CARDS[0]; }
@@ -28060,7 +28454,14 @@ function wrCardSyncNav() {
 // with the one it opens.
 function wrBuildCardData(scope) {
   const src = scope === 'you' ? _wrYouData : _wrData;
-  if (!src) return null;
+  // THE TEASER CARDS ARE OPENED FROM /soon, where the Recap payload has never
+  // been fetched -- that page is a landing page, not the Recap. Rather than a
+  // second modal path (which is how two drawings of one card drift apart),
+  // the same assembly answers with an object that carries no figures and says
+  // so. Every `ok` gate above is written against the figures, so only the
+  // cards that read nothing survive it.
+  if (!src) return { scope, teaserOnly: true, songs: [], daily: [], streamers: [],
+                     stats: [], name: null, fandom: null, total: null, window: null };
   const y = scope === 'you' ? src.you : null;
   return {
     scope,
@@ -28081,6 +28482,11 @@ function wrBuildCardData(scope) {
       ? (currentUser?.info?.displayName || currentUser?.info?.username || null)
       : null,
     daily: scope === 'you' ? (y.daily || []) : (src.daily || []),
+    // Named fans only, and only with plays: topStreamers drops anyone with no
+    // board entry to name, so a row without a name is a hole rather than a
+    // person and must not take a rank off someone who is one.
+    streamers: scope === 'you' ? []
+      : (src.topStreamers || []).filter(r => r?.name && r.streams > 0).slice(0, 10),
     bestDay: scope === 'you' ? y.bestDay : src.busiestDay,
     stats: scope === 'you'
       ? [['DAYS', _wrFmt(y.daysActive)], ['STREAK', y.longestStreak ? y.longestStreak + 'd' : '—'],
@@ -28180,7 +28586,12 @@ function drawWrappedCard(canvas, d, logo) {
   const ctx = canvas.getContext('2d');
   const W = canvas.width, H = canvas.height;
   wrCardGround(ctx, W, H);
-  wrCardEyebrow(ctx, W, d);
+  // The window is on EVERY card but one. A Recap that does not say which days
+  // it covers is the thing this feature must not ship as -- but the teaser is
+  // not reporting a window, it is announcing a date, and two dates at the top
+  // of one poster is the reader working out which is which. It carries the
+  // window lower down instead, in its own words.
+  if (!wrCardCur().noEyebrow) wrCardEyebrow(ctx, W, d);
   wrCardWatermark(ctx, W, H, d);
   (wrCardCur().draw || drawWrCardNumbers)(ctx, W, H, d, logo);
   wrCardFooter(ctx, W, H, logo);
@@ -28437,37 +28848,48 @@ function wrCardTitle(ctx, W, text, y, size = 118) {
 
 // A NUMBERED LIST WITH ART. The second piece the artist and album cards will
 // want: rows of { art, title, sub, value } and nothing song-shaped in it.
-function wrCardRankList(ctx, W, rows, y0, step, artSize) {
+// `size` is the ROW's height, which the type scale is derived from; `art`
+// says whether there is a sleeve in it. They were one argument until the
+// streamers card needed rows with no artwork: passing 0 for the sleeve made
+// every font 0px too, because the sizes are multiples of it. A list of people
+// and a list of songs differ in one thing and should not fork the renderer.
+function wrCardRankList(ctx, W, rows, y0, step, size, opts) {
+  const withArt = !opts || opts.art !== false;
   rows.forEach((r, i) => {
     const top = y0 + i * step;
-    const mid = top + artSize / 2;
-    if (artSize > 0) wrCardSleeve(ctx, r.art, 72, top, artSize, i + 1, true);
+    const mid = top + size / 2;
+    if (withArt) wrCardSleeve(ctx, r.art, 72, top, size, i + 1, true);
 
-    const nx = artSize > 0 ? 72 + artSize + 34 : 72;
+    const nx = withArt ? 72 + size + 34 : 72;
     ctx.textAlign = 'left';
     ctx.fillStyle = i === 0 ? '#FF0066' : 'rgba(245,240,240,0.30)';
-    ctx.font = `${Math.round(artSize * 0.55) || 64}px ${WR_HEAD}`;
-    ctx.fillText(String(i + 1), nx, mid + artSize * 0.16);
+    ctx.font = `${Math.round(size * 0.55)}px ${WR_HEAD}`;
+    const rank = String(i + 1);
+    ctx.fillText(rank, nx, mid + size * 0.16);
 
-    const tx = nx + (i === 0 ? 62 : 56);
+    // THE TITLE STARTS AFTER THE RANK IS MEASURED, not at a fixed offset.
+    // A fixed one is right for nine rows and wrong for the tenth: "10" is
+    // twice the width of "9" and ran straight into the name. The floor keeps
+    // one-digit rows spaced as before so the song lists do not shift.
+    const tx = nx + Math.max(ctx.measureText(rank).width, size * 0.26) + Math.round(size * 0.20);
     const valW = r.value ? 300 : 0;
     ctx.fillStyle = '#F5F0F0';
-    ctx.font = `${Math.round(artSize * 0.40)}px ${WR_HEAD}`;
+    ctx.font = `${Math.round(size * 0.40)}px ${WR_HEAD}`;
     ctx.letterSpacing = '2px';
     ctx.fillText(wrCardClip(ctx, String(r.title).toUpperCase(), W - tx - valW - 80),
-                 tx, mid + (r.sub ? -2 : artSize * 0.14));
+                 tx, mid + (r.sub ? -2 : size * 0.14));
     ctx.letterSpacing = '0px';
     if (r.sub) {
       ctx.fillStyle = 'rgba(245,240,240,0.45)';
-      ctx.font = `500 ${Math.round(artSize * 0.19)}px ${WR_SANS}`;
-      ctx.fillText(wrCardClip(ctx, String(r.sub).toUpperCase(), W - tx - valW - 80), tx, mid + artSize * 0.26);
+      ctx.font = `500 ${Math.round(size * 0.19)}px ${WR_SANS}`;
+      ctx.fillText(wrCardClip(ctx, String(r.sub).toUpperCase(), W - tx - valW - 80), tx, mid + size * 0.26);
     }
     if (r.value) {
       ctx.textAlign = 'right';
       ctx.fillStyle = i === 0 ? '#FF0066' : '#F5F0F0';
-      ctx.font = `${Math.round(artSize * 0.42)}px ${WR_HEAD}`;
+      ctx.font = `${Math.round(size * 0.42)}px ${WR_HEAD}`;
       ctx.letterSpacing = '2px';
-      ctx.fillText(r.value, W - 72, mid + artSize * 0.14);
+      ctx.fillText(r.value, W - 72, mid + size * 0.14);
       ctx.letterSpacing = '0px';
     }
   });
@@ -28628,6 +29050,398 @@ function drawWrCardChart(ctx, W, H, d, logo) {
     const val = (k === 'BEST DAY' && pk) ? _wrFmt(pk.plays) : v;
     wrCardStatTile(ctx, 72 + (PW + 24) * i, CY + CH + 110, PW, 190, k, val);
   });
+}
+
+// ── 7. THE TEASER ─────────────────────────────────────────────────────────
+// Something to post BEFORE the Recap opens.
+//
+// IT TEASES THE CATEGORIES, NOT THE FIGURES. Two earlier versions got this
+// wrong in opposite directions: the first carried the fandom's running totals
+// (a teaser that shows the numbers has spent the thing it is teasing -- the
+// Recap's whole payload IS figures), and the second carried nothing at all,
+// which says "something is coming" and could be an advert for anything. A
+// list of what is inside says what the thing IS without opening it.
+//
+// IT IS DRAWN AS CARDS, NOT AS A BULLETED LIST. The first version of the
+// category list was six dots and six lines, which is a table of contents --
+// legible and no reason to stop scrolling. The blanks at the top say "there
+// are cards coming" in the shape the real ones have, and the categories are
+// set as pills so the block reads as an object rather than as prose.
+//
+// THE BLANK CARDS ARE ABSTRACT, NOT BLURRED REAL ONES. Blurring the real
+// cards was the obvious way to do this and is the wrong one twice over: it
+// would make the teaser a function of the payload (the thing this card
+// deliberately is not, and a test pins it), and a blur is reversible enough
+// that it is not a safe way to withhold a figure.
+//
+// It still reads NOTHING from `d`. Keep it that way: a teaser that cannot be
+// wrong about the data cannot be wrong at all, and it renders on a day the
+// payload is thin.
+//
+// EVERY LINE IS SOMETHING THE RECAP ACTUALLY SHOWS. A teaser is a promise,
+// and the cheapest way to break one is to list a section that is still
+// blocked -- "your top artist" is exactly that, waiting on Last.fm, and is
+// deliberately absent. Check against the story slides before adding a line.
+// TWO GROUPS, because the Recap is two Recaps. Every surface that teases it
+// listed only the personal half, which undersells the half that needs no
+// account at all: a visitor with no scrobbler linked still gets the fandom's
+// year, and the teaser was telling them the opposite by omission.
+const WR_TEASER_LINES = [
+  'YOUR SONG OF THE YEAR',
+  'YOUR TOP FIVE',
+  'YOUR BIGGEST DAY',
+  'YOUR LONGEST STREAK',
+  'YOUR BADGES',
+  // NOT ONLY STREAMS. Votes and board wins are slides wrYouSlides() builds
+  // ('You voted N times', 'You topped a streaming board N times'), and a list
+  // that stops at songs and days describes a smaller year than the Recap
+  // actually gives back.
+  'YOUR VOTES',
+  'YOUR PLACE IN THE FANDOM',
+];
+// Each of these is a slide wrCommunitySlides() actually builds -- checked
+// against it, not written from memory. The same rule as the personal list:
+// a teaser is a promise, and the cheapest way to break one is to name a
+// section that is not there.
+const WR_TEASER_LINES_US = [
+  'WHAT WE STREAMED TOGETHER',
+  'THE DAY WE WERE LOUDEST',
+  'WHO STREAMED THE MOST',
+  'THE DAYS WE HIT THE GOAL',
+  'WHO WAS HERE FROM THE START',
+];
+// The headings. Named here so the card, the home block and the takeover
+// cannot word the same split three ways.
+// THE SUBTITLE IS NOT ABOUT STREAMS, and it said it was. 'Your year in
+// campaign songs' named the one input and left out the badges, the votes and
+// the board wins that the Recap gives back -- a smaller promise than the page
+// keeps. This is a page's subject line, NOT a figure: the story's own headline
+// NUMBERS still have to say "campaign songs", because a bare "you streamed
+// 118,315" reads as a claim about everything the fan listened to all year.
+// test_wrapped_page §7h pins that, and it is a different rule from this one.
+const WR_TEASER_SUB = 'Your year with Blinks United';
+const WR_TEASER_MINE = 'YOURS';
+const WR_TEASER_OURS = 'AND THE FANDOM\'S';
+// The same heading standing ALONE on the fandom's own card, where a leading
+// "AND" is a sentence continuing from nothing.
+const WR_TEASER_OURS_SOLO = 'THE FANDOM\'S';
+
+// Three blank cards, tilted and overlapping, in the proportion the real ones
+// have (9:16). The ruled lines inside are the shape of a card's content with
+// none of it -- enough to read as "a card", not enough to read as anything.
+function wrTeaserPile(ctx, cx, cy, h) {
+  const w = h * 0.5625;                       // 9:16, same frame as the cards
+  const specs = [[-0.66, 0.06, 0.82, -0.17], [0.66, 0.06, 0.82, 0.17], [0, 0, 1, 0]];
+  for (const [dx, dy, sc, rot] of specs) {
+    const cw = w * sc, ch = h * sc;
+    ctx.save();
+    ctx.translate(cx + w * dx, cy + h * dy);
+    ctx.rotate(rot);
+    ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 40; ctx.shadowOffsetY = 12;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(-cw / 2, -ch / 2, cw, ch, 22); else ctx.rect(-cw / 2, -ch / 2, cw, ch);
+    // AN OPAQUE BASE FIRST. With a translucent fill alone the three cards
+    // showed through one another and the pile read as one muddy shape rather
+    // than as three things in front of each other -- the whole point of a
+    // pile being that something is on top.
+    ctx.fillStyle = '#120812';
+    ctx.fill();
+    const g = ctx.createLinearGradient(0, -ch / 2, 0, ch / 2);
+    g.addColorStop(0, 'rgba(255,0,102,0.42)');
+    g.addColorStop(1, 'rgba(120,20,90,0.20)');
+    ctx.fillStyle = g; ctx.fill();
+    ctx.shadowColor = 'transparent';
+    ctx.strokeStyle = 'rgba(245,240,240,0.22)'; ctx.lineWidth = 2; ctx.stroke();
+
+    // The blanks: a wide bar, a short one, then a few rows. Proportional, so
+    // the two smaller cards are the same card at a smaller size.
+    ctx.save();
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(-cw / 2, -ch / 2, cw, ch, 22); else ctx.rect(-cw / 2, -ch / 2, cw, ch);
+    ctx.clip();
+    const bar = (fx, fy, fw, fh, a) => {
+      ctx.fillStyle = `rgba(245,240,240,${a})`;
+      ctx.fillRect(-cw / 2 + cw * fx, -ch / 2 + ch * fy, cw * fw, ch * fh);
+    };
+    bar(0.12, 0.13, 0.76, 0.045, 0.30);
+    bar(0.26, 0.21, 0.48, 0.075, 0.16);
+    for (let i = 0; i < 4; i++) {
+      bar(0.12, 0.40 + i * 0.105, 0.34, 0.035, 0.18);
+      bar(0.62, 0.40 + i * 0.105, 0.26, 0.035, 0.12);
+    }
+    ctx.restore();
+    ctx.restore();
+  }
+}
+
+// The categories as pills, packed into centred rows. Measured rather than
+// laid out by hand: the labels are edited far more often than this function,
+// and a hand-packed row is wrong the first time one of them grows a word.
+function wrTeaserPills(ctx, W, labels, y0, size, rowStep) {
+  const padX = 30, gap = 16, maxW = W - 120, H = Math.round(size * 1.62);
+  ctx.font = `${size}px ${WR_HEAD}`;
+  ctx.letterSpacing = '2px';
+  const rows = [];
+  let cur = [], curW = 0, widest = 0;
+  for (const raw of labels) {
+    // CLIPPED TO ONE ROW. Packing alone cannot save a label that is wider
+    // than the card: it gets a row to itself and still runs off both edges.
+    // The list is six editable strings, so the renderer has to be the thing
+    // that cannot produce a broken card, not the discipline of whoever edits
+    // them next.
+    const l = wrCardClip(ctx, raw, maxW - padX * 2);
+    const w = Math.round(ctx.measureText(l).width) + padX * 2;
+    if (cur.length && curW + gap + w > maxW) { rows.push({ items: cur, w: curW }); cur = []; curW = 0; }
+    curW += (cur.length ? gap : 0) + w;
+    widest = Math.max(widest, w);
+    cur.push({ l, w });
+  }
+  if (cur.length) rows.push({ items: cur, w: curW });
+
+  rows.forEach((row, r) => {
+    let x = (W - row.w) / 2;
+    const y = y0 + r * rowStep;
+    for (const { l, w } of row.items) {
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(x, y, w, H, H / 2); else ctx.rect(x, y, w, H);
+      ctx.fillStyle = 'rgba(245,240,240,0.06)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,0,102,0.45)'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#F5F0F0';
+      ctx.fillText(l, x + w / 2, y + H * 0.70);
+      x += w + gap;
+    }
+  });
+  ctx.letterSpacing = '0px';
+  // `widest` is reported so a test can prove no pill can outgrow the card,
+  // which is otherwise only visible in a render nobody re-looks at.
+  return { end: y0 + rows.length * rowStep, widest, rows: rows.length };
+}
+
+// ── THE SAME TEASER, ON THE HOME PAGE ─────────────────────────────────────
+//
+// Asked for 2026-12-14: a Recap teaser as the landing page, the way the 10th
+// anniversary and the voting pushes had one. It takes the slot those had --
+// first thing under the hero buttons, above the countdowns.
+//
+// THE PILLS COME FROM WR_TEASER_LINES, the share card's own list. Two
+// hand-kept copies of what the Recap contains is two promises that can
+// disagree, and the one that disagrees is always the one nobody re-reads.
+//
+// IT TURNS INTO THE DOOR RATHER THAN DISAPPEARING. Before the launch it says
+// what is coming and sends people to link a scrobbler, which is the only
+// thing they can do about it; from the launch instant the same block becomes
+// the way in. A teaser that simply vanishes leaves the home page with no
+// mention of the thing it spent a fortnight promising.
+//
+// It links to /badges, NOT to /recap, while it is still a teaser: the Recap
+// is unlisted until it opens, and a teaser that quietly lets you in has
+// opened it early for everyone who reads carefully.
+function renderHomeRecap() {
+  const el = document.getElementById('home-recap');
+  if (!el) return;
+  const open = Date.now() >= WR_RECAP_LAUNCH;
+  const launch = _wrDate(new Date(WR_RECAP_LAUNCH).toISOString().slice(0, 10), true);
+  const head = '<div class="hr-pile" aria-hidden="true"><i></i><i></i><i></i></div>'
+    + `<p class="hr-kicker">${open ? 'Out now' : `Coming ${escapeHtml(launch)}`}</p>`
+    + '<h2 class="hr-title">The Blinks United<br><span>Recap</span></h2>'
+    + `<p class="hr-sub">${escapeHtml(WR_TEASER_SUB)}</p>`;
+  el.innerHTML = head + wrTeaserPillsHtml('hr') + (open
+    ? '<a class="btn-primary" href="/recap" onclick="showPage(\'wrapped\'); return false;">Open my Recap →</a>'
+    : '<a class="btn-primary" href="/badges" onclick="showPage(\'badges\'); return false;">Link a scrobbler →</a>'
+      + '<p class="hr-note">Before it opens, or yours will be empty.</p>')
+    + wrTeaserShareHtml('hr');
+  el.hidden = false;
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', renderHomeRecap);
+} else {
+  renderHomeRecap();
+}
+
+// ── THE LANDING TAKEOVER ──────────────────────────────────────────────────
+//
+// Asked for 2026-12-14: going to blinksunited.com should land on the Recap
+// teaser, not on the home page, the way the 10th anniversary and the voting
+// pushes took the site over.
+//
+// IT IS DONE IN THE PAGE, NOT AT THE EDGE, and that is a deliberate choice
+// rather than the easy one. An edge redirect of `/` would need the launch
+// date in middleware.js -- a second copy of a release date at the edge, which
+// this repo has a standing rule against and middleware.js explains at
+// length. One constant, read by the card, the hero block and this.
+//
+// A TEMPORARY TAKEOVER, NEVER A PERMANENT ONE: no server redirect of `/` is
+// involved, so nothing about the home page's address is cached anywhere, by a
+// browser or by a crawler. It stops by itself at WR_RECAP_LAUNCH.
+//
+// AND IT LETS PEOPLE PAST. "Continue to the site" sets a per-TAB flag, so a
+// reader who wants the campaigns gets them and is not bounced back every time
+// they tap the logo. sessionStorage rather than localStorage on purpose: the
+// next visit should still meet the takeover, which is the whole point of it.
+const RS_SKIP = 'bu_recap_soon_seen_v1';
+
+function recapSoonSkipped() {
+  try { return sessionStorage.getItem(RS_SKIP) === '1'; } catch (e) { return false; }
+}
+
+// THE SKIP IS TAKEN ON THE WAY OUT, not on arrival, so a reader who closes
+// the tab mid-thought meets it again rather than silently never seeing it.
+function leaveRecapSoon() {
+  try { sessionStorage.setItem(RS_SKIP, '1'); } catch (e) {}
+  showPage('home');
+  // The tutorial routeInitial held back while the takeover was up. It gates
+  // itself on its own seen-key, so a returning visitor still gets nothing.
+  try { maybeShowTutorial(); } catch (e) {}
+  return false;
+}
+
+// Both groups, with their headings, as markup. One builder so the home block
+// and the takeover cannot drift -- and the stagger index runs ACROSS both
+// groups, so the pills deal themselves out in one continuous sweep rather
+// than two that restart.
+function wrTeaserPillsHtml(prefix) {
+  let i = 0;
+  const group = (label, lines) =>
+      `<p class="${prefix}-group">${escapeHtml(label)}</p>`
+    + `<div class="${prefix}-pills">`
+    + lines.map(l => `<span style="--d:${(i++) * 70}ms">${escapeHtml(l)}</span>`).join('')
+    + '</div>';
+  return group(WR_TEASER_MINE, WR_TEASER_LINES) + group(WR_TEASER_OURS, WR_TEASER_LINES_US);
+}
+
+// THE TWO SHARE CARDS, offered here rather than only inside the Recap -- the
+// Recap is not open yet, so the gallery that normally holds them is behind a
+// page nobody can reach. A teaser nobody can post is a teaser that reaches
+// whoever already visits the site, which is the audience that least needs it.
+//
+// It goes through openWrappedCard like every other card: the modal, the
+// format lock, Share/Copy/Download and the picker are all already there, and
+// a second path to the same drawing is how two renderings of one card drift.
+function wrTeaserShareHtml(prefix) {
+  return `<div class="${prefix}-share">`
+    + `<button type="button" onclick="openTeaserCard('teaser')">\u2b21 Share yours</button>`
+    + `<button type="button" onclick="openTeaserCard('teaserus')">\u2b21 Share the fandom's</button>`
+    + '</div>';
+}
+
+// `community` rather than `you` on purpose: neither card reads a figure, and
+// the personal payload does not exist for a signed-out visitor, which is most
+// of who lands here.
+function openTeaserCard(id) {
+  return openWrappedCard('community', id);
+}
+
+function renderRecapSoon() {
+  const el = document.getElementById('recap-soon');
+  if (!el) return;
+  const open = Date.now() >= WR_RECAP_LAUNCH;
+  const launch = _wrDate(new Date(WR_RECAP_LAUNCH).toISOString().slice(0, 10), true);
+  el.innerHTML =
+      '<div class="rs-pile" aria-hidden="true"><i></i><i></i><i></i></div>'
+    + `<p class="rs-kicker">${open ? 'Out now' : `Coming ${escapeHtml(launch)}`}</p>`
+    + '<h1 class="rs-title">The Blinks United<br><span>Recap</span></h1>'
+    + `<p class="rs-sub">${escapeHtml(WR_TEASER_SUB)}</p>`
+    + wrTeaserPillsHtml('rs')
+    + (open
+        ? '<a class="btn-primary rs-cta" href="/recap" onclick="showPage(\'wrapped\'); return false;">Open my Recap →</a>'
+        : '<a class="btn-primary rs-cta" href="/badges" onclick="showPage(\'badges\'); return false;">Link a scrobbler →</a>'
+          + '<p class="rs-note">Link one before it opens, or yours will be empty.</p>')
+    + wrTeaserShareHtml('rs')
+    // ALWAYS A WAY PAST, both before and after. A takeover with no exit is a
+    // wall, and this site's actual job -- the campaigns, the countdowns, the
+    // boards -- is behind it.
+    + '<a class="rs-skip" href="/" onclick="return leaveRecapSoon();">Continue to blinksunited.com →</a>';
+}
+
+// ONE BODY, TWO CARDS. Everything above the pills is identical on both and
+// everything below them differs, so the shape is a parameterised base rather
+// than two copies -- the title, the pile and the date are the part a fan
+// recognises, and two copies of them is two chances to change one.
+function wrTeaserCardBase(ctx, W, H, opts) {
+  wrTeaserPile(ctx, W / 2, 300, 330);
+
+  wrCardTitle(ctx, W, 'THE BLINKS UNITED', 560, 66);
+  ctx.fillStyle = '#FF0066';
+  ctx.letterSpacing = '6px';
+  fillTextFit(ctx, 'RECAP', W / 2, 700, 152, W - 150, WR_HEAD);
+  ctx.letterSpacing = '0px';
+
+  // The date, spelled the way the rest of the site spells dates.
+  const launch = new Date(WR_RECAP_LAUNCH);
+  ctx.textAlign = 'center';
+  wrCardLabel(ctx, `COMING ${_wrDate(launch.toISOString().slice(0, 10), true).toUpperCase()}`,
+              W / 2, 756, 27, 0.78, 5);
+
+  // ONE GROUP PER CARD, so the pills get the room the combined card could not
+  // give them: bigger type, more space, and the panel placed from where they
+  // actually ended rather than from a constant, since a longer label still
+  // wraps to another row.
+  ctx.textAlign = 'center';
+  wrCardLabel(ctx, opts.heading, W / 2, 880, 26, 0.45, 6);
+  const rows = wrTeaserPills(ctx, W, opts.lines, 926, 46, 92);
+
+  // A FLOOR UNDER THE PANEL, not just a gap above it. Five pills and seven
+  // pills end 180px apart, and a panel that simply follows them puts the call
+  // to action in a different place on the two cards -- which is the one piece
+  // of furniture a fan sees twice.
+  const panelY = Math.round(Math.max(rows.end + 72, 1452));
+  wrCardPanel(ctx, 72, panelY, W - 144, 216);
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#F5F0F0';
+  ctx.letterSpacing = '3px';
+  fillTextFit(ctx, opts.cta, W / 2, panelY + 94, 64, W - 240, WR_HEAD);
+  ctx.letterSpacing = '0px';
+  wrCardLabel(ctx, opts.note, W / 2, panelY + 140, 22, 0.55, 3);
+  wrCardLabel(ctx, 'BLINKSUNITED.COM', W / 2, panelY + 188, 25, 0.85, 5);
+}
+
+// THE CALL TO ACTION IS THE POINT, not the date. A fan who has never linked a
+// scrobbler gets an empty Recap however loudly it is announced, and the only
+// window to fix that is before it opens.
+function drawWrCardTeaser(ctx, W, H, d, logo) {
+  wrTeaserCardBase(ctx, W, H, {
+    heading: WR_TEASER_MINE,
+    lines:   WR_TEASER_LINES,
+    cta:     'LINK A SCROBBLER',
+    note:    'BEFORE IT OPENS, OR YOURS WILL BE EMPTY',
+  });
+}
+
+// AND THE OPPOSITE ASK. The fandom's half needs no account and no scrobbler,
+// so telling this card's reader to go and link one is both wrong and the
+// quickest way to lose them: it says the Recap is for somebody else.
+function drawWrCardTeaserUs(ctx, W, H, d, logo) {
+  wrTeaserCardBase(ctx, W, H, {
+    heading: WR_TEASER_OURS_SOLO,
+    lines:   WR_TEASER_LINES_US,
+    cta:     'NO ACCOUNT NEEDED',
+    note:    'EVERY BLINK GETS THE FANDOM\'S YEAR',
+  });
+}
+
+// ── 6. TOP STREAMERS ──────────────────────────────────────────────────────
+// The fandom's roll of honour. NO AVATARS: topStreamers carries an avatar URL
+// per fan, and drawing a cross-origin image taints the canvas -- after which
+// toBlob throws and Share, Copy and Download fail together. Routing ten of
+// them through /api/proxy-image would be ten more requests on a card whose
+// whole content is ten short lines of text.
+function drawWrCardStreamers(ctx, W, H, d, logo) {
+  const rows = (d.streamers || []).slice(0, 10);
+  wrCardTitle(ctx, W, rows.length >= 10 ? 'THE TEN WHO STREAMED THE MOST' : 'WHO STREAMED THE MOST', 238, 104);
+  ctx.textAlign = 'center';
+  wrCardLabel(ctx, 'CAMPAIGN SONGS ONLY', W / 2, 300, 24, 0.45, 5);
+
+  // Filled to the band rather than fixed, so three names are not three rows
+  // at the top of an empty card -- the same rule as the top five.
+  const TOP = 380, BOT = 1740;
+  const step = Math.min(136, (BOT - TOP) / Math.max(1, rows.length));
+  const size = Math.round(step * 0.74);
+  const y0   = TOP + ((BOT - TOP) - step * rows.length) / 2;
+  wrCardRankList(ctx, W, rows.map(r => ({ title: r.name, value: _wrFmt(r.streams) })),
+                 y0, step, size, { art: false });
 }
 
 // ── 5. ME IN THE FANDOM ───────────────────────────────────────────────────
