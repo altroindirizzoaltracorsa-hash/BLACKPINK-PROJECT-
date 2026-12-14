@@ -28720,48 +28720,80 @@ function drawWrCardChart(ctx, W, H, d, logo) {
 // ── 7. THE TEASER ─────────────────────────────────────────────────────────
 // Something to post BEFORE the Recap opens.
 //
-// NO FIGURES ON IT. Asked for 2026-12-14, and the first version was the
-// opposite -- it carried the fandom's running totals on the argument that a
-// number is a better hook than a promise. Whatever that is worth, a teaser
-// that shows the numbers has spent the thing it is teasing: the Recap's whole
-// payload is figures, and seeing them a fortnight early is the reveal.
+// IT TEASES THE CATEGORIES, NOT THE FIGURES. Two earlier versions got this
+// wrong in opposite directions: the first carried the fandom's running totals
+// (a teaser that shows the numbers has spent the thing it is teasing -- the
+// Recap's whole payload IS figures), and the second carried nothing at all,
+// which says "something is coming" and could be an advert for anything. A
+// list of what is inside says what the thing IS without opening it.
 //
-// It also makes this the one card that reads NOTHING from `d`. Keep it that
-// way: a teaser that cannot be wrong about the data cannot be wrong at all,
-// and it will still render on a day the payload is thin.
+// It still reads NOTHING from `d`. Keep it that way: a teaser that cannot be
+// wrong about the data cannot be wrong at all, and it renders on a day the
+// payload is thin. test_wrapped_page pins it by rendering the card against a
+// poisoned payload and requiring the image not to move.
 //
-// THE CALL TO ACTION IS THE POINT, not the date. A fan who has never linked a
-// scrobbler gets an empty Recap however loudly it is announced, and the only
-// window to fix that is before it opens.
+// EVERY LINE IS SOMETHING THE RECAP ACTUALLY SHOWS. A teaser is a promise,
+// and the cheapest way to break one is to list a section that is still
+// blocked -- "your top artist" is exactly that, waiting on Last.fm, and is
+// deliberately absent. Check against the story slides before adding a line.
+const WR_TEASER_LINES = [
+  'YOUR SONG OF THE YEAR',
+  'YOUR TOP FIVE',
+  'YOUR BIGGEST DAY',
+  'YOUR LONGEST STREAK',
+  'YOUR BADGES AND STAMPS',
+  'WHERE YOU SIT IN THE FANDOM',
+];
+
 function drawWrCardTeaser(ctx, W, H, d, logo) {
   ctx.textAlign = 'center';
   ctx.fillStyle = '#FF0066';
   ctx.font = `700 26px ${WR_SANS}`;
   ctx.letterSpacing = '9px';
-  ctx.fillText('COMING', W / 2, 330);
+  ctx.fillText('COMING', W / 2, 272);
   ctx.letterSpacing = '0px';
 
   // The date, spelled the way the rest of the site spells dates.
   const launch = new Date(WR_RECAP_LAUNCH);
-  wrCardTitle(ctx, W, _wrDate(launch.toISOString().slice(0, 10), true).toUpperCase(), 480, 150);
+  wrCardTitle(ctx, W, _wrDate(launch.toISOString().slice(0, 10), true).toUpperCase(), 406, 132);
 
-  wrCardTitle(ctx, W, 'THE BLINKS UNITED', 770, 92);
+  wrCardTitle(ctx, W, 'THE BLINKS UNITED', 622, 78);
   ctx.fillStyle = '#FF0066';
   ctx.letterSpacing = '6px';
-  fillTextFit(ctx, 'RECAP', W / 2, 960, 196, W - 150, WR_HEAD);
+  fillTextFit(ctx, 'RECAP', W / 2, 782, 164, W - 150, WR_HEAD);
   ctx.letterSpacing = '0px';
 
   ctx.textAlign = 'center';
-  wrCardLabel(ctx, 'YOUR YEAR IN CAMPAIGN SONGS', W / 2, 1036, 26, 0.5, 5);
+  wrCardLabel(ctx, 'WHAT IS IN IT', W / 2, 858, 24, 0.45, 6);
 
-  wrCardPanel(ctx, 72, 1230, W - 144, 340);
+  // Left-aligned, because a ranked-feeling list reads as a list and six
+  // centred lines read as a paragraph. The dot is the only ornament.
+  const Y0 = 940, STEP = 82;
+  WR_TEASER_LINES.forEach((line, i) => {
+    const y = Y0 + i * STEP;
+    ctx.beginPath();
+    ctx.arc(132, y - 14, 7, 0, Math.PI * 2);
+    ctx.fillStyle = '#FF0066';
+    ctx.fill();
+    ctx.textAlign = 'left';
+    ctx.fillStyle = 'rgba(245,240,240,0.92)';
+    ctx.letterSpacing = '2px';
+    fillTextFit(ctx, line, 176, y, 56, W - 250, WR_HEAD);
+    ctx.letterSpacing = '0px';
+  });
+
+  const panelY = Y0 + WR_TEASER_LINES.length * STEP + 36;   // 1468
+  wrCardPanel(ctx, 72, panelY, W - 144, 250);
   ctx.textAlign = 'center';
   ctx.fillStyle = '#F5F0F0';
   ctx.letterSpacing = '3px';
-  fillTextFit(ctx, 'LINK A SCROBBLER', W / 2, 1360, 80, W - 240, WR_HEAD);
+  fillTextFit(ctx, 'LINK A SCROBBLER', W / 2, panelY + 108, 72, W - 240, WR_HEAD);
   ctx.letterSpacing = '0px';
-  wrCardLabel(ctx, 'BEFORE IT OPENS, OR YOURS WILL BE EMPTY', W / 2, 1422, 24, 0.55, 3);
-  wrCardLabel(ctx, 'BLINKSUNITED.COM', W / 2, 1500, 28, 0.85, 5);
+  // THE CALL TO ACTION IS THE POINT, not the date. A fan who has never linked
+  // one gets an empty Recap however loudly it is announced, and the only
+  // window to fix that is before it opens.
+  wrCardLabel(ctx, 'BEFORE IT OPENS, OR YOURS WILL BE EMPTY', W / 2, panelY + 160, 23, 0.55, 3);
+  wrCardLabel(ctx, 'BLINKSUNITED.COM', W / 2, panelY + 216, 26, 0.85, 5);
 }
 
 // ── 6. TOP STREAMERS ──────────────────────────────────────────────────────

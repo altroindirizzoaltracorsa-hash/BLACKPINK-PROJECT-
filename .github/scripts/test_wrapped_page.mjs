@@ -731,6 +731,21 @@ const TEASE_BLIND = await page.evaluate(() => {
 check(!TEASE_BLIND.skip && TEASE_BLIND.same,
       'and it draws nothing from the payload, so it cannot leak a figure',
       TEASE_BLIND.skip ? 'no teaser offered' : `identical: ${TEASE_BLIND.same}`);
+
+// A TEASER IS A PROMISE, and the cheapest way to break one is to list a
+// section that is not built. "Your top artist" is exactly that -- the artist
+// and album sections are blocked on Last.fm being Pro-gated, so a card
+// promising them would be lying to every fan who opened it on the day.
+// NO .catch() AND NO `if` AROUND THE CHECKS. The first version wrapped this
+// in both: the evaluate threw (it called wrYouSlides on the signed-out page,
+// where _wrYouData is null), the catch turned that into null, the `if`
+// skipped every assertion, and the run printed nothing at all where two oks
+// should have been. A check that can quietly not run is worse than no check.
+const LINES = await page.evaluate(() => WR_TEASER_LINES.slice());
+check(LINES.length >= 4, 'the teaser lists what is inside', `${LINES.length} lines`);
+check(!LINES.some(l => /\bARTISTS?\b|\bALBUMS?\b/i.test(l)),
+      'and promises no artist or album section, which are not built yet',
+      LINES.filter(l => /\bARTISTS?\b|\bALBUMS?\b/i.test(l)).join(', ') || 'none');
 // The fandom card is personal-only BY DESIGN: a community card has no OG
 // rank, no streak and no share-of-itself, so it would render four dashes.
 check(!CARDS.some(c => c.id === 'fandom'),
