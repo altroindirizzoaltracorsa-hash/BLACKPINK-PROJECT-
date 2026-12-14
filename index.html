@@ -27875,6 +27875,12 @@ const WR_CARDS = [
   { id: 'song',    label: 'SONG OF THE YEAR',  ok: d => d.songs.length >= 1,            draw: drawWrCardSong },
   { id: 'chart',   label: 'DAY BY DAY',        ok: d => (d.daily || []).length >= 7,    draw: drawWrCardChart },
   { id: 'fandom',  label: 'ME IN THE FANDOM',  ok: d => d.scope === 'you' && !!d.fandom, draw: drawWrCardFandom },
+  // COMMUNITY ONLY, and the mirror of the fandom card above: that one is a
+  // fan's place inside the fandom, this one is the fandom's own roll of
+  // honour. The personal payload carries no topStreamers at all, so there is
+  // nothing to draw on a `you` card even if it belonged there.
+  { id: 'streamers', label: 'TOP STREAMERS',
+    ok: d => d.scope !== 'you' && (d.streamers || []).length >= 3, draw: drawWrCardStreamers },
 ];
 
 function wrCards()    { return WR_CARDS.filter(c => _wrCardData && c.ok(_wrCardData)); }
@@ -28130,6 +28136,11 @@ function wrBuildCardData(scope) {
       ? (currentUser?.info?.displayName || currentUser?.info?.username || null)
       : null,
     daily: scope === 'you' ? (y.daily || []) : (src.daily || []),
+    // Named fans only, and only with plays: topStreamers drops anyone with no
+    // board entry to name, so a row without a name is a hole rather than a
+    // person and must not take a rank off someone who is one.
+    streamers: scope === 'you' ? []
+      : (src.topStreamers || []).filter(r => r?.name && r.streams > 0).slice(0, 10),
     bestDay: scope === 'you' ? y.bestDay : src.busiestDay,
     stats: scope === 'you'
       ? [['DAYS', _wrFmt(y.daysActive)], ['STREAK', y.longestStreak ? y.longestStreak + 'd' : '—'],
@@ -28486,37 +28497,48 @@ function wrCardTitle(ctx, W, text, y, size = 118) {
 
 // A NUMBERED LIST WITH ART. The second piece the artist and album cards will
 // want: rows of { art, title, sub, value } and nothing song-shaped in it.
-function wrCardRankList(ctx, W, rows, y0, step, artSize) {
+// `size` is the ROW's height, which the type scale is derived from; `art`
+// says whether there is a sleeve in it. They were one argument until the
+// streamers card needed rows with no artwork: passing 0 for the sleeve made
+// every font 0px too, because the sizes are multiples of it. A list of people
+// and a list of songs differ in one thing and should not fork the renderer.
+function wrCardRankList(ctx, W, rows, y0, step, size, opts) {
+  const withArt = !opts || opts.art !== false;
   rows.forEach((r, i) => {
     const top = y0 + i * step;
-    const mid = top + artSize / 2;
-    if (artSize > 0) wrCardSleeve(ctx, r.art, 72, top, artSize, i + 1, true);
+    const mid = top + size / 2;
+    if (withArt) wrCardSleeve(ctx, r.art, 72, top, size, i + 1, true);
 
-    const nx = artSize > 0 ? 72 + artSize + 34 : 72;
+    const nx = withArt ? 72 + size + 34 : 72;
     ctx.textAlign = 'left';
     ctx.fillStyle = i === 0 ? '#FF0066' : 'rgba(245,240,240,0.30)';
-    ctx.font = `${Math.round(artSize * 0.55) || 64}px ${WR_HEAD}`;
-    ctx.fillText(String(i + 1), nx, mid + artSize * 0.16);
+    ctx.font = `${Math.round(size * 0.55)}px ${WR_HEAD}`;
+    const rank = String(i + 1);
+    ctx.fillText(rank, nx, mid + size * 0.16);
 
-    const tx = nx + (i === 0 ? 62 : 56);
+    // THE TITLE STARTS AFTER THE RANK IS MEASURED, not at a fixed offset.
+    // A fixed one is right for nine rows and wrong for the tenth: "10" is
+    // twice the width of "9" and ran straight into the name. The floor keeps
+    // one-digit rows spaced as before so the song lists do not shift.
+    const tx = nx + Math.max(ctx.measureText(rank).width, size * 0.26) + Math.round(size * 0.20);
     const valW = r.value ? 300 : 0;
     ctx.fillStyle = '#F5F0F0';
-    ctx.font = `${Math.round(artSize * 0.40)}px ${WR_HEAD}`;
+    ctx.font = `${Math.round(size * 0.40)}px ${WR_HEAD}`;
     ctx.letterSpacing = '2px';
     ctx.fillText(wrCardClip(ctx, String(r.title).toUpperCase(), W - tx - valW - 80),
-                 tx, mid + (r.sub ? -2 : artSize * 0.14));
+                 tx, mid + (r.sub ? -2 : size * 0.14));
     ctx.letterSpacing = '0px';
     if (r.sub) {
       ctx.fillStyle = 'rgba(245,240,240,0.45)';
-      ctx.font = `500 ${Math.round(artSize * 0.19)}px ${WR_SANS}`;
-      ctx.fillText(wrCardClip(ctx, String(r.sub).toUpperCase(), W - tx - valW - 80), tx, mid + artSize * 0.26);
+      ctx.font = `500 ${Math.round(size * 0.19)}px ${WR_SANS}`;
+      ctx.fillText(wrCardClip(ctx, String(r.sub).toUpperCase(), W - tx - valW - 80), tx, mid + size * 0.26);
     }
     if (r.value) {
       ctx.textAlign = 'right';
       ctx.fillStyle = i === 0 ? '#FF0066' : '#F5F0F0';
-      ctx.font = `${Math.round(artSize * 0.42)}px ${WR_HEAD}`;
+      ctx.font = `${Math.round(size * 0.42)}px ${WR_HEAD}`;
       ctx.letterSpacing = '2px';
-      ctx.fillText(r.value, W - 72, mid + artSize * 0.14);
+      ctx.fillText(r.value, W - 72, mid + size * 0.14);
       ctx.letterSpacing = '0px';
     }
   });
@@ -28677,6 +28699,28 @@ function drawWrCardChart(ctx, W, H, d, logo) {
     const val = (k === 'BEST DAY' && pk) ? _wrFmt(pk.plays) : v;
     wrCardStatTile(ctx, 72 + (PW + 24) * i, CY + CH + 110, PW, 190, k, val);
   });
+}
+
+// ── 6. TOP STREAMERS ──────────────────────────────────────────────────────
+// The fandom's roll of honour. NO AVATARS: topStreamers carries an avatar URL
+// per fan, and drawing a cross-origin image taints the canvas -- after which
+// toBlob throws and Share, Copy and Download fail together. Routing ten of
+// them through /api/proxy-image would be ten more requests on a card whose
+// whole content is ten short lines of text.
+function drawWrCardStreamers(ctx, W, H, d, logo) {
+  const rows = (d.streamers || []).slice(0, 10);
+  wrCardTitle(ctx, W, rows.length >= 10 ? 'THE TEN WHO STREAMED THE MOST' : 'WHO STREAMED THE MOST', 238, 104);
+  ctx.textAlign = 'center';
+  wrCardLabel(ctx, 'CAMPAIGN SONGS ONLY', W / 2, 300, 24, 0.45, 5);
+
+  // Filled to the band rather than fixed, so three names are not three rows
+  // at the top of an empty card -- the same rule as the top five.
+  const TOP = 380, BOT = 1740;
+  const step = Math.min(136, (BOT - TOP) / Math.max(1, rows.length));
+  const size = Math.round(step * 0.74);
+  const y0   = TOP + ((BOT - TOP) - step * rows.length) / 2;
+  wrCardRankList(ctx, W, rows.map(r => ({ title: r.name, value: _wrFmt(r.streams) })),
+                 y0, step, size, { art: false });
 }
 
 // ── 5. ME IN THE FANDOM ───────────────────────────────────────────────────

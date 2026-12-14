@@ -650,7 +650,7 @@ const CARDS = await page.evaluate(async () => {
   }
   return out;
 });
-check(CARDS.length === 4, 'the community scope offers four cards', CARDS.map(c => c.id).join(','));
+check(CARDS.length === 5, 'the community scope offers five cards', CARDS.map(c => c.id).join(','));
 // The fandom card is personal-only BY DESIGN: a community card has no OG
 // rank, no streak and no share-of-itself, so it would render four dashes.
 check(!CARDS.some(c => c.id === 'fandom'),
@@ -659,6 +659,53 @@ check(!CARDS.some(c => c.id === 'fandom'),
 for (const c of CARDS) {
   check(c.ink > 400, `${c.label} draws a card, not an empty frame`, `${c.ink} ink samples`);
   check(c.nav.includes(c.label), 'and the picker names the card it is showing', c.nav);
+}
+
+// THE FANDOM GETS A TOP STREAMERS CARD, the personal scope does not: the
+// personal payload carries no topStreamers at all, so there would be nothing
+// to draw on it.
+check(CARDS.some(c => c.id === 'streamers'),
+      'the community scope offers a top streamers card', CARDS.map(c => c.id).join(','));
+
+// TWO-DIGIT RANKS DO NOT RUN INTO THE NAME. This list goes to ten and the
+// rank column was a fixed offset, so "10" overlapped row ten's name while
+// rows 1-9 looked perfect -- the kind of thing that ships because nine
+// tenths of the card is right. The name's x is measured from the rank now,
+// and this drives the real draw at ten rows to prove it.
+const RANK10 = await page.evaluate(() => {
+  const i = wrCards().findIndex(c => c.id === 'streamers');
+  if (i < 0) return { skip: true };
+  const rows = _wrCardData.streamers || [];
+  if (rows.length < 10) return { skip: true, rows: rows.length };
+  const cv = document.createElement('canvas');
+  cv.width = WR_CARD_W; cv.height = WR_CARD_H;
+  const ctx = cv.getContext('2d');
+  // Measure the same way the draw does, at the same size, for ranks 9 and 10.
+  const size = Math.round(Math.min(136, (1740 - 380) / rows.length) * 0.74);
+  ctx.font = `${Math.round(size * 0.55)}px "Bebas Neue", sans-serif`;
+  const w9 = ctx.measureText('9').width, w10 = ctx.measureText('10').width;
+  const x = (r) => 72 + Math.max(ctx.measureText(r).width, size * 0.26) + Math.round(size * 0.20);
+  return { skip: false, w9, w10, start9: x('9'), start10: x('10'),
+           clear10: x('10') >= 72 + w10 };
+});
+check(!RANK10.skip, 'and the fixture has ten of them, which is the case that collides',
+      RANK10.skip ? `only ${RANK10.rows} rows` : 'ten');
+check(!RANK10.skip && RANK10.w10 > RANK10.w9,
+      'a two-digit rank really is wider than a one-digit one', `${RANK10.w10} vs ${RANK10.w9}`);
+check(!RANK10.skip && RANK10.clear10,
+      'and row ten\'s name starts clear of its rank',
+      `name at ${Math.round(RANK10.start10 || 0)}, rank ends at ${Math.round(72 + (RANK10.w10 || 0))}`);
+// THE CHECK ABOVE MIRRORS THE FORMULA, so it cannot notice the formula being
+// removed -- it would go on computing a correct x while the card drew a fixed
+// one. wrCardRankList lives inside no module and cannot be imported, so the
+// source is asserted next to it: same pattern as the statsfm matcher.
+{
+  const src = await readFile(ROOT + '/index.html', 'utf8');
+  const fn = src.slice(src.indexOf('function wrCardRankList'),
+                       src.indexOf('function wrCardRankList') + 2200);
+  check(/measureText\(rank\)\.width/.test(fn),
+        'and the draw measures the rank rather than assuming its width',
+        /measureText\(rank\)/.test(fn) ? 'measured' : 'a fixed offset is back');
 }
 
 // THE SHARED BLOB MUST FOLLOW THE FLIP. Share and Copy read _cardShareBlob,
