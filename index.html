@@ -1616,11 +1616,26 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
   .rs-pile { display: flex; justify-content: center; align-items: flex-end;
              height: 190px; margin-bottom: 1.6rem; }
   .rs-pile i {
-    display: block; width: 98px; height: 174px; border-radius: 14px;
+    /* FLEX, so the '?' below centres itself at any card size rather than
+       being positioned by a magic offset per surface. */
+    display: flex; align-items: center; justify-content: center;
+    width: 98px; height: 174px; border-radius: 14px;
     border: 1px solid rgba(245,240,240,0.22);
     background: linear-gradient(180deg, rgba(255,0,102,0.42), rgba(120,20,90,0.20)), #120812;
     box-shadow: 0 14px 34px rgba(0,0,0,0.5);
   }
+  /* THE MYSTERY. Blank cards read as unfinished; a '?' reads as withheld,
+     which is what a teaser is for. Same mark as the share card draws, so the
+     page and the thing a fan posts are the same object.
+     ::after, not a character in the markup: the pile is aria-hidden
+     decoration and a screen reader should not read out three question
+     marks. */
+  .rs-pile i::after, .hr-pile i::after {
+    content: '?';
+    font-family: var(--display); font-weight: 400; line-height: 1;
+    color: rgba(245,240,240,0.52);
+  }
+  .rs-pile i::after { font-size: 5.4rem; }
   .rs-pile i:nth-child(1) { transform: rotate(-10deg) translateX(26px) scale(0.86); }
   .rs-pile i:nth-child(3) { transform: rotate(10deg)  translateX(-26px) scale(0.86); }
   .rs-pile i:nth-child(2) { position: relative; z-index: 2; }
@@ -1706,7 +1721,15 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
   .rs-pills { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.5rem;
               margin: 0 auto; max-width: 640px; }
   .rs-pills + .rs-group { margin-top: 1.5rem; }
-  .rs-pills:last-of-type { margin-bottom: 2rem; }
+  /* SPACING ON THE BUTTON, NOT ON THE PILLS. This was `.rs-pills:last-of-type
+     { margin-bottom: 2rem }` and it stopped applying the moment the share row
+     was added -- `:last-of-type` matches by ELEMENT TYPE, so "the last div
+     among its siblings" became .rs-share, the pills matched nothing, and the
+     call to action was drawn 13px ON TOP of the last category. Nothing about
+     the page looked broken in a screenshot; it took measuring the boxes.
+     A margin that belongs to the gap is put on the thing below it, which no
+     later sibling can take away. */
+  .rs-cta { margin-top: 2rem; }
   .rs-pills span {
     font-family: var(--display); font-size: 1.05rem; letter-spacing: 0.06em;
     padding: 0.36rem 0.9rem 0.26rem; border-radius: 999px;
@@ -1791,8 +1814,10 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
   .hr-pile { display: flex; justify-content: center; align-items: flex-end;
              gap: 0; height: 104px; margin-bottom: 1.1rem; }
   /* 9:16, the frame the real cards are in. */
+  .hr-pile i::after { font-size: 3rem; }
   .hr-pile i {
-    display: block; width: 54px; height: 96px; border-radius: 9px;
+    display: flex; align-items: center; justify-content: center;
+    width: 54px; height: 96px; border-radius: 9px;
     border: 1px solid rgba(245,240,240,0.22);
     background: linear-gradient(180deg, rgba(255,0,102,0.42), rgba(120,20,90,0.20)), #120812;
     box-shadow: 0 8px 22px rgba(0,0,0,0.45);
@@ -1816,7 +1841,9 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
      page's hero, which a reader scrolls past repeatedly in a session; eleven
      pills dealing themselves out every time is a tic. The takeover is a
      landing someone arrives at once. */
-  .hr-pills:last-of-type { margin-bottom: 1.3rem; }
+  /* Same fix as .rs-cta above, and for the same reason: .hr-share is a div
+     too, so this margin had already stopped applying here. */
+  #home-recap .btn-primary { margin-top: 1.3rem; }
   .hr-pills span {
     font-family: var(--display); font-size: 0.95rem; letter-spacing: 0.06em;
     padding: 0.32rem 0.8rem 0.22rem; border-radius: 999px;
@@ -29097,6 +29124,15 @@ const WR_TEASER_LINES = [
   // that stops at songs and days describes a smaller year than the Recap
   // actually gives back.
   'YOUR VOTES',
+  // ASKED FOR 2026-12-14, and these two are the only lines here that are not
+  // backed by a built section: both wrArtistSection and the album block
+  // render a "waiting" card until Last.fm clears, because per-member and
+  // per-album play counts exist in no other source we hold. The sections are
+  // REAL and the layout is built -- what is missing is their data. If the
+  // Pro gate has not lifted by the 31st, these two promise a page the Recap
+  // will open with empty, so take them out rather than ship the promise.
+  'YOUR TOP ARTIST',
+  'YOUR TOP ALBUMS',
   'YOUR PLACE IN THE FANDOM',
 ];
 // Each of these is a slide wrCommunitySlides() actually builds -- checked
@@ -29108,6 +29144,10 @@ const WR_TEASER_LINES_US = [
   'THE DAY WE WERE LOUDEST',
   'WHO STREAMED THE MOST',
   'THE DAYS WE HIT THE GOAL',
+  // Same caveat as the two on the personal list above, and the same section:
+  // the fandom's artist and album blocks are built and waiting on Last.fm.
+  'THE ARTIST WE PLAYED MOST',
+  'THE ALBUMS WE PLAYED MOST',
   'WHO WAS HERE FROM THE START',
 ];
 // The headings. Named here so the card, the home block and the takeover
@@ -29153,22 +29193,26 @@ function wrTeaserPile(ctx, cx, cy, h) {
     ctx.shadowColor = 'transparent';
     ctx.strokeStyle = 'rgba(245,240,240,0.22)'; ctx.lineWidth = 2; ctx.stroke();
 
-    // The blanks: a wide bar, a short one, then a few rows. Proportional, so
-    // the two smaller cards are the same card at a smaller size.
+    // A BIG QUESTION MARK, asked for 2026-12-14 to make the pile read as
+    // hidden rather than as unfinished. It REPLACES the skeleton rows that
+    // were here: a card carrying both is a receipt with a '?' stamped over
+    // it, and at the 150px thumbnail size the strip draws, the rows were
+    // already mush. Proportional to the card, so the two smaller cards are
+    // the same card at a smaller size.
     ctx.save();
     ctx.beginPath();
     if (ctx.roundRect) ctx.roundRect(-cw / 2, -ch / 2, cw, ch, 22); else ctx.rect(-cw / 2, -ch / 2, cw, ch);
     ctx.clip();
-    const bar = (fx, fy, fw, fh, a) => {
-      ctx.fillStyle = `rgba(245,240,240,${a})`;
-      ctx.fillRect(-cw / 2 + cw * fx, -ch / 2 + ch * fy, cw * fw, ch * fh);
-    };
-    bar(0.12, 0.13, 0.76, 0.045, 0.30);
-    bar(0.26, 0.21, 0.48, 0.075, 0.16);
-    for (let i = 0; i < 4; i++) {
-      bar(0.12, 0.40 + i * 0.105, 0.34, 0.035, 0.18);
-      bar(0.62, 0.40 + i * 0.105, 0.26, 0.035, 0.12);
-    }
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `${Math.round(ch * 0.52)}px ${WR_HEAD}`;
+    ctx.fillStyle = 'rgba(245,240,240,0.52)';
+    ctx.fillText('?', 0, ch * 0.02);
+    // BASELINE PUT BACK. It is canvas-wide state and every other draw on this
+    // card assumes the default -- leaving it on 'middle' moved the title and
+    // the pills half a line up, which looks like a layout bug a long way from
+    // the line that caused it.
+    ctx.textBaseline = 'alphabetic';
     ctx.restore();
     ctx.restore();
   }
@@ -29177,7 +29221,11 @@ function wrTeaserPile(ctx, cx, cy, h) {
 // The categories as pills, packed into centred rows. Measured rather than
 // laid out by hand: the labels are edited far more often than this function,
 // and a hand-packed row is wrong the first time one of them grows a word.
-function wrTeaserPills(ctx, W, labels, y0, size, rowStep) {
+// `dry` measures without painting, so a caller can centre the block before
+// drawing it. The packing is the same code either way -- measuring with a
+// second, parallel implementation is how a layout ends up centred on a row
+// count the renderer does not produce.
+function wrTeaserPills(ctx, W, labels, y0, size, rowStep, dry) {
   const padX = 30, gap = 16, maxW = W - 120, H = Math.round(size * 1.62);
   ctx.font = `${size}px ${WR_HEAD}`;
   ctx.letterSpacing = '2px';
@@ -29198,7 +29246,7 @@ function wrTeaserPills(ctx, W, labels, y0, size, rowStep) {
   }
   if (cur.length) rows.push({ items: cur, w: curW });
 
-  rows.forEach((row, r) => {
+  if (!dry) rows.forEach((row, r) => {
     let x = (W - row.w) / 2;
     const y = y0 + r * rowStep;
     for (const { l, w } of row.items) {
@@ -29360,66 +29408,75 @@ function renderRecapSoon() {
 // everything below them differs, so the shape is a parameterised base rather
 // than two copies -- the title, the pile and the date are the part a fan
 // recognises, and two copies of them is two chances to change one.
-function wrTeaserCardBase(ctx, W, H, opts) {
-  wrTeaserPile(ctx, W / 2, 300, 330);
+// How far the whole card moved down when the call-to-action panel was
+// removed: ONE number, so the pile, the title, the date and the pills cannot
+// be nudged apart from each other.
+const WR_TEASER_DY = 60;
 
-  wrCardTitle(ctx, W, 'THE BLINKS UNITED', 560, 66);
+function wrTeaserCardBase(ctx, W, H, opts) {
+  wrTeaserPile(ctx, W / 2, 300 + WR_TEASER_DY, 330);
+
+  wrCardTitle(ctx, W, 'THE BLINKS UNITED', 560 + WR_TEASER_DY, 66);
   ctx.fillStyle = '#FF0066';
   ctx.letterSpacing = '6px';
-  fillTextFit(ctx, 'RECAP', W / 2, 700, 152, W - 150, WR_HEAD);
+  fillTextFit(ctx, 'RECAP', W / 2, 700 + WR_TEASER_DY, 152, W - 150, WR_HEAD);
   ctx.letterSpacing = '0px';
 
   // The date, spelled the way the rest of the site spells dates.
   const launch = new Date(WR_RECAP_LAUNCH);
   ctx.textAlign = 'center';
   wrCardLabel(ctx, `COMING ${_wrDate(launch.toISOString().slice(0, 10), true).toUpperCase()}`,
-              W / 2, 756, 27, 0.78, 5);
+              W / 2, 756 + WR_TEASER_DY, 27, 0.78, 5);
 
   // ONE GROUP PER CARD, so the pills get the room the combined card could not
-  // give them: bigger type, more space, and the panel placed from where they
-  // actually ended rather than from a constant, since a longer label still
-  // wraps to another row.
+  // give them: bigger type and more space.
+  //
+  // THE WHOLE COMPOSITION MOVES, not just this block. With the
+  // call-to-action panel gone the card had ~400px of nothing at the foot, and
+  // centring the pills alone only moved the hole into the middle, between the
+  // date and the first pill -- which looks worse, because a gap inside a
+  // composition reads as a failure while a margin under one reads as space.
+  // So everything above is shifted down by WR_TEASER_DY and the pills keep a
+  // fixed gap from the date; the block simply ends lower on the card with
+  // more categories, which is what it should do.
+  //
+  // THE ROW STEP GIVES FIRST. The fandom's labels are long enough that every
+  // one takes a row of its own, so that card runs 7 rows against the
+  // personal card's 5 -- at a fixed step the longer one ends up against the
+  // footer and the next category added would draw through it. A dry pass
+  // packs the rows, then the step is the room available divided between
+  // them, capped at the comfortable 96 and floored at 84, which is the pill's
+  // own height: below that they would overlap, so the fit check is still the
+  // thing that catches a list nobody can lay out.
+  const TOP = 986 + WR_TEASER_DY, FOOT = 1740;
+  const probe = wrTeaserPills(ctx, W, opts.lines, TOP, 48, 96, true);
+  const step = Math.max(84, Math.min(96, Math.floor((FOOT - TOP) / Math.max(1, probe.rows))));
   ctx.textAlign = 'center';
-  wrCardLabel(ctx, opts.heading, W / 2, 880, 26, 0.45, 6);
-  const rows = wrTeaserPills(ctx, W, opts.lines, 926, 46, 92);
+  wrCardLabel(ctx, opts.heading, W / 2, 940 + WR_TEASER_DY, 26, 0.45, 6);
+  const rows = wrTeaserPills(ctx, W, opts.lines, TOP, 48, step);
 
-  // A FLOOR UNDER THE PANEL, not just a gap above it. Five pills and seven
-  // pills end 180px apart, and a panel that simply follows them puts the call
-  // to action in a different place on the two cards -- which is the one piece
-  // of furniture a fan sees twice.
-  const panelY = Math.round(Math.max(rows.end + 72, 1452));
-  wrCardPanel(ctx, 72, panelY, W - 144, 216);
-  ctx.textAlign = 'center';
-  ctx.fillStyle = '#F5F0F0';
-  ctx.letterSpacing = '3px';
-  fillTextFit(ctx, opts.cta, W / 2, panelY + 94, 64, W - 240, WR_HEAD);
-  ctx.letterSpacing = '0px';
-  wrCardLabel(ctx, opts.note, W / 2, panelY + 140, 22, 0.55, 3);
-  wrCardLabel(ctx, 'BLINKSUNITED.COM', W / 2, panelY + 188, 25, 0.85, 5);
+  // NO CALL-TO-ACTION PANEL, asked for 2026-12-14 ("in the sharing cards
+  // don't include the 'link a scrobbler' part"). An instruction printed into
+  // an image is the one place it cannot be followed -- nobody taps a JPEG --
+  // and it turned a teaser into an advert. The ask stays on the PAGE, where
+  // it is a real link, and the card ends on the site's own name in the
+  // footer, which is the only thing a reader can act on from a screenshot.
+  //
+  return Math.round(rows.end);
 }
 
-// THE CALL TO ACTION IS THE POINT, not the date. A fan who has never linked a
-// scrobbler gets an empty Recap however loudly it is announced, and the only
-// window to fix that is before it opens.
+// The fan's own half: what the Recap will tell them about their year.
+// Returns where the pills ended, which is the lowest thing on the card -- a
+// test asserts it clears the footer, and a value computed a second time in
+// the test would be a copy of the layout rather than a measurement of it.
 function drawWrCardTeaser(ctx, W, H, d, logo) {
-  wrTeaserCardBase(ctx, W, H, {
-    heading: WR_TEASER_MINE,
-    lines:   WR_TEASER_LINES,
-    cta:     'LINK A SCROBBLER',
-    note:    'BEFORE IT OPENS, OR YOURS WILL BE EMPTY',
-  });
+  return wrTeaserCardBase(ctx, W, H, { heading: WR_TEASER_MINE, lines: WR_TEASER_LINES });
 }
 
-// AND THE OPPOSITE ASK. The fandom's half needs no account and no scrobbler,
-// so telling this card's reader to go and link one is both wrong and the
-// quickest way to lose them: it says the Recap is for somebody else.
+// The fandom's half, which needs no account at all -- which is why it is its
+// own card rather than a section of the one above.
 function drawWrCardTeaserUs(ctx, W, H, d, logo) {
-  wrTeaserCardBase(ctx, W, H, {
-    heading: WR_TEASER_OURS_SOLO,
-    lines:   WR_TEASER_LINES_US,
-    cta:     'NO ACCOUNT NEEDED',
-    note:    'EVERY BLINK GETS THE FANDOM\'S YEAR',
-  });
+  return wrTeaserCardBase(ctx, W, H, { heading: WR_TEASER_OURS_SOLO, lines: WR_TEASER_LINES_US });
 }
 
 // ── 6. TOP STREAMERS ──────────────────────────────────────────────────────
