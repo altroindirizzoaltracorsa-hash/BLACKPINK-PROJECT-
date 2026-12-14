@@ -661,8 +661,9 @@ const CARDS = await page.evaluate(async () => {
   }
   return out;
 });
-// Six before the launch date, five after it. The teaser retires itself.
-const wantCards = Date.now() < 1798675200000 ? 6 : 5;   // Date.UTC(2026,11,31)
+// SEVEN before the launch date, five after it: the two teasers retire
+// themselves together.
+const wantCards = Date.now() < 1798675200000 ? 7 : 5;   // Date.UTC(2026,11,31)
 check(CARDS.length === wantCards,
       `the community scope offers ${wantCards} cards`, CARDS.map(c => c.id).join(','));
 
@@ -671,20 +672,33 @@ check(CARDS.length === wantCards,
 // there for a year because taking it down is nobody's job -- so the gate is
 // driven at three instants rather than trusted.
 const TEASE = await page.evaluate(() => {
-  const card = WR_CARDS.find(c => c.id === 'teaser');
+  // BOTH of them, driven together: two cards with one gate between them is
+  // one card still on offer in January.
+  const ids = ['teaser', 'teaserus'];
+  const cards = ids.map(id => WR_CARDS.find(c => c.id === id));
   const d = { ..._wrCardData, scope: 'community' };
-  const at = (t) => { const real = Date.now; Date.now = () => t;
-                      try { return card.ok(d); } finally { Date.now = real; } };
+  const at = (t, dd = d) => { const real = Date.now; Date.now = () => t;
+                      try { return cards.map(c => c.ok(dd)); } finally { Date.now = real; } };
+  const all = (a) => a.every(Boolean), none = (a) => a.every(v => v === false);
   return {
+    found: cards.every(Boolean),
     launch: WR_RECAP_LAUNCH,
-    before: at(WR_RECAP_LAUNCH - 86400000),
-    onTheDay: at(WR_RECAP_LAUNCH),
-    after: at(WR_RECAP_LAUNCH + 86400000),
-    personal: (() => { const real = Date.now; Date.now = () => WR_RECAP_LAUNCH - 86400000;
-                       try { return card.ok({ ...d, scope: 'you' }); } finally { Date.now = real; } })(),
-    noEyebrow: card.noEyebrow === true,
+    before: all(at(WR_RECAP_LAUNCH - 86400000)),
+    onTheDay: !none(at(WR_RECAP_LAUNCH)),
+    after: !none(at(WR_RECAP_LAUNCH + 86400000)),
+    // BOTH SCOPES NOW, and that is the change rather than an oversight: the
+    // fandom's teaser is the one a signed-out visitor shares, and the
+    // personal one is what a fan posts about their own -- neither reads a
+    // figure, so neither needs a payload to be honest.
+    personal: all(at(WR_RECAP_LAUNCH - 86400000, { ...d, scope: 'you' })),
+    noEyebrow: cards.every(c => c.noEyebrow === true),
+    draws: cards.map(c => c.draw && c.draw.name),
   };
 });
+check(TEASE.found, 'both teaser cards exist', TEASE.draws.join(' / '));
+check(new Set(TEASE.draws).size === 2,
+      'and they are two different drawings, not one card listed twice',
+      TEASE.draws.join(' / '));
 check(TEASE.launch === Date.UTC(2026, 11, 31),
       'the launch date is 31 December 2026, in UTC like everything else here',
       new Date(TEASE.launch).toISOString());
@@ -692,7 +706,9 @@ check(TEASE.before === true, 'the teaser is offered the day before');
 check(TEASE.onTheDay === false && TEASE.after === false,
       'and gone from the day it opens, without anyone taking it down',
       `on the day: ${TEASE.onTheDay}, after: ${TEASE.after}`);
-check(TEASE.personal === false, 'and never on a fan\'s own cards', String(TEASE.personal));
+check(TEASE.personal === true,
+      'and both are offered on a fan\'s own cards too, since neither reads a figure',
+      String(TEASE.personal));
 // It announces a date; the shared eyebrow announces a window. Two dates at
 // the top of one poster is the reader working out which is which.
 check(TEASE.noEyebrow, 'and it opts out of the window eyebrow', String(TEASE.noEyebrow));
@@ -1443,14 +1459,18 @@ console.log('\n--- 7g. the story shows the badges themselves');
   // loader stalled for ever, so a thumbnail that appears is one that did not
   // wait for it. (_wrLoadCardArt is a top-level function declaration, so it
   // genuinely is window._wrLoadCardArt and can be stubbed.)
-  const NOART = await mine.evaluate(async () => {
+  const NOART = await mine.evaluate(async (want) => {
     const real = window._wrLoadCardArt;
     window._wrLoadCardArt = () => new Promise(() => {});   // never resolves
     window.wrStripInvalidate();
     try {
       wrRenderCardStrip('you');
       const el = document.getElementById('wr-y-cards');
-      for (let i = 0; i < 50 && el.children.length < 5; i++) {
+      // WAIT FOR THE WHOLE LIST, not for a number written here. The strip
+      // paints one card per animation frame, so a hardcoded target silently
+      // measures a half-built gallery the moment a card is added -- which is
+      // exactly what adding the second teaser did.
+      for (let i = 0; i < 50 && el.children.length < want; i++) {
         await new Promise(r => setTimeout(r, 100));
       }
       const btns = [...el.querySelectorAll('.wr-card-thumb')];
@@ -1465,8 +1485,8 @@ console.log('\n--- 7g. the story shows the badges themselves');
         }),
       };
     } finally { window._wrLoadCardArt = real; }
-  });
-  check(NOART.count === 5, 'the gallery appears before the artwork does',
+  }, wantCards);
+  check(NOART.count === wantCards, 'the gallery appears before the artwork does',
         `${NOART.count} thumbnails with art still loading`);
   check(NOART.ink.every(n => n > 400), 'and those thumbnails are drawn, with placeholder sleeves',
         NOART.ink.join(', '));
@@ -1537,11 +1557,12 @@ console.log('\n--- 7g. the story shows the badges themselves');
   // nominally reachable before this too -- a button at the BOTTOM of an
   // ~8000px panel -- so this checks the strip is BUILT and DRAWN, not merely
   // present in the markup.
-  const STRIP = await mine.evaluate(async () => {
+  const STRIP = await mine.evaluate(async (want) => {
     const el = document.getElementById('wr-y-cards');
     el.scrollIntoView({ block: 'center' });
-    // The observer fires on a frame; give it a few.
-    for (let i = 0; i < 40 && !el.children.length; i++) {
+    // The observer fires on a frame, then one card per frame after that --
+    // so this waits for the full list, not merely for the first thumbnail.
+    for (let i = 0; i < 40 && el.children.length < want; i++) {
       await new Promise(r => setTimeout(r, 100));
     }
     const btns = [...el.querySelectorAll('.wr-card-thumb')];
@@ -1557,8 +1578,8 @@ console.log('\n--- 7g. the story shows the badges themselves');
       labels: btns.map(b => b.querySelector('span')?.textContent),
       ink: btns.map(b => inkOf(b.querySelector('canvas'))),
     };
-  });
-  check(STRIP.count === 5, 'every card is offered on the page, not only in the story',
+  }, wantCards);
+  check(STRIP.count === wantCards, 'every card is offered on the page, not only in the story',
         `${STRIP.count} thumbnails: ${STRIP.labels.join(', ')}`);
   // A THUMBNAIL THAT DREW NOTHING IS THE FAILURE THAT LOOKS LIKE SUCCESS: the
   // button is there, it is the right size, it opens the right card, and it is
@@ -2998,6 +3019,128 @@ console.log('\n--- 13b1bb. nothing is opened on top of the takeover');
   await t.close();
 }
 
+console.log('\n--- 13b1bc. the takeover can actually share the two cards');
+{
+  const t = await browser.newPage({ viewport: { width: 430, height: 950 } });
+  await t.goto(base + '/soon', { waitUntil: 'domcontentloaded' });
+  await t.waitForTimeout(900);
+
+  // THE PAYLOAD IS NOT THERE ON THIS PAGE, and that is the whole difficulty:
+  // /soon is a landing page, the Recap API is never fetched, and
+  // wrBuildCardData used to answer null -- so a share button here would have
+  // opened nothing at all, silently, which is worse than no button.
+  const GATE = await t.evaluate(() => {
+    const d = wrBuildCardData('community');
+    return { teaserOnly: !!(d && d.teaserOnly),
+             offers: d ? WR_CARDS.filter(c => c.ok(d)).map(c => c.id) : null };
+  });
+  check(GATE.teaserOnly, 'without a Recap payload the card data says so',
+        GATE.offers ? GATE.offers.join(',') : 'null');
+  // AND ONLY THE CARDS THAT READ NOTHING SURVIVE IT. `numbers` has no gate of
+  // its own (`ok: () => true` before this), so it would have drawn a poster
+  // of dashes on a page that has no figures at all.
+  check(GATE.offers && GATE.offers.length === 2 &&
+        GATE.offers.every(id => id === 'teaser' || id === 'teaserus'),
+        'and only the two teasers are offered from it, never a card of dashes',
+        (GATE.offers || []).join(','));
+
+  const BTNS = await t.evaluate(() =>
+    [...document.querySelectorAll('#recap-soon .rs-share button')].map(b => b.textContent.trim()));
+  check(BTNS.length === 2, 'the takeover offers both share cards', BTNS.join(' | '));
+
+  // DOES IT OPEN? Pressing it is the test; a button wired to a function that
+  // returns early looks identical from the markup.
+  const OPENED = [];
+  for (const id of ['teaser', 'teaserus']) {
+    const r = await t.evaluate(async (which) => {
+      // THE NOISE LAYER IS RANDOM, so two renders of ONE card differ by a few
+      // hundred bytes -- which means the "two different cards" comparison
+      // below passed against two IDENTICAL drawings until this was stubbed.
+      // Caught by mutating both list entries to the same draw function and
+      // watching the comparison report `5370214 vs 5370394` as a difference.
+      // A check that can never fail is worse than no check.
+      const realNoise = window.drawNoise;
+      window.drawNoise = () => {};
+      try {
+      await openTeaserCard(which);
+      const ov = document.getElementById('card-overlay');
+      const cv = document.getElementById('card-canvas');
+      const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
+      let ink = 0;
+      for (let i = 0; i < d.length; i += 400) if (d[i] > 45 || d[i+1] > 45 || d[i+2] > 45) ink++;
+      const label = document.getElementById('wr-card-nav-label')?.textContent || '';
+      const out = { shown: getComputedStyle(ov).display !== 'none', ink, label,
+                    w: cv.width, h: cv.height,
+                    png: cv.toDataURL('image/png') };
+      closeCard();
+      return out;
+      } finally { window.drawNoise = realNoise; }
+    }, id);
+    OPENED.push(r);
+  }
+  check(OPENED.every(o => o.shown), 'and pressing one opens the card modal',
+        OPENED.map(o => o.shown).join(', '));
+  check(OPENED.every(o => o.w === 1080 && o.h === 1920),
+        'in the 9:16 story frame both cards are laid out to',
+        OPENED.map(o => `${o.w}x${o.h}`).join(', '));
+  check(OPENED.every(o => o.ink > 400), 'with a drawn card in it, not an empty frame',
+        OPENED.map(o => o.ink).join(', '));
+  // THE TWO ARE DIFFERENT CARDS. Two buttons opening one drawing is the
+  // likeliest way this ships wrong, and it looks perfectly healthy: both
+  // open, both draw, both share.
+  check(OPENED[0].png !== OPENED[1].png,
+        'and they are two different cards, not one card behind two buttons',
+        `${OPENED[0].png.length} vs ${OPENED[1].png.length} bytes, identical: ${OPENED[0].png === OPENED[1].png}`);
+  // SHARE/COPY/DOWNLOAD ALL GO THROUGH toBlob, which throws on a tainted
+  // canvas -- so a card that renders perfectly can still be unshareable.
+  // toDataURL above would have thrown too; this says so explicitly.
+  const CLEAN = await t.evaluate(async () => {
+    await openTeaserCard('teaserus');
+    const cv = document.getElementById('card-canvas');
+    const okBlob = await new Promise(r => { try { cv.toBlob(b => r(!!b)); } catch (e) { r(false); } });
+    closeCard();
+    return okBlob;
+  });
+  check(CLEAN, 'and the canvas is clean, so Share, Copy and Download work', String(CLEAN));
+
+  // THE WRONG ASK IS THE POINT OF SPLITTING THEM. The fandom's half needs no
+  // account; telling its reader to link a scrobbler says the Recap is for
+  // somebody else.
+  const CTA = await t.evaluate(() => {
+    const read = (fn) => {
+      const cv = document.createElement('canvas');
+      cv.width = WR_CARD_W; cv.height = WR_CARD_H;
+      const ctx = cv.getContext('2d');
+      const said = [];
+      const realFit = window.fillTextFit, realLabel = window.wrCardLabel;
+      window.fillTextFit = (c, t) => { said.push(String(t)); };
+      window.wrCardLabel = (c, t) => { said.push(String(t)); };
+      try { fn(ctx, WR_CARD_W, WR_CARD_H, {}, null); }
+      finally { window.fillTextFit = realFit; window.wrCardLabel = realLabel; }
+      return said.join(' | ');
+    };
+    return { mine: read(drawWrCardTeaser), ours: read(drawWrCardTeaserUs) };
+  });
+  check(/LINK A SCROBBLER/.test(CTA.mine),
+        'the personal teaser asks for the one thing that makes a Recap exist', CTA.mine.slice(0, 90));
+  check(!/SCROBBLER/i.test(CTA.ours),
+        'and the fandom teaser does NOT, because its half needs no account',
+        CTA.ours.slice(0, 120));
+  // THE HEADING ITSELF, not "the card mentions the word somewhere". The page
+  // reads "AND THE FANDOM'S" because it follows the personal group; standing
+  // alone on its own card that is a sentence continuing from nothing, so the
+  // card must carry the solo wording.
+  check(/\| THE FANDOM'S \|/.test(` | ${CTA.ours} | `.replace(/ \| /g, ' | ')) ||
+        CTA.ours.split(' | ').includes("THE FANDOM'S"),
+        'the fandom card heads with the solo wording, not the page\'s "AND ..." form',
+        CTA.ours.split(' | ').slice(0, 5).join(' | '));
+  check(!CTA.ours.split(' | ').includes("AND THE FANDOM'S"),
+        'and never the continuing form', CTA.ours.split(' | ').slice(0, 5).join(' | '));
+  check(CTA.mine.split(' | ').includes('YOURS'),
+        'while the personal card heads with YOURS', CTA.mine.split(' | ').slice(0, 5).join(' | '));
+  await t.close();
+}
+
 console.log('\n--- 13b1c. the category boxes deal out and keep drifting');
 {
   // THE BOXES THE USER MEANT. "Make boxes appear and move" was first read as
@@ -3054,19 +3197,21 @@ console.log('\n--- 13b1c. the category boxes deal out and keep drifting');
   await page.emulateMedia({ reducedMotion: null });
 
   if (process.env.SHOT_SOON) {
-    // The share card too, drawn by the real draw function on a real canvas.
-    const cardPng = await page.evaluate(async () => {
-      const cv = document.createElement('canvas');
-      cv.width = WR_CARD_W; cv.height = WR_CARD_H;
-      const ctx = cv.getContext('2d');
-      wrCardGround(ctx, WR_CARD_W, WR_CARD_H);
-      drawWrCardTeaser(ctx, WR_CARD_W, WR_CARD_H, { scope: 'community', name: null }, null);
-      wrCardFooter(ctx, WR_CARD_W, WR_CARD_H, null);   // 4th arg is the LOGO, not the payload
-      return cv.toDataURL('image/png').split(',')[1];
-    }).catch(e => { console.log('  (teaser card render failed: ' + e.message.slice(0, 160) + ')'); return null; });
-    if (cardPng) {
-      const { writeFile } = await import('node:fs/promises');
-      await writeFile(`${process.env.SHOT_SOON}/teaser-card.png`, Buffer.from(cardPng, 'base64'));
+    // Both share cards too, drawn by the real draw functions on a real canvas.
+    for (const [name, fn] of [['teaser-card', 'drawWrCardTeaser'], ['teaser-card-us', 'drawWrCardTeaserUs']]) {
+      const cardPng = await page.evaluate(async (which) => {
+        const cv = document.createElement('canvas');
+        cv.width = WR_CARD_W; cv.height = WR_CARD_H;
+        const ctx = cv.getContext('2d');
+        wrCardGround(ctx, WR_CARD_W, WR_CARD_H);
+        window[which](ctx, WR_CARD_W, WR_CARD_H, { scope: 'community', name: null }, null);
+        wrCardFooter(ctx, WR_CARD_W, WR_CARD_H, null);   // 4th arg is the LOGO, not the payload
+        return cv.toDataURL('image/png').split(',')[1];
+      }, fn).catch(e => { console.log('  (' + fn + ' render failed: ' + e.message.slice(0, 160) + ')'); return null; });
+      if (cardPng) {
+        const { writeFile } = await import('node:fs/promises');
+        await writeFile(`${process.env.SHOT_SOON}/${name}.png`, Buffer.from(cardPng, 'base64'));
+      }
     }
     const sh = await browser.newPage({ viewport: { width: 430, height: 932 }, deviceScaleFactor: 2 });
     await sh.goto(base + '/soon', { waitUntil: 'domcontentloaded' });

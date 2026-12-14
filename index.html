@@ -1752,6 +1752,26 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
   .rs-note { font-family: var(--wr-sans); font-size: 0.64rem; letter-spacing: 0.1em;
              text-transform: uppercase; color: var(--muted); margin-top: 0.9rem; }
   /* Quiet, but a real target: the campaigns are behind it. */
+  /* THE TWO SHARE BUTTONS. Secondary to the call to action above them on
+     purpose: linking a scrobbler is what makes a fan's Recap exist, and a
+     pair of buttons the same weight as it would compete with it. Same rule
+     on the home block, where the class differs and the look does not. */
+  .rs-share, .hr-share {
+    display: flex; flex-wrap: wrap; gap: 0.6rem; justify-content: center;
+    margin-top: 1.5rem;
+  }
+  .rs-share button, .hr-share button {
+    font-family: var(--mono); font-size: 0.6rem; letter-spacing: 0.14em;
+    text-transform: uppercase; color: var(--white);
+    padding: 0.62rem 1.1rem; border-radius: 999px; cursor: pointer;
+    border: 1px solid rgba(255,0,102,0.5); background: rgba(255,0,102,0.08);
+    transition: background 0.2s ease, border-color 0.2s ease;
+  }
+  .rs-share button:hover, .hr-share button:hover {
+    background: rgba(255,0,102,0.2); border-color: var(--pink);
+  }
+  .hr-share { margin-top: 1rem; }
+
   .rs-skip { display: inline-block; margin-top: 2.4rem; padding: 0.5rem 0.2rem;
              font-family: var(--wr-sans); font-size: 0.66rem; letter-spacing: 0.16em;
              text-transform: uppercase; color: var(--muted); text-decoration: underline;
@@ -28164,7 +28184,10 @@ async function _wrLoadCardArt(ids) {
 // and the community scope has no OG rank or streak of its own. A card that
 // renders an empty frame is worse than a card that is not offered.
 const WR_CARDS = [
-  { id: 'numbers', label: 'THE NUMBERS',       ok: () => true,                         draw: drawWrCardNumbers },
+  // `!d.teaserOnly` is the one gate that cannot be inferred from the figures:
+  // the teaser payload has no numbers in it at all, and a card whose answer
+  // is always yes would draw a frame of dashes on /soon.
+  { id: 'numbers', label: 'THE NUMBERS',       ok: d => !d.teaserOnly,                  draw: drawWrCardNumbers },
   { id: 'top5',    label: 'TOP FIVE',          ok: d => d.songs.length >= 3,            draw: drawWrCardTop5 },
   { id: 'song',    label: 'SONG OF THE YEAR',  ok: d => d.songs.length >= 1,            draw: drawWrCardSong },
   { id: 'chart',   label: 'DAY BY DAY',        ok: d => (d.daily || []).length >= 7,    draw: drawWrCardChart },
@@ -28179,8 +28202,19 @@ const WR_CARDS = [
   // and only before the launch date, so nobody has to remember to take it
   // down -- a "coming soon" card still on offer in January is the kind of
   // thing that sits there for a year because removing it is nobody's job.
-  { id: 'teaser', label: 'TEASER', noEyebrow: true,
-    ok: d => d.scope !== 'you' && Date.now() < WR_RECAP_LAUNCH, draw: drawWrCardTeaser },
+  // TWO OF THEM, one per half of the Recap. A fan sharing "mine is coming"
+  // and the account posting "the fandom's is coming" are different posts with
+  // different calls to action -- the single combined card had to end on ONE
+  // of them, and it ended on "link a scrobbler", which is the wrong ask to
+  // put in front of somebody who will never link one and is still getting the
+  // fandom's year.
+  //
+  // Both are offered in both scopes, and neither reads anything from `d`:
+  // they are also opened from /soon, where no Recap payload exists.
+  { id: 'teaser', label: 'TEASER · YOURS', noEyebrow: true,
+    ok: () => Date.now() < WR_RECAP_LAUNCH, draw: drawWrCardTeaser },
+  { id: 'teaserus', label: 'TEASER · THE FANDOM\'S', noEyebrow: true,
+    ok: () => Date.now() < WR_RECAP_LAUNCH, draw: drawWrCardTeaserUs },
 ];
 
 // When the Recap opens to everyone. ONE definition: the card's date line, the
@@ -28420,7 +28454,14 @@ function wrCardSyncNav() {
 // with the one it opens.
 function wrBuildCardData(scope) {
   const src = scope === 'you' ? _wrYouData : _wrData;
-  if (!src) return null;
+  // THE TEASER CARDS ARE OPENED FROM /soon, where the Recap payload has never
+  // been fetched -- that page is a landing page, not the Recap. Rather than a
+  // second modal path (which is how two drawings of one card drift apart),
+  // the same assembly answers with an object that carries no figures and says
+  // so. Every `ok` gate above is written against the figures, so only the
+  // cards that read nothing survive it.
+  if (!src) return { scope, teaserOnly: true, songs: [], daily: [], streamers: [],
+                     stats: [], name: null, fandom: null, total: null, window: null };
   const y = scope === 'you' ? src.you : null;
   return {
     scope,
@@ -29081,6 +29122,9 @@ const WR_TEASER_LINES_US = [
 const WR_TEASER_SUB = 'Your year with Blinks United';
 const WR_TEASER_MINE = 'YOURS';
 const WR_TEASER_OURS = 'AND THE FANDOM\'S';
+// The same heading standing ALONE on the fandom's own card, where a leading
+// "AND" is a sentence continuing from nothing.
+const WR_TEASER_OURS_SOLO = 'THE FANDOM\'S';
 
 // Three blank cards, tilted and overlapping, in the proportion the real ones
 // have (9:16). The ruled lines inside are the shape of a card's content with
@@ -29206,7 +29250,8 @@ function renderHomeRecap() {
   el.innerHTML = head + wrTeaserPillsHtml('hr') + (open
     ? '<a class="btn-primary" href="/recap" onclick="showPage(\'wrapped\'); return false;">Open my Recap →</a>'
     : '<a class="btn-primary" href="/badges" onclick="showPage(\'badges\'); return false;">Link a scrobbler →</a>'
-      + '<p class="hr-note">Before it opens, or yours will be empty.</p>');
+      + '<p class="hr-note">Before it opens, or yours will be empty.</p>')
+    + wrTeaserShareHtml('hr');
   el.hidden = false;
 }
 
@@ -29267,6 +29312,28 @@ function wrTeaserPillsHtml(prefix) {
   return group(WR_TEASER_MINE, WR_TEASER_LINES) + group(WR_TEASER_OURS, WR_TEASER_LINES_US);
 }
 
+// THE TWO SHARE CARDS, offered here rather than only inside the Recap -- the
+// Recap is not open yet, so the gallery that normally holds them is behind a
+// page nobody can reach. A teaser nobody can post is a teaser that reaches
+// whoever already visits the site, which is the audience that least needs it.
+//
+// It goes through openWrappedCard like every other card: the modal, the
+// format lock, Share/Copy/Download and the picker are all already there, and
+// a second path to the same drawing is how two renderings of one card drift.
+function wrTeaserShareHtml(prefix) {
+  return `<div class="${prefix}-share">`
+    + `<button type="button" onclick="openTeaserCard('teaser')">\u2b21 Share yours</button>`
+    + `<button type="button" onclick="openTeaserCard('teaserus')">\u2b21 Share the fandom's</button>`
+    + '</div>';
+}
+
+// `community` rather than `you` on purpose: neither card reads a figure, and
+// the personal payload does not exist for a signed-out visitor, which is most
+// of who lands here.
+function openTeaserCard(id) {
+  return openWrappedCard('community', id);
+}
+
 function renderRecapSoon() {
   const el = document.getElementById('recap-soon');
   if (!el) return;
@@ -29282,13 +29349,18 @@ function renderRecapSoon() {
         ? '<a class="btn-primary rs-cta" href="/recap" onclick="showPage(\'wrapped\'); return false;">Open my Recap →</a>'
         : '<a class="btn-primary rs-cta" href="/badges" onclick="showPage(\'badges\'); return false;">Link a scrobbler →</a>'
           + '<p class="rs-note">Link one before it opens, or yours will be empty.</p>')
+    + wrTeaserShareHtml('rs')
     // ALWAYS A WAY PAST, both before and after. A takeover with no exit is a
     // wall, and this site's actual job -- the campaigns, the countdowns, the
     // boards -- is behind it.
     + '<a class="rs-skip" href="/" onclick="return leaveRecapSoon();">Continue to blinksunited.com →</a>';
 }
 
-function drawWrCardTeaser(ctx, W, H, d, logo) {
+// ONE BODY, TWO CARDS. Everything above the pills is identical on both and
+// everything below them differs, so the shape is a parameterised base rather
+// than two copies -- the title, the pile and the date are the part a fan
+// recognises, and two copies of them is two chances to change one.
+function wrTeaserCardBase(ctx, W, H, opts) {
   wrTeaserPile(ctx, W / 2, 300, 330);
 
   wrCardTitle(ctx, W, 'THE BLINKS UNITED', 560, 66);
@@ -29303,30 +29375,51 @@ function drawWrCardTeaser(ctx, W, H, d, logo) {
   wrCardLabel(ctx, `COMING ${_wrDate(launch.toISOString().slice(0, 10), true).toUpperCase()}`,
               W / 2, 756, 27, 0.78, 5);
 
-  // TWO GROUPS, each under its own heading, and the second one placed from
-  // where the first ACTUALLY ended rather than at a measured-once constant.
-  // The pills wrap by measurement, so a longer label can add a row -- and a
-  // fixed y for the second heading would then print it through the first
-  // group's last line.
+  // ONE GROUP PER CARD, so the pills get the room the combined card could not
+  // give them: bigger type, more space, and the panel placed from where they
+  // actually ended rather than from a constant, since a longer label still
+  // wraps to another row.
   ctx.textAlign = 'center';
-  wrCardLabel(ctx, WR_TEASER_MINE, W / 2, 836, 23, 0.45, 6);
-  const mine = wrTeaserPills(ctx, W, WR_TEASER_LINES, 868, 40, 76);
+  wrCardLabel(ctx, opts.heading, W / 2, 880, 26, 0.45, 6);
+  const rows = wrTeaserPills(ctx, W, opts.lines, 926, 46, 92);
 
-  wrCardLabel(ctx, WR_TEASER_OURS, W / 2, mine.end + 54, 23, 0.45, 6);
-  const ours = wrTeaserPills(ctx, W, WR_TEASER_LINES_US, mine.end + 86, 40, 76);
-
-  const panelY = Math.round(ours.end + 46);
+  // A FLOOR UNDER THE PANEL, not just a gap above it. Five pills and seven
+  // pills end 180px apart, and a panel that simply follows them puts the call
+  // to action in a different place on the two cards -- which is the one piece
+  // of furniture a fan sees twice.
+  const panelY = Math.round(Math.max(rows.end + 72, 1452));
   wrCardPanel(ctx, 72, panelY, W - 144, 216);
   ctx.textAlign = 'center';
   ctx.fillStyle = '#F5F0F0';
   ctx.letterSpacing = '3px';
-  fillTextFit(ctx, 'LINK A SCROBBLER', W / 2, panelY + 94, 64, W - 240, WR_HEAD);
+  fillTextFit(ctx, opts.cta, W / 2, panelY + 94, 64, W - 240, WR_HEAD);
   ctx.letterSpacing = '0px';
-  // THE CALL TO ACTION IS THE POINT, not the date. A fan who has never linked
-  // one gets an empty Recap however loudly it is announced, and the only
-  // window to fix that is before it opens.
-  wrCardLabel(ctx, 'BEFORE IT OPENS, OR YOURS WILL BE EMPTY', W / 2, panelY + 140, 22, 0.55, 3);
+  wrCardLabel(ctx, opts.note, W / 2, panelY + 140, 22, 0.55, 3);
   wrCardLabel(ctx, 'BLINKSUNITED.COM', W / 2, panelY + 188, 25, 0.85, 5);
+}
+
+// THE CALL TO ACTION IS THE POINT, not the date. A fan who has never linked a
+// scrobbler gets an empty Recap however loudly it is announced, and the only
+// window to fix that is before it opens.
+function drawWrCardTeaser(ctx, W, H, d, logo) {
+  wrTeaserCardBase(ctx, W, H, {
+    heading: WR_TEASER_MINE,
+    lines:   WR_TEASER_LINES,
+    cta:     'LINK A SCROBBLER',
+    note:    'BEFORE IT OPENS, OR YOURS WILL BE EMPTY',
+  });
+}
+
+// AND THE OPPOSITE ASK. The fandom's half needs no account and no scrobbler,
+// so telling this card's reader to go and link one is both wrong and the
+// quickest way to lose them: it says the Recap is for somebody else.
+function drawWrCardTeaserUs(ctx, W, H, d, logo) {
+  wrTeaserCardBase(ctx, W, H, {
+    heading: WR_TEASER_OURS_SOLO,
+    lines:   WR_TEASER_LINES_US,
+    cta:     'NO ACCOUNT NEEDED',
+    note:    'EVERY BLINK GETS THE FANDOM\'S YEAR',
+  });
 }
 
 // ── 6. TOP STREAMERS ──────────────────────────────────────────────────────
