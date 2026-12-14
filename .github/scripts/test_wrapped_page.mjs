@@ -742,11 +742,22 @@ check(!TEASE_BLIND.skip && TEASE_BLIND.same,
 // where _wrYouData is null), the catch turned that into null, the `if`
 // skipped every assertion, and the run printed nothing at all where two oks
 // should have been. A check that can quietly not run is worse than no check.
-const LINES = await page.evaluate(() => WR_TEASER_LINES.slice());
-check(LINES.length >= 4, 'the teaser lists what is inside', `${LINES.length} lines`);
-check(!LINES.some(l => /\bARTISTS?\b|\bALBUMS?\b/i.test(l)),
+const LINES = await page.evaluate(() => ({
+  mine: WR_TEASER_LINES.slice(), ours: WR_TEASER_LINES_US.slice(),
+}));
+const ALL = [...LINES.mine, ...LINES.ours];
+check(LINES.mine.length >= 4, 'the teaser lists what is inside', `${LINES.mine.length} lines`);
+// THE RECAP IS TWO RECAPS, and the fandom half needs no account at all. A
+// teaser that lists only the personal sections tells a visitor with no
+// scrobbler that there is nothing here for them, by omission.
+check(LINES.ours.length >= 3, 'including the fandom\'s own half',
+      `${LINES.ours.length} lines: ${LINES.ours.join(' · ')}`);
+check(LINES.ours.every(l => !/\bYOUR\b/i.test(l)),
+      'and the fandom half is worded as the fandom, not as the fan',
+      LINES.ours.filter(l => /\bYOUR\b/i.test(l)).join(', ') || 'none');
+check(!ALL.some(l => /\bARTISTS?\b|\bALBUMS?\b/i.test(l)),
       'and promises no artist or album section, which are not built yet',
-      LINES.filter(l => /\bARTISTS?\b|\bALBUMS?\b/i.test(l)).join(', ') || 'none');
+      ALL.filter(l => /\bARTISTS?\b|\bALBUMS?\b/i.test(l)).join(', ') || 'none');
 
 // NO PILL CAN OUTGROW THE CARD. The labels are six editable strings packed
 // by measurement, and packing alone cannot save one that is wider than the
@@ -757,7 +768,7 @@ const PILLS = await page.evaluate(() => {
   const cv = document.createElement('canvas');
   cv.width = WR_CARD_W; cv.height = WR_CARD_H;
   const ctx = cv.getContext('2d');
-  const real = wrTeaserPills(ctx, WR_CARD_W, WR_TEASER_LINES, 1016, 46, 96);
+  const real = wrTeaserPills(ctx, WR_CARD_W, [...WR_TEASER_LINES, ...WR_TEASER_LINES_US], 1016, 46, 96);
   const huge = wrTeaserPills(ctx, WR_CARD_W,
     ['YOUR PLACE IN THE WHOLE OF THE BLINKS UNITED FANDOM ACROSS THE ENTIRE YEAR'], 1016, 46, 96);
   return { real, huge, limit: WR_CARD_W - 120 };
@@ -2862,6 +2873,120 @@ console.log('\n--- 13b1a. the takeover cards arrive and keep moving');
   await page.emulateMedia({ reducedMotion: null });
 }
 
+console.log('\n--- 13b1bb. nothing is opened on top of the takeover');
+{
+  // THE TUTORIAL COVERED IT. `maybeShowTutorial()` fires on a first visit,
+  // which is precisely the visit the takeover exists for, so the five-step
+  // welcome modal opened over the teaser and dimmed the whole page behind
+  // it. Caught by screenshotting the landing instead of trusting that the
+  // teaser renders -- every programmatic check passed, because the teaser
+  // DID render; it was just behind a scrim. The tour runs when the visitor
+  // continues to the site.
+  const t = await browser.newPage({ viewport: { width: 430, height: 950 } });
+  await t.goto(base + '/soon', { waitUntil: 'domcontentloaded' });
+  await t.waitForTimeout(2200);   // past the site's own intro splash, which fades out
+  const seen = () => t.evaluate(() => {
+    const over = [...document.querySelectorAll('body > *')].filter(e => {
+      const cs = getComputedStyle(e);
+      if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0) return false;
+      // pointer-events:none is the site's confetti layer and the intro splash
+      // on its way out -- neither takes the page away from the reader. What
+      // this is looking for is a MODAL.
+      if (cs.pointerEvents === 'none') return false;
+      if (cs.position !== 'fixed') return false;
+      const r = e.getBoundingClientRect();
+      return r.width > innerWidth * 0.6 && r.height > innerHeight * 0.4;
+    }).map(e => e.id || e.className || e.tagName);
+    const host = document.getElementById('recap-soon');
+    return { over, pills: host ? host.querySelectorAll('.rs-pills span').length : 0 };
+  });
+  const LAND = await seen();
+  check(LAND.over.length === 0,
+        'the takeover lands with nothing covering it',
+        LAND.over.join(', ') || 'nothing over the page');
+  check(LAND.pills > 0, 'and the categories are the thing on screen', `${LAND.pills} boxes`);
+  // AND THE TOUR IS HELD BACK, NOT LOST. A first-time visitor still needs the
+  // account walkthrough; it runs when they continue.
+  const AFTER = await t.evaluate(async () => {
+    leaveRecapSoon();
+    await new Promise(r => setTimeout(r, 700));
+    const m = document.getElementById('tutorial-overlay') || document.querySelector('.tutorial-overlay, #tutorial');
+    return { shown: !!m && getComputedStyle(m).display !== 'none', page: document.querySelector('.page.active')?.id || '' };
+  });
+  check(AFTER.page === 'page-home', 'continuing leaves the takeover for the site', AFTER.page);
+  check(AFTER.shown, 'and the welcome tour runs there instead of being skipped',
+        AFTER.shown ? 'tutorial opened on home' : 'NOT SHOWN -- the tour was lost, not deferred');
+  await t.close();
+}
+
+console.log('\n--- 13b1c. the category boxes deal out and keep drifting');
+{
+  // THE BOXES THE USER MEANT. "Make boxes appear and move" was first read as
+  // the card pile above; it was the CATEGORY pills. Both groups are listed --
+  // the fandom half needs no account, so a teaser that animates only the
+  // personal pills still reads as "nothing here for me".
+  const read = (settle = 0) => page.evaluate(async (ms) => {
+    history.replaceState({}, '', '/soon');
+    showPage('recapsoon');
+    if (ms) await new Promise(r => setTimeout(r, ms));
+    const host = document.getElementById('recap-soon');
+    return [...host.querySelectorAll('.rs-pills span')].map(e => {
+      const cs = getComputedStyle(e);
+      const r = e.getBoundingClientRect();
+      return { names: cs.animationName, iter: cs.animationIterationCount,
+               delay: cs.animationDelay, opacity: Number(cs.opacity),
+               w: Math.round(r.width), h: Math.round(r.height) };
+    });
+  }, settle);
+  const PILLS = await read(2200);   // past the longest stagger AND the drift's delay
+  const WANT = (await page.evaluate(() => WR_TEASER_LINES.length + WR_TEASER_LINES_US.length));
+  check(PILLS.length === WANT, 'every category is a box on the takeover',
+        `${PILLS.length} of ${WANT}`);
+  check(PILLS.every(c => /rsPillIn/.test(c.names)), 'each one appears',
+        PILLS.map(c => c.names).join(' | '));
+  check(PILLS.every(c => /rsPillDrift/.test(c.names) && /infinite/.test(c.iter)),
+        'and keeps drifting afterwards, not only on arrival',
+        PILLS.map(c => c.iter).join(' | '));
+  // THEY DEAL OUT, they do not all land at once -- and the stagger has to run
+  // ACROSS both groups, or the fandom's five start over from zero and the two
+  // halves arrive on top of each other.
+  const ds = PILLS.map(c => parseFloat(c.delay));
+  check(new Set(ds).size === PILLS.length && ds.every((v, i) => i === 0 || v > ds[i - 1]),
+        'and they arrive in sequence, the stagger running across both groups',
+        ds.join(', '));
+  check(PILLS.every(c => c.w > 0 && c.h > 0 && c.opacity === 1),
+        'and all of them are visible once settled',
+        PILLS.map(c => `${c.opacity} ${c.w}x${c.h}`).join(' | '));
+
+  // REDUCED MOTION. The `opacity: 1` in that block reads as load-bearing --
+  // `rsPillIn` starts at opacity 0 -- and it is NOT, for the same reason as
+  // the pile's: `animation: none` means the keyframe never applies at all, so
+  // the element falls back to the base rule, which sets no opacity and is
+  // therefore already 1. Mutated by removing the line: nothing failed. It
+  // stays written out, and this check stays, as a guard against a future base
+  // rule that starts the boxes hidden.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const CALM = await read();
+  check(CALM.every(c => c.names === 'none'), 'with reduced motion nothing animates',
+        CALM.map(c => c.names).join(' | '));
+  check(CALM.length === WANT && CALM.every(c => c.opacity === 1 && c.w > 0),
+        'and every box is still legible, not left at the keyframe\'s opacity 0',
+        CALM.map(c => c.opacity).join(' | '));
+  await page.emulateMedia({ reducedMotion: null });
+
+  if (process.env.SHOT_SOON) {
+    const sh = await browser.newPage({ viewport: { width: 430, height: 932 }, deviceScaleFactor: 2 });
+    await sh.goto(base + '/soon', { waitUntil: 'domcontentloaded' });
+    await sh.waitForTimeout(400);
+    let prev = 0;
+    for (const [i, ms] of [700, 1000, 1400, 3200].entries()) {
+      await sh.waitForTimeout(ms - prev); prev = ms;
+      await sh.screenshot({ path: `${process.env.SHOT_SOON}/soon-f${i}.png`, fullPage: true });
+    }
+    await sh.close();
+  }
+}
+
 console.log('\n--- 13b1b. the Last.fm bar is really gone, not just marked hidden');
 {
   // THE OLD CHECK PASSED AGAINST A VISIBLE BAR. lfm-notice sets the host's
@@ -2906,7 +3031,7 @@ console.log('\n--- 13b2. the Recap teaser on the home page');
     });
     const at = (t) => { const real = Date.now; Date.now = () => t;
                         try { renderHomeRecap(); return read(); } finally { Date.now = real; } };
-    const out = { missing: false, lines: WR_TEASER_LINES.slice(),
+    const out = { missing: false, lines: [...WR_TEASER_LINES, ...WR_TEASER_LINES_US],
                   before: at(WR_RECAP_LAUNCH - 86400000), after: at(WR_RECAP_LAUNCH) };
     renderHomeRecap();
     return out;
@@ -2919,7 +3044,7 @@ console.log('\n--- 13b2. the Recap teaser on the home page');
   // two promises that can disagree, and the one that disagrees is the one
   // nobody re-reads.
   check(JSON.stringify(HOME.before.pills) === JSON.stringify(HOME.lines),
-        'its pills are the share card\'s own list, not a second copy',
+        'its pills are the share card\'s own lists, both of them, not a second copy',
         HOME.before.pills.join(' · '));
   // IT MUST NOT OPEN THE RECAP EARLY. The page is unlisted until it launches,
   // and a teaser that quietly links straight in has opened it for everyone
