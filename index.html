@@ -1587,6 +1587,46 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
      be most of a screen, and a row says "there are more" by being cut off at
      the edge — which is the whole job, since the complaint was that nobody
      knew the cards were there. */
+  /* ── THE RECAP TEASER ON THE HOME PAGE ──────────────────────────────────
+     Deliberately the same furniture as the share card -- blank tilted cards,
+     then pills -- so a fan who meets the teaser here and the card in someone
+     else's story recognises the second one. */
+  .home-recap {
+    margin: 2.4rem auto 0; max-width: 760px; width: 100%; text-align: center;
+    padding: 1.9rem 1.2rem 1.6rem;
+    border: 1px solid rgba(255,0,102,0.3); border-radius: 22px;
+    background: linear-gradient(180deg, rgba(255,0,102,0.10), rgba(255,0,102,0.02));
+  }
+  .hr-pile { display: flex; justify-content: center; align-items: flex-end;
+             gap: 0; height: 104px; margin-bottom: 1.1rem; }
+  /* 9:16, the frame the real cards are in. */
+  .hr-pile i {
+    display: block; width: 54px; height: 96px; border-radius: 9px;
+    border: 1px solid rgba(245,240,240,0.22);
+    background: linear-gradient(180deg, rgba(255,0,102,0.42), rgba(120,20,90,0.20)), #120812;
+    box-shadow: 0 8px 22px rgba(0,0,0,0.45);
+  }
+  .hr-pile i:nth-child(1) { transform: rotate(-10deg) translateX(14px) scale(0.86); }
+  .hr-pile i:nth-child(3) { transform: rotate(10deg)  translateX(-14px) scale(0.86); }
+  .hr-pile i:nth-child(2) { position: relative; z-index: 2; }
+  .hr-kicker { font-family: var(--wr-sans); font-size: 0.6rem; letter-spacing: 0.26em;
+               text-transform: uppercase; color: var(--pink); margin-bottom: 0.5rem; }
+  .hr-title { font-family: var(--display); font-size: clamp(2rem, 9vw, 3.1rem);
+              letter-spacing: 0.04em; line-height: 0.95; color: var(--white); }
+  .hr-title span { color: var(--pink); }
+  .hr-sub { font-family: var(--wr-sans); font-size: 0.72rem; letter-spacing: 0.16em;
+            text-transform: uppercase; color: var(--muted); margin-top: 0.6rem; }
+  .hr-pills { display: flex; flex-wrap: wrap; justify-content: center;
+              gap: 0.45rem; margin: 1.1rem 0 1.3rem; }
+  .hr-pills span {
+    font-family: var(--display); font-size: 0.95rem; letter-spacing: 0.06em;
+    padding: 0.32rem 0.8rem 0.22rem; border-radius: 999px;
+    border: 1px solid rgba(255,0,102,0.45); background: rgba(245,240,240,0.06);
+    color: var(--white);
+  }
+  .hr-note { font-family: var(--wr-sans); font-size: 0.6rem; letter-spacing: 0.1em;
+             text-transform: uppercase; color: var(--muted); margin-top: 0.7rem; }
+
   .wr-cards-strip {
     display: flex; gap: 0.7rem; overflow-x: auto; margin: 1rem 0 0.4rem;
     padding-bottom: 0.4rem; -webkit-overflow-scrolling: touch;
@@ -5322,6 +5362,17 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
         <a href="/badges" class="btn-ghost" onclick="showPage('badges'); return false;">Badge Challenge</a>
         <a href="/voting" class="btn-primary" onclick="showPage('vote'); return false;">Vote</a>
       </div>
+
+      <!-- THE RECAP TEASER, first thing under the hero buttons, the same slot
+           the 10th-anniversary block and then the countdowns have had.
+           Built by renderHomeRecap() rather than written out here, so its
+           category pills come from WR_TEASER_LINES -- the share card's own
+           list. Two hand-kept copies of what the Recap contains is two
+           promises that can disagree, and this repo has lost a day to that
+           shape more than once.
+           `hidden` until the script fills it: an empty bordered box above the
+           fold is worse than no box. -->
+      <section id="home-recap" class="home-recap" hidden></section>
 
       <!-- YouTube milestones: a view switch, not an expansion. Opening it
            hides the homepage's own content (see body.ytm-mode in the CSS). -->
@@ -28847,6 +28898,51 @@ function wrTeaserPills(ctx, W, labels, y0, size, rowStep) {
   // `widest` is reported so a test can prove no pill can outgrow the card,
   // which is otherwise only visible in a render nobody re-looks at.
   return { end: y0 + rows.length * rowStep, widest, rows: rows.length };
+}
+
+// ── THE SAME TEASER, ON THE HOME PAGE ─────────────────────────────────────
+//
+// Asked for 2026-12-14: a Recap teaser as the landing page, the way the 10th
+// anniversary and the voting pushes had one. It takes the slot those had --
+// first thing under the hero buttons, above the countdowns.
+//
+// THE PILLS COME FROM WR_TEASER_LINES, the share card's own list. Two
+// hand-kept copies of what the Recap contains is two promises that can
+// disagree, and the one that disagrees is always the one nobody re-reads.
+//
+// IT TURNS INTO THE DOOR RATHER THAN DISAPPEARING. Before the launch it says
+// what is coming and sends people to link a scrobbler, which is the only
+// thing they can do about it; from the launch instant the same block becomes
+// the way in. A teaser that simply vanishes leaves the home page with no
+// mention of the thing it spent a fortnight promising.
+//
+// It links to /badges, NOT to /recap, while it is still a teaser: the Recap
+// is unlisted until it opens, and a teaser that quietly lets you in has
+// opened it early for everyone who reads carefully.
+function renderHomeRecap() {
+  const el = document.getElementById('home-recap');
+  if (!el) return;
+  const open = Date.now() >= WR_RECAP_LAUNCH;
+  const launch = _wrDate(new Date(WR_RECAP_LAUNCH).toISOString().slice(0, 10), true);
+  const head = '<div class="hr-pile" aria-hidden="true"><i></i><i></i><i></i></div>'
+    + `<p class="hr-kicker">${open ? 'Out now' : `Coming ${escapeHtml(launch)}`}</p>`
+    + '<h2 class="hr-title">The Blinks United<br><span>Recap</span></h2>'
+    + '<p class="hr-sub">Your year in campaign songs</p>';
+  el.innerHTML = open
+    ? head + '<div class="hr-pills">'
+        + WR_TEASER_LINES.map(l => `<span>${escapeHtml(l)}</span>`).join('') + '</div>'
+      + '<a class="btn-primary" href="/recap" onclick="showPage(\'wrapped\'); return false;">Open my Recap →</a>'
+    : head + '<div class="hr-pills">'
+        + WR_TEASER_LINES.map(l => `<span>${escapeHtml(l)}</span>`).join('') + '</div>'
+      + '<a class="btn-primary" href="/badges" onclick="showPage(\'badges\'); return false;">Link a scrobbler →</a>'
+      + '<p class="hr-note">Before it opens, or yours will be empty.</p>';
+  el.hidden = false;
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', renderHomeRecap);
+} else {
+  renderHomeRecap();
 }
 
 function drawWrCardTeaser(ctx, W, H, d, logo) {

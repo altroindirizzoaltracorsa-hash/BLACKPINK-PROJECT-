@@ -2758,6 +2758,49 @@ console.log('\n--- 13b. counts name the thing they counted');
 }
 
 // ── 14. a zero is never dressed up as an achievement ────────────────────
+console.log('\n--- 13b2. the Recap teaser on the home page');
+{
+  const HOME = await page.evaluate(() => {
+    const el = document.getElementById('home-recap');
+    if (!el) return { missing: true };
+    const read = () => ({
+      hidden: el.hidden,
+      pills: [...el.querySelectorAll('.hr-pills span')].map(x => x.textContent),
+      cta: el.querySelector('a')?.getAttribute('href'),
+      label: el.querySelector('a')?.textContent || '',
+    });
+    const at = (t) => { const real = Date.now; Date.now = () => t;
+                        try { renderHomeRecap(); return read(); } finally { Date.now = real; } };
+    const out = { missing: false, lines: WR_TEASER_LINES.slice(),
+                  before: at(WR_RECAP_LAUNCH - 86400000), after: at(WR_RECAP_LAUNCH) };
+    renderHomeRecap();
+    return out;
+  });
+  check(!HOME.missing, 'the home page carries a Recap teaser');
+  check(HOME.before.hidden === false, 'and it is shown once filled, not an empty box',
+        `hidden: ${HOME.before.hidden}`);
+  // ONE LIST, TWO SURFACES. The pills are rendered from the share card's own
+  // WR_TEASER_LINES; a second hand-kept copy of what the Recap contains is
+  // two promises that can disagree, and the one that disagrees is the one
+  // nobody re-reads.
+  check(JSON.stringify(HOME.before.pills) === JSON.stringify(HOME.lines),
+        'its pills are the share card\'s own list, not a second copy',
+        HOME.before.pills.join(' · '));
+  // IT MUST NOT OPEN THE RECAP EARLY. The page is unlisted until it launches,
+  // and a teaser that quietly links straight in has opened it for everyone
+  // who reads carefully.
+  check(HOME.before.cta === '/badges',
+        'before launch it sends people to link a scrobbler, not into the Recap',
+        HOME.before.cta);
+  check(!/recap/i.test(HOME.before.label),
+        'and does not offer to open it', HOME.before.label.trim());
+  // AND IT BECOMES THE DOOR rather than vanishing: a teaser that disappears
+  // leaves the home page with no mention of the thing it spent a fortnight
+  // promising.
+  check(HOME.after.cta === '/recap', 'from the launch instant it opens the Recap', HOME.after.cta);
+  check(HOME.after.hidden === false, 'and is still shown', `hidden: ${HOME.after.hidden}`);
+}
+
 console.log('\n--- 13c. the fandom story names who streamed the most');
 {
   const ST = await page.evaluate(async () => {
