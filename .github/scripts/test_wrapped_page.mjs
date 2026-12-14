@@ -320,6 +320,7 @@ check(PATHS.old === 'wrapped',
     const re = eval(m[1]);
     check(re.test('/recap'), 'and it silences the banner on /recap', String(re));
     check(re.test('/wrapped'), 'and on /wrapped, for links shared before the rename', String(re));
+    check(re.test('/soon'), 'and on /soon, the landing takeover', String(re));
     check(!re.test('/badges'), 'but nowhere else, so the warning still reaches everyone else',
           '/badges -> ' + re.test('/badges'));
   }
@@ -2758,6 +2759,84 @@ console.log('\n--- 13b. counts name the thing they counted');
 }
 
 // ── 14. a zero is never dressed up as an achievement ────────────────────
+console.log('\n--- 13b1. the landing takeover');
+{
+  const TK = await page.evaluate(() => {
+    // RESET TO HOME FIRST. routeInitial() on `/` deliberately does nothing --
+    // on a real load #page-home already carries .active in the markup, so
+    // there is nothing to switch to. Calling it repeatedly on one live page
+    // without resetting leaves whatever the previous case activated still
+    // active, and the assertion then reports on that instead. The first
+    // version of this did exactly that and failed against correct code.
+    const at = (t, path) => {
+      showPage('home');
+      const real = Date.now; Date.now = () => t;
+      try {
+        history.replaceState({}, '', path);
+        routeInitial();
+        return { path: location.pathname,
+                 active: [...document.querySelectorAll('.page.active')].map(e => e.id) };
+      } finally { Date.now = real; }
+    };
+    try { sessionStorage.removeItem('bu_recap_soon_seen_v1'); } catch (e) {}
+    const before = at(WR_RECAP_LAUNCH - 86400000, '/');
+    // A DEEP LINK IS SOMEBODY WHO ASKED FOR A PAGE. Redirecting those would
+    // break every shared link on the site for a fortnight.
+    const deep = at(WR_RECAP_LAUNCH - 86400000, '/badges');
+    // Continue, then come back to `/` in the same tab.
+    try { sessionStorage.setItem('bu_recap_soon_seen_v1', '1'); } catch (e) {}
+    const skipped = at(WR_RECAP_LAUNCH - 86400000, '/');
+    try { sessionStorage.removeItem('bu_recap_soon_seen_v1'); } catch (e) {}
+    const after = at(WR_RECAP_LAUNCH, '/');
+    return { before, deep, skipped, after };
+  });
+  check(TK.before.path === '/soon' && TK.before.active.includes('page-recapsoon'),
+        'blinksunited.com lands on the Recap takeover before launch',
+        `${TK.before.path} ${TK.before.active.join(',')}`);
+  check(TK.deep.path === '/badges' && !TK.deep.active.includes('page-recapsoon'),
+        'but a deep link is left alone, so shared links still work',
+        `${TK.deep.path} ${TK.deep.active.join(',')}`);
+  check(TK.skipped.path === '/' && TK.skipped.active.includes('page-home'),
+        'and once you continue past it, the home page stays reachable in that tab',
+        `${TK.skipped.path} ${TK.skipped.active.join(',')}`);
+  // IT ENDS BY ITSELF. No server redirect is involved, so there is nothing
+  // cached in a browser or a crawler to undo on the day.
+  check(TK.after.path === '/' && TK.after.active.includes('page-home'),
+        'and from the launch instant the takeover is over',
+        `${TK.after.path} ${TK.after.active.join(',')}`);
+}
+
+console.log('\n--- 13b1b. the Last.fm bar is really gone, not just marked hidden');
+{
+  // THE OLD CHECK PASSED AGAINST A VISIBLE BAR. lfm-notice sets the host's
+  // layout inline with !important -- including `display: block` -- which
+  // outranks the `display:none` that the `hidden` attribute gets from the UA
+  // stylesheet. So `el.hidden = true` set the attribute, cleared the body
+  // padding, satisfied every assertion anyone wrote, and left the bar
+  // painted over the top of the page. Asserting on el.hidden is exactly how
+  // that shipped looking correct, so this measures the BOX.
+  const BAR = await page.evaluate(async () => {
+    const read = () => {
+      const el = document.getElementById('lfm-notice');
+      if (!el) return { absent: true };
+      const r = el.getBoundingClientRect();
+      return { absent: false, attr: el.hidden,
+               display: getComputedStyle(el).display, h: Math.round(r.height) };
+    };
+    history.replaceState({}, '', '/soon');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    await new Promise(r => setTimeout(r, 400));
+    return read();
+  });
+  if (BAR.absent) {
+    check(true, 'no Last.fm bar on this build to hide', 'not mounted');
+  } else {
+    check(BAR.display === 'none' && BAR.h === 0,
+          'on the takeover it takes no space and is not painted',
+          `display:${BAR.display} height:${BAR.h} hidden:${BAR.attr}`);
+  }
+}
+
 console.log('\n--- 13b2. the Recap teaser on the home page');
 {
   const HOME = await page.evaluate(() => {

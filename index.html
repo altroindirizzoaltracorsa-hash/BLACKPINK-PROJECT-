@@ -1587,6 +1587,51 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
      be most of a screen, and a row says "there are more" by being cut off at
      the edge — which is the whole job, since the complaint was that nobody
      knew the cards were there. */
+  /* ── THE RECAP LANDING TAKEOVER (/soon) ─────────────────────────────────
+     A full page rather than a block on one, so it fills the first screen the
+     way a takeover should. Same furniture as the share card and the hero
+     block -- blank tilted cards, then pills -- at the size a landing gets. */
+  .rs-wrap {
+    min-height: calc(100vh - 70px);
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; gap: 0;
+    padding: 3rem max(16px, env(safe-area-inset-left, 0px)) 4rem;
+  }
+  .rs-pile { display: flex; justify-content: center; align-items: flex-end;
+             height: 190px; margin-bottom: 1.6rem; }
+  .rs-pile i {
+    display: block; width: 98px; height: 174px; border-radius: 14px;
+    border: 1px solid rgba(245,240,240,0.22);
+    background: linear-gradient(180deg, rgba(255,0,102,0.42), rgba(120,20,90,0.20)), #120812;
+    box-shadow: 0 14px 34px rgba(0,0,0,0.5);
+  }
+  .rs-pile i:nth-child(1) { transform: rotate(-10deg) translateX(26px) scale(0.86); }
+  .rs-pile i:nth-child(3) { transform: rotate(10deg)  translateX(-26px) scale(0.86); }
+  .rs-pile i:nth-child(2) { position: relative; z-index: 2; }
+  .rs-kicker { font-family: var(--wr-sans); font-size: 0.68rem; letter-spacing: 0.3em;
+               text-transform: uppercase; color: var(--pink); margin-bottom: 0.7rem; }
+  .rs-title { font-family: var(--display); font-size: clamp(2.6rem, 14vw, 5.2rem);
+              letter-spacing: 0.04em; line-height: 0.92; color: var(--white); }
+  .rs-title span { color: var(--pink); }
+  .rs-sub { font-family: var(--wr-sans); font-size: 0.8rem; letter-spacing: 0.18em;
+            text-transform: uppercase; color: var(--muted); margin-top: 0.9rem; }
+  .rs-pills { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.5rem;
+              margin: 1.7rem auto 2rem; max-width: 640px; }
+  .rs-pills span {
+    font-family: var(--display); font-size: 1.05rem; letter-spacing: 0.06em;
+    padding: 0.36rem 0.9rem 0.26rem; border-radius: 999px;
+    border: 1px solid rgba(255,0,102,0.45); background: rgba(245,240,240,0.06);
+    color: var(--white);
+  }
+  .rs-note { font-family: var(--wr-sans); font-size: 0.64rem; letter-spacing: 0.1em;
+             text-transform: uppercase; color: var(--muted); margin-top: 0.9rem; }
+  /* Quiet, but a real target: the campaigns are behind it. */
+  .rs-skip { display: inline-block; margin-top: 2.4rem; padding: 0.5rem 0.2rem;
+             font-family: var(--wr-sans); font-size: 0.66rem; letter-spacing: 0.16em;
+             text-transform: uppercase; color: var(--muted); text-decoration: underline;
+             text-underline-offset: 4px; }
+  .rs-skip:hover { color: var(--white); }
+
   /* ── THE RECAP TEASER ON THE HOME PAGE ──────────────────────────────────
      Deliberately the same furniture as the share card -- blank tilted cards,
      then pills -- so a fan who meets the teaser here and the card in someone
@@ -7143,6 +7188,15 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
 </div><!-- end home page -->
 
 <!-- BADGE CHALLENGE PAGE -->
+<!-- ── THE RECAP LANDING TAKEOVER ────────────────────────────────────────
+     A real page at /soon that blinksunited.com sends people to until the
+     Recap opens. Filled by renderRecapSoon() rather than written out here,
+     for the same reason the hero block is: its categories come from
+     WR_TEASER_LINES, the share card's own list. -->
+<div id="page-recapsoon" class="page">
+  <section class="rs-wrap" id="recap-soon"></section>
+</div>
+
 <div id="page-countdowns" class="page">
   <section class="cd-hub">
     <p class="cd-section-label">◇ Countdowns</p>
@@ -9645,7 +9699,7 @@ function closeMobileNav() {
 // /spotify-charts, /apple-charts and /itunes-charts — it was the only one
 // without the suffix. /youtube now serves `ytviews`, the view-milestone board,
 // which is what a reader typing that URL is overwhelmingly looking for.
-const PAGE_PATHS = { home: '/', countdowns: '/countdowns', badges: '/badges', leaderboard: '/leaderboard', vote: '/voting', feedback: '/feedback', streams: '/streams', ytviews: '/youtube', 'spotify-charts': '/spotify-charts', youtube: '/youtube-charts', apple: '/apple-charts', itunes: '/itunes-charts', kcharts: '/kcharts', charts: '/charts', wrapped: '/recap' };
+const PAGE_PATHS = { home: '/', countdowns: '/countdowns', badges: '/badges', leaderboard: '/leaderboard', vote: '/voting', feedback: '/feedback', streams: '/streams', ytviews: '/youtube', 'spotify-charts': '/spotify-charts', youtube: '/youtube-charts', apple: '/apple-charts', itunes: '/itunes-charts', kcharts: '/kcharts', charts: '/charts', wrapped: '/recap', recapsoon: '/soon' };
 
 // Mirrors the per-route <title> the Vercel edge middleware sets on first
 // load, so client-side navigation keeps the tab title in sync too.
@@ -9667,6 +9721,7 @@ const PAGE_TITLES = {
   kcharts: 'K-Charts | BLINKS UNITED',
   charts: 'Charts | BLINKS UNITED',
   wrapped: 'Recap | BLINKS UNITED',
+  recapsoon: 'The Recap is coming | BLINKS UNITED',
 };
 
 function pathToPage(pathname) {
@@ -11184,6 +11239,7 @@ function showPage(page, { replace = false } = {}) {
   if (page === 'itunes') loadItunesCharts();
   if (page === 'feedback') initFeedbackPage();
   if (page === 'wrapped') loadWrappedPage();
+  if (page === 'recapsoon') renderRecapSoon();
   // An unpublished page should not be indexed if a crawler ever reaches it
   // with JS. Set on the route rather than in <head>, which is shared by every
   // page of this SPA, and removed again on the way out.
@@ -11278,6 +11334,14 @@ window.addEventListener('popstate', () => {
 // before we call into page-specific init code like tryAutoLoad().
 function routeInitial() {
   const page = pathToPage(location.pathname);
+  // THE TAKEOVER. Only from the bare `/`: a deep link is somebody who asked
+  // for a particular page, and redirecting those would break every shared
+  // link on the site for a fortnight.
+  if (page === 'home' && Date.now() < WR_RECAP_LAUNCH && !recapSoonSkipped()) {
+    showPage('recapsoon', { replace: true });
+    maybeShowTutorial();
+    return;
+  }
   if (page !== 'home') showPage(page, { replace: true });
   else history.replaceState({ page: 'home' }, '', '/');
   maybeShowTutorial();
@@ -28943,6 +29007,62 @@ if (document.readyState === 'loading') {
   document.addEventListener('DOMContentLoaded', renderHomeRecap);
 } else {
   renderHomeRecap();
+}
+
+// ── THE LANDING TAKEOVER ──────────────────────────────────────────────────
+//
+// Asked for 2026-12-14: going to blinksunited.com should land on the Recap
+// teaser, not on the home page, the way the 10th anniversary and the voting
+// pushes took the site over.
+//
+// IT IS DONE IN THE PAGE, NOT AT THE EDGE, and that is a deliberate choice
+// rather than the easy one. An edge redirect of `/` would need the launch
+// date in middleware.js -- a second copy of a release date at the edge, which
+// this repo has a standing rule against and middleware.js explains at
+// length. One constant, read by the card, the hero block and this.
+//
+// A TEMPORARY TAKEOVER, NEVER A PERMANENT ONE: no server redirect of `/` is
+// involved, so nothing about the home page's address is cached anywhere, by a
+// browser or by a crawler. It stops by itself at WR_RECAP_LAUNCH.
+//
+// AND IT LETS PEOPLE PAST. "Continue to the site" sets a per-TAB flag, so a
+// reader who wants the campaigns gets them and is not bounced back every time
+// they tap the logo. sessionStorage rather than localStorage on purpose: the
+// next visit should still meet the takeover, which is the whole point of it.
+const RS_SKIP = 'bu_recap_soon_seen_v1';
+
+function recapSoonSkipped() {
+  try { return sessionStorage.getItem(RS_SKIP) === '1'; } catch (e) { return false; }
+}
+
+// THE SKIP IS TAKEN ON THE WAY OUT, not on arrival, so a reader who closes
+// the tab mid-thought meets it again rather than silently never seeing it.
+function leaveRecapSoon() {
+  try { sessionStorage.setItem(RS_SKIP, '1'); } catch (e) {}
+  showPage('home');
+  return false;
+}
+
+function renderRecapSoon() {
+  const el = document.getElementById('recap-soon');
+  if (!el) return;
+  const open = Date.now() >= WR_RECAP_LAUNCH;
+  const launch = _wrDate(new Date(WR_RECAP_LAUNCH).toISOString().slice(0, 10), true);
+  el.innerHTML =
+      '<div class="rs-pile" aria-hidden="true"><i></i><i></i><i></i></div>'
+    + `<p class="rs-kicker">${open ? 'Out now' : `Coming ${escapeHtml(launch)}`}</p>`
+    + '<h1 class="rs-title">The Blinks United<br><span>Recap</span></h1>'
+    + '<p class="rs-sub">Your year in campaign songs</p>'
+    + '<div class="rs-pills">'
+      + WR_TEASER_LINES.map(l => `<span>${escapeHtml(l)}</span>`).join('') + '</div>'
+    + (open
+        ? '<a class="btn-primary rs-cta" href="/recap" onclick="showPage(\'wrapped\'); return false;">Open my Recap →</a>'
+        : '<a class="btn-primary rs-cta" href="/badges" onclick="showPage(\'badges\'); return false;">Link a scrobbler →</a>'
+          + '<p class="rs-note">Link one before it opens, or yours will be empty.</p>')
+    // ALWAYS A WAY PAST, both before and after. A takeover with no exit is a
+    // wall, and this site's actual job -- the campaigns, the countdowns, the
+    // boards -- is behind it.
+    + '<a class="rs-skip" href="/" onclick="return leaveRecapSoon();">Continue to blinksunited.com →</a>';
 }
 
 function drawWrCardTeaser(ctx, W, H, d, logo) {
