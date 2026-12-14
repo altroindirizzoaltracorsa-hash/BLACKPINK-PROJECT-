@@ -27881,7 +27881,18 @@ const WR_CARDS = [
   // nothing to draw on a `you` card even if it belonged there.
   { id: 'streamers', label: 'TOP STREAMERS',
     ok: d => d.scope !== 'you' && (d.streamers || []).length >= 3, draw: drawWrCardStreamers },
+  // THE TEASER, and it RETIRES ITSELF. It is offered on the fandom scope only
+  // and only before the launch date, so nobody has to remember to take it
+  // down -- a "coming soon" card still on offer in January is the kind of
+  // thing that sits there for a year because removing it is nobody's job.
+  { id: 'teaser', label: 'TEASER', noEyebrow: true,
+    ok: d => d.scope !== 'you' && Date.now() < WR_RECAP_LAUNCH, draw: drawWrCardTeaser },
 ];
+
+// When the Recap opens to everyone. ONE definition: the card's date line, the
+// countdown on it and the gate above all read this, so the day cannot move in
+// one place and not the others. UTC, like everything else dated on this site.
+const WR_RECAP_LAUNCH = Date.UTC(2026, 11, 31, 0, 0, 0);   // 31 December 2026
 
 function wrCards()    { return WR_CARDS.filter(c => _wrCardData && c.ok(_wrCardData)); }
 function wrCardCur()  { return wrCards()[_wrCardIdx] || WR_CARDS[0]; }
@@ -28240,7 +28251,12 @@ function drawWrappedCard(canvas, d, logo) {
   const ctx = canvas.getContext('2d');
   const W = canvas.width, H = canvas.height;
   wrCardGround(ctx, W, H);
-  wrCardEyebrow(ctx, W, d);
+  // The window is on EVERY card but one. A Recap that does not say which days
+  // it covers is the thing this feature must not ship as -- but the teaser is
+  // not reporting a window, it is announcing a date, and two dates at the top
+  // of one poster is the reader working out which is which. It carries the
+  // window lower down instead, in its own words.
+  if (!wrCardCur().noEyebrow) wrCardEyebrow(ctx, W, d);
   wrCardWatermark(ctx, W, H, d);
   (wrCardCur().draw || drawWrCardNumbers)(ctx, W, H, d, logo);
   wrCardFooter(ctx, W, H, logo);
@@ -28699,6 +28715,62 @@ function drawWrCardChart(ctx, W, H, d, logo) {
     const val = (k === 'BEST DAY' && pk) ? _wrFmt(pk.plays) : v;
     wrCardStatTile(ctx, 72 + (PW + 24) * i, CY + CH + 110, PW, 190, k, val);
   });
+}
+
+// ── 7. THE TEASER ─────────────────────────────────────────────────────────
+// Something to post BEFORE the Recap opens. It carries the fandom's real
+// running figures rather than a promise, because "your year in listening,
+// coming soon" is a poster for anything and 2.3 million streams is a poster
+// for this.
+//
+// THE CALL TO ACTION IS THE POINT, not the date. A fan who has never linked a
+// scrobbler gets an empty Recap however loudly it is announced, and the only
+// window to fix that is before it opens.
+function drawWrCardTeaser(ctx, W, H, d, logo) {
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#FF0066';
+  ctx.font = `700 26px ${WR_SANS}`;
+  ctx.letterSpacing = '9px';
+  ctx.fillText('COMING', W / 2, 300);
+  ctx.letterSpacing = '0px';
+
+  // The date, spelled the way the rest of the site spells dates.
+  const launch = new Date(WR_RECAP_LAUNCH);
+  wrCardTitle(ctx, W, _wrDate(launch.toISOString().slice(0, 10), true).toUpperCase(), 430, 150);
+
+  wrCardTitle(ctx, W, 'THE BLINKS UNITED', 640, 86);
+  ctx.fillStyle = '#FF0066';
+  ctx.letterSpacing = '6px';
+  fillTextFit(ctx, 'RECAP', W / 2, 790, 180, W - 150, WR_HEAD);
+  ctx.letterSpacing = '0px';
+
+  ctx.textAlign = 'center';
+  wrCardLabel(ctx, 'EVERY CAMPAIGN SONG WE PLAYED THIS YEAR', W / 2, 860, 24, 0.5, 4);
+
+  // The hook: what is already counted. Same tiles as every other card, so the
+  // teaser looks like the thing it is teasing rather than an advert for it.
+  const PW = (W - 144 - 48) / 3;
+  const tiles = [
+    ['STREAMS', _wrFmt(d.total)],
+    ...(d.stats || []).filter(([k]) => k === 'BLINKS' || k === 'DAYS'),
+  ].slice(0, 3);
+  tiles.forEach(([k, v], i) => wrCardStatTile(ctx, 72 + (PW + 24) * i, 940, PW, 210, k, v));
+
+  // COUNTED SO FAR, not "in 2026": the window starts at the first linked
+  // account, not in January, and every other surface on this page says so.
+  // This line is the teaser's whole window statement, since it carries no
+  // eyebrow -- so it names both ends, exactly as the eyebrow would have.
+  wrCardLabel(ctx, `COUNTED ${_wrDate(d.window.from, true).toUpperCase()} — ${_wrDate(d.window.to, true).toUpperCase()}`,
+              W / 2, 1222, 21, 0.35, 3);
+
+  wrCardPanel(ctx, 72, 1310, W - 144, 300);
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#F5F0F0';
+  ctx.letterSpacing = '3px';
+  fillTextFit(ctx, 'LINK A SCROBBLER', W / 2, 1420, 76, W - 240, WR_HEAD);
+  ctx.letterSpacing = '0px';
+  wrCardLabel(ctx, 'BEFORE IT OPENS, OR YOURS WILL BE EMPTY', W / 2, 1478, 24, 0.55, 3);
+  wrCardLabel(ctx, 'BLINKSUNITED.COM', W / 2, 1546, 26, 0.85, 5);
 }
 
 // ── 6. TOP STREAMERS ──────────────────────────────────────────────────────

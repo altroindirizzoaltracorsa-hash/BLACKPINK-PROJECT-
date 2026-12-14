@@ -650,7 +650,41 @@ const CARDS = await page.evaluate(async () => {
   }
   return out;
 });
-check(CARDS.length === 5, 'the community scope offers five cards', CARDS.map(c => c.id).join(','));
+// Six before the launch date, five after it. The teaser retires itself.
+const wantCards = Date.now() < 1798675200000 ? 6 : 5;   // Date.UTC(2026,11,31)
+check(CARDS.length === wantCards,
+      `the community scope offers ${wantCards} cards`, CARDS.map(c => c.id).join(','));
+
+// THE TEASER RETIRES ITSELF, which is the only part of it worth a test. A
+// "coming soon" card still on offer in January is the kind of thing that sits
+// there for a year because taking it down is nobody's job -- so the gate is
+// driven at three instants rather than trusted.
+const TEASE = await page.evaluate(() => {
+  const card = WR_CARDS.find(c => c.id === 'teaser');
+  const d = { ..._wrCardData, scope: 'community' };
+  const at = (t) => { const real = Date.now; Date.now = () => t;
+                      try { return card.ok(d); } finally { Date.now = real; } };
+  return {
+    launch: WR_RECAP_LAUNCH,
+    before: at(WR_RECAP_LAUNCH - 86400000),
+    onTheDay: at(WR_RECAP_LAUNCH),
+    after: at(WR_RECAP_LAUNCH + 86400000),
+    personal: (() => { const real = Date.now; Date.now = () => WR_RECAP_LAUNCH - 86400000;
+                       try { return card.ok({ ...d, scope: 'you' }); } finally { Date.now = real; } })(),
+    noEyebrow: card.noEyebrow === true,
+  };
+});
+check(TEASE.launch === Date.UTC(2026, 11, 31),
+      'the launch date is 31 December 2026, in UTC like everything else here',
+      new Date(TEASE.launch).toISOString());
+check(TEASE.before === true, 'the teaser is offered the day before');
+check(TEASE.onTheDay === false && TEASE.after === false,
+      'and gone from the day it opens, without anyone taking it down',
+      `on the day: ${TEASE.onTheDay}, after: ${TEASE.after}`);
+check(TEASE.personal === false, 'and never on a fan\'s own cards', String(TEASE.personal));
+// It announces a date; the shared eyebrow announces a window. Two dates at
+// the top of one poster is the reader working out which is which.
+check(TEASE.noEyebrow, 'and it opts out of the window eyebrow', String(TEASE.noEyebrow));
 // The fandom card is personal-only BY DESIGN: a community card has no OG
 // rank, no streak and no share-of-itself, so it would render four dashes.
 check(!CARDS.some(c => c.id === 'fandom'),
