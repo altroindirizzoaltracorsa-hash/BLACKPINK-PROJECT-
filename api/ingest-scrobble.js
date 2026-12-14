@@ -13,6 +13,7 @@
 // Schema: supabase/extension_scrobbles.sql
 
 import { createClient } from '@supabase/supabase-js';
+import { Redis } from '@upstash/redis';
 
 // Campaign tracks the leaderboard cares about (mirror of cron-scrobbles.js).
 // Fallen Angel EP tracks (fallenangel, heaven) get their OWN ids here so the
@@ -192,6 +193,14 @@ function supabase() {
   return createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY);
 }
 
+// Read-only, used only to map active profiles to their PUBLIC leaderboard handle
+// (see liveSnapshot). Guarded the way leaderboard.js does it — Redis.fromEnv()
+// throws when the env vars are absent, which must not take the ingest endpoint
+// down.
+const LB_KEY = 'bu_leaderboard_v1';
+let redis = null;
+try { redis = Redis.fromEnv(); } catch (e) { redis = null; }
+
 // ── Ingest debug ring buffer ──────────────────────────────────────────────
 // Diagnoses under/over-counting: records the last 200 *campaign-relevant* ingest
 // attempts — every campaign-track play (whether stored fresh or skipped as a
@@ -255,9 +264,22 @@ const extInfo = () => ({ latest: EXT_LATEST, url: EXT_URL });
 // read per instance per LIVE_TTL, never one per play. Approximate by design.
 const LIVE_WINDOW_MS = Number(process.env.LIVE_WINDOW_SEC || 300) * 1000;
 const LIVE_TTL_MS = 30 * 1000;
-let liveCache = { n: 0, at: 0 };
-async function liveBlinks(sb) {
-  if (liveCache.at && Date.now() - liveCache.at < LIVE_TTL_MS) return liveCache.n;
+const LIVE_MAX_NAMES = 100;        // cap the "who" list so the payload stays small
+let liveCache = { blinks: 0, streamers: [], at: 0 };
+
+// { blinks, streamers } for the toolbar badge and the popup. `streamers` are
+// PUBLIC leaderboard handles ONLY: we map each active app_user_id to its board
+// entry's displayName/username and show NOTHING for a profile that isn't on the
+// public board. We deliberately do NOT use scrobble_tokens.label — extension-link
+// .js falls that back to the fan's email / real name, which must never be
+// published. A profile with no public board entry is still COUNTED, just not
+// named. Cached in-process per warm instance (one Supabase read + one Redis read
+// per TTL), so embedding it in every ingest response costs nothing per play.
+async function liveSnapshot(sb) {
+  if (liveCache.at && Date.now() - liveCache.at < LIVE_TTL_MS) {
+    return { blinks: liveCache.blinks, streamers: liveCache.streamers };
+  }
+  const last = { blinks: liveCache.blinks, streamers: liveCache.streamers };
   try {
     const cutoff = new Date(Date.now() - LIVE_WINDOW_MS).toISOString();
     const { data, error } = await sb
@@ -265,12 +287,43 @@ async function liveBlinks(sb) {
       .select('app_user_id')
       .gte('listened_at', cutoff)
       .limit(20000);
-    if (error) return liveCache.n;                 // keep last-known on a blip
-    const n = data ? new Set(data.map((r) => r.app_user_id)).size : 0;
-    liveCache = { n, at: Date.now() };
-    return n;
-  } catch (e) { return liveCache.n; }
+    if (error) return last;                         // keep last-known on a blip
+    const ids = data ? [...new Set(data.map((r) => r.app_user_id).filter(Boolean))] : [];
+    const blinks = ids.length;
+
+    // Name only the profiles already public on the leaderboard. Best-effort: if
+    // Redis is unavailable the count still stands and the list is simply empty.
+    let streamers = [];
+    if (ids.length && redis) {
+      try {
+        const board = (await redis.get(LB_KEY))?.users || {};
+        const nameByAppUser = new Map();
+        for (const entry of Object.values(board)) {
+          if (entry && entry.appUserId) {
+            const name = entry.displayName || entry.username;
+            if (name) nameByAppUser.set(entry.appUserId, name);
+          }
+        }
+        const seen = new Set();
+        for (const id of ids) {
+          const name = nameByAppUser.get(id);
+          if (name && !seen.has(name.toLowerCase())) {
+            seen.add(name.toLowerCase());
+            streamers.push(name);
+            if (streamers.length >= LIVE_MAX_NAMES) break;
+          }
+        }
+        streamers.sort((a, b) => a.localeCompare(b));
+      } catch (e) { streamers = []; }               // naming is best-effort
+    }
+
+    liveCache = { blinks, streamers, at: Date.now() };
+    return { blinks, streamers };
+  } catch (e) { return last; }
 }
+
+// Count-only accessor, kept for back-compat with existing call sites.
+async function liveBlinks(sb) { return (await liveSnapshot(sb)).blinks; }
 
 async function resolveToken(sb, token) {
   if (!token) return null;
@@ -296,7 +349,8 @@ export default async function handler(req, res) {
   // count only. The extension also gets this on every scrobble response (below),
   // so the popup only needs it when opened without a fresh scrobble in hand. ──
   if (req.method === 'GET' && req.query.live) {
-    return res.status(200).json({ liveBlinks: await liveBlinks(sb) });
+    const snap = await liveSnapshot(sb);
+    return res.status(200).json({ liveBlinks: snap.blinks, liveStreamers: snap.streamers });
   }
 
   // ── Admin: reclassify mis-bucketed plays (POST ?reclass=1&key=ADMIN[&dry=1]) ──
@@ -415,7 +469,7 @@ export default async function handler(req, res) {
     // error. Logged so a campaign play arriving under an unrecognized artist string
     // (which would otherwise vanish here) is still visible in the peek.
     await debugLog({ t: Date.now(), a: body.artist, ti: body.title, ts: body.timestamp ?? null, r: 'no-match' });
-    return res.status(200).json({ ok: true, counted: false, reason: 'not a tracked artist', ext: extInfo(), live: { blinks: await liveBlinks(sb) } });
+    return res.status(200).json({ ok: true, counted: false, reason: 'not a tracked artist', ext: extInfo(), live: await liveSnapshot(sb) });
   }
 
   const listenedAt = body.timestamp
@@ -462,7 +516,7 @@ export default async function handler(req, res) {
     await debugLog({ t: Date.now(), id: trackId, a: row.artist, ti: row.title, acct: row.spotify_account, la: listenedAt, r: inserted ? 'insert' : 'dup' });
   }
 
-  return res.status(200).json({ ok: true, counted: true, trackId, deduped: !inserted, ext: extInfo(), live: { blinks: await liveBlinks(sb) } });
+  return res.status(200).json({ ok: true, counted: true, trackId, deduped: !inserted, ext: extInfo(), live: await liveSnapshot(sb) });
 }
 
 // NOTE — leaderboard wiring (do this deliberately, it touches production):
