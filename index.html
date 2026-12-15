@@ -352,37 +352,6 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
   .songs-section { background: var(--off-black); border-top: 1px solid rgba(255,0,102,0.15); border-bottom: 1px solid rgba(255,0,102,0.15); overflow-x: hidden; }
   .songs-inner { max-width: 1200px; margin: 0 auto; }
   .songs-grid { display: grid; grid-template-columns: repeat(3,1fr); gap: 1.5px; background: rgba(255,0,102,0.15); }
-  /* THE TIER TOGGLE. One tier on screen at a time, so eight targets are not
-     eight full-height cards of scroll before the rest of the page. */
-  .tier-tabs { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0 0 1rem; }
-  .tier-tab {
-    display: inline-flex; align-items: center; gap: 0.55rem;
-    font-family: var(--mono); font-size: 0.64rem; letter-spacing: 0.18em;
-    text-transform: uppercase; cursor: pointer; color: var(--muted);
-    padding: 0.62rem 1.1rem; border-radius: 999px;
-    border: 1px solid var(--border); background: transparent;
-    transition: color 0.2s ease, border-color 0.2s ease, background 0.2s ease;
-  }
-  .tier-tab:hover { color: var(--white); border-color: rgba(255,0,102,0.45); }
-  .tier-tab.active {
-    color: var(--white); border-color: var(--pink);
-    background: rgba(255,0,102,0.12);
-  }
-  /* The count, so the tab says how much is behind it before it is opened. */
-  .tier-tab-n {
-    font-size: 0.58rem; letter-spacing: 0.08em; color: var(--pink);
-    border: 1px solid rgba(255,0,102,0.4); border-radius: 999px;
-    padding: 0.08rem 0.42rem;
-  }
-  .tier-tab.active .tier-tab-n { background: rgba(255,0,102,0.2); }
-  .tier-share { display: flex; flex-wrap: wrap; gap: 0.6rem; margin: 1.4rem 0 0; }
-  .tier-share .gen-card-btn { margin: 0; flex: 0 1 auto; }
-  .tier-share .gen-card-btn.alt { opacity: 0.75; }
-  .tier-share .gen-card-btn.alt:hover { opacity: 1; }
-  .tier-note {
-    font-family: var(--wr-sans, system-ui), sans-serif; font-size: 0.78rem;
-    line-height: 1.5; color: var(--muted); margin: 0 0 1.1rem; max-width: 60ch;
-  }
   .song-card {
     background: var(--off-black); padding: 3rem 2.5rem;
     position: relative; transition: background 0.3s;
@@ -1661,7 +1630,7 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
      ::after, not a character in the markup: the pile is aria-hidden
      decoration and a screen reader should not read out three question
      marks. */
-  .rs-pile i::after {
+  .rs-pile i::after, .hr-pile i::after {
     content: '?';
     font-family: var(--display); font-weight: 400; line-height: 1;
     color: rgba(245,240,240,0.52);
@@ -1820,20 +1789,21 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
      purpose: linking a scrobbler is what makes a fan's Recap exist, and a
      pair of buttons the same weight as it would compete with it. Same rule
      on the home block, where the class differs and the look does not. */
-  .rs-share {
+  .rs-share, .hr-share {
     display: flex; flex-wrap: wrap; gap: 0.6rem; justify-content: center;
     margin-top: 1.5rem;
   }
-  .rs-share button {
+  .rs-share button, .hr-share button {
     font-family: var(--mono); font-size: 0.6rem; letter-spacing: 0.14em;
     text-transform: uppercase; color: var(--white);
     padding: 0.62rem 1.1rem; border-radius: 999px; cursor: pointer;
     border: 1px solid rgba(255,0,102,0.5); background: rgba(255,0,102,0.08);
     transition: background 0.2s ease, border-color 0.2s ease;
   }
-  .rs-share button:hover {
+  .rs-share button:hover, .hr-share button:hover {
     background: rgba(255,0,102,0.2); border-color: var(--pink);
   }
+  .hr-share { margin-top: 1rem; }
 
   .rs-skip { display: inline-block; margin-top: 2.4rem; padding: 0.5rem 0.2rem;
              font-family: var(--wr-sans); font-size: 0.66rem; letter-spacing: 0.16em;
@@ -1841,28 +1811,57 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
              text-underline-offset: 4px; }
   .rs-skip:hover { color: var(--white); }
 
-  /* ── THE RECAP LABEL ON THE HOME PAGE ───────────────────────────────────
-     Was the whole teaser -- pile, title, both groups of pills, share buttons
-     -- and that was the SECOND place a visitor met it in one session: the
-     bare domain already lands on the /soon takeover, so by the time anybody
-     reaches the home page they have read all of it once. Asked for
-     2026-12-15 to be a label instead. One line, one link, and the takeover
-     stays the place that does the explaining. */
+  /* ── THE RECAP TEASER ON THE HOME PAGE ──────────────────────────────────
+     Deliberately the same furniture as the share card -- blank tilted cards,
+     then pills -- so a fan who meets the teaser here and the card in someone
+     else's story recognises the second one. */
   .home-recap {
-    margin: 2rem auto 0; max-width: 760px; width: 100%; text-align: center;
-    padding: 0;
+    margin: 2.4rem auto 0; max-width: 760px; width: 100%; text-align: center;
+    padding: 1.9rem 1.2rem 1.6rem;
+    border: 1px solid rgba(255,0,102,0.3); border-radius: 22px;
+    background: linear-gradient(180deg, rgba(255,0,102,0.10), rgba(255,0,102,0.02));
   }
-  .hr-link {
-    display: inline-flex; align-items: center; gap: 0.6rem;
-    font-family: var(--mono); font-size: 0.66rem; letter-spacing: 0.2em;
-    text-transform: uppercase; text-decoration: none; color: var(--white);
-    padding: 0.7rem 1.3rem; border-radius: 999px;
-    border: 1px solid rgba(255,0,102,0.45);
-    background: linear-gradient(180deg, rgba(255,0,102,0.12), rgba(255,0,102,0.03));
-    transition: border-color 0.2s ease, background 0.2s ease;
+  .hr-pile { display: flex; justify-content: center; align-items: flex-end;
+             gap: 0; height: 104px; margin-bottom: 1.1rem; }
+  /* 9:16, the frame the real cards are in. */
+  .hr-pile i::after { font-size: 3rem; }
+  .hr-pile i {
+    display: flex; align-items: center; justify-content: center;
+    width: 54px; height: 96px; border-radius: 9px;
+    border: 1px solid rgba(245,240,240,0.22);
+    background: linear-gradient(180deg, rgba(255,0,102,0.42), rgba(120,20,90,0.20)), #120812;
+    box-shadow: 0 8px 22px rgba(0,0,0,0.45);
   }
-  .hr-link:hover { border-color: var(--pink); background: rgba(255,0,102,0.2); }
-  .hr-link b { font-weight: 400; color: var(--pink); }
+  .hr-pile i:nth-child(1) { transform: rotate(-10deg) translateX(14px) scale(0.86); }
+  .hr-pile i:nth-child(3) { transform: rotate(10deg)  translateX(-14px) scale(0.86); }
+  .hr-pile i:nth-child(2) { position: relative; z-index: 2; }
+  .hr-kicker { font-family: var(--wr-sans); font-size: 0.6rem; letter-spacing: 0.26em;
+               text-transform: uppercase; color: var(--pink); margin-bottom: 0.5rem; }
+  .hr-title { font-family: var(--display); font-size: clamp(2rem, 9vw, 3.1rem);
+              letter-spacing: 0.04em; line-height: 0.95; color: var(--white); }
+  .hr-title span { color: var(--pink); }
+  .hr-sub { font-family: var(--wr-sans); font-size: 0.72rem; letter-spacing: 0.16em;
+            text-transform: uppercase; color: var(--muted); margin-top: 0.6rem; }
+  .hr-group { font-family: var(--wr-sans); font-size: 0.54rem; letter-spacing: 0.28em;
+              text-transform: uppercase; color: rgba(245,240,240,0.4);
+              margin: 1rem 0 0.55rem; }
+  .hr-pills { display: flex; flex-wrap: wrap; justify-content: center;
+              gap: 0.45rem; margin: 0 0 0.2rem; }
+  /* NO ENTRANCE ANIMATION HERE, deliberately. This block sits in the home
+     page's hero, which a reader scrolls past repeatedly in a session; eleven
+     pills dealing themselves out every time is a tic. The takeover is a
+     landing someone arrives at once. */
+  /* Same fix as .rs-cta above, and for the same reason: .hr-share is a div
+     too, so this margin had already stopped applying here. */
+  #home-recap .btn-primary { margin-top: 1.3rem; }
+  .hr-pills span {
+    font-family: var(--display); font-size: 0.95rem; letter-spacing: 0.06em;
+    padding: 0.32rem 0.8rem 0.22rem; border-radius: 999px;
+    border: 1px solid rgba(255,0,102,0.45); background: rgba(245,240,240,0.06);
+    color: var(--white);
+  }
+  .hr-note { font-family: var(--wr-sans); font-size: 0.6rem; letter-spacing: 0.1em;
+             text-transform: uppercase; color: var(--muted); margin-top: 0.7rem; }
 
   .wr-cards-strip {
     display: flex; gap: 0.7rem; overflow-x: auto; margin: 1rem 0 0.4rem;
@@ -5496,7 +5495,6 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
      it is and how to remove it. Shared with every standalone page so the
      wording lives in one file instead of fifteen. -->
 <script src="/lfm-notice.js" defer></script>
-  <script src="/ext-update-notice.js" defer></script>
 
 <a id="playlist-banner" class="playlist-banner" href="#" target="_blank" rel="noopener" style="display:none;">
   <span class="playlist-banner-label">⬡ Today's Playlist</span>
@@ -7173,7 +7171,7 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
       </div>
       <div class="animate-in">
         <div class="stat-cards">
-          <div class="stat-card"><div class="stat-num" id="stat-active-campaigns">—</div><div class="stat-lbl">Active Campaigns</div></div>
+          <div class="stat-card"><div class="stat-num">3</div><div class="stat-lbl">Active Campaigns</div></div>
           <div class="stat-card"><div class="stat-num">∞</div><div class="stat-lbl">Blinks United</div></div>
           <div class="stat-card"><div class="stat-num">1B</div><div class="stat-lbl">Goal: Streams per Song</div></div>
           <div class="stat-card"><div class="stat-num">24/7</div><div class="stat-lbl">We Never Stop</div></div>
@@ -7186,10 +7184,101 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
     <div class="songs-inner">
       <p class="section-label">// Active Streaming Campaigns</p>
       <h2 class="section-title animate-in">Our Targets</h2>
-      <!-- BUILT BY renderTargetCards() FROM SPOTIFY_TRACKS. It used to be four
-           hand-written blocks of ~25 lines, each repeating the same nine
-           element ids with one word changed; eight would have been eight. -->
-      <div id="targets-host"></div>      </div>
+      <div class="songs-grid">
+
+        <div class="song-card animate-in">
+          <div class="song-number">01</div>
+          <span class="song-tag">Priority I</span>
+          <h3 class="song-title">JUMP</h3>
+          <p class="song-meta">2025 · DEADLINE</p>
+          <div class="stream-target">
+            <p class="target-label">Spotify Streams — Live Count</p>
+            <div class="progress-bar"><div class="progress-fill" id="fill-jump" style="width:0%"></div></div>
+            <div class="progress-nums"><span><strong id="count-jump">Loading…</strong></span><span id="pct-jump"></span></div>
+            <div id="increase-jump" class="stream-increase" style="display:none;margin-top:0.4rem;font-size:0.7rem;letter-spacing:0.15em;"></div>
+            <div class="days-to-goal" id="days-jump"></div>
+            <div class="stream-stale-note" id="stale-jump" style="display:none;"></div>
+          </div>
+          <a class="stream-btn" href="https://open.spotify.com/track/5H1sKFMzDeMtXwND3V6hRY" target="_blank" rel="noopener">
+            <svg viewBox="0 0 24 24"><path d="M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.301 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.601.18-1.2.72-1.381 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.299.421-1.02.599-1.559.3z"/></svg>
+            Stream on Spotify
+          </a>
+          <button class="history-toggle open" onclick="toggleHistory('jump', this)"><span>Stream History</span> <span class="arrow">▾</span></button>
+          <div class="history-panel" id="history-jump"></div>
+          <div class="ms-history" id="ms-history-jump"></div>
+          <button class="gen-card-btn" onclick="openSongCard('jump')">⬡ Generate Share Card</button>
+        </div>
+
+        <div class="song-card animate-in">
+          <div class="song-number">02</div>
+          <span class="song-tag">Priority II</span>
+          <h3 class="song-title">SHUT<br>DOWN</h3>
+          <p class="song-meta">2022 · BORN PINK</p>
+          <div class="stream-target">
+            <p class="target-label">Spotify Streams — Live Count</p>
+            <div class="progress-bar"><div class="progress-fill" id="fill-shutdown" style="width:0%"></div></div>
+            <div class="progress-nums"><span><strong id="count-shutdown">Loading…</strong></span><span id="pct-shutdown"></span></div>
+            <div id="increase-shutdown" class="stream-increase" style="display:none;margin-top:0.4rem;font-size:0.7rem;letter-spacing:0.15em;"></div>
+            <div class="days-to-goal" id="days-shutdown"></div>
+            <div class="stream-stale-note" id="stale-shutdown" style="display:none;"></div>
+          </div>
+          <a class="stream-btn" href="https://open.spotify.com/track/6tCd8bPvYnceDG7W9M1RMk" target="_blank" rel="noopener">
+            <svg viewBox="0 0 24 24"><path d="M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.301 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.601.18-1.2.72-1.381 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.299.421-1.02.599-1.559.3z"/></svg>
+            Stream on Spotify
+          </a>
+          <button class="history-toggle open" onclick="toggleHistory('shutdown', this)"><span>Stream History</span> <span class="arrow">▾</span></button>
+          <div class="history-panel" id="history-shutdown"></div>
+          <div class="ms-history" id="ms-history-shutdown"></div>
+          <button class="gen-card-btn" onclick="openSongCard('shutdown')">⬡ Generate Share Card</button>
+        </div>
+
+        <div class="song-card animate-in">
+          <div class="song-number">03</div>
+          <span class="song-tag">Priority III</span>
+          <h3 class="song-title long">DDU-DU<br>DDU-DU</h3>
+          <p class="song-meta">2018 · SQUARE UP</p>
+          <div class="stream-target">
+            <p class="target-label">Spotify Streams — Live Count</p>
+            <div class="progress-bar"><div class="progress-fill" id="fill-ddududu" style="width:0%"></div></div>
+            <div class="progress-nums"><span><strong id="count-ddududu">Loading…</strong></span><span id="pct-ddududu"></span></div>
+            <div id="increase-ddududu" class="stream-increase" style="display:none;margin-top:0.4rem;font-size:0.7rem;letter-spacing:0.15em;"></div>
+            <div class="days-to-goal" id="days-ddududu"></div>
+            <div class="stream-stale-note" id="stale-ddududu" style="display:none;"></div>
+          </div>
+          <a class="stream-btn" href="https://open.spotify.com/track/69BIczdH6QMnFx7dsSssN8" target="_blank" rel="noopener">
+            <svg viewBox="0 0 24 24"><path d="M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.301 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.601.18-1.2.72-1.381 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.299.421-1.02.599-1.559.3z"/></svg>
+            Stream on Spotify
+          </a>
+          <button class="history-toggle open" onclick="toggleHistory('ddududu', this)"><span>Stream History</span> <span class="arrow">▾</span></button>
+          <div class="history-panel" id="history-ddududu"></div>
+          <div class="ms-history" id="ms-history-ddududu"></div>
+          <button class="gen-card-btn" onclick="openSongCard('ddududu')">⬡ Generate Share Card</button>
+        </div>
+
+        <div class="song-card animate-in">
+          <div class="song-number">04</div>
+          <span class="song-tag">Priority IV</span>
+          <h3 class="song-title">GO</h3>
+          <p class="song-meta">2026 · DEADLINE</p>
+          <div class="stream-target">
+            <p class="target-label">Spotify Streams — Live Count</p>
+            <div class="progress-bar"><div class="progress-fill" id="fill-go" style="width:0%"></div></div>
+            <div class="progress-nums"><span><strong id="count-go">Loading…</strong></span><span id="pct-go"></span></div>
+            <div id="increase-go" class="stream-increase" style="display:none;margin-top:0.4rem;font-size:0.7rem;letter-spacing:0.15em;"></div>
+            <div class="days-to-goal" id="days-go"></div>
+            <div class="stream-stale-note" id="stale-go" style="display:none;"></div>
+          </div>
+          <a class="stream-btn" href="https://open.spotify.com/track/0mYa3o6tlUN5HRippmKmwH" target="_blank" rel="noopener">
+            <svg viewBox="0 0 24 24"><path d="M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.301 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.601.18-1.2.72-1.381 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.299.421-1.02.599-1.559.3z"/></svg>
+            Stream on Spotify
+          </a>
+          <button class="history-toggle open" onclick="toggleHistory('go', this)"><span>Stream History</span> <span class="arrow">▾</span></button>
+          <div class="history-panel" id="history-go"></div>
+          <div class="ms-history" id="ms-history-go"></div>
+          <button class="gen-card-btn" onclick="openSongCard('go')">⬡ Generate Share Card</button>
+        </div>
+
+      </div>
     </div>
   </section>
 
@@ -9077,54 +9166,14 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
 
 <script>
 // ── SPOTIFY TRACKS CONFIG ────────────────────────────────────
-// THE TARGETS, IN TWO TIERS. Asked for 2026-12-15: the four original targets
-// became eight, split into primary and secondary.
-//
-// A TARGET IS NOT A TRACKED SONG, and this list is where the two finally come
-// apart. `TRACKS` further down is the badge/scrobble list -- what a fan's
-// plays count toward -- and until now every target happened to be on it, so
-// nothing had to say which concept a song belonged to. FLOWER, SOLO, toxic
-// till the end and Rockstar are targets WITHOUT being tracked songs: the page
-// counts their Spotify streams and draws their share cards, and a fan
-// scrobbling them earns no badge and moves no daily goal. Adding them to the
-// badge side is a separate change (six files and a Supabase column -- see
-// CLAUDE.md), deliberately not made here.
-//
-// EVERYTHING THE CARD SHOWS LIVES IN THIS ROW. The cards used to be eight
-// hand-written blocks of markup carrying the title, the era, the Spotify link
-// and nine element ids each; adding a target meant copying one and editing it
-// in nine places, which is the lockstep-editing trap this repo has paid for
-// five times. renderTargetCards() builds them from here instead.
 const SPOTIFY_TRACKS = [
-  // ── PRIMARY ────────────────────────────────────────────────────────────
-  // The group's current single plus one per member, all of them chasing 1B.
-  { id: 'jump',     tier: 'primary',   trackId: '5H1sKFMzDeMtXwND3V6hRY', goal: 1_000_000_000,
-    title: 'JUMP',               titleHtml: 'JUMP',                 artist: 'BLACKPINK', year: '2025', era: 'DEADLINE' },
-  { id: 'flower',   tier: 'primary',   trackId: '69CrOS7vEHIrhC2ILyEi0s', goal: 1_000_000_000,
-    title: 'FLOWER',             titleHtml: 'FLOWER',               artist: 'JISOO',     year: '2023', era: 'ME' },
-  { id: 'solo',     tier: 'primary',   trackId: '2wVDWtLKXunswWecARNILj', goal: 1_000_000_000,
-    title: 'SOLO',               titleHtml: 'SOLO',                 artist: 'JENNIE',    year: '2018', era: 'SOLO' },
-  { id: 'ttte',     tier: 'primary',   trackId: '1z5ebC9238uGoBgzYyvGpQ', goal: 1_000_000_000,
-    title: 'TOXIC TILL THE END', titleHtml: 'TOXIC TILL<br>THE END', artist: 'ROSÉ',      year: '2024', era: 'ROSIE', longTitle: true },
-  { id: 'rockstar', tier: 'primary',   trackId: '65ZihkVQO3KqPj7ZKxmcev', goal: 1_000_000_000,
-    title: 'ROCKSTAR',           titleHtml: 'ROCKSTAR',             artist: 'LISA',      year: '2024', era: 'ALTER EGO', longTitle: true },
-  // ── SECONDARY ──────────────────────────────────────────────────────────
-  { id: 'shutdown', tier: 'secondary', trackId: '6tCd8bPvYnceDG7W9M1RMk', goal: 1_000_000_000,
-    title: 'SHUT DOWN',          titleHtml: 'SHUT<br>DOWN',         artist: 'BLACKPINK', year: '2022', era: 'BORN PINK' },
-  { id: 'ddududu',  tier: 'secondary', trackId: '69BIczdH6QMnFx7dsSssN8', goal: 1_000_000_000,
-    title: 'DDU-DU DDU-DU',      titleHtml: 'DDU-DU<br>DDU-DU',     artist: 'BLACKPINK', year: '2018', era: 'SQUARE UP', longTitle: true },
+  { id: 'jump',     trackId: '5H1sKFMzDeMtXwND3V6hRY', goal: 1_000_000_000 },
+  { id: 'shutdown', trackId: '6tCd8bPvYnceDG7W9M1RMk', goal: 1_000_000_000 },
+  { id: 'ddududu',  trackId: '69BIczdH6QMnFx7dsSssN8', goal: 1_000_000_000 },
   // GO hit its 100M community goal on 28/08/2026 — next target is 200M. reachedGoals
   // marks past community targets so the milestone list can flag them (not just a
   // passing round-number milestone).
-  { id: 'go',       tier: 'secondary', trackId: '0mYa3o6tlUN5HRippmKmwH', goal: 200_000_000, reachedGoals: [100_000_000],
-    title: 'GO',                 titleHtml: 'GO',                   artist: 'BLACKPINK', year: '2026', era: 'DEADLINE' },
-];
-
-const TARGET_TIERS = [
-  { id: 'primary',   label: 'Primary Targets',
-    note: 'Where we put the streams first — the group\'s current single and one for each member.' },
-  { id: 'secondary', label: 'Secondary Targets',
-    note: 'Still running, still counted, just behind the five above.' },
+  { id: 'go',       trackId: '0mYa3o6tlUN5HRippmKmwH', goal: 200_000_000, reachedGoals: [100_000_000] },
 ];
 
 // ── STREAM HISTORY (daily stream counts) ── Last updated: 18/07/2026
@@ -9573,128 +9622,7 @@ async function loadCatalogStreams() {
   } catch {}
 }
 
-// THE SPOTIFY GLYPH, once. It was pasted into every card; eight copies of a
-// 700-character path is most of why those blocks were unreadable.
-const SPOTIFY_GLYPH = '<svg viewBox="0 0 24 24"><path d="M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.301 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.601.18-1.2.72-1.381 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.299.421-1.02.599-1.559.3z"/></svg>';
-
-// ONE CARD, FROM ONE ROW. Every id the rest of this file looks up by
-// getElementById is built here from `t.id`, so a target that is in
-// SPOTIFY_TRACKS cannot be missing an element the fetch loop writes into --
-// which is the failure the hand-written markup could produce silently.
-function targetCardHtml(t, n) {
-  const tierLabel = t.tier === 'primary' ? 'Primary' : 'Secondary';
-  return `<div class="song-card animate-in">
-          <div class="song-number">${String(n).padStart(2, '0')}</div>
-          <span class="song-tag">${tierLabel}</span>
-          <h3 class="song-title${t.longTitle ? ' long' : ''}">${t.titleHtml || escapeHtml(t.title)}</h3>
-          <p class="song-meta">${escapeHtml(t.artist)} · ${escapeHtml(t.year)} · ${escapeHtml(t.era)}</p>
-          <div class="stream-target">
-            <p class="target-label">Spotify Streams — Live Count</p>
-            <div class="progress-bar"><div class="progress-fill" id="fill-${t.id}" style="width:0%"></div></div>
-            <div class="progress-nums"><span><strong id="count-${t.id}">Loading…</strong></span><span id="pct-${t.id}"></span></div>
-            <div id="increase-${t.id}" class="stream-increase" style="display:none;margin-top:0.4rem;font-size:0.7rem;letter-spacing:0.15em;"></div>
-            <div class="days-to-goal" id="days-${t.id}"></div>
-            <div class="stream-stale-note" id="stale-${t.id}" style="display:none;"></div>
-          </div>
-          <a class="stream-btn" href="https://open.spotify.com/track/${t.trackId}" target="_blank" rel="noopener">
-            ${SPOTIFY_GLYPH}
-            Stream on Spotify
-          </a>
-          <button class="history-toggle open" onclick="toggleHistory('${t.id}', this)"><span>Stream History</span> <span class="arrow">▾</span></button>
-          <div class="history-panel" id="history-${t.id}"></div>
-          <div class="ms-history" id="ms-history-${t.id}"></div>
-          <button class="gen-card-btn" onclick="openSongCard('${t.id}')">⬡ Generate Share Card</button>
-        </div>`;
-}
-
-// ONE TIER ON SCREEN AT A TIME, behind a toggle. Asked for 2026-12-15: with
-// eight targets stacked the page was a very long scroll before anything else
-// on it, and the five that matter most were above three that matter less.
-//
-// BOTH TIERS ARE BUILT AND ONLY ONE IS SHOWN. Rendering just the active tier
-// would be lighter still and is wrong here: the fetch loop writes the live
-// figures into elements it finds by id, so an unbuilt card misses that pass
-// entirely and sits empty until the next one -- a toggle that shows a blank
-// card for up to a few minutes. Eight cards is what the page already carried.
-//
-// A TIER WITH NO TARGETS PRINTS NOTHING, tab included. An empty tab reads as
-// a section that failed to load.
-let _targetTier = null;
-
-function renderTargetCards() {
-  const host = document.getElementById('targets-host');
-  if (!host) return;
-  // COUNTED, NOT WRITTEN DOWN. This tile read "3" while four cards sat below
-  // it -- a hand-typed figure that went stale the day a fourth target was
-  // added and stayed wrong until somebody happened to count the cards.
-  const stat = document.getElementById('stat-active-campaigns');
-  if (stat) stat.textContent = String(SPOTIFY_TRACKS.length);
-
-  const tiers = TARGET_TIERS.filter(tier => SPOTIFY_TRACKS.some(t => t.tier === tier.id));
-  if (!tiers.length) { host.innerHTML = ''; return; }
-  if (!tiers.some(t => t.id === _targetTier)) _targetTier = tiers[0].id;
-
-  const tabs = tiers.map(tier => {
-    const on = tier.id === _targetTier;
-    const count = SPOTIFY_TRACKS.filter(t => t.tier === tier.id).length;
-    return `<button class="tier-tab${on ? ' active' : ''}" type="button" role="tab"`
-      + ` aria-selected="${on}" aria-controls="tier-pane-${tier.id}"`
-      + ` onclick="showTargetTier('${tier.id}')">${escapeHtml(tier.label)}`
-      + `<span class="tier-tab-n">${count}</span></button>`;
-  }).join('');
-
-  const panes = tiers.map(tier => {
-    // NUMBERED WITHIN THE TIER. Numbering straight through both made the
-    // secondary tab open at 06, which reads as a page that has lost its first
-    // five cards rather than as a second group of three.
-    let n = 0;
-    const cards = SPOTIFY_TRACKS.filter(t => t.tier === tier.id)
-      .map(t => targetCardHtml(t, ++n)).join('');
-    return `<div class="tier-pane" id="tier-pane-${tier.id}" role="tabpanel"`
-      + `${tier.id === _targetTier ? '' : ' hidden'}>`
-      + `<p class="tier-note">${escapeHtml(tier.note)}</p>`
-      + `<div class="songs-grid">${cards}</div>`
-      // THE TIER'S OWN COMBINED CARD, under the tier it is about. A single
-      // card picker somewhere else would make the reader work out which tier
-      // they were sharing.
-      + `<div class="tier-share">`
-      + `<button type="button" class="gen-card-btn" onclick="openTargetsCard('${tier.id}')">`
-      + `\u2b21 Share ${escapeHtml(tier.label.toLowerCase())} combined</button>`
-      + `<button type="button" class="gen-card-btn alt" onclick="openTargetsCard('all')">`
-      + `\u2b21 Share all ${SPOTIFY_TRACKS.length} together</button>`
-      + `</div></div>`;
-  }).join('');
-
-  host.innerHTML = `<div class="tier-tabs" role="tablist">${tabs}</div>${panes}`;
-  // THE CARDS CARRY `animate-in`, WHICH STARTS AT OPACITY 0. initAnimations()
-  // ran at parse time over the elements that existed then, so without this
-  // every target card is built, filled with live figures and never painted.
-  try { initAnimations(host); } catch (e) {}
-}
-
-// REVEALED OUTRIGHT, NOT FADED IN. The cards in a hidden pane were never
-// intersecting, so they are still at opacity 0; the reader is looking
-// straight at the spot when they press the tab, and waiting for a scroll
-// that will not come is a tab that opens onto nothing.
-function showTargetTier(id) {
-  _targetTier = id;
-  const host = document.getElementById('targets-host');
-  if (!host) return;
-  host.querySelectorAll('.tier-tab').forEach(b => {
-    const on = b.getAttribute('aria-controls') === `tier-pane-${id}`;
-    b.classList.toggle('active', on);
-    b.setAttribute('aria-selected', String(on));
-  });
-  host.querySelectorAll('.tier-pane').forEach(pane => {
-    const on = pane.id === `tier-pane-${id}`;
-    pane.hidden = !on;
-    if (on) pane.querySelectorAll('.animate-in').forEach(el => el.classList.add('visible'));
-  });
-}
-
 async function fetchSpotifyStreams() {
-  // The cards have to exist before anything writes into them.
-  renderTargetCards();
   const today     = todayLabel();
   const yesterday = yesterdayLabel();
 
@@ -11627,25 +11555,14 @@ if (document.readyState === 'loading') {
   routeInitial();
 }
 
-// `root` observes just that subtree and does NOT reset anything already
-// revealed. It exists because `.animate-in` starts at opacity 0 and is only
-// ever brought back by this observer: an element created AFTER this ran is
-// invisible for the life of the page, and nothing anywhere reports it -- the
-// markup is correct, the data is correct, and the card is simply not there.
-// The target cards are built from SPOTIFY_TRACKS at fetch time, so they are
-// exactly that case.
-function initAnimations(root) {
+function initAnimations() {
   const observer = new IntersectionObserver((entries) => {
     entries.forEach(entry => {
       if (entry.isIntersecting) { entry.target.classList.add('visible'); observer.unobserve(entry.target); }
     });
   }, { threshold: 0.12 });
-  const scope = root || document;
-  scope.querySelectorAll('.animate-in').forEach(el => {
-    if (!root) {
-      if (!el.closest('#page-home')) return;
-      el.classList.remove('visible');
-    }
+  document.querySelectorAll('#page-home .animate-in').forEach(el => {
+    el.classList.remove('visible');
     observer.observe(el);
   });
 }
@@ -25836,31 +25753,6 @@ async function getLtalWordmark() {
 }
 
 let _cardTrackId = null, _cardArt = null, _cardLogo = null, _cardFormat = 'landscape', _cardType = 'song';
-let _targetsCardScope = 'all';
-// SLEEVES, KEYED ON THE TARGET'S OWN ID. drawTargetsCard is synchronous -- the
-// format toggle redraws through the same dispatch -- so the covers are fetched
-// once, here, and the drawer only ever reads this. A cover that never arrives
-// leaves a placeholder tile rather than a hole, which is wrCardSleeve's whole
-// reason for existing.
-//
-// /api/proxy-image is SAME-ORIGIN and that is load-bearing, not incidental: a
-// cross-origin image taints the canvas and toBlob() throws, which takes Share,
-// Copy and Download down together and leaves the card looking perfectly fine.
-let _targetsArt = {};
-async function loadTargetsArt(scope) {
-  const { rows } = targetsCardRows(scope);
-  await Promise.all(rows.map(async (r) => {
-    if (r.id in _targetsArt) return;
-    const t = SPOTIFY_TRACKS.find(x => x.id === r.id);
-    if (!t) return;
-    // Keyed on the SPOTIFY id, not the badge id: four of the eight targets are
-    // not tracked songs at all, so TRACK_ARTWORK/KNOWN_SPOTIFY_IDS have no
-    // entry for them and loadArtwork() would return null for exactly the
-    // songs this list was widened to carry.
-    try { _targetsArt[r.id] = await loadImg(`/api/proxy-image?spotify_art=${t.trackId}`); }
-    catch (e) { _targetsArt[r.id] = null; }
-  }));
-}
 let _releaseArtUrl = null;
 let _releaseContributionTotal = null; // Blinks United's overall_ltal total, cached for drawReleaseCard
 let _msMilestone = null, _msMilestoneTotal = 0, _msMilestoneDate = null;
@@ -25931,301 +25823,7 @@ function setCardFormat(fmt, btn) {
   else if (_cardType === 'jisoo' && _jisooCardData) { drawJisooCard(canvas, _jisooCardData); _markCardReady(canvas); }
   else if (_cardType === 'newtrick' && _newtrickCardData) { drawNewTrickCard(canvas, _newtrickCardData); _markCardReady(canvas); }
   else if (_cardType === 'wrapped' && _wrCardData) { drawWrappedCard(canvas, _wrCardData, _cardLogo); _markCardReady(canvas); }
-  else if (_cardType === 'targets') drawTargetsCard(canvas, _targetsCardScope);
   else if (_cardTrackId) renderSongCard(_cardTrackId, _cardArt, _cardLogo);
-}
-
-// ── CUMULATIVE TARGET CARDS ────────────────────────────────────────────────
-// Asked for 2026-12-15: one card for the primary tier, one for the secondary,
-// one for all eight together.
-//
-// SUMMING STREAM COUNTS IS ONLY SAFE BECAUSE EVERY TARGET IS A DISTINCT
-// RECORDING. Spotify sometimes serves several versions of a song as one
-// merged count, and then every id in that group returns the IDENTICAL figure
-// -- adding those would count the same plays twice (CLAUDE.md records this as
-// `merged_with`, and the Magnetic case where a sum reached 1B sixty-four days
-// early). These eight are eight different songs by construction, so the sum
-// is real; a future target that is a second id for a song already on the list
-// would break that, which is what the guard below is for.
-const TARGET_SCOPES = {
-  primary:   { label: 'Primary Targets',   tier: 'primary' },
-  secondary: { label: 'Secondary Targets', tier: 'secondary' },
-  all:       { label: 'All Targets',       tier: null },
-};
-
-function targetsCardRows(scope) {
-  const tier = TARGET_SCOPES[scope]?.tier;
-  // Two targets sharing a Spotify id would be the same plays counted twice.
-  // test_targets.mjs already refuses that list; this is the runtime half, so
-  // a hand-edited page cannot publish an inflated total in silence.
-  const ids = SPOTIFY_TRACKS.map(t => t.trackId);
-  if (new Set(ids).size !== ids.length) {
-    console.error('[targets] two targets share a Spotify track id — refusing to sum');
-    return { rows: [], missing: [] };
-  }
-  const rows = SPOTIFY_TRACKS
-    .filter(t => !tier || t.tier === tier)
-    .map(t => {
-      const d = window.streamData?.[t.id] || {};
-      return { id: t.id, title: t.title, artist: t.artist, goal: t.goal,
-               total: d.total || 0,
-               // The last CONFIRMED day, never an estimate, and the change
-               // against the day before it. `dailyChange` can be negative:
-               // streams fall, and a card that only ever shows a rise is
-               // lying on the days that matter most.
-               daily: d.daily ?? null, gain: d.dailyChange ?? null,
-               day: d.dailyDate || null };
-    });
-  // A FIGURE WE DO NOT HAVE IS NOT A ZERO. If any target has not reported,
-  // the sum understates by a whole song and nothing on the card would say so,
-  // so the card names what is missing instead of quietly adding 0.
-  return { rows, missing: rows.filter(r => !r.total).map(r => r.title) };
-}
-
-function drawTargetsCard(canvas, scope) {
-  const ctx = canvas.getContext('2d');
-  const W = canvas.width, H = canvas.height;
-  const landscape = W > H;
-  const { rows, missing } = targetsCardRows(scope);
-  const counted = rows.filter(r => r.total > 0);
-  const total   = counted.reduce((a, r) => a + r.total, 0);
-  const goal    = counted.reduce((a, r) => a + r.goal, 0);
-  // THE DAILY IS ITS OWN SUBSET. A song can have a total and no confirmed day
-  // yet, so the daily is summed over the songs that HAVE one -- counting the
-  // others as zero would read as a quiet day rather than as a missing figure.
-  const withDay = counted.filter(r => r.daily != null);
-  const daily   = withDay.reduce((a, r) => a + r.daily, 0);
-  const gain    = withDay.filter(r => r.gain != null).reduce((a, r) => a + r.gain, 0);
-  const day     = (withDay.find(r => r.day) || {}).day || null;
-  const pct     = goal ? Math.min(100, total / goal * 100) : 0;
-
-  // Ground
-  ctx.fillStyle = '#080808';
-  ctx.fillRect(0, 0, W, H);
-  const glow = ctx.createRadialGradient(W * 0.12, H * 0.1, 0, W * 0.12, H * 0.1, Math.max(W, H) * 0.9);
-  glow.addColorStop(0, 'rgba(255,0,102,0.22)');
-  glow.addColorStop(0.55, 'rgba(120,20,90,0.08)');
-  glow.addColorStop(1, 'rgba(8,8,8,0)');
-  ctx.fillStyle = glow; ctx.fillRect(0, 0, W, H);
-  if (typeof drawNoise === 'function') drawNoise(ctx, W, H, 0.03);
-
-  const PX = landscape ? 66 : 78;
-  const RW = W - PX * 2;
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'alphabetic';
-
-  // Eyebrow
-  ctx.fillStyle = '#FF0066';
-  ctx.font = `500 ${landscape ? 13 : 16}px "DM Mono", monospace`;
-  ctx.letterSpacing = '5px';
-  ctx.fillText('BLINKS UNITED · STREAM TARGETS', PX, landscape ? 62 : 96);
-  ctx.letterSpacing = '0px';
-
-  // Title
-  ctx.fillStyle = '#F5F0F0';
-  const titleY = landscape ? 128 : 176;
-  fillTextFit(ctx, (TARGET_SCOPES[scope]?.label || 'Targets').toUpperCase(),
-              PX, titleY, landscape ? 62 : 82, RW, '"Anton", sans-serif');
-
-  // THE HEADLINE IS THE DAY, not the all-time pile. A campaign card is read
-  // as "how did we do", and 5.3 billion is the same number tomorrow. The
-  // cumulative figure is still here, on the goal line below, where it is the
-  // thing the percentage is a percentage OF.
-  const haveDay = withDay.length > 0;
-  ctx.fillStyle = '#FF0066';
-  const numY = landscape ? 232 : 316;
-  fillTextFit(ctx, haveDay ? formatFull(daily) : formatFull(total),
-              PX, numY, landscape ? 92 : 124, RW, '"Anton", sans-serif');
-  ctx.fillStyle = 'rgba(245,240,240,0.55)';
-  ctx.font = `500 ${landscape ? 13 : 16}px "DM Mono", monospace`;
-  ctx.letterSpacing = '4px';
-  const headLabel = haveDay
-    ? `COMBINED STREAMS${day ? ' ON ' + day : ' IN A DAY'} · ${withDay.length} SONG${withDay.length === 1 ? '' : 'S'}`
-    : `COMBINED SPOTIFY STREAMS · ${counted.length} SONG${counted.length === 1 ? '' : 'S'} · NO DAILY FIGURE YET`;
-  ctx.fillText(headLabel, PX, numY + (landscape ? 30 : 40));
-  ctx.letterSpacing = '0px';
-  // The movement against the day before, in the colour of its direction.
-  if (haveDay && gain) {
-    ctx.font = `500 ${landscape ? 16 : 21}px "DM Mono", monospace`;
-    ctx.fillStyle = gain > 0 ? '#5BE37D' : '#FF5B5B';
-    ctx.fillText(`${gain > 0 ? '▲ +' : '▼ '}${formatFull(Math.abs(gain))} vs the day before`,
-                 PX, numY + (landscape ? 56 : 74));
-  }
-
-  // Progress toward the combined goal.
-  const barY = numY + (landscape ? (gain && haveDay ? 78 : 56) : (gain && haveDay ? 102 : 74));
-  const barH = landscape ? 10 : 14;
-  ctx.fillStyle = 'rgba(245,240,240,0.12)';
-  ctx.fillRect(PX, barY, RW, barH);
-  ctx.fillStyle = '#FF0066';
-  ctx.fillRect(PX, barY, Math.max(2, RW * pct / 100), barH);
-  ctx.fillStyle = 'rgba(245,240,240,0.78)';
-  ctx.font = `500 ${landscape ? 14 : 18}px "DM Mono", monospace`;
-  // The cumulative total lives here now, next to the goal it is measured
-  // against -- a percentage whose denominator is off-card is unreadable.
-  const goalLine = `${formatFull(total)}  ·  ${pct.toFixed(2)}% OF ${formatMilestone(goal)} ALL TIME`;
-  ctx.fillText(goalLine, PX, barY + barH + (landscape ? 26 : 34));
-
-  // The songs behind the number. A cumulative figure with no breakdown is a
-  // number nobody can check.
-  // FOUR COLUMNS, AND THEY ARE LABELLED. Two numbers per row with no header
-  // is a reader guessing which is the day and which is the pile -- and on
-  // these songs the two differ by three orders of magnitude, so a wrong guess
-  // is not obvious.
-  // THREE NUMERIC COLUMNS, ALL ON ONE LINE. The gain used to sit under the
-  // daily figure, which made each row two lines tall -- and at 1200x675 that
-  // fits six of eight rows, so the card summed eight songs and listed six.
-  // A breakdown that silently drops rows is worse than no breakdown.
-  const gainX  = PX + RW - (landscape ? 200 : 268);
-  const dayX   = gainX - (landscape ? 86 : 112);
-  const totX   = PX + RW;
-  const artX   = PX + (landscape ? 240 : 320);       // artist column, left-aligned
-  const nameW  = artX - PX - (landscape ? 14 : 18);  // the title is clipped to fit before it
-  // The sleeve column is reserved only if a cover actually arrived for one of
-  // these songs, so a card drawn before they load is not left with a blank
-  // gutter down its left edge.
-  const haveArt = rows.some(r => _targetsArt[r.id]);
-  let y = barY + barH + (landscape ? 54 : 74);
-
-  ctx.fillStyle = 'rgba(245,240,240,0.32)';
-  ctx.font = `500 ${landscape ? 11 : 14}px "DM Mono", monospace`;
-  ctx.letterSpacing = '3px';
-  ctx.textAlign = 'right';
-  ctx.fillText(day ? day.toUpperCase() : 'PER DAY', dayX, y);
-  ctx.fillText('CHANGE', gainX, y);
-  ctx.fillText('ALL TIME', totX, y);
-  ctx.textAlign = 'left';
-  ctx.letterSpacing = '0px';
-  y += landscape ? 24 : 34;
-
-  // THE STEP GIVES BEFORE THE LIST DOES. Eight rows at a comfortable step do
-  // not fit the landscape card, so the room available is divided between the
-  // rows it actually has, floored at something still legible.
-  const bottomPad = (landscape ? 84 : 128) + (missing.length ? (landscape ? 22 : 30) : 0);
-  const avail = (H - bottomPad) - y;
-  // The floor is what a sleeve needs to still read as a cover; below it the
-  // tile is noise and the list is better off without one.
-  const step = Math.max(landscape ? 26 : 38,
-                        Math.min(landscape ? 34 : 58, Math.floor(avail / Math.max(1, rows.length))));
-  const sleeve = haveArt ? step - (landscape ? 7 : 10) : 0;
-  const textX  = PX + (sleeve ? sleeve + (landscape ? 12 : 16) : 0);
-  const rowSize = step < (landscape ? 28 : 42) ? (landscape ? 16 : 22) : (landscape ? 19 : 26);
-  let shown = 0;
-  for (const r of rows) {
-    if (y > H - bottomPad) break;
-    shown++;
-    // The cover, baseline-aligned with the title rather than top-aligned with
-    // the row: the text sits on `y`, so the tile is hung off that.
-    if (sleeve) wrCardSleeve(ctx, _targetsArt[r.id], PX, y - sleeve + (landscape ? 5 : 7), sleeve, null, false);
-    ctx.fillStyle = r.total ? '#F5F0F0' : 'rgba(245,240,240,0.4)';
-    ctx.font = `${rowSize}px "Anton", sans-serif`;
-    ctx.letterSpacing = '1px';
-    ctx.fillText(wrapNone(ctx, r.title.toUpperCase(), nameW - (textX - PX)), textX, y);
-    ctx.letterSpacing = '0px';
-    ctx.textAlign = 'left';
-    ctx.fillStyle = 'rgba(245,240,240,0.42)';
-    ctx.font = `500 ${landscape ? 12 : 15}px "DM Mono", monospace`;
-    ctx.fillText(r.artist.toUpperCase(), artX, y - 1);
-
-    ctx.textAlign = 'right';
-    const numFont = `500 ${landscape ? 14 : 19}px "DM Mono", monospace`;
-    // The day, and its movement. A row with a total but no confirmed day says
-    // so rather than showing a dash, which reads as zero.
-    if (r.daily != null) {
-      ctx.fillStyle = 'rgba(245,240,240,0.9)';
-      ctx.font = numFont;
-      ctx.fillText(formatFull(r.daily), dayX, y);
-      if (r.gain != null) {
-        ctx.fillStyle = r.gain > 0 ? 'rgba(91,227,125,0.95)'
-                      : r.gain < 0 ? 'rgba(255,91,91,0.95)' : 'rgba(245,240,240,0.4)';
-        ctx.font = `500 ${landscape ? 13 : 17}px "DM Mono", monospace`;
-        ctx.fillText(r.gain === 0 ? '±0'
-                     : `${r.gain > 0 ? '+' : '−'}${formatFull(Math.abs(r.gain))}`, gainX, y);
-      }
-    } else {
-      ctx.fillStyle = 'rgba(245,240,240,0.3)';
-      ctx.font = `500 ${landscape ? 12 : 15}px "DM Mono", monospace`;
-      ctx.fillText('no day yet', dayX, y);
-    }
-
-    ctx.fillStyle = r.total ? 'rgba(245,240,240,0.9)' : 'rgba(245,240,240,0.35)';
-    ctx.font = numFont;
-    ctx.fillText(r.total ? formatFull(r.total) : 'not reported', totX, y);
-    ctx.textAlign = 'left';
-    y += step;
-  }
-
-  // A LIST THAT RAN OUT OF ROOM SAYS SO. The step above is meant to prevent
-  // it; this is what happens if the list ever outgrows that too.
-  if (shown < rows.length) {
-    ctx.fillStyle = 'rgba(245,240,240,0.45)';
-    ctx.font = `500 ${landscape ? 12 : 15}px "DM Mono", monospace`;
-    ctx.fillText(`+ ${rows.length - shown} more, counted in the total above`, textX, y + (landscape ? 4 : 6));
-  }
-
-  // What the sum leaves out, said on the card rather than in a comment.
-  if (missing.length) {
-    ctx.fillStyle = 'rgba(255,0,102,0.75)';
-    ctx.font = `500 ${landscape ? 11 : 14}px "DM Mono", monospace`;
-    ctx.fillText(`NOT INCLUDED — NO COUNT YET: ${missing.join(', ').toUpperCase()}`,
-                 PX, H - (landscape ? 62 : 96));
-  }
-
-  // Footer
-  ctx.fillStyle = 'rgba(245,240,240,0.3)';
-  ctx.font = `500 ${landscape ? 12 : 15}px "DM Mono", monospace`;
-  ctx.letterSpacing = '4px';
-  ctx.fillText('BLINKSUNITED.COM/STREAMS', PX, H - (landscape ? 32 : 50));
-  ctx.letterSpacing = '0px';
-  ctx.textAlign = 'right';
-  ctx.fillStyle = 'rgba(245,240,240,0.5)';
-  ctx.font = `${landscape ? 20 : 26}px "Anton", sans-serif`;
-  ctx.fillText('BLINKS UNITED', W - PX, H - (landscape ? 32 : 50));
-  ctx.textAlign = 'left';
-
-  _markCardReady(canvas);
-}
-
-// Clips a label to a width rather than letting it run under the next column.
-function wrapNone(ctx, text, maxW) {
-  if (ctx.measureText(text).width <= maxW) return text;
-  let t = text;
-  while (t.length > 1 && ctx.measureText(t + '…').width > maxW) t = t.slice(0, -1);
-  return t + '…';
-}
-
-async function openTargetsCard(scope) {
-  const overlay = document.getElementById('card-overlay');
-  const label   = document.getElementById('card-box-label');
-  overlay.style.display = 'flex';
-  label.textContent = 'GENERATING…';
-  document.getElementById('lb-card-range-toggle').style.display = 'none';
-  document.getElementById('release-pic-picker').style.display = 'none';
-  _cardType = 'targets';
-  _targetsCardScope = TARGET_SCOPES[scope] ? scope : 'all';
-  _cardTrackId = null;
-  _cardFormat = 'landscape';
-  document.getElementById('fmt-landscape')?.classList.add('active');
-  document.getElementById('fmt-square')?.classList.remove('active');
-  const canvas = document.getElementById('card-canvas');
-  canvas.width = 1200; canvas.height = 675;
-  await document.fonts.ready;
-  _cardLogo = await getBuLogo();
-  await loadTargetsArt(_targetsCardScope);
-  drawTargetsCard(canvas, _targetsCardScope);
-  label.textContent = (TARGET_SCOPES[_targetsCardScope].label + ' — COMBINED STREAMS').toUpperCase();
-}
-
-// TITLE AND ERA FOR A CARD, FROM EITHER LIST. The share-card drawers used to
-// read the badge TRACKS array alone, which was safe only while every target
-// was also a tracked song. Since 2026-12-15 four are not, and a bare
-// TRACKS.find returns undefined for them -- which does not throw where the
-// value is interpolated, it prints "undefined · undefined" onto the card.
-// Badge list first, so nothing about the existing songs changes.
-function targetMeta(trackId) {
-  return TRACKS.find(t => t.id === trackId)
-      || (typeof SPOTIFY_TRACKS !== 'undefined' ? SPOTIFY_TRACKS.find(t => t.id === trackId) : null)
-      || null;
 }
 
 async function openSongCard(trackId) {
@@ -26248,7 +25846,7 @@ async function openSongCard(trackId) {
   const [art, logo] = await Promise.all([loadArtwork(trackId), getBuLogo()]);
   _cardArt = art; _cardLogo = logo;
   renderSongCard(trackId, art, logo);
-  label.textContent = (targetMeta(trackId)?.title || trackId.toUpperCase()) + ' — STREAM UPDATE CARD';
+  label.textContent = TRACKS.find(t => t.id === trackId)?.title + ' — STREAM UPDATE CARD';
 }
 
 // Draws text at the largest size up to maxSize that still fits maxWidth (shrinks long stream counts).
@@ -26263,7 +25861,7 @@ function fillTextFit(ctx, text, x, y, maxSize, maxWidth, fontFamily) {
 }
 
 function renderSongCard(trackId, art, logo) {
-  const track    = targetMeta(trackId);
+  const track    = TRACKS.find(t => t.id === trackId);
   const data     = window.streamData?.[trackId] || {};
   const total    = data.total || 0;
   const daily    = data.daily;
@@ -29704,14 +29302,16 @@ function renderHomeRecap() {
   const el = document.getElementById('home-recap');
   if (!el) return;
   const open = Date.now() >= WR_RECAP_LAUNCH;
-  // ONE LABEL, AND THE DESTINATION IS THE ONLY THING THAT MOVES. Before the
-  // launch it points at the takeover, which is where the teaser lives; after
-  // it, straight at the Recap. Nothing here needs editing on the day.
-  const href = open ? '/recap' : '/soon';
-  const page = open ? 'wrapped' : 'recapsoon';
-  el.innerHTML =
-    `<a class="hr-link" href="${href}" onclick="showPage('${page}'); return false;">`
-    + '<b>Blinks United</b> 2026 Recap <span aria-hidden="true">\u2192</span></a>';
+  const launch = _wrDate(new Date(WR_RECAP_LAUNCH).toISOString().slice(0, 10), true);
+  const head = '<div class="hr-pile" aria-hidden="true"><i></i><i></i><i></i></div>'
+    + `<p class="hr-kicker">${open ? 'Out now' : `Coming ${escapeHtml(launch)}`}</p>`
+    + '<h2 class="hr-title">The Blinks United<br><span>Recap</span></h2>'
+    + `<p class="hr-sub">${escapeHtml(WR_TEASER_SUB)}</p>`;
+  el.innerHTML = head + wrTeaserPillsHtml('hr') + (open
+    ? '<a class="btn-primary" href="/recap" onclick="showPage(\'wrapped\'); return false;">Open my Recap →</a>'
+    : '<a class="btn-primary" href="/badges" onclick="showPage(\'badges\'); return false;">Link a scrobbler →</a>'
+      + '<p class="hr-note">Before it opens, or yours will be empty.</p>')
+    + wrTeaserShareHtml('hr');
   el.hidden = false;
 }
 
@@ -30764,7 +30364,7 @@ function drawMilestoneCard(canvas, trackId, art, logo, total, milestone, milesto
   const ctx = canvas.getContext('2d');
   const W = canvas.width, H = canvas.height;
   const landscape = W > H;
-  const track = targetMeta(trackId);
+  const track = TRACKS.find(t => t.id === trackId);
   // Was this milestone an actual community GOAL (reached)? If so the card says
   // "GOAL REACHED" / "STREAMS GOAL" instead of the generic milestone wording.
   const spTrack = (typeof SPOTIFY_TRACKS !== 'undefined') ? SPOTIFY_TRACKS.find(t => t.id === trackId) : null;
