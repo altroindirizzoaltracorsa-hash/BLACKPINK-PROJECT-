@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-14T07:29:54.414Z",
-  "date": "2026-12-14",
+  "generatedAt": "2026-12-15T09:46:12.007Z",
+  "date": "2026-12-15",
   "regions": {
     "us": {
       "region": "United States",
@@ -20,7 +20,13 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 155,
+          "position": 63,
+          "name": "Dracula (with JENNIE)",
+          "artists": "Tame Impala",
+          "member": "JENNIE"
+        },
+        {
+          "position": 92,
           "name": "APT.",
           "artists": "ROSÉ & Bruno Mars",
           "member": "ROSÉ"
@@ -33,10 +39,10 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 184,
-          "name": "Dracula (with JENNIE)",
-          "artists": "Tame Impala",
-          "member": "JENNIE"
+          "position": 112,
+          "name": "APT.",
+          "artists": "ROSÉ & Bruno Mars",
+          "member": "ROSÉ"
         }
       ]
     },
@@ -44,7 +50,14 @@
       "region": "Germany",
       "cc": "de",
       "totalEntries": 199,
-      "hits": []
+      "hits": [
+        {
+          "position": 165,
+          "name": "APT.",
+          "artists": "ROSÉ & Bruno Mars",
+          "member": "ROSÉ"
+        }
+      ]
     },
     "fr": {
       "region": "France",
@@ -52,7 +65,7 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 179,
+          "position": 68,
           "name": "APT.",
           "artists": "ROSÉ & Bruno Mars",
           "member": "ROSÉ"
@@ -95,7 +108,7 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 88,
+          "position": 194,
           "name": "Christmas Came Early",
           "artists": "LISA",
           "member": "LISA"
@@ -108,10 +121,10 @@
       "totalEntries": 99,
       "hits": [
         {
-          "position": 95,
-          "name": "Dracula (with JENNIE)",
-          "artists": "Tame Impala",
-          "member": "JENNIE"
+          "position": 59,
+          "name": "Shut Down",
+          "artists": "BLACKPINK",
+          "member": "BLACKPINK"
         }
       ]
     },
@@ -119,20 +132,7 @@
       "region": "Philippines",
       "cc": "ph",
       "totalEntries": 199,
-      "hits": [
-        {
-          "position": 145,
-          "name": "APT.",
-          "artists": "ROSÉ & Bruno Mars",
-          "member": "ROSÉ"
-        },
-        {
-          "position": 199,
-          "name": "number one girl",
-          "artists": "ROSÉ",
-          "member": "ROSÉ"
-        }
-      ]
+      "hits": []
     },
     "th": {
       "region": "Thailand",
@@ -146,45 +146,39 @@
           "member": "LISA"
         },
         {
-          "position": 26,
-          "name": "Leave With Me",
-          "artists": "LISA",
-          "member": "LISA"
-        },
-        {
-          "position": 36,
-          "name": "Tarantino",
-          "artists": "LISA",
-          "member": "LISA"
-        },
-        {
-          "position": 86,
-          "name": "One Of The Girls",
-          "artists": "The Weeknd, JENNIE & Lily Rose Depp",
-          "member": "JENNIE"
-        },
-        {
-          "position": 87,
-          "name": "Sweat",
-          "artists": "LISA",
-          "member": "LISA"
-        },
-        {
-          "position": 129,
+          "position": 21,
           "name": "Dream",
           "artists": "LISA",
           "member": "LISA"
         },
         {
-          "position": 135,
+          "position": 31,
+          "name": "Leave With Me",
+          "artists": "LISA",
+          "member": "LISA"
+        },
+        {
+          "position": 35,
           "name": "SaWaDiKa",
           "artists": "LISA",
           "member": "LISA"
         },
         {
-          "position": 177,
+          "position": 65,
+          "name": "Tarantino",
+          "artists": "LISA",
+          "member": "LISA"
+        },
+        {
+          "position": 99,
           "name": "Moonlit Floor",
           "artists": "LISA",
+          "member": "LISA"
+        },
+        {
+          "position": 105,
+          "name": "Bad Angel",
+          "artists": "Anyma & LISA",
           "member": "LISA"
         }
       ]
@@ -193,7 +187,14 @@
       "region": "Indonesia",
       "cc": "id",
       "totalEntries": 199,
-      "hits": []
+      "hits": [
+        {
+          "position": 101,
+          "name": "Champion",
+          "artists": "BLACKPINK",
+          "member": "BLACKPINK"
+        }
+      ]
     },
     "my": {
       "region": "Malaysia",
@@ -201,16 +202,28 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 11,
-          "name": "One Of The Girls",
-          "artists": "The Weeknd, JENNIE & Lily Rose Depp",
+          "position": 37,
+          "name": "SaWaDiKa",
+          "artists": "LISA",
+          "member": "LISA"
+        },
+        {
+          "position": 98,
+          "name": "Someone to Hold (from the Netflix Film \"Steps\")",
+          "artists": "JENNIE",
           "member": "JENNIE"
         },
         {
-          "position": 164,
-          "name": "ADDICTED",
-          "artists": "JISOO",
-          "member": "JISOO"
+          "position": 131,
+          "name": "Dracula (with JENNIE)",
+          "artists": "Tame Impala",
+          "member": "JENNIE"
+        },
+        {
+          "position": 142,
+          "name": "One Of The Girls",
+          "artists": "The Weeknd, JENNIE & 莉莉露絲·特普",
+          "member": "JENNIE"
         }
       ]
     },
@@ -220,7 +233,13 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 17,
+          "position": 45,
+          "name": "ADDICTED",
+          "artists": "JISOO",
+          "member": "JISOO"
+        },
+        {
+          "position": 194,
           "name": "new trick",
           "artists": "ROSÉ",
           "member": "ROSÉ"
@@ -231,14 +250,7 @@
       "region": "India",
       "cc": "in",
       "totalEntries": 199,
-      "hits": [
-        {
-          "position": 28,
-          "name": "APT.",
-          "artists": "ROSÉ & Bruno Mars",
-          "member": "ROSÉ"
-        }
-      ]
+      "hits": []
     },
     "nz": {
       "region": "New Zealand",
@@ -328,7 +340,14 @@
       "region": "Switzerland",
       "cc": "ch",
       "totalEntries": 199,
-      "hits": []
+      "hits": [
+        {
+          "position": 25,
+          "name": "APT.",
+          "artists": "ROSÉ & Bruno Mars",
+          "member": "ROSÉ"
+        }
+      ]
     },
     "pt": {
       "region": "Portugal",
@@ -356,7 +375,7 @@
     }
   },
   "summary": {
-    "totalHits": 19,
+    "totalHits": 22,
     "regionsChecked": 38
   }
 }
