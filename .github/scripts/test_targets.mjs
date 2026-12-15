@@ -127,6 +127,7 @@ const cfg = await (async () => {
       title: t.title, artist: t.artist, year: t.year, era: t.era,
     })),
     tiers: TARGET_TIERS.map(t => t.id),
+    tierLabels: Object.fromEntries(TARGET_TIERS.map(t => [t.id, t.label])),
     badgeIds: TRACKS.map(t => t.id),
   }));
   await p.close();
@@ -276,9 +277,16 @@ check(dom.numbers.join(',') === wantNums.join(','),
 // every card piled into one pane.
 check(dom.paneFor.join(',') === cfg.targets.map(t => t.tier).join(','),
       'each card sits in its own tier\'s pane', dom.paneFor.join(','));
-check(dom.tags.filter(t => /primary/i.test(t)).length === byTier('primary').length &&
-      dom.tags.filter(t => /secondary/i.test(t)).length === byTier('secondary').length,
-      'each card tagged with its own tier', dom.tags.join(', '));
+// TAGGED WITH ITS OWN TIER, read from the tier's label rather than spelled
+// here. The chip used to be a ternary on the id, so renaming the tier left the
+// cards chipped "Primary" under a tab reading "1 Billion Project" -- and this
+// check, matching /primary/i, passed right through that disagreement.
+check(cfg.tiers.every(id => {
+        const label = cfg.tierLabels[id];
+        return dom.tags.filter(t => t === label).length === byTier(id).length;
+      }),
+      'each card tagged with its own tier\'s name, as the tab spells it',
+      dom.tags.join(', '));
 // THE SHARE ROW SITS ABOVE THE CARDS, under the tabs. At eight targets a pane
 // is several screens tall, so a share row after the last card is reached only
 // by a reader who has already scrolled past everything it would share. This
@@ -565,11 +573,21 @@ console.log('\n--- 6. the combined cards add up');
   check(undef.length === 0, 'and no "undefined" or NaN painted onto any of them',
         undef.join(', ') || 'clean');
   // THE SCOPE IS NAMED ON THE CARD, or three cards that differ only in their
-  // numbers are indistinguishable once they are posted.
-  check(/PRIMARY TARGETS/.test(drew['primary-1200'].said) &&
-        /SECONDARY TARGETS/.test(drew['secondary-1200'].said) &&
-        /ALL TARGETS/.test(drew['all-1200'].said),
-        'each card says which tier it is');
+  // numbers are indistinguishable once they are posted. Read from the page's
+  // own TARGET_SCOPES rather than spelled here: the names are editable copy
+  // ("Primary Targets" became "1 Billion Project" on 2026-12-15), and a test
+  // that hardcodes them fails on a rename instead of on a defect.
+  const scopeNames = await p.evaluate(() =>
+    Object.fromEntries(Object.entries(TARGET_SCOPES).map(([k, v]) => [k, v.label.toUpperCase()])));
+  const unnamed = ['primary', 'secondary', 'all']
+    .filter(k => !drew[`${k}-1200`].said?.includes(scopeNames[k]));
+  check(unnamed.length === 0, 'each card says which tier it is',
+        unnamed.length ? unnamed.map(k => `${k} missing "${scopeNames[k]}"`).join(', ')
+                       : Object.values(scopeNames).join(' | '));
+  // AND THE THREE NAMES ARE DISTINCT, which is the property that actually
+  // matters: two scopes sharing a heading is the failure this guards against.
+  check(new Set(Object.values(scopeNames)).size === Object.keys(scopeNames).length,
+        'and no two scopes share a name', Object.values(scopeNames).join(' | '));
 
   // A MISSING COUNT IS NAMED, NOT ADDED AS ZERO. A target that has not
   // reported would otherwise shorten the total by a whole song, with nothing

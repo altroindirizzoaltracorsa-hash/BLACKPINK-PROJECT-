@@ -9169,8 +9169,12 @@ const SPOTIFY_TRACKS = [
 ];
 
 const TARGET_TIERS = [
-  { id: 'primary',   label: 'Primary Targets',
-    note: 'Where we put the streams first — the group\'s current single and one for each member.' },
+  // THE LABEL IS THE PROJECT'S NAME, the id is internal. Asked for by a fan and
+  // agreed 2026-12-15: all five of these carry a 1B goal, which is exactly what
+  // the name claims. It does NOT carry over to the secondary tier -- GO's goal
+  // is 200M -- so that one keeps its own name rather than being made to match.
+  { id: 'primary',   label: '1 Billion Project',
+    note: 'Where we put the streams first — the group\'s current single and one for each member, every one of them chasing a billion.' },
   { id: 'secondary', label: 'Secondary Targets',
     note: 'Still running, still counted, just behind the five above.' },
 ];
@@ -9630,7 +9634,13 @@ const SPOTIFY_GLYPH = '<svg viewBox="0 0 24 24"><path d="M12 0C5.4 0 0 5.4 0 12s
 // SPOTIFY_TRACKS cannot be missing an element the fetch loop writes into --
 // which is the failure the hand-written markup could produce silently.
 function targetCardHtml(t, n) {
-  const tierLabel = t.tier === 'primary' ? 'Primary' : 'Secondary';
+  // THE CHIP IS THE TIER'S OWN LABEL, not a word spelled here. It was a
+  // ternary on the id, so renaming the tier to "1 Billion Project" left every
+  // card in it still chipped "Primary" -- the tab and the cards under it
+  // disagreeing about what the group is called. A third tier would have been
+  // mislabelled by the same ternary.
+  const tierLabel = (TARGET_TIERS.find(x => x.id === t.tier) || {}).label
+    || (t.tier ? t.tier.charAt(0).toUpperCase() + t.tier.slice(1) : '');
   return `<div class="song-card animate-in">
           <div class="song-number">${String(n).padStart(2, '0')}</div>
           <span class="song-tag">${tierLabel}</span>
@@ -9719,7 +9729,7 @@ function renderTargetCards() {
       + `<p class="tier-note">${escapeHtml(tier.note)}</p>`
       + `<div class="tier-share">`
       + `<button type="button" class="gen-card-btn" onclick="openTargetsCard('${tier.id}')">`
-      + `\u2b21 Share ${escapeHtml(tier.label.toLowerCase())} combined</button>`
+      + `\u2b21 Share ${escapeHtml(tier.label)} combined</button>`
       + `<button type="button" class="gen-card-btn alt" onclick="openTargetsCard('all')">`
       + `\u2b21 Share all ${SPOTIFY_TRACKS.length} together</button>`
       + `</div>`
@@ -26019,7 +26029,7 @@ function setCardFormat(fmt, btn) {
 // is real; a future target that is a second id for a song already on the list
 // would break that, which is what the guard below is for.
 const TARGET_SCOPES = {
-  primary:   { label: 'Primary Targets',   tier: 'primary' },
+  primary:   { label: '1 Billion Project',  tier: 'primary' },
   secondary: { label: 'Secondary Targets', tier: 'secondary' },
   all:       { label: 'All Targets',       tier: null },
 };
@@ -26150,8 +26160,14 @@ function drawTargetsCard(canvas, scope) {
   const gainX  = PX + RW - (landscape ? 200 : 268);
   const dayX   = gainX - (landscape ? 86 : 112);
   const totX   = PX + RW;
-  const artX   = PX + (landscape ? 240 : 320);       // artist column, left-aligned
-  const nameW  = artX - PX - (landscape ? 14 : 18);  // the title is clipped to fit before it
+  // THE TITLE COLUMN RUNS TO THE ARTIST COLUMN, and the artist column had been
+  // parked right next to it with a wide empty band between it and the numbers.
+  // "TOXIC TILL THE END" did not fit and was drawn clipped -- reported by a fan
+  // as wanting the full title. The artist names are short ("BLACKPINK" is the
+  // longest), so the artist column moves right into that empty band and the
+  // title takes the room it frees.
+  const artX   = PX + (landscape ? 340 : 440);       // artist column, left-aligned
+  const nameW  = artX - PX - (landscape ? 18 : 24);  // the title has this much room
   // The sleeve column is reserved only if a cover actually arrived for one of
   // these songs, so a card drawn before they load is not left with a blank
   // gutter down its left edge.
@@ -26194,8 +26210,8 @@ function drawTargetsCard(canvas, scope) {
     ctx.fillText(wrapNone(ctx, r.title.toUpperCase(), nameW - (textX - PX)), textX, y);
     ctx.letterSpacing = '0px';
     ctx.textAlign = 'left';
-    ctx.fillStyle = 'rgba(245,240,240,0.42)';
-    ctx.font = `500 ${landscape ? 12 : 15}px "DM Mono", monospace`;
+    ctx.fillStyle = 'rgba(245,240,240,0.62)';
+    ctx.font = `500 ${landscape ? 15 : 19}px "DM Mono", monospace`;
     ctx.fillText(r.artist.toUpperCase(), artX, y - 1);
 
     ctx.textAlign = 'right';
