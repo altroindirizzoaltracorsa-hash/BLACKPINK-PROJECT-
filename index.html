@@ -436,6 +436,25 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
     color: var(--pink); margin-bottom: 1rem; display: inline-block;
     background: rgba(255,0,102,0.1); padding: 0.2rem 0.6rem;
   }
+  /* THE SLEEVE AND THE TITLE SHARE A ROW. The art is same-origin through
+     /api/proxy-image, so it is also the one the share card draws -- a cover
+     that fails here would have failed there too, and the card degrades to
+     text rather than to a broken image icon (see .no-art). */
+  .song-head { display: flex; gap: 1.1rem; align-items: flex-start; position: relative; z-index: 1; }
+  .song-head-text { min-width: 0; flex: 1 1 auto; }
+  .song-head-text .song-meta { margin-bottom: 0; }
+  .song-art {
+    width: 88px; height: 88px; flex: 0 0 88px; object-fit: cover;
+    border-radius: 3px; background: #1a0b14;
+    border: 1px solid rgba(245,240,240,0.14);
+    box-shadow: 0 6px 18px rgba(0,0,0,0.45);
+  }
+  /* The number watermark sits top-right; keep the title clear of it. */
+  .song-head-text .song-title { padding-right: 3.2rem; }
+  @media (max-width: 520px) {
+    .song-art { width: 64px; height: 64px; flex-basis: 64px; }
+    .song-head { gap: 0.85rem; }
+  }
   .song-title { font-family: var(--display); font-size: 2.2rem; letter-spacing: 0.06em; line-height: 1.1; margin-bottom: 1.2rem; color: var(--white); position: relative; z-index: 1; }
   .song-title.long { font-size: 1.4rem; }
   .song-meta { font-size: 0.7rem; letter-spacing: 0.15em; color: rgba(245,240,240,0.4); text-transform: uppercase; margin-bottom: 2rem; position: relative; z-index: 1; }
@@ -9615,8 +9634,15 @@ function targetCardHtml(t, n) {
   return `<div class="song-card animate-in">
           <div class="song-number">${String(n).padStart(2, '0')}</div>
           <span class="song-tag">${tierLabel}</span>
-          <h3 class="song-title${t.longTitle ? ' long' : ''}">${t.titleHtml || escapeHtml(t.title)}</h3>
-          <p class="song-meta">${escapeHtml(t.artist)} · ${escapeHtml(t.year)} · ${escapeHtml(t.era)}</p>
+          <div class="song-head">
+            <img class="song-art" alt="" loading="lazy" decoding="async"
+                 src="/api/proxy-image?spotify_art=${t.trackId}"
+                 onerror="this.closest('.song-head').classList.add('no-art'); this.remove();">
+            <div class="song-head-text">
+              <h3 class="song-title${t.longTitle ? ' long' : ''}">${t.titleHtml || escapeHtml(t.title)}</h3>
+              <p class="song-meta">${escapeHtml(t.artist)} · ${escapeHtml(t.year)} · ${escapeHtml(t.era)}</p>
+            </div>
+          </div>
           <div class="stream-target">
             <p class="target-label">Spotify Streams — Live Count</p>
             <div class="progress-bar"><div class="progress-fill" id="fill-${t.id}" style="width:0%"></div></div>
@@ -25813,7 +25839,17 @@ async function loadImg(url) {
 async function loadArtwork(trackId) {
   let url = TRACK_ARTWORK[trackId];
   if (!url) {
-    const spotifyId = KNOWN_SPOTIFY_IDS[trackId] || KNOWN_SPOTIFY_IDS[trackId.toUpperCase()];
+    // FALL BACK TO THE TARGET LIST, which is the only place four of the eight
+    // targets exist. TRACK_ARTWORK holds three hand-added covers and
+    // KNOWN_SPOTIFY_IDS one more, so FLOWER, SOLO, Rockstar and toxic till the
+    // end resolved to null and their share cards drew a blank sleeve -- the
+    // card still generates, which is why nothing failed and it was reported by
+    // eye. Same fallback, and for the same reason, as targetMeta().
+    const spotifyId = KNOWN_SPOTIFY_IDS[trackId]
+      || KNOWN_SPOTIFY_IDS[trackId.toUpperCase()]
+      || (typeof SPOTIFY_TRACKS !== 'undefined'
+            ? SPOTIFY_TRACKS.find(t => t.id === trackId)?.trackId
+            : null);
     if (spotifyId) {
       url = `/api/proxy-image?spotify_art=${spotifyId}`;
       TRACK_ARTWORK[trackId] = url;
@@ -26207,16 +26243,31 @@ function drawTargetsCard(canvas, scope) {
   }
 
   // Footer
-  ctx.fillStyle = 'rgba(245,240,240,0.3)';
-  ctx.font = `500 ${landscape ? 12 : 15}px "DM Mono", monospace`;
-  ctx.letterSpacing = '4px';
-  ctx.fillText('BLINKSUNITED.COM/STREAMS', PX, H - (landscape ? 32 : 50));
+
+  // THE LOGO, as every other share card draws it: the circle, then the
+  // wordmark beside it. This card drew the words alone in Anton, which is not
+  // the mark -- a card posted on its own has nothing else to identify it by.
+  // openTargetsCard awaits getBuLogo() before drawing, and a logo that never
+  // loads just leaves the wordmark where it already was.
+  const LR    = landscape ? 20 : 26;
+  const logoY = H - (landscape ? 40 : 60);
+  if (_cardLogo) {
+    ctx.save();
+    ctx.beginPath(); ctx.arc(PX + LR, logoY, LR, 0, Math.PI * 2); ctx.clip();
+    ctx.drawImage(_cardLogo, PX, logoY - LR, LR * 2, LR * 2);
+    ctx.restore();
+    ctx.beginPath(); ctx.arc(PX + LR, logoY, LR + 1, 0, Math.PI * 2);
+    ctx.strokeStyle = '#FF0066'; ctx.lineWidth = 1.5; ctx.stroke();
+  }
+  const brandX = _cardLogo ? PX + LR * 2 + 12 : PX;
+  ctx.fillStyle = '#F5F0F0';
+  ctx.font = `${landscape ? 30 : 38}px "Bebas Neue", sans-serif`;
+  ctx.letterSpacing = '8px';
+  ctx.fillText('BLINKS UNITED', brandX, logoY - (landscape ? 1 : 2));
   ctx.letterSpacing = '0px';
-  ctx.textAlign = 'right';
-  ctx.fillStyle = 'rgba(245,240,240,0.5)';
-  ctx.font = `${landscape ? 20 : 26}px "Anton", sans-serif`;
-  ctx.fillText('BLINKS UNITED', W - PX, H - (landscape ? 32 : 50));
-  ctx.textAlign = 'left';
+  ctx.fillStyle = 'rgba(245,240,240,0.28)';
+  ctx.font = `500 ${landscape ? 11 : 14}px "DM Mono", monospace`;
+  ctx.fillText('blinksunited.com/streams', brandX, logoY + (landscape ? 17 : 22));
 
   _markCardReady(canvas);
 }

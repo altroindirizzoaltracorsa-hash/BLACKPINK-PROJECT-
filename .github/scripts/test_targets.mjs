@@ -226,6 +226,7 @@ const dom = await (async () => {
       numbers: cards.map(c => c.querySelector('.song-number')?.textContent.trim()),
       counts: cards.map(c => c.querySelector('.progress-nums strong')?.textContent.trim()),
       links: cards.map(c => c.querySelector('a.stream-btn')?.getAttribute('href')),
+      arts: cards.map(c => c.querySelector('img.song-art')?.getAttribute('src') || null),
       stat: document.getElementById('stat-active-campaigns')?.textContent.trim(),
       missingIds: SPOTIFY_TRACKS.flatMap(t =>
         PARTS.filter(p => !document.getElementById(`${p}-${t.id}`)).map(p => `${p}-${t.id}`)),
@@ -294,6 +295,23 @@ check(dom.paneOrder.length === cfg.tiers.length &&
 check(dom.missingIds.length === 0,
       'and every element the fetch loop writes into exists',
       dom.missingIds.join(', ') || 'all present for all targets');
+// THE COVER IS PER CARD AND CARRIES THAT CARD'S OWN ID. Eight cards each
+// showing the same sleeve is worse than none: it reads as a rendering bug on a
+// page whose whole job is to tell eight songs apart. Checked against the id,
+// not merely that an <img> is present.
+check(dom.arts.every(src => src && /spotify_art=/.test(src)),
+      'every card carries a cover image',
+      dom.arts.filter(a => !a).length ? `${dom.arts.filter(a => !a).length} without one` : 'all eight');
+check(dom.arts.every((src, i) => src && src.includes(cfg.targets[i].trackId)),
+      'and it is that song\'s own sleeve, not another target\'s',
+      dom.arts.map((a, i) => (a && a.includes(cfg.targets[i].trackId)) ? null : cfg.targets[i].id)
+              .filter(Boolean).join(', ') || 'all match');
+// SAME-ORIGIN, which is the thing that keeps the share card exportable: a
+// cross-origin image taints the canvas and toBlob() throws.
+check(dom.arts.every(src => src && src.startsWith('/api/')),
+      'and is served same-origin, so the canvas stays untainted',
+      dom.arts.find(a => a && !a.startsWith('/api/')) || 'all local');
+
 check(dom.links.every((h, i) => h === `https://open.spotify.com/track/${cfg.targets[i].trackId}`),
       'each Stream on Spotify button points at its own track',
       dom.links.map(h => (h || '').slice(-22)).join(', '));
@@ -447,6 +465,41 @@ console.log('\n--- 5. targets and tracked songs stay separate');
 }
 
 // ── 6. the cumulative cards ───────────────────────────────────────────────
+// THE SINGLE SONG'S SHARE CARD NEEDS A SLEEVE TOO, and it resolves one by a
+// different route than the page and the combined card do: loadArtwork(), off
+// TRACK_ARTWORK and KNOWN_SPOTIFY_IDS. Those hold three hand-added covers and
+// one id between them, so the four target-only songs resolved to null and
+// their cards drew a blank sleeve. The card still generates, so nothing
+// failed -- it was reported by eye, which is the second time this exact gap
+// has been found that way.
+{
+  const art = await (async () => {
+    const pg = await browser.newPage(PAGE_OPTS);
+    await pg.goto(base + '/', { waitUntil: 'domcontentloaded' });
+    await pg.waitForFunction(
+      () => window.streamData && typeof loadArtwork === 'function' && typeof SPOTIFY_TRACKS !== 'undefined',
+      null, { timeout: 15000 });
+    const out = await pg.evaluate(async () => {
+      const r = {};
+      for (const t of SPOTIFY_TRACKS) r[t.id] = !!(await loadArtwork(t.id));
+      return r;
+    });
+    await pg.close();
+    return out;
+  })();
+  const blank = Object.entries(art).filter(([, ok]) => !ok).map(([id]) => id);
+  check(blank.length === 0,
+        'loadArtwork resolves a sleeve for every target, share card included',
+        blank.join(', ') || `all ${Object.keys(art).length}`);
+  // NAMED, because these four are the ones with no entry in either map and so
+  // the only ones the fallback is carrying.
+  const only = cfg.targets.filter(t => !cfg.badgeIds.includes(t.id)).map(t => t.id);
+  const onlyBlank = only.filter(id => art[id] === false);
+  check(onlyBlank.length === 0,
+        'including the targets that are not tracked songs, which have no map entry',
+        onlyBlank.join(', ') || (only.join(', ') || 'none to check'));
+}
+
 console.log('\n--- 6. the combined cards add up');
 {
   // A CUMULATIVE FIGURE IS THE ONE THING ON THESE CARDS NOBODY CAN CHECK BY
@@ -735,6 +788,31 @@ console.log('\n--- 6. the combined cards add up');
   check(opened === `${art.want.length}/${art.want.length}`,
         'and opening the card is what fetches them, not the test',
         opened);
+
+  // THE LOGO IS DRAWN, NOT SPELLED. This card used to write "BLINKS UNITED" in
+  // Anton and never touch _cardLogo, so a card posted on its own carried no
+  // mark. Identified by the image it draws, since the sleeves are drawn too.
+  const logo = await p.evaluate(async () => {
+    await openTargetsCard('all');
+    document.getElementById('card-overlay').style.display = 'none';
+    const cv = document.createElement('canvas'); cv.width = 1200; cv.height = 675;
+    const ctx = cv.getContext('2d');
+    const imgs = []; const said = [];
+    const realDraw = ctx.drawImage.bind(ctx);
+    const realFill = ctx.fillText.bind(ctx);
+    ctx.drawImage = (...a) => { imgs.push(a[0]); return realDraw(...a); };
+    ctx.fillText = (t, x, y) => { said.push(String(t)); return realFill(t, x, y); };
+    drawTargetsCard(cv, 'all');
+    return { haveLogo: !!_cardLogo,
+             drewLogo: !!_cardLogo && imgs.some(i => i === _cardLogo),
+             wordmark: said.some(t => /BLINKS UNITED/.test(t)),
+             site: said.some(t => /blinksunited\.com/i.test(t)) };
+  });
+  check(logo.haveLogo, 'opening the card loads the Blinks United logo', String(logo.haveLogo));
+  check(logo.drewLogo, 'and the card draws it, rather than only spelling the name',
+        String(logo.drewLogo));
+  check(logo.wordmark && logo.site, 'with the wordmark and the site beside it',
+        `wordmark=${logo.wordmark} site=${logo.site}`);
 
   // AND THE CARD IS STILL A CARD WITH NO COVERS AT ALL. They arrive over the
   // network; the rows are the thing the card is for.
