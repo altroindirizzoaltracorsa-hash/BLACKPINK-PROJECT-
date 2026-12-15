@@ -375,6 +375,10 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
     padding: 0.08rem 0.42rem;
   }
   .tier-tab.active .tier-tab-n { background: rgba(255,0,102,0.2); }
+  .tier-share { display: flex; flex-wrap: wrap; gap: 0.6rem; margin: 1.4rem 0 0; }
+  .tier-share .gen-card-btn { margin: 0; flex: 0 1 auto; }
+  .tier-share .gen-card-btn.alt { opacity: 0.75; }
+  .tier-share .gen-card-btn.alt:hover { opacity: 1; }
   .tier-note {
     font-family: var(--wr-sans, system-ui), sans-serif; font-size: 0.78rem;
     line-height: 1.5; color: var(--muted); margin: 0 0 1.1rem; max-width: 60ch;
@@ -9649,7 +9653,16 @@ function renderTargetCards() {
     return `<div class="tier-pane" id="tier-pane-${tier.id}" role="tabpanel"`
       + `${tier.id === _targetTier ? '' : ' hidden'}>`
       + `<p class="tier-note">${escapeHtml(tier.note)}</p>`
-      + `<div class="songs-grid">${cards}</div></div>`;
+      + `<div class="songs-grid">${cards}</div>`
+      // THE TIER'S OWN COMBINED CARD, under the tier it is about. A single
+      // card picker somewhere else would make the reader work out which tier
+      // they were sharing.
+      + `<div class="tier-share">`
+      + `<button type="button" class="gen-card-btn" onclick="openTargetsCard('${tier.id}')">`
+      + `\u2b21 Share ${escapeHtml(tier.label.toLowerCase())} combined</button>`
+      + `<button type="button" class="gen-card-btn alt" onclick="openTargetsCard('all')">`
+      + `\u2b21 Share all ${SPOTIFY_TRACKS.length} together</button>`
+      + `</div></div>`;
   }).join('');
 
   host.innerHTML = `<div class="tier-tabs" role="tablist">${tabs}</div>${panes}`;
@@ -25823,6 +25836,7 @@ async function getLtalWordmark() {
 }
 
 let _cardTrackId = null, _cardArt = null, _cardLogo = null, _cardFormat = 'landscape', _cardType = 'song';
+let _targetsCardScope = 'all';
 let _releaseArtUrl = null;
 let _releaseContributionTotal = null; // Blinks United's overall_ltal total, cached for drawReleaseCard
 let _msMilestone = null, _msMilestoneTotal = 0, _msMilestoneDate = null;
@@ -25893,7 +25907,188 @@ function setCardFormat(fmt, btn) {
   else if (_cardType === 'jisoo' && _jisooCardData) { drawJisooCard(canvas, _jisooCardData); _markCardReady(canvas); }
   else if (_cardType === 'newtrick' && _newtrickCardData) { drawNewTrickCard(canvas, _newtrickCardData); _markCardReady(canvas); }
   else if (_cardType === 'wrapped' && _wrCardData) { drawWrappedCard(canvas, _wrCardData, _cardLogo); _markCardReady(canvas); }
+  else if (_cardType === 'targets') drawTargetsCard(canvas, _targetsCardScope);
   else if (_cardTrackId) renderSongCard(_cardTrackId, _cardArt, _cardLogo);
+}
+
+// ── CUMULATIVE TARGET CARDS ────────────────────────────────────────────────
+// Asked for 2026-12-15: one card for the primary tier, one for the secondary,
+// one for all eight together.
+//
+// SUMMING STREAM COUNTS IS ONLY SAFE BECAUSE EVERY TARGET IS A DISTINCT
+// RECORDING. Spotify sometimes serves several versions of a song as one
+// merged count, and then every id in that group returns the IDENTICAL figure
+// -- adding those would count the same plays twice (CLAUDE.md records this as
+// `merged_with`, and the Magnetic case where a sum reached 1B sixty-four days
+// early). These eight are eight different songs by construction, so the sum
+// is real; a future target that is a second id for a song already on the list
+// would break that, which is what the guard below is for.
+const TARGET_SCOPES = {
+  primary:   { label: 'Primary Targets',   tier: 'primary' },
+  secondary: { label: 'Secondary Targets', tier: 'secondary' },
+  all:       { label: 'All Targets',       tier: null },
+};
+
+function targetsCardRows(scope) {
+  const tier = TARGET_SCOPES[scope]?.tier;
+  // Two targets sharing a Spotify id would be the same plays counted twice.
+  // test_targets.mjs already refuses that list; this is the runtime half, so
+  // a hand-edited page cannot publish an inflated total in silence.
+  const ids = SPOTIFY_TRACKS.map(t => t.trackId);
+  if (new Set(ids).size !== ids.length) {
+    console.error('[targets] two targets share a Spotify track id — refusing to sum');
+    return { rows: [], missing: [] };
+  }
+  const rows = SPOTIFY_TRACKS
+    .filter(t => !tier || t.tier === tier)
+    .map(t => {
+      const d = window.streamData?.[t.id] || {};
+      return { id: t.id, title: t.title, artist: t.artist, goal: t.goal,
+               total: d.total || 0, daily: d.daily ?? null };
+    });
+  // A FIGURE WE DO NOT HAVE IS NOT A ZERO. If any target has not reported,
+  // the sum understates by a whole song and nothing on the card would say so,
+  // so the card names what is missing instead of quietly adding 0.
+  return { rows, missing: rows.filter(r => !r.total).map(r => r.title) };
+}
+
+function drawTargetsCard(canvas, scope) {
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+  const landscape = W > H;
+  const { rows, missing } = targetsCardRows(scope);
+  const counted = rows.filter(r => r.total > 0);
+  const total   = counted.reduce((a, r) => a + r.total, 0);
+  const goal    = counted.reduce((a, r) => a + r.goal, 0);
+  const daily   = counted.reduce((a, r) => a + (r.daily || 0), 0);
+  const pct     = goal ? Math.min(100, total / goal * 100) : 0;
+
+  // Ground
+  ctx.fillStyle = '#080808';
+  ctx.fillRect(0, 0, W, H);
+  const glow = ctx.createRadialGradient(W * 0.12, H * 0.1, 0, W * 0.12, H * 0.1, Math.max(W, H) * 0.9);
+  glow.addColorStop(0, 'rgba(255,0,102,0.22)');
+  glow.addColorStop(0.55, 'rgba(120,20,90,0.08)');
+  glow.addColorStop(1, 'rgba(8,8,8,0)');
+  ctx.fillStyle = glow; ctx.fillRect(0, 0, W, H);
+  if (typeof drawNoise === 'function') drawNoise(ctx, W, H, 0.03);
+
+  const PX = landscape ? 66 : 78;
+  const RW = W - PX * 2;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+
+  // Eyebrow
+  ctx.fillStyle = '#FF0066';
+  ctx.font = `500 ${landscape ? 13 : 16}px "DM Mono", monospace`;
+  ctx.letterSpacing = '5px';
+  ctx.fillText('BLINKS UNITED · STREAM TARGETS', PX, landscape ? 62 : 96);
+  ctx.letterSpacing = '0px';
+
+  // Title
+  ctx.fillStyle = '#F5F0F0';
+  const titleY = landscape ? 128 : 176;
+  fillTextFit(ctx, (TARGET_SCOPES[scope]?.label || 'Targets').toUpperCase(),
+              PX, titleY, landscape ? 62 : 82, RW, '"Anton", sans-serif');
+
+  // The cumulative figure, which is the point of the card.
+  ctx.fillStyle = '#FF0066';
+  const numY = landscape ? 232 : 316;
+  fillTextFit(ctx, formatFull(total), PX, numY, landscape ? 92 : 124, RW, '"Anton", sans-serif');
+  ctx.fillStyle = 'rgba(245,240,240,0.55)';
+  ctx.font = `500 ${landscape ? 13 : 16}px "DM Mono", monospace`;
+  ctx.letterSpacing = '4px';
+  ctx.fillText(`COMBINED SPOTIFY STREAMS · ${counted.length} SONG${counted.length === 1 ? '' : 'S'}`,
+               PX, numY + (landscape ? 30 : 40));
+  ctx.letterSpacing = '0px';
+
+  // Progress toward the combined goal.
+  const barY = numY + (landscape ? 56 : 74);
+  const barH = landscape ? 10 : 14;
+  ctx.fillStyle = 'rgba(245,240,240,0.12)';
+  ctx.fillRect(PX, barY, RW, barH);
+  ctx.fillStyle = '#FF0066';
+  ctx.fillRect(PX, barY, Math.max(2, RW * pct / 100), barH);
+  ctx.fillStyle = 'rgba(245,240,240,0.78)';
+  ctx.font = `500 ${landscape ? 14 : 18}px "DM Mono", monospace`;
+  const goalLine = `${pct.toFixed(2)}% OF ${formatMilestone(goal)}`
+    + (daily ? `   ·   +${formatFull(daily)} / DAY` : '');
+  ctx.fillText(goalLine, PX, barY + barH + (landscape ? 26 : 34));
+
+  // The songs behind the number. A cumulative figure with no breakdown is a
+  // number nobody can check.
+  let y = barY + barH + (landscape ? 62 : 84);
+  const step = landscape ? 34 : 50;
+  const rowSize = landscape ? 19 : 26;
+  const nameW = RW * (landscape ? 0.52 : 0.56);
+  for (const r of rows) {
+    if (y > H - (landscape ? 86 : 132)) break;
+    ctx.fillStyle = r.total ? '#F5F0F0' : 'rgba(245,240,240,0.4)';
+    ctx.font = `${rowSize}px "Anton", sans-serif`;
+    ctx.letterSpacing = '1px';
+    ctx.fillText(wrapNone(ctx, r.title.toUpperCase(), nameW), PX, y);
+    ctx.letterSpacing = '0px';
+    ctx.fillStyle = 'rgba(245,240,240,0.42)';
+    ctx.font = `500 ${landscape ? 12 : 15}px "DM Mono", monospace`;
+    ctx.fillText(r.artist.toUpperCase(), PX + nameW + (landscape ? 10 : 14), y - 1);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = r.total ? 'rgba(245,240,240,0.9)' : 'rgba(245,240,240,0.35)';
+    ctx.font = `500 ${landscape ? 15 : 20}px "DM Mono", monospace`;
+    ctx.fillText(r.total ? formatFull(r.total) : 'not reported', PX + RW, y);
+    ctx.textAlign = 'left';
+    y += step;
+  }
+
+  // What the sum leaves out, said on the card rather than in a comment.
+  if (missing.length) {
+    ctx.fillStyle = 'rgba(255,0,102,0.75)';
+    ctx.font = `500 ${landscape ? 11 : 14}px "DM Mono", monospace`;
+    ctx.fillText(`NOT INCLUDED — NO COUNT YET: ${missing.join(', ').toUpperCase()}`,
+                 PX, H - (landscape ? 62 : 96));
+  }
+
+  // Footer
+  ctx.fillStyle = 'rgba(245,240,240,0.3)';
+  ctx.font = `500 ${landscape ? 12 : 15}px "DM Mono", monospace`;
+  ctx.letterSpacing = '4px';
+  ctx.fillText('BLINKSUNITED.COM/STREAMS', PX, H - (landscape ? 32 : 50));
+  ctx.letterSpacing = '0px';
+  ctx.textAlign = 'right';
+  ctx.fillStyle = 'rgba(245,240,240,0.5)';
+  ctx.font = `${landscape ? 20 : 26}px "Anton", sans-serif`;
+  ctx.fillText('BLINKS UNITED', W - PX, H - (landscape ? 32 : 50));
+  ctx.textAlign = 'left';
+
+  _markCardReady(canvas);
+}
+
+// Clips a label to a width rather than letting it run under the next column.
+function wrapNone(ctx, text, maxW) {
+  if (ctx.measureText(text).width <= maxW) return text;
+  let t = text;
+  while (t.length > 1 && ctx.measureText(t + '…').width > maxW) t = t.slice(0, -1);
+  return t + '…';
+}
+
+async function openTargetsCard(scope) {
+  const overlay = document.getElementById('card-overlay');
+  const label   = document.getElementById('card-box-label');
+  overlay.style.display = 'flex';
+  label.textContent = 'GENERATING…';
+  document.getElementById('lb-card-range-toggle').style.display = 'none';
+  document.getElementById('release-pic-picker').style.display = 'none';
+  _cardType = 'targets';
+  _targetsCardScope = TARGET_SCOPES[scope] ? scope : 'all';
+  _cardTrackId = null;
+  _cardFormat = 'landscape';
+  document.getElementById('fmt-landscape')?.classList.add('active');
+  document.getElementById('fmt-square')?.classList.remove('active');
+  const canvas = document.getElementById('card-canvas');
+  canvas.width = 1200; canvas.height = 675;
+  await document.fonts.ready;
+  _cardLogo = await getBuLogo();
+  drawTargetsCard(canvas, _targetsCardScope);
+  label.textContent = (TARGET_SCOPES[_targetsCardScope].label + ' — COMBINED STREAMS').toUpperCase();
 }
 
 // TITLE AND ERA FOR A CARD, FROM EITHER LIST. The share-card drawers used to

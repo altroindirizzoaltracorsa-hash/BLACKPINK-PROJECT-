@@ -411,6 +411,135 @@ console.log('\n--- 5. targets and tracked songs stay separate');
   }
 }
 
+// ── 6. the cumulative cards ───────────────────────────────────────────────
+console.log('\n--- 6. the combined cards add up');
+{
+  // A CUMULATIVE FIGURE IS THE ONE THING ON THESE CARDS NOBODY CAN CHECK BY
+  // EYE. Summing stream counts is only safe because every target is a
+  // distinct recording: Spotify sometimes serves several versions of a song
+  // as one merged count, and then every id in that group returns the
+  // IDENTICAL figure, so adding them counts the same plays twice. CLAUDE.md
+  // records that as `merged_with`, and the Magnetic case where a naive sum
+  // reached 1B sixty-four days early.
+  const p = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
+  await p.goto(base + '/', { waitUntil: 'domcontentloaded' });
+  await p.waitForFunction(() => window.streamData && typeof targetsCardRows === 'function',
+    null, { timeout: 15000 });
+  await p.waitForTimeout(400);
+
+  const sums = await p.evaluate(() => {
+    const t = (s) => {
+      const { rows } = targetsCardRows(s);
+      return { n: rows.length, total: rows.reduce((a, r) => a + r.total, 0) };
+    };
+    return { primary: t('primary'), secondary: t('secondary'), all: t('all') };
+  });
+  check(sums.all.n === sums.primary.n + sums.secondary.n,
+        'the combined card covers every target exactly once',
+        `${sums.primary.n} + ${sums.secondary.n} = ${sums.all.n}`);
+  // THE INVARIANT. A song counted in both tiers, or dropped from one, shows
+  // up here and nowhere else on the page.
+  check(sums.all.total === sums.primary.total + sums.secondary.total,
+        'and its total is the two tiers added, with nothing double counted',
+        `${sums.primary.total} + ${sums.secondary.total} = ${sums.all.total}`);
+  check(sums.all.total > 0, 'and the figures reached the card at all', String(sums.all.total));
+
+  // DRAWN, in both formats, for all three scopes.
+  const drew = await p.evaluate(() => {
+    const out = {};
+    for (const scope of ['primary', 'secondary', 'all']) {
+      for (const [w, h] of [[1200, 675], [1080, 1080]]) {
+        const cv = document.createElement('canvas');
+        cv.width = w; cv.height = h;
+        const said = [];
+        const ctx = cv.getContext('2d');
+        const realFill = ctx.fillText.bind(ctx);
+        ctx.fillText = (t, x, y) => { said.push(String(t)); return realFill(t, x, y); };
+        // drawTargetsCard reads the live canvas by id for _markCardReady; give
+        // it this one instead so the test cannot disturb the open card.
+        try { drawTargetsCard(cv, scope); } catch (e) { out[`${scope}-${w}`] = 'THREW: ' + e.message; continue; }
+        const d = ctx.getImageData(0, 0, w, h).data;
+        let ink = 0;
+        for (let i = 0; i < d.length; i += 400) if (d[i] > 45 || d[i+1] > 45 || d[i+2] > 45) ink++;
+        out[`${scope}-${w}`] = { ink, said: said.join(' | ') };
+      }
+    }
+    return out;
+  });
+  const keys = Object.keys(drew);
+  check(keys.every(k => typeof drew[k] === 'object'), 'all three draw in both formats',
+        keys.filter(k => typeof drew[k] !== 'object').map(k => `${k}: ${drew[k]}`).join('; ') || '6 renders');
+  check(keys.every(k => drew[k].ink > 300), 'with a drawn card, not an empty frame',
+        keys.map(k => `${k}:${drew[k].ink}`).join(' '));
+  // NO "undefined" ON THE CARD. These read title and artist off SPOTIFY_TRACKS,
+  // which the target-only songs are the whole reason for.
+  const undef = keys.filter(k => /undefined|NaN/i.test(drew[k].said || ''));
+  check(undef.length === 0, 'and no "undefined" or NaN painted onto any of them',
+        undef.join(', ') || 'clean');
+  // THE SCOPE IS NAMED ON THE CARD, or three cards that differ only in their
+  // numbers are indistinguishable once they are posted.
+  check(/PRIMARY TARGETS/.test(drew['primary-1200'].said) &&
+        /SECONDARY TARGETS/.test(drew['secondary-1200'].said) &&
+        /ALL TARGETS/.test(drew['all-1200'].said),
+        'each card says which tier it is');
+
+  // A MISSING COUNT IS NAMED, NOT ADDED AS ZERO. A target that has not
+  // reported would otherwise shorten the total by a whole song, with nothing
+  // on the card to say so.
+  const gap = await p.evaluate(() => {
+    const keep = window.streamData;
+    const id = SPOTIFY_TRACKS[1].id;
+    window.streamData = { ...keep };
+    delete window.streamData[id];
+    const { rows, missing } = targetsCardRows('all');
+    const cv = document.createElement('canvas'); cv.width = 1200; cv.height = 675;
+    const ctx = cv.getContext('2d'); const said = [];
+    const realFill = ctx.fillText.bind(ctx);
+    ctx.fillText = (t, x, y) => { said.push(String(t)); return realFill(t, x, y); };
+    drawTargetsCard(cv, 'all');
+    window.streamData = keep;
+    return { missing, dropped: id, counted: rows.filter(r => r.total).length,
+             saysSo: said.some(t => /NOT INCLUDED/i.test(t)),
+             songLine: said.find(t => /COMBINED SPOTIFY STREAMS/.test(t)) || '',
+             goalLine: said.find(t => /% OF /.test(t)) || '' };
+  });
+  check(gap.missing.length === 1, 'a target with no count is reported as missing',
+        gap.missing.join(', '));
+  check(gap.saysSo, 'and the card itself says what it left out', String(gap.saysSo));
+  // THE DENOMINATOR HAS TO SHRINK WITH IT, which the two checks above do not
+  // see: a card that drops a song from the sum but keeps its goal in the
+  // target, and still says "8 SONGS", reports a percentage of a total nobody
+  // is chasing. Caught by folding the zero rows back into `counted` and
+  // watching every other check here pass.
+  check(new RegExp(`· ${sums.all.n - 1} SONGS`).test(gap.songLine),
+        'and counts only the songs it actually summed',
+        gap.songLine || 'no song line drawn');
+  const fullGoal = await p.evaluate(() => {
+    const cv = document.createElement('canvas'); cv.width = 1200; cv.height = 675;
+    const ctx = cv.getContext('2d'); const said = [];
+    const realFill = ctx.fillText.bind(ctx);
+    ctx.fillText = (t, x, y) => { said.push(String(t)); return realFill(t, x, y); };
+    drawTargetsCard(cv, 'all');
+    return said.find(t => /% OF /.test(t)) || '';
+  });
+  check(gap.goalLine && fullGoal && gap.goalLine !== fullGoal,
+        'and measures against the goal of those songs, not of all eight',
+        `with all: "${fullGoal}" | with one missing: "${gap.goalLine}"`);
+
+  // TWO TARGETS ON ONE SPOTIFY ID would be the same plays twice. The list
+  // test refuses that; this is the runtime half.
+  const dup = await p.evaluate(() => {
+    const keepId = SPOTIFY_TRACKS[1].trackId;
+    SPOTIFY_TRACKS[1].trackId = SPOTIFY_TRACKS[0].trackId;
+    const r = targetsCardRows('all');
+    SPOTIFY_TRACKS[1].trackId = keepId;
+    return r.rows.length;
+  });
+  check(dup === 0, 'and two targets sharing a track id refuses to sum at all',
+        `${dup} rows returned`);
+  await p.close();
+}
+
 await browser.close();
 server.close();
 console.log(`\nFAILURES: ${fails}`);
