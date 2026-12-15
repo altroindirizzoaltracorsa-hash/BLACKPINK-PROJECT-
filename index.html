@@ -25837,6 +25837,30 @@ async function getLtalWordmark() {
 
 let _cardTrackId = null, _cardArt = null, _cardLogo = null, _cardFormat = 'landscape', _cardType = 'song';
 let _targetsCardScope = 'all';
+// SLEEVES, KEYED ON THE TARGET'S OWN ID. drawTargetsCard is synchronous -- the
+// format toggle redraws through the same dispatch -- so the covers are fetched
+// once, here, and the drawer only ever reads this. A cover that never arrives
+// leaves a placeholder tile rather than a hole, which is wrCardSleeve's whole
+// reason for existing.
+//
+// /api/proxy-image is SAME-ORIGIN and that is load-bearing, not incidental: a
+// cross-origin image taints the canvas and toBlob() throws, which takes Share,
+// Copy and Download down together and leaves the card looking perfectly fine.
+let _targetsArt = {};
+async function loadTargetsArt(scope) {
+  const { rows } = targetsCardRows(scope);
+  await Promise.all(rows.map(async (r) => {
+    if (r.id in _targetsArt) return;
+    const t = SPOTIFY_TRACKS.find(x => x.id === r.id);
+    if (!t) return;
+    // Keyed on the SPOTIFY id, not the badge id: four of the eight targets are
+    // not tracked songs at all, so TRACK_ARTWORK/KNOWN_SPOTIFY_IDS have no
+    // entry for them and loadArtwork() would return null for exactly the
+    // songs this list was widened to carry.
+    try { _targetsArt[r.id] = await loadImg(`/api/proxy-image?spotify_art=${t.trackId}`); }
+    catch (e) { _targetsArt[r.id] = null; }
+  }));
+}
 let _releaseArtUrl = null;
 let _releaseContributionTotal = null; // Blinks United's overall_ltal total, cached for drawReleaseCard
 let _msMilestone = null, _msMilestoneTotal = 0, _msMilestoneDate = null;
@@ -25944,7 +25968,13 @@ function targetsCardRows(scope) {
     .map(t => {
       const d = window.streamData?.[t.id] || {};
       return { id: t.id, title: t.title, artist: t.artist, goal: t.goal,
-               total: d.total || 0, daily: d.daily ?? null };
+               total: d.total || 0,
+               // The last CONFIRMED day, never an estimate, and the change
+               // against the day before it. `dailyChange` can be negative:
+               // streams fall, and a card that only ever shows a rise is
+               // lying on the days that matter most.
+               daily: d.daily ?? null, gain: d.dailyChange ?? null,
+               day: d.dailyDate || null };
     });
   // A FIGURE WE DO NOT HAVE IS NOT A ZERO. If any target has not reported,
   // the sum understates by a whole song and nothing on the card would say so,
@@ -25960,7 +25990,13 @@ function drawTargetsCard(canvas, scope) {
   const counted = rows.filter(r => r.total > 0);
   const total   = counted.reduce((a, r) => a + r.total, 0);
   const goal    = counted.reduce((a, r) => a + r.goal, 0);
-  const daily   = counted.reduce((a, r) => a + (r.daily || 0), 0);
+  // THE DAILY IS ITS OWN SUBSET. A song can have a total and no confirmed day
+  // yet, so the daily is summed over the songs that HAVE one -- counting the
+  // others as zero would read as a quiet day rather than as a missing figure.
+  const withDay = counted.filter(r => r.daily != null);
+  const daily   = withDay.reduce((a, r) => a + r.daily, 0);
+  const gain    = withDay.filter(r => r.gain != null).reduce((a, r) => a + r.gain, 0);
+  const day     = (withDay.find(r => r.day) || {}).day || null;
   const pct     = goal ? Math.min(100, total / goal * 100) : 0;
 
   // Ground
@@ -25991,19 +26027,33 @@ function drawTargetsCard(canvas, scope) {
   fillTextFit(ctx, (TARGET_SCOPES[scope]?.label || 'Targets').toUpperCase(),
               PX, titleY, landscape ? 62 : 82, RW, '"Anton", sans-serif');
 
-  // The cumulative figure, which is the point of the card.
+  // THE HEADLINE IS THE DAY, not the all-time pile. A campaign card is read
+  // as "how did we do", and 5.3 billion is the same number tomorrow. The
+  // cumulative figure is still here, on the goal line below, where it is the
+  // thing the percentage is a percentage OF.
+  const haveDay = withDay.length > 0;
   ctx.fillStyle = '#FF0066';
   const numY = landscape ? 232 : 316;
-  fillTextFit(ctx, formatFull(total), PX, numY, landscape ? 92 : 124, RW, '"Anton", sans-serif');
+  fillTextFit(ctx, haveDay ? formatFull(daily) : formatFull(total),
+              PX, numY, landscape ? 92 : 124, RW, '"Anton", sans-serif');
   ctx.fillStyle = 'rgba(245,240,240,0.55)';
   ctx.font = `500 ${landscape ? 13 : 16}px "DM Mono", monospace`;
   ctx.letterSpacing = '4px';
-  ctx.fillText(`COMBINED SPOTIFY STREAMS · ${counted.length} SONG${counted.length === 1 ? '' : 'S'}`,
-               PX, numY + (landscape ? 30 : 40));
+  const headLabel = haveDay
+    ? `COMBINED STREAMS${day ? ' ON ' + day : ' IN A DAY'} · ${withDay.length} SONG${withDay.length === 1 ? '' : 'S'}`
+    : `COMBINED SPOTIFY STREAMS · ${counted.length} SONG${counted.length === 1 ? '' : 'S'} · NO DAILY FIGURE YET`;
+  ctx.fillText(headLabel, PX, numY + (landscape ? 30 : 40));
   ctx.letterSpacing = '0px';
+  // The movement against the day before, in the colour of its direction.
+  if (haveDay && gain) {
+    ctx.font = `500 ${landscape ? 16 : 21}px "DM Mono", monospace`;
+    ctx.fillStyle = gain > 0 ? '#5BE37D' : '#FF5B5B';
+    ctx.fillText(`${gain > 0 ? '▲ +' : '▼ '}${formatFull(Math.abs(gain))} vs the day before`,
+                 PX, numY + (landscape ? 56 : 74));
+  }
 
   // Progress toward the combined goal.
-  const barY = numY + (landscape ? 56 : 74);
+  const barY = numY + (landscape ? (gain && haveDay ? 78 : 56) : (gain && haveDay ? 102 : 74));
   const barH = landscape ? 10 : 14;
   ctx.fillStyle = 'rgba(245,240,240,0.12)';
   ctx.fillRect(PX, barY, RW, barH);
@@ -26011,32 +26061,106 @@ function drawTargetsCard(canvas, scope) {
   ctx.fillRect(PX, barY, Math.max(2, RW * pct / 100), barH);
   ctx.fillStyle = 'rgba(245,240,240,0.78)';
   ctx.font = `500 ${landscape ? 14 : 18}px "DM Mono", monospace`;
-  const goalLine = `${pct.toFixed(2)}% OF ${formatMilestone(goal)}`
-    + (daily ? `   ·   +${formatFull(daily)} / DAY` : '');
+  // The cumulative total lives here now, next to the goal it is measured
+  // against -- a percentage whose denominator is off-card is unreadable.
+  const goalLine = `${formatFull(total)}  ·  ${pct.toFixed(2)}% OF ${formatMilestone(goal)} ALL TIME`;
   ctx.fillText(goalLine, PX, barY + barH + (landscape ? 26 : 34));
 
   // The songs behind the number. A cumulative figure with no breakdown is a
   // number nobody can check.
-  let y = barY + barH + (landscape ? 62 : 84);
-  const step = landscape ? 34 : 50;
-  const rowSize = landscape ? 19 : 26;
-  const nameW = RW * (landscape ? 0.52 : 0.56);
+  // FOUR COLUMNS, AND THEY ARE LABELLED. Two numbers per row with no header
+  // is a reader guessing which is the day and which is the pile -- and on
+  // these songs the two differ by three orders of magnitude, so a wrong guess
+  // is not obvious.
+  // THREE NUMERIC COLUMNS, ALL ON ONE LINE. The gain used to sit under the
+  // daily figure, which made each row two lines tall -- and at 1200x675 that
+  // fits six of eight rows, so the card summed eight songs and listed six.
+  // A breakdown that silently drops rows is worse than no breakdown.
+  const gainX  = PX + RW - (landscape ? 200 : 268);
+  const dayX   = gainX - (landscape ? 86 : 112);
+  const totX   = PX + RW;
+  const artX   = PX + (landscape ? 240 : 320);       // artist column, left-aligned
+  const nameW  = artX - PX - (landscape ? 14 : 18);  // the title is clipped to fit before it
+  // The sleeve column is reserved only if a cover actually arrived for one of
+  // these songs, so a card drawn before they load is not left with a blank
+  // gutter down its left edge.
+  const haveArt = rows.some(r => _targetsArt[r.id]);
+  let y = barY + barH + (landscape ? 54 : 74);
+
+  ctx.fillStyle = 'rgba(245,240,240,0.32)';
+  ctx.font = `500 ${landscape ? 11 : 14}px "DM Mono", monospace`;
+  ctx.letterSpacing = '3px';
+  ctx.textAlign = 'right';
+  ctx.fillText(day ? day.toUpperCase() : 'PER DAY', dayX, y);
+  ctx.fillText('CHANGE', gainX, y);
+  ctx.fillText('ALL TIME', totX, y);
+  ctx.textAlign = 'left';
+  ctx.letterSpacing = '0px';
+  y += landscape ? 24 : 34;
+
+  // THE STEP GIVES BEFORE THE LIST DOES. Eight rows at a comfortable step do
+  // not fit the landscape card, so the room available is divided between the
+  // rows it actually has, floored at something still legible.
+  const bottomPad = (landscape ? 84 : 128) + (missing.length ? (landscape ? 22 : 30) : 0);
+  const avail = (H - bottomPad) - y;
+  // The floor is what a sleeve needs to still read as a cover; below it the
+  // tile is noise and the list is better off without one.
+  const step = Math.max(landscape ? 26 : 38,
+                        Math.min(landscape ? 34 : 58, Math.floor(avail / Math.max(1, rows.length))));
+  const sleeve = haveArt ? step - (landscape ? 7 : 10) : 0;
+  const textX  = PX + (sleeve ? sleeve + (landscape ? 12 : 16) : 0);
+  const rowSize = step < (landscape ? 28 : 42) ? (landscape ? 16 : 22) : (landscape ? 19 : 26);
+  let shown = 0;
   for (const r of rows) {
-    if (y > H - (landscape ? 86 : 132)) break;
+    if (y > H - bottomPad) break;
+    shown++;
+    // The cover, baseline-aligned with the title rather than top-aligned with
+    // the row: the text sits on `y`, so the tile is hung off that.
+    if (sleeve) wrCardSleeve(ctx, _targetsArt[r.id], PX, y - sleeve + (landscape ? 5 : 7), sleeve, null, false);
     ctx.fillStyle = r.total ? '#F5F0F0' : 'rgba(245,240,240,0.4)';
     ctx.font = `${rowSize}px "Anton", sans-serif`;
     ctx.letterSpacing = '1px';
-    ctx.fillText(wrapNone(ctx, r.title.toUpperCase(), nameW), PX, y);
+    ctx.fillText(wrapNone(ctx, r.title.toUpperCase(), nameW - (textX - PX)), textX, y);
     ctx.letterSpacing = '0px';
+    ctx.textAlign = 'left';
     ctx.fillStyle = 'rgba(245,240,240,0.42)';
     ctx.font = `500 ${landscape ? 12 : 15}px "DM Mono", monospace`;
-    ctx.fillText(r.artist.toUpperCase(), PX + nameW + (landscape ? 10 : 14), y - 1);
+    ctx.fillText(r.artist.toUpperCase(), artX, y - 1);
+
     ctx.textAlign = 'right';
+    const numFont = `500 ${landscape ? 14 : 19}px "DM Mono", monospace`;
+    // The day, and its movement. A row with a total but no confirmed day says
+    // so rather than showing a dash, which reads as zero.
+    if (r.daily != null) {
+      ctx.fillStyle = 'rgba(245,240,240,0.9)';
+      ctx.font = numFont;
+      ctx.fillText(formatFull(r.daily), dayX, y);
+      if (r.gain != null) {
+        ctx.fillStyle = r.gain > 0 ? 'rgba(91,227,125,0.95)'
+                      : r.gain < 0 ? 'rgba(255,91,91,0.95)' : 'rgba(245,240,240,0.4)';
+        ctx.font = `500 ${landscape ? 13 : 17}px "DM Mono", monospace`;
+        ctx.fillText(r.gain === 0 ? '±0'
+                     : `${r.gain > 0 ? '+' : '−'}${formatFull(Math.abs(r.gain))}`, gainX, y);
+      }
+    } else {
+      ctx.fillStyle = 'rgba(245,240,240,0.3)';
+      ctx.font = `500 ${landscape ? 12 : 15}px "DM Mono", monospace`;
+      ctx.fillText('no day yet', dayX, y);
+    }
+
     ctx.fillStyle = r.total ? 'rgba(245,240,240,0.9)' : 'rgba(245,240,240,0.35)';
-    ctx.font = `500 ${landscape ? 15 : 20}px "DM Mono", monospace`;
-    ctx.fillText(r.total ? formatFull(r.total) : 'not reported', PX + RW, y);
+    ctx.font = numFont;
+    ctx.fillText(r.total ? formatFull(r.total) : 'not reported', totX, y);
     ctx.textAlign = 'left';
     y += step;
+  }
+
+  // A LIST THAT RAN OUT OF ROOM SAYS SO. The step above is meant to prevent
+  // it; this is what happens if the list ever outgrows that too.
+  if (shown < rows.length) {
+    ctx.fillStyle = 'rgba(245,240,240,0.45)';
+    ctx.font = `500 ${landscape ? 12 : 15}px "DM Mono", monospace`;
+    ctx.fillText(`+ ${rows.length - shown} more, counted in the total above`, textX, y + (landscape ? 4 : 6));
   }
 
   // What the sum leaves out, said on the card rather than in a comment.
@@ -26087,6 +26211,7 @@ async function openTargetsCard(scope) {
   canvas.width = 1200; canvas.height = 675;
   await document.fonts.ready;
   _cardLogo = await getBuLogo();
+  await loadTargetsArt(_targetsCardScope);
   drawTargetsCard(canvas, _targetsCardScope);
   label.textContent = (TARGET_SCOPES[_targetsCardScope].label + ' — COMBINED STREAMS').toUpperCase();
 }

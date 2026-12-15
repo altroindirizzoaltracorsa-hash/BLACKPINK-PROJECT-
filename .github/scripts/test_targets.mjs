@@ -50,6 +50,7 @@ const COUNTS = {
   ddududu:  906_770_866, go:       116_270_055,
 };
 
+const artServed = [];
 const server = createServer(async (req, res) => {
   const p = req.url.split('?')[0];
   if (p === '/api/streams') {
@@ -63,6 +64,12 @@ const server = createServer(async (req, res) => {
     }
     res.writeHead(200, { 'content-type': 'application/json' });
     return res.end(JSON.stringify(out));
+  }
+  if (p === '/api/proxy-image' && /spotify_art=/.test(req.url)) {
+    artServed.push((req.url.match(/spotify_art=([A-Za-z0-9]+)/) || [])[1]);
+    res.writeHead(200, { 'content-type': 'image/svg+xml' });
+    return res.end('<svg xmlns="http://www.w3.org/2000/svg" width="60" height="60">' +
+                   '<rect width="60" height="60" fill="#c8a0ff"/></svg>');
   }
   if (p.startsWith('/api/')) {
     res.writeHead(200, { 'content-type': 'application/json' });
@@ -500,7 +507,7 @@ console.log('\n--- 6. the combined cards add up');
     window.streamData = keep;
     return { missing, dropped: id, counted: rows.filter(r => r.total).length,
              saysSo: said.some(t => /NOT INCLUDED/i.test(t)),
-             songLine: said.find(t => /COMBINED SPOTIFY STREAMS/.test(t)) || '',
+             songLine: said.find(t => /COMBINED (SPOTIFY )?STREAMS/.test(t)) || '',
              goalLine: said.find(t => /% OF /.test(t)) || '' };
   });
   check(gap.missing.length === 1, 'a target with no count is reported as missing',
@@ -525,6 +532,228 @@ console.log('\n--- 6. the combined cards add up');
   check(gap.goalLine && fullGoal && gap.goalLine !== fullGoal,
         'and measures against the goal of those songs, not of all eight',
         `with all: "${fullGoal}" | with one missing: "${gap.goalLine}"`);
+
+  // ── the headline is the DAY, and the day is the sum of the rows ──────────
+  // THE HEADLINE FIGURE IS THE ONE A FAN WILL QUOTE, and on these cards it is
+  // the day's combined streams, not the cumulative total. The two differ by
+  // three orders of magnitude, so pointing it at the wrong one is not subtle
+  // on the card -- but summing the wrong SUBSET of rows is, which is what
+  // these check.
+  const day = await p.evaluate(() => {
+    const read = (scope) => {
+      const { rows } = targetsCardRows(scope);
+      const withDay = rows.filter(r => r.total > 0 && r.daily != null);
+      const cv = document.createElement('canvas'); cv.width = 1200; cv.height = 675;
+      const ctx = cv.getContext('2d'); const said = [];
+      const realFill = ctx.fillText.bind(ctx);
+      ctx.fillText = (t, x, y) => { said.push(String(t)); return realFill(t, x, y); };
+      drawTargetsCard(cv, scope);
+      return {
+        rows: rows.length,
+        withDay: withDay.length,
+        daily: withDay.reduce((a, r) => a + r.daily, 0),
+        gain: withDay.reduce((a, r) => a + (r.gain || 0), 0),
+        total: rows.reduce((a, r) => a + r.total, 0),
+        said,
+      };
+    };
+    return { primary: read('primary'), secondary: read('secondary'), all: read('all'),
+             fmt: formatFull(0).length };
+  });
+  const fmt = (n) => n.toLocaleString('en-US');
+
+  check(day.all.withDay > 0, 'the mock gives every target a day, so these mean something',
+        `${day.all.withDay} of ${day.all.rows}`);
+  // THE HEADLINE. Painted as its own string, so a card showing the cumulative
+  // total in that slot fails here rather than looking merely large.
+  check(day.all.said.includes(fmt(day.all.daily)),
+        "the headline is the day's combined streams",
+        `expected ${fmt(day.all.daily)}; drew ${day.all.said.slice(0, 3).join(' | ')}`);
+  check(!day.all.said.includes(fmt(day.all.total)) ||
+        day.all.said.indexOf(fmt(day.all.total)) > day.all.said.indexOf(fmt(day.all.daily)),
+        'and the cumulative total is not what sits in that slot',
+        `daily at ${day.all.said.indexOf(fmt(day.all.daily))}, ` +
+        `total at ${day.all.said.indexOf(fmt(day.all.total))}`);
+  // THE SAME INVARIANT AS THE TOTAL, one axis over: the tiers have to add up
+  // on the day as well, or a song is being counted twice or not at all in
+  // whichever of the three cards is wrong.
+  check(day.all.daily === day.primary.daily + day.secondary.daily,
+        "and the day adds up across the tiers, same as the total does",
+        `${day.primary.daily} + ${day.secondary.daily} = ${day.all.daily}`);
+  // THE CUMULATIVE FIGURE IS STILL ON THE CARD -- moved to the goal line, not
+  // dropped. A card that shows only the day loses the thing the goal bar is
+  // measuring.
+  check(day.all.said.some(t => t.includes(fmt(day.all.total)) && /% OF /.test(t)),
+        'the cumulative total moved onto the goal line rather than off the card',
+        day.all.said.find(t => /% OF /.test(t)) || 'no goal line');
+  // THE MOVEMENT, per song and combined. A gain of zero is legitimate, so the
+  // mock is asserted to actually move first -- otherwise this passes on a card
+  // that draws no gains at all.
+  check(day.all.gain !== 0, 'the mock moves day on day, so a gain can be seen',
+        String(day.all.gain));
+  check(day.all.said.some(t => /^[+−]\d/.test(t)),
+        "and each song's movement is drawn beside its day",
+        day.all.said.filter(t => /^[+−]\d/.test(t)).slice(0, 3).join(' ') || 'none drawn');
+  check(day.all.said.some(t => /vs the day before/.test(t)),
+        'and the combined movement is drawn under the headline',
+        day.all.said.find(t => /vs the day before/.test(t)) || 'none drawn');
+
+  // A SONG WITH A TOTAL BUT NO CONFIRMED DAY IS NOT IN THE DAY'S SUM, and the
+  // headline's song count has to shrink with it. Every song in the mock has a
+  // day, so without this fixture a card that summed the day over ALL counted
+  // songs would pass every check above -- a null contributes 0 to the sum, so
+  // only the COUNT gives it away, and only when a song is missing one.
+  const noDay = await p.evaluate(() => {
+    const keep = window.streamData;
+    const id = SPOTIFY_TRACKS[2].id;
+    window.streamData = { ...keep, [id]: { ...keep[id], daily: null, dailyChange: null } };
+    const { rows } = targetsCardRows('all');
+    const cv = document.createElement('canvas'); cv.width = 1200; cv.height = 675;
+    const ctx = cv.getContext('2d'); const said = [];
+    const realFill = ctx.fillText.bind(ctx);
+    ctx.fillText = (t, x, y) => { said.push(String(t)); return realFill(t, x, y); };
+    drawTargetsCard(cv, 'all');
+    window.streamData = keep;
+    const r = rows.find(x => x.id === id);
+    return { id, stillCounted: r && r.total > 0, said,
+             label: said.find(t => /COMBINED .*STREAMS/.test(t)) || '' };
+  });
+  check(noDay.stillCounted, 'the song with no day still has an all-time total',
+        `${noDay.id}: ${noDay.stillCounted}`);
+  check(new RegExp(`· ${day.all.withDay - 1} SONGS`).test(noDay.label),
+        "and the day's headline counts the songs that reported a day, not every song",
+        noDay.label || 'no headline label drawn');
+  // THE SUM TOO, not just the count -- and this is the half that fails loudly
+  // if a later change makes a missing day read as 0 instead of as absent.
+  check(noDay.said.some(t => /^\d[\d,]*$/.test(t) && t !== fmt(day.all.total)),
+        'and a headline figure is still drawn for the songs that did report',
+        noDay.said.slice(1, 4).join(' | '));
+  check(noDay.said.some(t => /no day yet/.test(t)),
+        'and its row says so rather than printing a zero',
+        noDay.said.filter(t => /no day/.test(t)).join(' ') || 'nothing drawn');
+
+  // ── the sleeves ──────────────────────────────────────────────────────────
+  // THE COVERS ARE FETCHED BY SPOTIFY ID, not by the badge-track id. Four of
+  // the eight targets are not tracked songs, so TRACK_ARTWORK and
+  // KNOWN_SPOTIFY_IDS hold nothing for them and loadArtwork() returns null for
+  // exactly the songs this list was widened to carry -- a card that quietly
+  // shows five covers and three placeholders.
+  const art = await p.evaluate(async () => {
+    _targetsArt = {};
+    await loadTargetsArt('all');
+    const { rows } = targetsCardRows('all');
+    const cv = document.createElement('canvas'); cv.width = 1200; cv.height = 675;
+    const ctx = cv.getContext('2d');
+    const drew = [];
+    const realDraw = ctx.drawImage.bind(ctx);
+    ctx.drawImage = (...a) => { if (a.length >= 5) drew.push(Math.round(a[3])); return realDraw(...a); };
+    drawTargetsCard(cv, 'all');
+    return { loaded: rows.filter(r => _targetsArt[r.id]).map(r => r.id),
+             want: rows.map(r => r.id), tiles: drew,
+             spotify: Object.fromEntries(SPOTIFY_TRACKS.map(t => [t.id, t.trackId])) };
+  });
+  check(art.loaded.length === art.want.length,
+        'every target gets a cover, the four that are not tracked songs included',
+        `${art.loaded.length} of ${art.want.length}: missing ` +
+        (art.want.filter(i => !art.loaded.includes(i)).join(', ') || 'none'));
+  check(artServed.length >= art.want.length &&
+        art.want.every(id => artServed.includes(art.spotify[id])),
+        'and each is asked for by its own Spotify id',
+        artServed.slice(0, 3).join(' ') + ` (${artServed.length} requests)`);
+  // DRAWN, not merely fetched. A loaded image that never reaches the canvas is
+  // the same card as before with a slower open.
+  check(art.tiles.length >= art.want.length,
+        'and every cover is drawn onto the card',
+        `${art.tiles.length} sleeves for ${art.want.length} rows`);
+  check(art.tiles.every(w => w >= 16),
+        'at a size that still reads as a cover rather than as grit',
+        `widths ${[...new Set(art.tiles)].join(', ')}`);
+
+  // THE TITLE HAS TO CLEAR THE SLEEVE. Reserving the column and then drawing
+  // the text at the old x puts the title on top of the cover -- which draws
+  // without error, and which every check above passes.
+  const clears = await p.evaluate(() => {
+    const cv = document.createElement('canvas'); cv.width = 1200; cv.height = 675;
+    const ctx = cv.getContext('2d');
+    const tiles = [], texts = [];
+    const realDraw = ctx.drawImage.bind(ctx);
+    const realFill = ctx.fillText.bind(ctx);
+    ctx.drawImage = (...a) => { if (a.length >= 5) tiles.push({ x: a[1], y: a[2], w: a[3] }); return realDraw(...a); };
+    ctx.fillText = (t, x, y) => { texts.push({ t: String(t), x, y, align: ctx.textAlign }); return realFill(t, x, y); };
+    drawTargetsCard(cv, 'all');
+    const titles = targetsCardRows('all').rows.map(r => r.title.toUpperCase());
+    const rowText = texts.filter(e => titles.some(ti => e.t === ti || ti.startsWith(e.t.replace(/…$/, ''))));
+    return { tiles, worst: rowText.length
+      ? Math.min(...rowText.map(e => e.x - Math.max(...tiles.filter(s => Math.abs(s.y + s.w / 2 - e.y) < 30)
+                                                         .map(s => s.x + s.w), 0)))
+      : null, n: rowText.length };
+  });
+  check(clears.n > 0, 'the row titles were found to measure', `${clears.n} titles`);
+  check(clears.worst !== null && clears.worst > 0,
+        'and each title starts clear of its cover rather than on top of it',
+        `closest title sits ${clears.worst}px past its sleeve`);
+
+  // THROUGH THE REAL OPENER, not only through the drawer. The covers are
+  // fetched in openTargetsCard and read from a cache by drawTargetsCard, so a
+  // test that primes the cache itself would still pass with the fetch dropped
+  // -- and a fan would open the card and see eight placeholders.
+  const opened = await p.evaluate(async () => {
+    _targetsArt = {};
+    await openTargetsCard('all');
+    const { rows } = targetsCardRows('all');
+    document.getElementById('card-overlay').style.display = 'none';
+    return rows.filter(r => _targetsArt[r.id]).length + '/' + rows.length;
+  });
+  check(opened === `${art.want.length}/${art.want.length}`,
+        'and opening the card is what fetches them, not the test',
+        opened);
+
+  // AND THE CARD IS STILL A CARD WITH NO COVERS AT ALL. They arrive over the
+  // network; the rows are the thing the card is for.
+  const bare = await p.evaluate(() => {
+    const keep = _targetsArt; _targetsArt = {};
+    const { rows } = targetsCardRows('all');
+    const cv = document.createElement('canvas'); cv.width = 1200; cv.height = 675;
+    const ctx = cv.getContext('2d'); const said = [];
+    const realFill = ctx.fillText.bind(ctx);
+    ctx.fillText = (t, x, y) => { said.push(String(t)); return realFill(t, x, y); };
+    drawTargetsCard(cv, 'all');
+    _targetsArt = keep;
+    const blob = said.join(' | ');
+    return rows.map(r => r.title.toUpperCase()).filter(t => !blob.includes(t.slice(0, 9)));
+  });
+  check(bare.length === 0, 'and with no covers loaded the list is drawn all the same',
+        bare.join(', ') || 'all rows drawn');
+
+  // EVERY ROW IS ON THE CARD. The rows carry a movement now, and at eight
+  // targets a comfortable row height overflows 1200x675 -- the first version
+  // of this card summed eight songs and listed six, with nothing to say so.
+  // A card that quietly stops short is the failure this is here to catch, so
+  // it is checked in BOTH formats and for all three scopes.
+  const everyRow = await p.evaluate(() => {
+    const out = {};
+    for (const scope of ['primary', 'secondary', 'all']) {
+      for (const [w, h] of [[1200, 675], [1080, 1080]]) {
+        const { rows } = targetsCardRows(scope);
+        const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+        const ctx = cv.getContext('2d'); const said = [];
+        const realFill = ctx.fillText.bind(ctx);
+        ctx.fillText = (t, x, y) => { said.push(String(t)); return realFill(t, x, y); };
+        drawTargetsCard(cv, scope);
+        const blob = said.join(' | ');
+        out[`${scope}-${w}`] = {
+          absent: rows.map(r => r.title.toUpperCase())
+                      .filter(t => !blob.includes(t.slice(0, 9))),
+          truncated: /\d+ more, counted in the total/.test(blob),
+        };
+      }
+    }
+    return out;
+  });
+  const short = Object.entries(everyRow).filter(([, v]) => v.absent.length || v.truncated);
+  check(short.length === 0, 'every song the card sums is also listed on it',
+        short.map(([k, v]) => `${k}: ${v.absent.join(', ') || 'truncated'}`).join(' | ') ||
+        'all rows drawn in both formats');
 
   // TWO TARGETS ON ONE SPOTIFY ID would be the same plays twice. The list
   // test refuses that; this is the runtime half.
