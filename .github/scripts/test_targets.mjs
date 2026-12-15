@@ -832,6 +832,32 @@ console.log('\n--- 6. the combined cards add up');
   check(logo.wordmark && logo.site, 'with the wordmark and the site beside it',
         `wordmark=${logo.wordmark} site=${logo.site}`);
 
+  // THE ARTIST IS NOT SMALLER THAN THE SONG IT CREDITS. Asked for bigger twice
+  // -- it was 12px at 42% alpha, which reads as a watermark next to a 19px
+  // title. Pinned as a relation rather than a number so the row can be resized
+  // without this becoming a stale literal, and because the failure being
+  // guarded against is specifically "the credit shrank away again".
+  const sizes = await p.evaluate(() => {
+    const { rows } = targetsCardRows('all');
+    const titles = new Set(rows.map(r => r.title.toUpperCase()));
+    const artists = new Set(rows.map(r => r.artist.toUpperCase()));
+    const seen = [];
+    const cv = document.createElement('canvas'); cv.width = 1200; cv.height = 675;
+    const ctx = cv.getContext('2d');
+    const realFill = ctx.fillText.bind(ctx);
+    ctx.fillText = (t, x, y) => { seen.push({ t: String(t), font: ctx.font }); return realFill(t, x, y); };
+    drawTargetsCard(cv, 'all');
+    const px = (f) => { const m = /(\d+(?:\.\d+)?)px/.exec(f || ''); return m ? parseFloat(m[1]) : null; };
+    const pick = (set) => seen.filter(e => set.has(e.t)).map(e => px(e.font)).filter(Boolean);
+    return { title: pick(titles), artist: pick(artists) };
+  });
+  check(sizes.title.length > 0 && sizes.artist.length > 0,
+        'the title and artist draws were found to measure',
+        `${sizes.title.length} titles, ${sizes.artist.length} artists`);
+  check(Math.min(...sizes.artist) >= Math.max(...sizes.title),
+        'the artist is drawn at least as large as the song title',
+        `artist ${[...new Set(sizes.artist)].join('/')}px vs title ${[...new Set(sizes.title)].join('/')}px`);
+
   // AND THE CARD IS STILL A CARD WITH NO COVERS AT ALL. They arrive over the
   // network; the rows are the thing the card is for.
   const bare = await p.evaluate(() => {

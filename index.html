@@ -26210,8 +26210,12 @@ function drawTargetsCard(canvas, scope) {
     ctx.fillText(wrapNone(ctx, r.title.toUpperCase(), nameW - (textX - PX)), textX, y);
     ctx.letterSpacing = '0px';
     ctx.textAlign = 'left';
-    ctx.fillStyle = 'rgba(245,240,240,0.62)';
-    ctx.font = `500 ${landscape ? 15 : 19}px "DM Mono", monospace`;
+    // THE ARTIST SCALES WITH THE ROW, rather than sitting at a fixed size.
+    // Asked for bigger twice; a fixed size that suits the five-row card is
+    // oversized against the eight-row one, where the title itself drops to
+    // 16px -- a credit larger than the song it credits reads as a mistake.
+    ctx.fillStyle = 'rgba(245,240,240,0.72)';
+    ctx.font = `500 ${rowSize}px "DM Mono", monospace`;
     ctx.fillText(r.artist.toUpperCase(), artX, y - 1);
 
     ctx.textAlign = 'right';
