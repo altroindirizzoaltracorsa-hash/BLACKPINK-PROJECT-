@@ -196,7 +196,25 @@
       ]
     },
     {
-      "source": "/(countdowns|badges|leaderboard|voting|vote|feedback|account|streams|charts|apple-charts|itunes-charts|spotify-charts|youtube|kcharts|projects|ltal-embed|vmas|achievements|breaktudo|awards|votecard-embed|collabs)",
+      "source": "/(countdowns|badges|leaderboard|voting|vote|feedback|account|streams|charts|apple-charts|itunes-charts|spotify-charts|youtube|youtube-charts|kcharts|projects|ltal-embed|vmas|achievements|breaktudo|awards|votecard-embed|collabs|soon|recap|wrapped|vma-board-embed|extension|extension-link|vote-link)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/youtube/:id*",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/countdowns/:slug*",
       "headers": [
         {
           "key": "Cache-Control",
