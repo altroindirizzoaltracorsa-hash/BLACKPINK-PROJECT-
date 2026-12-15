@@ -34,6 +34,10 @@ on:
         description: 'Set to 1 to pre-set the takeover seen-key (returning visitor)'
         required: false
         default: ''
+      host:
+        description: 'Host to fetch: www.blinksunited.com (default) or blinksunited.com (apex)'
+        required: false
+        default: 'www.blinksunited.com'
 
 jobs:
   probe:
@@ -54,13 +58,20 @@ jobs:
           P: ${{ inputs.path }}
           W: ${{ inputs.width }}
           SKIP: ${{ inputs.skip }}
+          HOST: ${{ inputs.host }}
         run: |
           cat > probe.mjs <<'EOF'
           import { chromium } from 'playwright';
           const PATH  = process.env.P || '/';
           const WIDTH = parseInt(process.env.W || '412', 10);
           const SKIP  = !!process.env.SKIP;
-          const URL   = 'https://www.blinksunited.com' + PATH;
+          // THE APEX HAS NEVER BEEN TESTED. Every probe so far used www, while
+          // the report comes from someone typing the bare domain. CLAUDE.md
+          // records the apex as its own configured site, and records an earlier
+          // assumption that it "only answers a 308" as measured FALSE -- so it
+          // can serve pages, and nothing says it serves the same deployment.
+          const HOST  = process.env.HOST || 'www.blinksunited.com';
+          const URL   = 'https://' + HOST + PATH;
 
           const b = await chromium.launch();
           const ctx = await b.newContext({ viewport: { width: WIDTH, height: 915 } });
@@ -85,6 +96,9 @@ jobs:
           const H = resp ? resp.headers() : {};
           console.log('--- document response ---');
           console.log('  status        ', resp ? resp.status() : '?');
+          console.log('  requested     ', URL);
+          console.log('  landed on     ', resp ? resp.url() : '?');
+          console.log(`::notice title=header::landed on = ${resp ? resp.url() : '?'}`);
           for (const k of ['cache-control','age','etag','last-modified','x-vercel-cache',
                            'x-vercel-id','x-matched-path','content-length']) {
             console.log(('  ' + k).padEnd(22), H[k] === undefined ? '(absent)' : H[k]);
