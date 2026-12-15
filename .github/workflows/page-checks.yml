@@ -275,6 +275,9 @@ jobs:
       - name: Every app route is revalidated (a frozen build is invisible)
         if: always()
         run: node .github/scripts/test_route_cache_headers.mjs
+      - name: No page's content escapes onto every route
+        if: always()
+        run: node .github/scripts/test_page_containment.mjs
 
       # The community goal's daily total is added up in three places — the bar,
       # the nightly recompute and the live read — and ADDICTED reached two of
