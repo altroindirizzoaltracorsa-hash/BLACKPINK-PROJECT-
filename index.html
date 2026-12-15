@@ -352,6 +352,20 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
   .songs-section { background: var(--off-black); border-top: 1px solid rgba(255,0,102,0.15); border-bottom: 1px solid rgba(255,0,102,0.15); overflow-x: hidden; }
   .songs-inner { max-width: 1200px; margin: 0 auto; }
   .songs-grid { display: grid; grid-template-columns: repeat(3,1fr); gap: 1.5px; background: rgba(255,0,102,0.15); }
+  /* TWO TIERS, each headed. The grid's 1.5px gaps are a pink background
+     showing through, so the two tiers are separate grids rather than one with
+     a row inserted -- a heading spanning a grid row would break those
+     hairlines into two halves with a gap between them. */
+  .tier-head { margin: 2.6rem 0 1.1rem; }
+  .tier-head:first-child { margin-top: 0; }
+  .tier-title {
+    font-family: var(--display); font-size: clamp(1.3rem, 5vw, 1.9rem);
+    letter-spacing: 0.06em; color: var(--white); margin: 0;
+  }
+  .tier-note {
+    font-family: var(--wr-sans, system-ui), sans-serif; font-size: 0.78rem;
+    line-height: 1.5; color: var(--muted); margin: 0.4rem 0 0; max-width: 60ch;
+  }
   .song-card {
     background: var(--off-black); padding: 3rem 2.5rem;
     position: relative; transition: background 0.3s;
@@ -7142,7 +7156,7 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
       </div>
       <div class="animate-in">
         <div class="stat-cards">
-          <div class="stat-card"><div class="stat-num">3</div><div class="stat-lbl">Active Campaigns</div></div>
+          <div class="stat-card"><div class="stat-num" id="stat-active-campaigns">—</div><div class="stat-lbl">Active Campaigns</div></div>
           <div class="stat-card"><div class="stat-num">∞</div><div class="stat-lbl">Blinks United</div></div>
           <div class="stat-card"><div class="stat-num">1B</div><div class="stat-lbl">Goal: Streams per Song</div></div>
           <div class="stat-card"><div class="stat-num">24/7</div><div class="stat-lbl">We Never Stop</div></div>
@@ -7155,101 +7169,10 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
     <div class="songs-inner">
       <p class="section-label">// Active Streaming Campaigns</p>
       <h2 class="section-title animate-in">Our Targets</h2>
-      <div class="songs-grid">
-
-        <div class="song-card animate-in">
-          <div class="song-number">01</div>
-          <span class="song-tag">Priority I</span>
-          <h3 class="song-title">JUMP</h3>
-          <p class="song-meta">2025 · DEADLINE</p>
-          <div class="stream-target">
-            <p class="target-label">Spotify Streams — Live Count</p>
-            <div class="progress-bar"><div class="progress-fill" id="fill-jump" style="width:0%"></div></div>
-            <div class="progress-nums"><span><strong id="count-jump">Loading…</strong></span><span id="pct-jump"></span></div>
-            <div id="increase-jump" class="stream-increase" style="display:none;margin-top:0.4rem;font-size:0.7rem;letter-spacing:0.15em;"></div>
-            <div class="days-to-goal" id="days-jump"></div>
-            <div class="stream-stale-note" id="stale-jump" style="display:none;"></div>
-          </div>
-          <a class="stream-btn" href="https://open.spotify.com/track/5H1sKFMzDeMtXwND3V6hRY" target="_blank" rel="noopener">
-            <svg viewBox="0 0 24 24"><path d="M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.301 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.601.18-1.2.72-1.381 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.299.421-1.02.599-1.559.3z"/></svg>
-            Stream on Spotify
-          </a>
-          <button class="history-toggle open" onclick="toggleHistory('jump', this)"><span>Stream History</span> <span class="arrow">▾</span></button>
-          <div class="history-panel" id="history-jump"></div>
-          <div class="ms-history" id="ms-history-jump"></div>
-          <button class="gen-card-btn" onclick="openSongCard('jump')">⬡ Generate Share Card</button>
-        </div>
-
-        <div class="song-card animate-in">
-          <div class="song-number">02</div>
-          <span class="song-tag">Priority II</span>
-          <h3 class="song-title">SHUT<br>DOWN</h3>
-          <p class="song-meta">2022 · BORN PINK</p>
-          <div class="stream-target">
-            <p class="target-label">Spotify Streams — Live Count</p>
-            <div class="progress-bar"><div class="progress-fill" id="fill-shutdown" style="width:0%"></div></div>
-            <div class="progress-nums"><span><strong id="count-shutdown">Loading…</strong></span><span id="pct-shutdown"></span></div>
-            <div id="increase-shutdown" class="stream-increase" style="display:none;margin-top:0.4rem;font-size:0.7rem;letter-spacing:0.15em;"></div>
-            <div class="days-to-goal" id="days-shutdown"></div>
-            <div class="stream-stale-note" id="stale-shutdown" style="display:none;"></div>
-          </div>
-          <a class="stream-btn" href="https://open.spotify.com/track/6tCd8bPvYnceDG7W9M1RMk" target="_blank" rel="noopener">
-            <svg viewBox="0 0 24 24"><path d="M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.301 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.601.18-1.2.72-1.381 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.299.421-1.02.599-1.559.3z"/></svg>
-            Stream on Spotify
-          </a>
-          <button class="history-toggle open" onclick="toggleHistory('shutdown', this)"><span>Stream History</span> <span class="arrow">▾</span></button>
-          <div class="history-panel" id="history-shutdown"></div>
-          <div class="ms-history" id="ms-history-shutdown"></div>
-          <button class="gen-card-btn" onclick="openSongCard('shutdown')">⬡ Generate Share Card</button>
-        </div>
-
-        <div class="song-card animate-in">
-          <div class="song-number">03</div>
-          <span class="song-tag">Priority III</span>
-          <h3 class="song-title long">DDU-DU<br>DDU-DU</h3>
-          <p class="song-meta">2018 · SQUARE UP</p>
-          <div class="stream-target">
-            <p class="target-label">Spotify Streams — Live Count</p>
-            <div class="progress-bar"><div class="progress-fill" id="fill-ddududu" style="width:0%"></div></div>
-            <div class="progress-nums"><span><strong id="count-ddududu">Loading…</strong></span><span id="pct-ddududu"></span></div>
-            <div id="increase-ddududu" class="stream-increase" style="display:none;margin-top:0.4rem;font-size:0.7rem;letter-spacing:0.15em;"></div>
-            <div class="days-to-goal" id="days-ddududu"></div>
-            <div class="stream-stale-note" id="stale-ddududu" style="display:none;"></div>
-          </div>
-          <a class="stream-btn" href="https://open.spotify.com/track/69BIczdH6QMnFx7dsSssN8" target="_blank" rel="noopener">
-            <svg viewBox="0 0 24 24"><path d="M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.301 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.601.18-1.2.72-1.381 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.299.421-1.02.599-1.559.3z"/></svg>
-            Stream on Spotify
-          </a>
-          <button class="history-toggle open" onclick="toggleHistory('ddududu', this)"><span>Stream History</span> <span class="arrow">▾</span></button>
-          <div class="history-panel" id="history-ddududu"></div>
-          <div class="ms-history" id="ms-history-ddududu"></div>
-          <button class="gen-card-btn" onclick="openSongCard('ddududu')">⬡ Generate Share Card</button>
-        </div>
-
-        <div class="song-card animate-in">
-          <div class="song-number">04</div>
-          <span class="song-tag">Priority IV</span>
-          <h3 class="song-title">GO</h3>
-          <p class="song-meta">2026 · DEADLINE</p>
-          <div class="stream-target">
-            <p class="target-label">Spotify Streams — Live Count</p>
-            <div class="progress-bar"><div class="progress-fill" id="fill-go" style="width:0%"></div></div>
-            <div class="progress-nums"><span><strong id="count-go">Loading…</strong></span><span id="pct-go"></span></div>
-            <div id="increase-go" class="stream-increase" style="display:none;margin-top:0.4rem;font-size:0.7rem;letter-spacing:0.15em;"></div>
-            <div class="days-to-goal" id="days-go"></div>
-            <div class="stream-stale-note" id="stale-go" style="display:none;"></div>
-          </div>
-          <a class="stream-btn" href="https://open.spotify.com/track/0mYa3o6tlUN5HRippmKmwH" target="_blank" rel="noopener">
-            <svg viewBox="0 0 24 24"><path d="M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.301 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.601.18-1.2.72-1.381 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.299.421-1.02.599-1.559.3z"/></svg>
-            Stream on Spotify
-          </a>
-          <button class="history-toggle open" onclick="toggleHistory('go', this)"><span>Stream History</span> <span class="arrow">▾</span></button>
-          <div class="history-panel" id="history-go"></div>
-          <div class="ms-history" id="ms-history-go"></div>
-          <button class="gen-card-btn" onclick="openSongCard('go')">⬡ Generate Share Card</button>
-        </div>
-
-      </div>
+      <!-- BUILT BY renderTargetCards() FROM SPOTIFY_TRACKS. It used to be four
+           hand-written blocks of ~25 lines, each repeating the same nine
+           element ids with one word changed; eight would have been eight. -->
+      <div id="targets-host"></div>      </div>
     </div>
   </section>
 
@@ -9137,14 +9060,54 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
 
 <script>
 // ── SPOTIFY TRACKS CONFIG ────────────────────────────────────
+// THE TARGETS, IN TWO TIERS. Asked for 2026-12-15: the four original targets
+// became eight, split into primary and secondary.
+//
+// A TARGET IS NOT A TRACKED SONG, and this list is where the two finally come
+// apart. `TRACKS` further down is the badge/scrobble list -- what a fan's
+// plays count toward -- and until now every target happened to be on it, so
+// nothing had to say which concept a song belonged to. FLOWER, SOLO, toxic
+// till the end and Rockstar are targets WITHOUT being tracked songs: the page
+// counts their Spotify streams and draws their share cards, and a fan
+// scrobbling them earns no badge and moves no daily goal. Adding them to the
+// badge side is a separate change (six files and a Supabase column -- see
+// CLAUDE.md), deliberately not made here.
+//
+// EVERYTHING THE CARD SHOWS LIVES IN THIS ROW. The cards used to be eight
+// hand-written blocks of markup carrying the title, the era, the Spotify link
+// and nine element ids each; adding a target meant copying one and editing it
+// in nine places, which is the lockstep-editing trap this repo has paid for
+// five times. renderTargetCards() builds them from here instead.
 const SPOTIFY_TRACKS = [
-  { id: 'jump',     trackId: '5H1sKFMzDeMtXwND3V6hRY', goal: 1_000_000_000 },
-  { id: 'shutdown', trackId: '6tCd8bPvYnceDG7W9M1RMk', goal: 1_000_000_000 },
-  { id: 'ddududu',  trackId: '69BIczdH6QMnFx7dsSssN8', goal: 1_000_000_000 },
+  // ── PRIMARY ────────────────────────────────────────────────────────────
+  // The group's current single plus one per member, all of them chasing 1B.
+  { id: 'jump',     tier: 'primary',   trackId: '5H1sKFMzDeMtXwND3V6hRY', goal: 1_000_000_000,
+    title: 'JUMP',               titleHtml: 'JUMP',                 artist: 'BLACKPINK', year: '2025', era: 'DEADLINE' },
+  { id: 'flower',   tier: 'primary',   trackId: '69CrOS7vEHIrhC2ILyEi0s', goal: 1_000_000_000,
+    title: 'FLOWER',             titleHtml: 'FLOWER',               artist: 'JISOO',     year: '2023', era: 'ME' },
+  { id: 'solo',     tier: 'primary',   trackId: '2wVDWtLKXunswWecARNILj', goal: 1_000_000_000,
+    title: 'SOLO',               titleHtml: 'SOLO',                 artist: 'JENNIE',    year: '2018', era: 'SOLO' },
+  { id: 'ttte',     tier: 'primary',   trackId: '1z5ebC9238uGoBgzYyvGpQ', goal: 1_000_000_000,
+    title: 'TOXIC TILL THE END', titleHtml: 'TOXIC TILL<br>THE END', artist: 'ROSÉ',      year: '2024', era: 'ROSIE', longTitle: true },
+  { id: 'rockstar', tier: 'primary',   trackId: '65ZihkVQO3KqPj7ZKxmcev', goal: 1_000_000_000,
+    title: 'ROCKSTAR',           titleHtml: 'ROCKSTAR',             artist: 'LISA',      year: '2024', era: 'ALTER EGO', longTitle: true },
+  // ── SECONDARY ──────────────────────────────────────────────────────────
+  { id: 'shutdown', tier: 'secondary', trackId: '6tCd8bPvYnceDG7W9M1RMk', goal: 1_000_000_000,
+    title: 'SHUT DOWN',          titleHtml: 'SHUT<br>DOWN',         artist: 'BLACKPINK', year: '2022', era: 'BORN PINK' },
+  { id: 'ddududu',  tier: 'secondary', trackId: '69BIczdH6QMnFx7dsSssN8', goal: 1_000_000_000,
+    title: 'DDU-DU DDU-DU',      titleHtml: 'DDU-DU<br>DDU-DU',     artist: 'BLACKPINK', year: '2018', era: 'SQUARE UP', longTitle: true },
   // GO hit its 100M community goal on 28/08/2026 — next target is 200M. reachedGoals
   // marks past community targets so the milestone list can flag them (not just a
   // passing round-number milestone).
-  { id: 'go',       trackId: '0mYa3o6tlUN5HRippmKmwH', goal: 200_000_000, reachedGoals: [100_000_000] },
+  { id: 'go',       tier: 'secondary', trackId: '0mYa3o6tlUN5HRippmKmwH', goal: 200_000_000, reachedGoals: [100_000_000],
+    title: 'GO',                 titleHtml: 'GO',                   artist: 'BLACKPINK', year: '2026', era: 'DEADLINE' },
+];
+
+const TARGET_TIERS = [
+  { id: 'primary',   label: 'Primary Targets',
+    note: 'Where we put the streams first — the group\'s current single and one for each member.' },
+  { id: 'secondary', label: 'Secondary Targets',
+    note: 'Still running, still counted, just behind the five above.' },
 ];
 
 // ── STREAM HISTORY (daily stream counts) ── Last updated: 18/07/2026
@@ -9593,7 +9556,69 @@ async function loadCatalogStreams() {
   } catch {}
 }
 
+// THE SPOTIFY GLYPH, once. It was pasted into every card; eight copies of a
+// 700-character path is most of why those blocks were unreadable.
+const SPOTIFY_GLYPH = '<svg viewBox="0 0 24 24"><path d="M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.301 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.601.18-1.2.72-1.381 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.299.421-1.02.599-1.559.3z"/></svg>';
+
+// ONE CARD, FROM ONE ROW. Every id the rest of this file looks up by
+// getElementById is built here from `t.id`, so a target that is in
+// SPOTIFY_TRACKS cannot be missing an element the fetch loop writes into --
+// which is the failure the hand-written markup could produce silently.
+function targetCardHtml(t, n) {
+  const tierLabel = t.tier === 'primary' ? 'Primary' : 'Secondary';
+  return `<div class="song-card animate-in">
+          <div class="song-number">${String(n).padStart(2, '0')}</div>
+          <span class="song-tag">${tierLabel}</span>
+          <h3 class="song-title${t.longTitle ? ' long' : ''}">${t.titleHtml || escapeHtml(t.title)}</h3>
+          <p class="song-meta">${escapeHtml(t.artist)} · ${escapeHtml(t.year)} · ${escapeHtml(t.era)}</p>
+          <div class="stream-target">
+            <p class="target-label">Spotify Streams — Live Count</p>
+            <div class="progress-bar"><div class="progress-fill" id="fill-${t.id}" style="width:0%"></div></div>
+            <div class="progress-nums"><span><strong id="count-${t.id}">Loading…</strong></span><span id="pct-${t.id}"></span></div>
+            <div id="increase-${t.id}" class="stream-increase" style="display:none;margin-top:0.4rem;font-size:0.7rem;letter-spacing:0.15em;"></div>
+            <div class="days-to-goal" id="days-${t.id}"></div>
+            <div class="stream-stale-note" id="stale-${t.id}" style="display:none;"></div>
+          </div>
+          <a class="stream-btn" href="https://open.spotify.com/track/${t.trackId}" target="_blank" rel="noopener">
+            ${SPOTIFY_GLYPH}
+            Stream on Spotify
+          </a>
+          <button class="history-toggle open" onclick="toggleHistory('${t.id}', this)"><span>Stream History</span> <span class="arrow">▾</span></button>
+          <div class="history-panel" id="history-${t.id}"></div>
+          <div class="ms-history" id="ms-history-${t.id}"></div>
+          <button class="gen-card-btn" onclick="openSongCard('${t.id}')">⬡ Generate Share Card</button>
+        </div>`;
+}
+
+// A TIER WITH NO TARGETS PRINTS NOTHING, heading included. An empty headed
+// section reads as a section that failed to load.
+function renderTargetCards() {
+  const host = document.getElementById('targets-host');
+  if (!host) return;
+  // COUNTED, NOT WRITTEN DOWN. This tile read "3" while four cards sat below
+  // it -- a hand-typed figure that went stale the day a fourth target was
+  // added and stayed wrong until somebody happened to count the cards.
+  const stat = document.getElementById('stat-active-campaigns');
+  if (stat) stat.textContent = String(SPOTIFY_TRACKS.length);
+  let n = 0;
+  host.innerHTML = TARGET_TIERS.map(tier => {
+    const rows = SPOTIFY_TRACKS.filter(t => t.tier === tier.id);
+    if (!rows.length) return '';
+    const cards = rows.map(t => targetCardHtml(t, ++n)).join('');
+    return `<div class="tier-head">`
+      + `<h3 class="tier-title">${escapeHtml(tier.label)}</h3>`
+      + `<p class="tier-note">${escapeHtml(tier.note)}</p>`
+      + `</div><div class="songs-grid">${cards}</div>`;
+  }).join('');
+  // THE CARDS CARRY `animate-in`, WHICH STARTS AT OPACITY 0. initAnimations()
+  // ran at parse time over the elements that existed then, so without this
+  // every target card is built, filled with live figures and never painted.
+  try { initAnimations(host); } catch (e) {}
+}
+
 async function fetchSpotifyStreams() {
+  // The cards have to exist before anything writes into them.
+  renderTargetCards();
   const today     = todayLabel();
   const yesterday = yesterdayLabel();
 
@@ -11526,14 +11551,25 @@ if (document.readyState === 'loading') {
   routeInitial();
 }
 
-function initAnimations() {
+// `root` observes just that subtree and does NOT reset anything already
+// revealed. It exists because `.animate-in` starts at opacity 0 and is only
+// ever brought back by this observer: an element created AFTER this ran is
+// invisible for the life of the page, and nothing anywhere reports it -- the
+// markup is correct, the data is correct, and the card is simply not there.
+// The target cards are built from SPOTIFY_TRACKS at fetch time, so they are
+// exactly that case.
+function initAnimations(root) {
   const observer = new IntersectionObserver((entries) => {
     entries.forEach(entry => {
       if (entry.isIntersecting) { entry.target.classList.add('visible'); observer.unobserve(entry.target); }
     });
   }, { threshold: 0.12 });
-  document.querySelectorAll('#page-home .animate-in').forEach(el => {
-    el.classList.remove('visible');
+  const scope = root || document;
+  scope.querySelectorAll('.animate-in').forEach(el => {
+    if (!root) {
+      if (!el.closest('#page-home')) return;
+      el.classList.remove('visible');
+    }
     observer.observe(el);
   });
 }
@@ -25797,6 +25833,18 @@ function setCardFormat(fmt, btn) {
   else if (_cardTrackId) renderSongCard(_cardTrackId, _cardArt, _cardLogo);
 }
 
+// TITLE AND ERA FOR A CARD, FROM EITHER LIST. The share-card drawers used to
+// read the badge TRACKS array alone, which was safe only while every target
+// was also a tracked song. Since 2026-12-15 four are not, and a bare
+// TRACKS.find returns undefined for them -- which does not throw where the
+// value is interpolated, it prints "undefined · undefined" onto the card.
+// Badge list first, so nothing about the existing songs changes.
+function targetMeta(trackId) {
+  return TRACKS.find(t => t.id === trackId)
+      || (typeof SPOTIFY_TRACKS !== 'undefined' ? SPOTIFY_TRACKS.find(t => t.id === trackId) : null)
+      || null;
+}
+
 async function openSongCard(trackId) {
   const overlay = document.getElementById('card-overlay');
   const label   = document.getElementById('card-box-label');
@@ -25817,7 +25865,7 @@ async function openSongCard(trackId) {
   const [art, logo] = await Promise.all([loadArtwork(trackId), getBuLogo()]);
   _cardArt = art; _cardLogo = logo;
   renderSongCard(trackId, art, logo);
-  label.textContent = TRACKS.find(t => t.id === trackId)?.title + ' — STREAM UPDATE CARD';
+  label.textContent = (targetMeta(trackId)?.title || trackId.toUpperCase()) + ' — STREAM UPDATE CARD';
 }
 
 // Draws text at the largest size up to maxSize that still fits maxWidth (shrinks long stream counts).
@@ -25832,7 +25880,7 @@ function fillTextFit(ctx, text, x, y, maxSize, maxWidth, fontFamily) {
 }
 
 function renderSongCard(trackId, art, logo) {
-  const track    = TRACKS.find(t => t.id === trackId);
+  const track    = targetMeta(trackId);
   const data     = window.streamData?.[trackId] || {};
   const total    = data.total || 0;
   const daily    = data.daily;
@@ -30333,7 +30381,7 @@ function drawMilestoneCard(canvas, trackId, art, logo, total, milestone, milesto
   const ctx = canvas.getContext('2d');
   const W = canvas.width, H = canvas.height;
   const landscape = W > H;
-  const track = TRACKS.find(t => t.id === trackId);
+  const track = targetMeta(trackId);
   // Was this milestone an actual community GOAL (reached)? If so the card says
   // "GOAL REACHED" / "STREAMS GOAL" instead of the generic milestone wording.
   const spTrack = (typeof SPOTIFY_TRACKS !== 'undefined') ? SPOTIFY_TRACKS.find(t => t.id === trackId) : null;

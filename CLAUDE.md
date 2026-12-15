@@ -25,13 +25,9 @@ mcp__github__actions_run_trigger
 ### `/update-tracks`
 Triggers the **Update Streams** GitHub Actions workflow (`update-streams.yml`, workflow ID `326700649`) on `altroindirizzoaltracorsa-hash/BLACKPINK-PROJECT-`, dispatched to `main` branch.
 
-Fires **only the RapidAPI Spotify-scraper keys for the four campaign track cards** on blinksunited.com:
-- JUMP
-- Shut Down
-- DDU-DU DDU-DU
-- GO
+Fires **only the RapidAPI Spotify-scraper keys for the campaign track cards** on blinksunited.com — all eight since 2026-12-15 (primary: JUMP, FLOWER, SOLO, toxic till the end, Rockstar; secondary: Shut Down, DDU-DU DDU-DU, GO). The list it sweeps is `TRACKS` in `api/streams.js`, so it follows that file rather than needing an edit here.
 
-Under the hood it calls `/api/streams?force=1&tracks_only=1&key=ADMIN_KEY` — `force=1` bypasses the canary gate and immediately fetches all four, and `tracks_only=1` skips the catalog-total recompute. Does NOT update the catalog total or artist member stream counts. Use `/update-streams` for a full refresh.
+Under the hood it calls `/api/streams?force=1&tracks_only=1&key=ADMIN_KEY` — `force=1` bypasses the canary gate and immediately sweeps every track in `TRACKS` (eight since 2026-12-15), and `tracks_only=1` skips the catalog-total recompute. Does NOT update the catalog total or artist member stream counts. Use `/update-streams` for a full refresh.
 
 To trigger via GitHub Actions MCP:
 ```
@@ -100,7 +96,7 @@ mcp__github__actions_run_trigger
     - This is the same trap as the line above it, arriving as the rule written to prevent it. A deadline expressed as a clock hour outlives the behaviour it was measured from, exactly as the local-hour annotations did.
   - **FOUR SCHEDULED SLOTS WERE DROPPED BY GITHUB THAT DAY, AND THE CANARY IS WHAT CAUGHT THE PUBLISH.** On 2026-12-05 the schedule ran 13:10 and 14:29 and then nothing until 21:21 — `15:57`, `17:09`, `18:11` and `19:27` never fired. The run that actually caught Dec 4, at 20:36, was a **`workflow_dispatch`**: the canary→catalog trigger in `api/streams.js`. So the redundancy documented below is not belt-and-braces, it is load-bearing — on this day it was the only thing covering a six-hour hole. Check the `event` field before concluding the schedule is healthy; every run reads `success` either way.
 - **Watch window: 13:00 → 05:00 UTC.** Extended overnight to catch Spotify's daily refresh, which lately lands in the small hours *after* the 00:00 UTC reset — an earlier cutoff was the main cause of "2-day gap" entries. Quiet 05:00–13:00 UTC. In-window cache TTL = 15 min (visitor-triggered, NOT automatic cron). **Stated in UTC because it used to read the `Europe/Rome` clock** (quiet 7AM–3PM local): accurate, and therefore an hour adrift against the publish for half the year. On 2026-10-25 it slid to 06:00–14:00 UTC and stopped matching `fetch-catalog.yml`'s 13:23 → 05:19 UTC slots, which this file documents as deliberately the same span. Do not re-express it in anyone's local hours.
-- **Canary gate:** while waiting for the daily bump, only ONE campaign track (`CANARY = 'jump'` in `api/streams.js`) is polled with the scraper keys; the moment it shows new streams, the handler fans out and fetches the other 3 once. All 4 move in lockstep, so this cuts waiting-phase quota ~4×. `?cron=1` / `?force=1` bypass the gate and sweep all 4 (guaranteed daily floor). The 11PM Vercel cron is that floor.
+- **Canary gate:** while waiting for the daily bump, only ONE campaign track (`CANARY = 'jump'` in `api/streams.js`) is polled with the scraper keys; the moment it shows new streams, the handler fans out and fetches the rest once. They all move in lockstep, so this cuts waiting-phase quota by the length of the list — ~8× at eight targets, and that ratio grows with it. `?cron=1` / `?force=1` bypass the gate and sweep every track (guaranteed daily floor). The 11PM Vercel cron is that floor.
 - **Canary → catalog trigger:** the moment the canary catches today's bump (`canaryCaughtBump` in `api/streams.js`), it fires **two** downstreams fire-and-forget: (1) the catalog-total refresh (`?catalog=1&force=1`), and (2) a `workflow_dispatch` of `fetch-catalog.yml` (`run_artist_fetch:true`) via `dispatchCatalogFetch()` — so the **per-member/per-track artist streams are captured the instant the campaign tracks move**, not only at the fixed nightly GitHub run (which recently missed a small-hours publish and merged Sep 17+18 into one entry). Spotify updates all counters together, so the whole catalog is fresh when the tracks move. The GitHub dispatch is deduped by a 30-min Redis NX lock (`catalog_fetch_dispatch_lock`) so concurrent visitor requests fan in to one run, and is a **no-op unless `GH_DISPATCH_TOKEN` is set** (fine-grained PAT, Actions: write). It fires **only on a real canary bump — never on `force`/`cron`** (fetch-tracks.mjs itself calls `?force=1`, so dispatching there would make `fetch-catalog.yml` re-trigger itself). The 14 `fetch-catalog.yml` slots (below) are the floor for the cron/force cases. Manual kick: `GET /api/streams?action=dispatch-member-fetch&key=ADMIN_SECRET` (bypasses the lock, returns the GitHub dispatch status).
 - **Vercel cron:** `0 21 * * *` UTC → `/api/streams?cron=1` — campaign tracks only. (It was annotated "11PM Italy", which stopped being true on 2026-10-25; the cron itself is UTC and never moved. Annotations like that are how a UTC schedule gets re-expressed as a local hour and then mis-edited.)
 - **`fetch-catalog.yml` schedule — 14 slots, 13:23 → 05:19 UTC (15:23 → 07:19 Rome), ≤78-min gaps.** Deliberately the **same span as the site's watch window** (3PM Rome → 7AM) rather than a guess: the publish lands "way after 3PM Rome" and wanders from there (~19:00 to ~01:30 UTC observed), so a fixed nightly slot kept catching a day hours after it landed, or missing one and merging two days into one entry. The 05:19 → 13:23 UTC hole is the documented quiet stretch. Every slot runs `fetch-artist-streams` + `fetch-group-streams`; **only three** (`53 21`, `49 2`, `19 5`) also run the `fetch` job.
@@ -494,12 +490,43 @@ mcp__github__actions_run_trigger
 
 ## Campaign Track IDs
 
-| Track | Spotify ID |
-|-------|-----------|
-| JUMP | `5H1sKFMzDeMtXwND3V6hRY` |
-| Shut Down | `6tCd8bPvYnceDG7W9M1RMk` |
-| DDU-DU DDU-DU | `69BIczdH6QMnFx7dsSssN8` |
-| GO | `0mYa3o6tlUN5HRippmKmwH` |
+**EIGHT SINCE 2026-12-15, IN TWO TIERS — and a TARGET IS NOT A TRACKED SONG.**
+That distinction did not exist before this change: every target happened to
+also be on the badge list, so nothing had to say which concept a song belonged
+to. Four of these are targets ONLY — their Spotify streams are counted on
+/streams and their share cards draw, and a fan scrobbling them earns no badge
+and moves no daily goal. Putting them on the badge side is the separate
+six-files-and-a-column job this file describes under *Adding a release*.
+
+| Tier | Track | Artist | Spotify ID | Goal | Badge list? |
+|---|---|---|---|---|---|
+| Primary | JUMP | BLACKPINK | `5H1sKFMzDeMtXwND3V6hRY` | 1B | yes |
+| Primary | FLOWER | JISOO | `69CrOS7vEHIrhC2ILyEi0s` | 1B | **no** |
+| Primary | SOLO | JENNIE | `2wVDWtLKXunswWecARNILj` | 1B | **no** |
+| Primary | toxic till the end | ROSÉ | `1z5ebC9238uGoBgzYyvGpQ` | 1B | **no** |
+| Primary | Rockstar | LISA | `65ZihkVQO3KqPj7ZKxmcev` | 1B | **no** |
+| Secondary | Shut Down | BLACKPINK | `6tCd8bPvYnceDG7W9M1RMk` | 1B | yes |
+| Secondary | DDU-DU DDU-DU | BLACKPINK | `69BIczdH6QMnFx7dsSssN8` | 1B | yes |
+| Secondary | GO | BLACKPINK | `0mYa3o6tlUN5HRippmKmwH` | 200M | yes |
+
+- **The tiers are a DISPLAY decision and the server does not know about them.**
+  `api/streams.js` fetches, caches and canary-gates every track identically, so
+  moving a song between tiers changes nothing but the page.
+- **Three files carry the per-target id** and a target missing from one fails
+  silently in its own way: `index.html` `SPOTIFY_TRACKS` (the cards, generated
+  from it — not hand-written markup any more), `api/streams.js` `TRACKS` (no
+  entry → the card reads "Loading…" for ever), `api/artwork.js` `TRACKS` (no
+  entry → the share card draws a blank sleeve). `test_targets.mjs` compares all
+  three and checks the ids MATCH, not merely that each id is present — a typo
+  gives a card a real, live, wrong number.
+- **The cost doubled with the list.** Each fan-out and each cron/force sweep is
+  one RapidAPI request per track, so 8 rather than 4 against 30 keys that
+  already exhaust on busy afternoons. The canary gate is what keeps the
+  *waiting* phase at one request however long this list gets.
+- **`test_wrapped_art.mjs` compares artwork against the UNION** of the badge
+  TRACKS list and SPOTIFY_TRACKS. It used to compare against the badge list
+  alone and would now demand that artwork.js drop the four target-only
+  entries — whose absence is a blank sleeve.
 
 ---
 

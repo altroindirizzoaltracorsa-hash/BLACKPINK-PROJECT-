@@ -24,18 +24,34 @@ function redisClient() {
 let redis = null, redisInitError = null;
 try { redis = redisClient(); } catch (e) { redisInitError = e; }
 
+// THE TARGETS. Eight since 2026-12-15, in two tiers on the page -- the tiers
+// are a display decision and this handler does not know about them: every
+// track here is fetched, cached and gated identically, so a song moving tier
+// changes nothing on the server.
+//
+// THE COST DOUBLED WITH THE LIST. Each fan-out and each cron/force sweep now
+// spends one RapidAPI request per track, so 8 rather than 4 (CLAUDE.md: 30
+// keys across two providers, which already exhaust on busy afternoons). The
+// canary gate is what keeps the WAITING phase at one request regardless of
+// how long this list gets -- it is the reason adding four targets costs
+// nothing until the daily bump actually lands.
 const TRACKS = {
   jump:     '5H1sKFMzDeMtXwND3V6hRY',
+  flower:   '69CrOS7vEHIrhC2ILyEi0s',
+  solo:     '2wVDWtLKXunswWecARNILj',
+  ttte:     '1z5ebC9238uGoBgzYyvGpQ',
+  rockstar: '65ZihkVQO3KqPj7ZKxmcev',
   shutdown: '6tCd8bPvYnceDG7W9M1RMk',
   ddududu:  '69BIczdH6QMnFx7dsSssN8',
   go:       '0mYa3o6tlUN5HRippmKmwH',
 };
 
-// Canary-gate track. Spotify refreshes all four campaign tracks' play counts
+// Canary-gate track. Spotify refreshes every campaign track's play count
 // together (verified: their daily-gap days line up exactly), so while we wait
 // for the daily bump to land we only spend RapidAPI keys on this ONE track.
 // The moment the canary shows new streams, the handler fans out and fetches
-// the other three once. Cuts waiting-phase quota ~4x, which is what lets the
+// the rest once. Cuts waiting-phase quota by the length of the list -- ~8x at
+// eight targets, and that ratio grows with it -- which is what lets the
 // watch window run long enough to catch late (post-midnight) Spotify updates.
 // JUMP is the highest-velocity track, so it's the most reliable bump signal.
 const CANARY = 'jump';
@@ -1053,9 +1069,9 @@ async function handlerInner(req, res) {
     const j = Math.floor(Math.random() * (i + 1));
     [trackEntries[i], trackEntries[j]] = [trackEntries[j], trackEntries[i]];
   }
-  // Canary first: we decide whether to fan out to the other three based on
-  // whether the canary has booked today's bump, so it must be processed before
-  // them. (A cron/force sweep ignores the gate and fetches all four anyway.)
+  // Canary first: we decide whether to fan out to the rest based on whether
+  // the canary has booked today's bump, so it must be processed before them.
+  // (A cron/force sweep ignores the gate and sweeps every track anyway.)
   trackEntries.sort((a, b) => (a[0] === CANARY ? -1 : b[0] === CANARY ? 1 : 0));
   // Set once the canary has today's entry (either it just bumped this request,
   // or an earlier poll already booked it). Gates the non-canary live fetches.
@@ -1111,11 +1127,12 @@ async function handlerInner(req, res) {
       const needsDailyUpdate = !prev || prev.date !== todayLabel;
       const isCanary = name === CANARY;
       // Canary gate: while waiting for today's bump, only the canary may hit the
-      // API. The other three stay on cache until the canary has booked today
+      // API. The others stay on cache until the canary has booked today
       // (canaryDoneToday) — then they fan out and fetch once to catch the same
-      // refresh. A cron/force run bypasses the gate and sweeps all four (the
-      // guaranteed daily floor). A track with no cache yet is always allowed to
-      // fetch so it can seed itself on first run.
+      // refresh. A cron/force run bypasses the gate and sweeps the whole list
+      // (the guaranteed daily floor). A track with no cache yet is always
+      // allowed to fetch so it can seed itself on first run — which is how the
+      // four added on 2026-12-15 fill themselves in.
       const gateOpen = isCanary || isCron || isForced
         || (canaryDoneToday && needsDailyUpdate) || !(cached?.total > 0);
       const cacheValid = !gateOpen

@@ -39,8 +39,22 @@ console.log('\n--- 1. api/artwork.js knows every song index.html tracks');
   // level up.
   const block = page.slice(page.indexOf('\nconst TRACKS = ['));
   const body  = block.slice(0, block.indexOf('\n];'));
-  const pageIds = [...body.matchAll(/\bid:\s*'([a-z0-9]+)'/g)].map(m => m[1]);
-  check(pageIds.length >= 18, 'the page\'s TRACKS parsed', `${pageIds.length} songs`);
+  const trackIds = [...body.matchAll(/\bid:\s*'([a-z0-9]+)'/g)].map(m => m[1]);
+  check(trackIds.length >= 18, 'the page\'s TRACKS parsed', `${trackIds.length} songs`);
+
+  // THE UNION OF TWO LISTS, because since 2026-12-15 they are two different
+  // things. TRACKS is what a fan's plays count toward (badges, the daily
+  // goal); SPOTIFY_TRACKS is the stream-count targets on /streams. Every
+  // target was on both until FLOWER, SOLO, toxic till the end and Rockstar
+  // were added as targets only -- and each of those still needs a cover,
+  // because its share card draws one. Comparing against the badge list alone
+  // would now demand that artwork.js DROP four entries whose absence is a
+  // blank sleeve.
+  const spBlock = page.slice(page.indexOf('\nconst SPOTIFY_TRACKS = ['));
+  const spIds = [...spBlock.slice(0, spBlock.indexOf('\n];'))
+    .matchAll(/\bid:\s*'([a-z0-9]+)'/g)].map(m => m[1]);
+  check(spIds.length >= 4, 'and the page\'s SPOTIFY_TRACKS', `${spIds.length} targets`);
+  const pageIds = [...new Set([...trackIds, ...spIds])];
 
   const artBlock = artwork.slice(artwork.indexOf('const TRACKS = {'));
   const artIds = [...artBlock.slice(0, artBlock.indexOf('\n};'))
@@ -48,11 +62,11 @@ console.log('\n--- 1. api/artwork.js knows every song index.html tracks');
   check(artIds.length >= 18, 'and artwork.js\'s', `${artIds.length} songs`);
 
   const missing = pageIds.filter(id => !artIds.includes(id));
-  check(missing.length === 0, 'every tracked song has an artwork entry',
+  check(missing.length === 0, 'every tracked song and every target has an artwork entry',
         missing.length ? `no cover for: ${missing.join(', ')}` : '');
 
   const extra = artIds.filter(id => !pageIds.includes(id));
-  check(extra.length === 0, 'and artwork.js carries no song the page does not',
+  check(extra.length === 0, 'and artwork.js carries nothing the page does not',
         extra.join(', '));
 
   // A Spotify id each, because that is the only lookup that is certainly the

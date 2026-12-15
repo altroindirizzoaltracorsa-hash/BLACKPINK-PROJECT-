@@ -26,6 +26,16 @@ const TRACKS = {
   shutdown:    { spotify: '6tCd8bPvYnceDG7W9M1RMk', artist: 'BLACKPINK', track: 'Shut Down' },
   ddududu:     { spotify: '69BIczdH6QMnFx7dsSssN8', artist: 'BLACKPINK', track: 'DDU-DU DDU-DU' },
   go:          { spotify: '0mYa3o6tlUN5HRippmKmwH', artist: 'BLACKPINK', track: 'GO' },
+  // TARGETS THAT ARE NOT TRACKED SONGS (added 2026-12-15). The page's badge
+  // TRACKS list does not carry these four -- they are stream-count targets,
+  // not songs a fan earns badges for -- so test_wrapped_art compares this map
+  // against the UNION of that list and SPOTIFY_TRACKS rather than against the
+  // badge list alone. Without a cover here their share card draws an empty
+  // sleeve and says nothing about why.
+  flower:      { spotify: '69CrOS7vEHIrhC2ILyEi0s', artist: 'JISOO',     track: 'FLOWER' },
+  solo:        { spotify: '2wVDWtLKXunswWecARNILj', artist: 'JENNIE',    track: 'SOLO' },
+  ttte:        { spotify: '1z5ebC9238uGoBgzYyvGpQ', artist: 'ROSÉ',      track: 'toxic till the end' },
+  rockstar:    { spotify: '65ZihkVQO3KqPj7ZKxmcev', artist: 'LISA',      track: 'Rockstar' },
   sawadika:    { spotify: '1VWiDyYTrqQhhmnWANWkFa', artist: 'LISA',      track: 'SaWaDiKa' },
   // Caught by test_wrapped_art.mjs on its first run, and worth recording why
   // it was missed: index.html writes this one's URL as a template literal

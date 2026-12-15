@@ -262,6 +262,17 @@ jobs:
         if: always()
         run: node .github/scripts/test_track_wiring.mjs
 
+      # The /streams targets: eight of them since 2026-12-15, in two tiers,
+      # generated from one list instead of eight blocks of hand-written
+      # markup. Checks the list against api/streams.js and api/artwork.js,
+      # that each card carries the element ids the fetch loop writes into,
+      # and that the generated cards are actually PAINTED -- they carry
+      # `animate-in`, which starts at opacity 0 and is only ever undone by an
+      # observer that ran before they existed.
+      - name: The stream targets are wired and visible
+        if: always()
+        run: node .github/scripts/test_targets.mjs
+
       # The community goal's daily total is added up in three places — the bar,
       # the nightly recompute and the live read — and ADDICTED reached two of
       # them. Nothing failed: each copy is valid, each returns a plausible
