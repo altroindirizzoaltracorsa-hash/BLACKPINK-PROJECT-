@@ -211,6 +211,14 @@ const dom = await (async () => {
       activeTabs: [...host.querySelectorAll('.tier-tab.active')].map(b => b.getAttribute('aria-controls')),
       panes: [...host.querySelectorAll('.tier-pane')].map(x => ({ id: x.id, hidden: x.hidden })),
       grids: host.querySelectorAll('.songs-grid').length,
+      // compareDocumentPosition works on a hidden pane too, where boxes do not.
+      paneOrder: [...host.querySelectorAll('.tier-pane')].map(pane => {
+        const sh = pane.querySelector('.tier-share'), gr = pane.querySelector('.songs-grid');
+        return { id: pane.id,
+                 kids: [...pane.children].map(e => (typeof e.className === 'string' && e.className) || e.tagName),
+                 shareFirst: (sh && gr)
+                   ? !!(sh.compareDocumentPosition(gr) & Node.DOCUMENT_POSITION_FOLLOWING) : null };
+      }),
       n: cards.length,
       paneFor: cards.map(paneOf),
       order: cards.map(c => (c.querySelector('.song-title')?.textContent || '').replace(/\s+/g, ' ').trim()),
@@ -270,6 +278,16 @@ check(dom.paneFor.join(',') === cfg.targets.map(t => t.tier).join(','),
 check(dom.tags.filter(t => /primary/i.test(t)).length === byTier('primary').length &&
       dom.tags.filter(t => /secondary/i.test(t)).length === byTier('secondary').length,
       'each card tagged with its own tier', dom.tags.join(', '));
+// THE SHARE ROW SITS ABOVE THE CARDS, under the tabs. At eight targets a pane
+// is several screens tall, so a share row after the last card is reached only
+// by a reader who has already scrolled past everything it would share. This
+// checks the ORDER inside the pane, not merely that the buttons exist -- they
+// existed at the foot too, which is the arrangement being moved away from.
+check(dom.paneOrder.length === cfg.tiers.length &&
+      dom.paneOrder.every(o => o.shareFirst === true),
+      'the share buttons sit above the cards in every tier, not after them',
+      dom.paneOrder.map(o => `${o.id}: ${o.kids.join(' > ')}`).join(' | '));
+
 // THE IDS ARE THE CONTRACT between the markup and the fetch loop. A card
 // missing one of these loses that feature silently -- no error, just a figure
 // that never appears.

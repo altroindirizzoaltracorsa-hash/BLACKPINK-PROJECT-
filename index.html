@@ -375,7 +375,7 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
     padding: 0.08rem 0.42rem;
   }
   .tier-tab.active .tier-tab-n { background: rgba(255,0,102,0.2); }
-  .tier-share { display: flex; flex-wrap: wrap; gap: 0.6rem; margin: 1.4rem 0 0; }
+  .tier-share { display: flex; flex-wrap: wrap; gap: 0.6rem; margin: 0 0 1.8rem; }
   .tier-share .gen-card-btn { margin: 0; flex: 0 1 auto; }
   .tier-share .gen-card-btn.alt { opacity: 0.75; }
   .tier-share .gen-card-btn.alt:hover { opacity: 1; }
@@ -9650,19 +9650,25 @@ function renderTargetCards() {
     let n = 0;
     const cards = SPOTIFY_TRACKS.filter(t => t.tier === tier.id)
       .map(t => targetCardHtml(t, ++n)).join('');
+    // THE TIER'S OWN COMBINED CARD, under the tier it is about. A single card
+    // picker somewhere else would make the reader work out which tier they
+    // were sharing.
+    //
+    // ABOVE THE CARDS, not after them. At eight targets the pane is several
+    // screens long, so a share row at the foot is only found by someone who
+    // has already scrolled past every card -- which is the reader least likely
+    // to still be looking for it. Under the tabs it sits with the control that
+    // chooses what it would share.
     return `<div class="tier-pane" id="tier-pane-${tier.id}" role="tabpanel"`
       + `${tier.id === _targetTier ? '' : ' hidden'}>`
       + `<p class="tier-note">${escapeHtml(tier.note)}</p>`
-      + `<div class="songs-grid">${cards}</div>`
-      // THE TIER'S OWN COMBINED CARD, under the tier it is about. A single
-      // card picker somewhere else would make the reader work out which tier
-      // they were sharing.
       + `<div class="tier-share">`
       + `<button type="button" class="gen-card-btn" onclick="openTargetsCard('${tier.id}')">`
       + `\u2b21 Share ${escapeHtml(tier.label.toLowerCase())} combined</button>`
       + `<button type="button" class="gen-card-btn alt" onclick="openTargetsCard('all')">`
       + `\u2b21 Share all ${SPOTIFY_TRACKS.length} together</button>`
-      + `</div></div>`;
+      + `</div>`
+      + `<div class="songs-grid">${cards}</div></div>`;
   }).join('');
 
   host.innerHTML = `<div class="tier-tabs" role="tablist">${tabs}</div>${panes}`;
