@@ -915,6 +915,116 @@ async function handlerInner(req, res) {
   // cron/force run kicks off afterward. Powers the "campaign tracks only" command.
   const tracksOnly = req.query.tracks_only === '1';
 
+  // ?action=backfill-history&track=<key>&key=ADMIN[&dry=1]
+  //
+  // A NEW TARGET'S CARD READS "no history data yet" FOR AS LONG AS IT TAKES TO
+  // ACCUMULATE ONE. `bp_hist_*` is built a day at a time by this endpoint's own
+  // fetch-and-diff, so a track added today has an empty chart and will still
+  // have a thin one in a fortnight -- while Supabase has been recording that
+  // exact track daily since July, for /streams.
+  //
+  // So this fills the gap from the data we already hold. It is a ONE-OFF per
+  // track: once seeded, the normal daily path appends to it as usual.
+  //
+  // MATCHED ON THE SPOTIFY ID, never the name. `artist_tracks.source_track_ids`
+  // is an array of ids, and the names drift ("toxic till the end" vs "Toxic
+  // Till The End"); the id is the thing both sides agree on.
+  //
+  // `dry=1` reports what it would write and writes nothing.
+  if (req.query.action === 'backfill-history') {
+    const adminSecret = process.env.ADMIN_SECRET;
+    // HEADER OR QUERY. The other admin actions here take ?key=, which means the
+    // secret travels in a URL -- into the Actions log, the browser history and
+    // any proxy in between. probe-page.yml already sends `x-admin-secret`, so
+    // this accepts that and keeps ?key= for the existing callers.
+    const given = req.headers['x-admin-secret'] || req.query.key;
+    if (!adminSecret || given !== adminSecret) {
+      return res.status(401).json({ error: 'Unauthorized' });
+    }
+    const track = req.query.track;
+    if (!TRACKS[track]) {
+      return res.status(400).json({ error: `Unknown track. One of: ${Object.keys(TRACKS).join(', ')}` });
+    }
+    const supabaseUrl = process.env.SUPABASE_URL;
+    const supabaseKey = process.env.SUPABASE_SERVICE_KEY;
+    if (!supabaseUrl || !supabaseKey) {
+      return res.status(500).json({ error: 'SUPABASE_URL / SUPABASE_SERVICE_KEY not set' });
+    }
+    const headers = { apikey: supabaseKey, Authorization: `Bearer ${supabaseKey}` };
+    const trackId = TRACKS[track];
+    try {
+      const r1 = await fetch(
+        `${supabaseUrl}/rest/v1/artist_tracks?source_track_ids=cs.%7B${trackId}%7D&select=id,name,artist_id`,
+        { headers },
+      );
+      if (!r1.ok) return res.status(502).json({ error: `artist_tracks ${r1.status}` });
+      const refs = await r1.json();
+      if (!refs?.length) {
+        return res.status(404).json({ error: `No artist_tracks row carries ${trackId}`, track });
+      }
+      // Several rows can carry the id (a single later folded into an EP). Take
+      // them all and keep the best reading per date rather than picking one.
+      const ids = refs.map(r => r.id);
+      const r2 = await fetch(
+        `${supabaseUrl}/rest/v1/track_daily_stats?track_ref=in.(${ids.join(',')})`
+        + `&order=date.asc&select=date,streams,daily_delta&limit=2000`,
+        { headers },
+      );
+      if (!r2.ok) return res.status(502).json({ error: `track_daily_stats ${r2.status}` });
+      const rows = await r2.json();
+
+      // A ZERO DELTA HERE MEANS "NOT OBSERVED", NOT "NOBODY PLAYED IT".
+      // fetch_artist_streams.py writes a carried-forward row with delta 0 when
+      // a track's fetch fails, and the first row for any track has delta null
+      // because there is nothing to diff against. Charting either as a zero bar
+      // would invent quiet days these songs never had.
+      const byDate = new Map();
+      let skippedZero = 0, skippedNull = 0;
+      for (const row of rows) {
+        if (row.daily_delta === null || row.daily_delta === undefined) { skippedNull++; continue; }
+        if (!(row.daily_delta > 0)) { skippedZero++; continue; }
+        const [y, m, d] = String(row.date).split('-');
+        if (!y || !m || !d) continue;
+        const label = `${d}/${m}`;
+        // Same date from two refs: keep the larger, which is the row that saw
+        // the real move rather than a partial one.
+        const prev = byDate.get(label);
+        if (!prev || row.daily_delta > prev.streams) byDate.set(label, { date: label, streams: row.daily_delta });
+      }
+      const fromSupabase = [...byDate.values()];
+
+      // NEVER REPLACE WHAT THE LIVE PATH RECORDED. Anything already in
+      // bp_hist_* was measured by this endpoint against the real play count;
+      // the backfill only fills dates that are missing.
+      const histKey = `bp_hist_${track}`;
+      const existing = (await redis.get(histKey)) || [];
+      const have = new Set(existing.map(h => h.date));
+      const added = fromSupabase.filter(h => !have.has(h.date));
+      const merged = [...existing, ...added]
+        .sort((a, b) => parseDateLabel(a.date) - parseDateLabel(b.date));
+
+      if (req.query.dry === '1') {
+        return res.status(200).json({
+          ok: true, dry: true, track, trackId,
+          refs: refs.map(r => ({ id: r.id, name: r.name })),
+          supabaseRows: rows.length, usable: fromSupabase.length,
+          skippedZero, skippedNull,
+          existing: existing.length, wouldAdd: added.length, wouldTotal: merged.length,
+          range: merged.length ? `${merged[0].date} -> ${merged[merged.length - 1].date}` : null,
+          sample: added.slice(0, 5),
+        });
+      }
+      await redis.set(histKey, merged);
+      return res.status(200).json({
+        ok: true, track, trackId, added: added.length, total: merged.length,
+        skippedZero, skippedNull,
+        range: merged.length ? `${merged[0].date} -> ${merged[merged.length - 1].date}` : null,
+      });
+    } catch (e) {
+      return res.status(500).json({ error: String(e.message || e) });
+    }
+  }
+
   // Manual escape hatch for directly setting/correcting a single day's history
   // entry — for when the upstream play count genuinely never moved (e.g. a
   // multi-day Spotify reporting freeze), so there's no live diff to compute and

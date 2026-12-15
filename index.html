@@ -376,9 +376,38 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
   }
   .tier-tab.active .tier-tab-n { background: rgba(255,0,102,0.2); }
   .tier-share { display: flex; flex-wrap: wrap; gap: 0.6rem; margin: 0 0 1.8rem; }
-  .tier-share .gen-card-btn { margin: 0; flex: 0 1 auto; }
-  .tier-share .gen-card-btn.alt { opacity: 0.75; }
-  .tier-share .gen-card-btn.alt:hover { opacity: 1; }
+  /* LOUDER THAN THE PER-CARD BUTTON, ON PURPOSE. `.gen-card-btn` is tuned to
+     sit quietly at the foot of a card it shares -- 55% pink on a 20% border --
+     and at section level that reads as disabled text rather than as the two
+     actions for the whole tier. These are the only controls between the tabs
+     and the cards, so they carry the weight of the section. */
+  .tier-share { align-items: stretch; }
+  .tier-share .gen-card-btn {
+    margin: 0; flex: 1 1 15rem; width: auto;
+    padding: 0.85rem 1.2rem;
+    font-size: 0.68rem; letter-spacing: 0.14em;
+    border-width: 1px; border-radius: 2px;
+    background: var(--pink); border-color: var(--pink); color: #000;
+    font-weight: 600;
+    transition: background .2s, color .2s, border-color .2s, box-shadow .2s;
+  }
+  .tier-share .gen-card-btn:hover,
+  .tier-share .gen-card-btn:focus-visible {
+    background: #ff2e7e; border-color: #ff2e7e; color: #000;
+    box-shadow: 0 0 0 3px rgba(255,0,102,0.25);
+  }
+  /* The second one shares a WIDER set than the tab you are on, so it is the
+     secondary action and is outlined rather than filled -- but at full
+     strength, not at 75% opacity, which was the thing that made it vanish. */
+  .tier-share .gen-card-btn.alt {
+    background: transparent; color: var(--pink);
+    border-color: rgba(255,0,102,0.65); opacity: 1;
+  }
+  .tier-share .gen-card-btn.alt:hover,
+  .tier-share .gen-card-btn.alt:focus-visible {
+    background: var(--pink-muted); border-color: var(--pink); color: var(--pink);
+    box-shadow: 0 0 0 3px rgba(255,0,102,0.18);
+  }
   .tier-note {
     font-family: var(--wr-sans, system-ui), sans-serif; font-size: 0.78rem;
     line-height: 1.5; color: var(--muted); margin: 0 0 1.1rem; max-width: 60ch;
