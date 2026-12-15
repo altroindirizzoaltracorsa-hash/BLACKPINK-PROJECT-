@@ -50,6 +50,16 @@ const COUNTS = {
   ddududu:  906_770_866, go:       116_270_055,
 };
 
+// SERVICE WORKERS OFF, AND THIS IS NOT TIDINESS. index.html reloads the page
+// on the service worker's `controllerchange` -- deliberately, so a fan gets the
+// fresh build instead of stale cached JS. In a test that is a navigation
+// landing at an unpredictable moment: the context is destroyed under whatever
+// evaluate is in flight and the run dies with "Execution context was
+// destroyed", having asserted nothing. It hit roughly one run in four, and a
+// crashed run prints no FAILURES line at all -- so to anything counting
+// failures it reads exactly like a clean pass.
+const PAGE_OPTS = { viewport: { width: 1280, height: 1000 }, serviceWorkers: 'block' };
+
 const artServed = [];
 const server = createServer(async (req, res) => {
   const p = req.url.split('?')[0];
@@ -95,7 +105,7 @@ const browser = await chromium.launch();
 // ── 1. the list itself ────────────────────────────────────────────────────
 console.log('\n--- 1. the target list');
 const cfg = await (async () => {
-  const p = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
+  const p = await browser.newPage(PAGE_OPTS);
   // A SCRIPT THAT THREW IS WHY A LATER CHECK SAYS "X is not defined", and
   // without this the harness reports that instead of the actual error, from
   // a line that is not the broken one.
@@ -186,7 +196,7 @@ console.log('\n--- 2. the server and the artwork agree with the page');
 // ── 3. the cards on the page ──────────────────────────────────────────────
 console.log('\n--- 3. the cards');
 const dom = await (async () => {
-  const p = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
+  const p = await browser.newPage(PAGE_OPTS);
   await p.goto(base + '/', { waitUntil: 'domcontentloaded' });
 
   await p.waitForTimeout(2200);
@@ -290,7 +300,7 @@ console.log('\n--- 4. the generated cards are visible, not merely present');
   // alone, nothing calls showPage, and the parse-time observer ran before
   // these cards existed. Measured first through leaveRecapSoon(), where
   // removing the fix changed nothing at all.
-  const p = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
+  const p = await browser.newPage(PAGE_OPTS);
   await p.goto(base + '/', { waitUntil: 'commit' });
   await p.evaluate(() => { try { sessionStorage.setItem('bu_recap_soon_seen_v1', '1'); } catch (e) {} })
     .catch(() => {});
@@ -363,7 +373,7 @@ console.log('\n--- 5. targets and tracked songs stay separate');
   check(targetsOnly.length > 0,
         'some targets are deliberately not tracked songs', targetsOnly.join(', '));
 
-  const p = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
+  const p = await browser.newPage(PAGE_OPTS);
   await p.goto(base + '/', { waitUntil: 'domcontentloaded' });
   await p.waitForTimeout(1200);
   const meta = await p.evaluate((ids) => {
@@ -428,7 +438,7 @@ console.log('\n--- 6. the combined cards add up');
   // IDENTICAL figure, so adding them counts the same plays twice. CLAUDE.md
   // records that as `merged_with`, and the Magnetic case where a naive sum
   // reached 1B sixty-four days early.
-  const p = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
+  const p = await browser.newPage(PAGE_OPTS);
   await p.goto(base + '/', { waitUntil: 'domcontentloaded' });
   await p.waitForFunction(() => window.streamData && typeof targetsCardRows === 'function',
     null, { timeout: 15000 });
