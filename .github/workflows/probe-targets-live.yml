@@ -78,7 +78,20 @@ jobs:
             try { sessionStorage.setItem('bu_recap_soon_seen_v1', '1'); } catch (e) {}
           });
 
-          await p.goto(URL, { waitUntil: 'domcontentloaded', timeout: 60000 });
+          // THE DOCUMENT'S OWN RESPONSE HEADERS. "It works from here" and "it is
+          // stale for you" are told apart by x-vercel-cache / age / etag, not by
+          // what the page renders -- a cached copy renders perfectly, just old.
+          const resp = await p.goto(URL, { waitUntil: 'domcontentloaded', timeout: 60000 });
+          const H = resp ? resp.headers() : {};
+          console.log('--- document response ---');
+          console.log('  status        ', resp ? resp.status() : '?');
+          for (const k of ['cache-control','age','etag','last-modified','x-vercel-cache',
+                           'x-vercel-id','x-matched-path','content-length']) {
+            console.log(('  ' + k).padEnd(22), H[k] === undefined ? '(absent)' : H[k]);
+          }
+          for (const k of ['cache-control','age','x-vercel-cache','x-vercel-id','x-matched-path']) {
+            console.log(`::notice title=header::${k} = ${H[k] === undefined ? '(absent)' : H[k]}`);
+          }
           await p.waitForTimeout(4000);
           // Scroll the way a reader does: the cards fade in on intersection, so
           // a count taken without scrolling is 0 even when nothing is wrong.
