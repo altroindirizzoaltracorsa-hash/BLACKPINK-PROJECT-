@@ -89,8 +89,21 @@ const browser = await chromium.launch();
 console.log('\n--- 1. the target list');
 const cfg = await (async () => {
   const p = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
+  // A SCRIPT THAT THREW IS WHY A LATER CHECK SAYS "X is not defined", and
+  // without this the harness reports that instead of the actual error, from
+  // a line that is not the broken one.
+  const pageErrors = [];
+  p.on('pageerror', e => pageErrors.push(e.message));
   await p.goto(base + '/', { waitUntil: 'domcontentloaded' });
-  await p.waitForTimeout(600);
+  // WAITED FOR, NOT SLEPT ON. This was `waitForTimeout(600)` and it raced:
+  // the suite died with "SPOTIFY_TRACKS is not defined" from §1, which reads
+  // exactly like the page being broken and was the harness being early. It
+  // cost a mutation run -- two results were attributed to the change under
+  // test and were this.
+  await p.waitForFunction(() => typeof SPOTIFY_TRACKS !== 'undefined'
+    && typeof TARGET_TIERS !== 'undefined' && typeof TRACKS !== 'undefined', null,
+    { timeout: 15000 });
+  if (pageErrors.length) console.log(`  (page errors: ${pageErrors.slice(0, 3).join(' | ')})`);
   const out = await p.evaluate(() => ({
     targets: SPOTIFY_TRACKS.map(t => ({
       id: t.id, tier: t.tier, trackId: t.trackId, goal: t.goal,
@@ -175,10 +188,14 @@ const dom = await (async () => {
     const cards = [...host.querySelectorAll('.song-card')];
     // Every id the fetch loop writes into, per card.
     const PARTS = ['fill', 'count', 'pct', 'increase', 'days', 'stale', 'history', 'ms-history'];
+    const paneOf = (c) => c.closest('.tier-pane')?.id.replace('tier-pane-', '') || '';
     return {
-      tiers: [...host.querySelectorAll('.tier-title')].map(e => e.textContent.trim()),
+      tabs: [...host.querySelectorAll('.tier-tab')].map(b => b.textContent.replace(/\s+/g, ' ').trim()),
+      activeTabs: [...host.querySelectorAll('.tier-tab.active')].map(b => b.getAttribute('aria-controls')),
+      panes: [...host.querySelectorAll('.tier-pane')].map(x => ({ id: x.id, hidden: x.hidden })),
       grids: host.querySelectorAll('.songs-grid').length,
       n: cards.length,
+      paneFor: cards.map(paneOf),
       order: cards.map(c => (c.querySelector('.song-title')?.textContent || '').replace(/\s+/g, ' ').trim()),
       tags: cards.map(c => c.querySelector('.song-tag')?.textContent.trim()),
       numbers: cards.map(c => c.querySelector('.song-number')?.textContent.trim()),
@@ -194,8 +211,20 @@ const dom = await (async () => {
 })();
 
 check(dom.n === cfg.targets.length, 'one card per target', `${dom.n} cards`);
-check(dom.grids === 2 && dom.tiers.length === 2, 'under two headed tiers',
-      `${dom.grids} grids: ${dom.tiers.join(' / ')}`);
+check(dom.tabs.length === cfg.tiers.length, 'behind one tab per tier', dom.tabs.join(' | '));
+// ONE TIER ON SCREEN. The whole point of the toggle is that eight targets are
+// not eight full-height cards of scroll, so exactly one pane may be open.
+check(dom.panes.filter(x => !x.hidden).length === 1 && dom.activeTabs.length === 1,
+      'with exactly one tier open at a time',
+      dom.panes.map(x => `${x.id}${x.hidden ? ' (hidden)' : ' OPEN'}`).join(', '));
+check(dom.panes.find(x => !x.hidden)?.id === `tier-pane-${cfg.tiers[0]}`,
+      'and the first tier open on arrival', dom.panes.find(x => !x.hidden)?.id);
+// EVERY CARD IS BUILT, including the hidden tier's. The fetch loop writes the
+// live figures into elements it finds by id, so a card that is not in the DOM
+// misses that pass and sits empty until the next one -- a toggle that opens
+// onto blanks for minutes. This is why both panes are rendered.
+check(dom.grids === cfg.tiers.length, 'both tiers are built, not only the open one',
+      `${dom.grids} grids for ${dom.n} cards`);
 // ORDER COMES FROM THE LIST. The tiers are rendered in TARGET_TIERS order and
 // the cards within one in SPOTIFY_TRACKS order, so reordering the list is how
 // the page is reordered -- there is no second ordering to keep in step.
@@ -211,8 +240,16 @@ const want = [...byTier('primary'), ...byTier('secondary')]
 check(JSON.stringify(dom.order.map(squash)) === JSON.stringify(want.map(squash)),
       'in the order the list gives, primary tier first',
       dom.order.join(' · '));
-check(dom.numbers.join(',') === cfg.targets.map((_, i) => String(i + 1).padStart(2, '0')).join(','),
-      'numbered straight through both tiers', dom.numbers.join(' '));
+// NUMBERED WITHIN THE TIER, not straight through: with a toggle, numbering
+// across both opens the secondary tab at 06, which reads as a page that lost
+// its first five cards.
+const wantNums = cfg.tiers.flatMap(id => byTier(id).map((_, i) => String(i + 1).padStart(2, '0')));
+check(dom.numbers.join(',') === wantNums.join(','),
+      'numbered from 01 within each tier', dom.numbers.join(' '));
+// AND EACH CARD IS IN ITS OWN TIER'S PANE. Everything above would pass with
+// every card piled into one pane.
+check(dom.paneFor.join(',') === cfg.targets.map(t => t.tier).join(','),
+      'each card sits in its own tier\'s pane', dom.paneFor.join(','));
 check(dom.tags.filter(t => /primary/i.test(t)).length === byTier('primary').length &&
       dom.tags.filter(t => /secondary/i.test(t)).length === byTier('secondary').length,
       'each card tagged with its own tier', dom.tags.join(', '));
@@ -256,19 +293,52 @@ console.log('\n--- 4. the generated cards are visible, not merely present');
     // A reader scrolling past each card, which is what the 0.12 threshold
     // wants: a card taller than the viewport is never 12% visible from one
     // scrollIntoView at the top of the section.
-    for (const c of document.querySelectorAll('#targets-host .song-card')) {
+    const open = () => [...document.querySelectorAll('#targets-host .tier-pane:not([hidden]) .song-card')];
+    for (const c of open()) {
       c.scrollIntoView({ block: 'center' });
       await new Promise(r => setTimeout(r, 240));
     }
     await new Promise(r => setTimeout(r, 700));
-    const cards = [...document.querySelectorAll('#targets-host .song-card')];
-    return { n: cards.length,
-             painted: cards.filter(c => Number(getComputedStyle(c).opacity) > 0.9).length,
-             usedShowPage: false };
+    const lit = (cards) => cards.filter(c => Number(getComputedStyle(c).opacity) > 0.9).length;
+    const first = { n: open().length, painted: lit(open()) };
+
+    // NOW THE OTHER TAB. Its cards were never intersecting -- a hidden pane
+    // has no box -- so they are still at opacity 0, and the reader pressing
+    // the tab is looking straight at the spot. If showTargetTier does not
+    // reveal them outright, the tab opens onto nothing and waits for a scroll
+    // that will not come.
+    const other = [...document.querySelectorAll('#targets-host .tier-tab')]
+      .find(b => !b.classList.contains('active'));
+    const otherId = other && other.getAttribute('aria-controls').replace('tier-pane-', '');
+    const openId = () => document.querySelector('#targets-host .tier-pane:not([hidden])')?.id
+      .replace('tier-pane-', '') || null;
+    const before = openId();
+    if (otherId) showTargetTier(otherId);
+    await new Promise(r => setTimeout(r, 450));
+    const second = { id: otherId, n: open().length, painted: lit(open()) };
+    return { first, second, before, after: openId(),
+             activeTab: document.querySelector('#targets-host .tier-tab.active')
+               ?.getAttribute('aria-controls')?.replace('tier-pane-', '') || null,
+             openPanes: document.querySelectorAll('#targets-host .tier-pane:not([hidden])').length };
   });
-  check(seen.n > 0 && seen.painted === seen.n,
-        'every card is painted on a direct load, with no showPage to rescue it',
-        `${seen.painted} of ${seen.n} at full opacity`);
+  check(seen.first.n > 0 && seen.first.painted === seen.first.n,
+        'every card in the open tier is painted on a direct load, with no showPage to rescue it',
+        `${seen.first.painted} of ${seen.first.n} at full opacity`);
+  // THE PANE ACTUALLY CHANGED. Everything else here is satisfied by a toggle
+  // that does nothing at all: the cards still on screen are the ones that
+  // were already painted, so "the open tier is fully painted" stays true and
+  // "one pane is open" stays true. Caught by neutering the hidden assignment
+  // in showTargetTier and watching the suite pass.
+  check(seen.after === seen.second.id && seen.after !== seen.before,
+        'pressing the other tab actually opens the other tier',
+        `${seen.before} -> ${seen.after} (asked for ${seen.second.id})`);
+  check(seen.activeTab === seen.after,
+        'and the tab marked active is the one showing', `${seen.activeTab} vs ${seen.after}`);
+  check(seen.second.n > 0 && seen.second.painted === seen.second.n,
+        'and switching tabs paints the other tier at once, rather than opening onto blanks',
+        `${seen.second.id}: ${seen.second.painted} of ${seen.second.n} at full opacity`);
+  check(seen.openPanes === 1, 'with still only one tier open after the switch',
+        `${seen.openPanes} open`);
   await p.close();
 }
 

@@ -352,19 +352,32 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
   .songs-section { background: var(--off-black); border-top: 1px solid rgba(255,0,102,0.15); border-bottom: 1px solid rgba(255,0,102,0.15); overflow-x: hidden; }
   .songs-inner { max-width: 1200px; margin: 0 auto; }
   .songs-grid { display: grid; grid-template-columns: repeat(3,1fr); gap: 1.5px; background: rgba(255,0,102,0.15); }
-  /* TWO TIERS, each headed. The grid's 1.5px gaps are a pink background
-     showing through, so the two tiers are separate grids rather than one with
-     a row inserted -- a heading spanning a grid row would break those
-     hairlines into two halves with a gap between them. */
-  .tier-head { margin: 2.6rem 0 1.1rem; }
-  .tier-head:first-child { margin-top: 0; }
-  .tier-title {
-    font-family: var(--display); font-size: clamp(1.3rem, 5vw, 1.9rem);
-    letter-spacing: 0.06em; color: var(--white); margin: 0;
+  /* THE TIER TOGGLE. One tier on screen at a time, so eight targets are not
+     eight full-height cards of scroll before the rest of the page. */
+  .tier-tabs { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0 0 1rem; }
+  .tier-tab {
+    display: inline-flex; align-items: center; gap: 0.55rem;
+    font-family: var(--mono); font-size: 0.64rem; letter-spacing: 0.18em;
+    text-transform: uppercase; cursor: pointer; color: var(--muted);
+    padding: 0.62rem 1.1rem; border-radius: 999px;
+    border: 1px solid var(--border); background: transparent;
+    transition: color 0.2s ease, border-color 0.2s ease, background 0.2s ease;
   }
+  .tier-tab:hover { color: var(--white); border-color: rgba(255,0,102,0.45); }
+  .tier-tab.active {
+    color: var(--white); border-color: var(--pink);
+    background: rgba(255,0,102,0.12);
+  }
+  /* The count, so the tab says how much is behind it before it is opened. */
+  .tier-tab-n {
+    font-size: 0.58rem; letter-spacing: 0.08em; color: var(--pink);
+    border: 1px solid rgba(255,0,102,0.4); border-radius: 999px;
+    padding: 0.08rem 0.42rem;
+  }
+  .tier-tab.active .tier-tab-n { background: rgba(255,0,102,0.2); }
   .tier-note {
     font-family: var(--wr-sans, system-ui), sans-serif; font-size: 0.78rem;
-    line-height: 1.5; color: var(--muted); margin: 0.4rem 0 0; max-width: 60ch;
+    line-height: 1.5; color: var(--muted); margin: 0 0 1.1rem; max-width: 60ch;
   }
   .song-card {
     background: var(--off-black); padding: 3rem 2.5rem;
@@ -9590,8 +9603,20 @@ function targetCardHtml(t, n) {
         </div>`;
 }
 
-// A TIER WITH NO TARGETS PRINTS NOTHING, heading included. An empty headed
-// section reads as a section that failed to load.
+// ONE TIER ON SCREEN AT A TIME, behind a toggle. Asked for 2026-12-15: with
+// eight targets stacked the page was a very long scroll before anything else
+// on it, and the five that matter most were above three that matter less.
+//
+// BOTH TIERS ARE BUILT AND ONLY ONE IS SHOWN. Rendering just the active tier
+// would be lighter still and is wrong here: the fetch loop writes the live
+// figures into elements it finds by id, so an unbuilt card misses that pass
+// entirely and sits empty until the next one -- a toggle that shows a blank
+// card for up to a few minutes. Eight cards is what the page already carried.
+//
+// A TIER WITH NO TARGETS PRINTS NOTHING, tab included. An empty tab reads as
+// a section that failed to load.
+let _targetTier = null;
+
 function renderTargetCards() {
   const host = document.getElementById('targets-host');
   if (!host) return;
@@ -9600,20 +9625,58 @@ function renderTargetCards() {
   // added and stayed wrong until somebody happened to count the cards.
   const stat = document.getElementById('stat-active-campaigns');
   if (stat) stat.textContent = String(SPOTIFY_TRACKS.length);
-  let n = 0;
-  host.innerHTML = TARGET_TIERS.map(tier => {
-    const rows = SPOTIFY_TRACKS.filter(t => t.tier === tier.id);
-    if (!rows.length) return '';
-    const cards = rows.map(t => targetCardHtml(t, ++n)).join('');
-    return `<div class="tier-head">`
-      + `<h3 class="tier-title">${escapeHtml(tier.label)}</h3>`
-      + `<p class="tier-note">${escapeHtml(tier.note)}</p>`
-      + `</div><div class="songs-grid">${cards}</div>`;
+
+  const tiers = TARGET_TIERS.filter(tier => SPOTIFY_TRACKS.some(t => t.tier === tier.id));
+  if (!tiers.length) { host.innerHTML = ''; return; }
+  if (!tiers.some(t => t.id === _targetTier)) _targetTier = tiers[0].id;
+
+  const tabs = tiers.map(tier => {
+    const on = tier.id === _targetTier;
+    const count = SPOTIFY_TRACKS.filter(t => t.tier === tier.id).length;
+    return `<button class="tier-tab${on ? ' active' : ''}" type="button" role="tab"`
+      + ` aria-selected="${on}" aria-controls="tier-pane-${tier.id}"`
+      + ` onclick="showTargetTier('${tier.id}')">${escapeHtml(tier.label)}`
+      + `<span class="tier-tab-n">${count}</span></button>`;
   }).join('');
+
+  const panes = tiers.map(tier => {
+    // NUMBERED WITHIN THE TIER. Numbering straight through both made the
+    // secondary tab open at 06, which reads as a page that has lost its first
+    // five cards rather than as a second group of three.
+    let n = 0;
+    const cards = SPOTIFY_TRACKS.filter(t => t.tier === tier.id)
+      .map(t => targetCardHtml(t, ++n)).join('');
+    return `<div class="tier-pane" id="tier-pane-${tier.id}" role="tabpanel"`
+      + `${tier.id === _targetTier ? '' : ' hidden'}>`
+      + `<p class="tier-note">${escapeHtml(tier.note)}</p>`
+      + `<div class="songs-grid">${cards}</div></div>`;
+  }).join('');
+
+  host.innerHTML = `<div class="tier-tabs" role="tablist">${tabs}</div>${panes}`;
   // THE CARDS CARRY `animate-in`, WHICH STARTS AT OPACITY 0. initAnimations()
   // ran at parse time over the elements that existed then, so without this
   // every target card is built, filled with live figures and never painted.
   try { initAnimations(host); } catch (e) {}
+}
+
+// REVEALED OUTRIGHT, NOT FADED IN. The cards in a hidden pane were never
+// intersecting, so they are still at opacity 0; the reader is looking
+// straight at the spot when they press the tab, and waiting for a scroll
+// that will not come is a tab that opens onto nothing.
+function showTargetTier(id) {
+  _targetTier = id;
+  const host = document.getElementById('targets-host');
+  if (!host) return;
+  host.querySelectorAll('.tier-tab').forEach(b => {
+    const on = b.getAttribute('aria-controls') === `tier-pane-${id}`;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-selected', String(on));
+  });
+  host.querySelectorAll('.tier-pane').forEach(pane => {
+    const on = pane.id === `tier-pane-${id}`;
+    pane.hidden = !on;
+    if (on) pane.querySelectorAll('.animate-in').forEach(el => el.classList.add('visible'));
+  });
 }
 
 async function fetchSpotifyStreams() {
