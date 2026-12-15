@@ -1,0 +1,145 @@
+name: Probe the live targets section (read-only)
+
+# DOES "OUR TARGETS" ACTUALLY REACH A READER ON THE DEPLOYED SITE?
+#
+# curl proves only that `targets-host` and renderTargetCards() are in the
+# served HTML -- which they are. The cards are BUILT BY JAVASCRIPT into an
+# empty div, so proving they reach a reader needs a real browser.
+#
+# It was reported that neither the target cards nor the /soon teaser appear,
+# while the fetch-driven sections on the same page (catalog total, streams
+# gained) render fine. Both missing pieces are JS-rendered into empty hosts,
+# which is what a page-init exception looks like from outside. A local copy of
+# index.html driven by Playwright shows all eight cards, so the question is
+# specifically about the DEPLOYED page in a REAL browser -- and a Claude Code
+# session cannot reach blinksunited.com at all.
+#
+# A fresh Playwright context has no sessionStorage, so it takes the takeover
+# path. `skip: 1` sets the seen-key first, which is the returning visitor the
+# report came from -- the one path a first-time visit can never reproduce.
+#
+# Read-only: GETs public pages. Writes nothing, needs no secret.
+on:
+  workflow_dispatch:
+    inputs:
+      path:
+        description: 'Path on www.blinksunited.com (/ or /soon)'
+        required: false
+        default: '/'
+      width:
+        description: 'Viewport width (412 for a phone)'
+        required: false
+        default: '412'
+      skip:
+        description: 'Set to 1 to pre-set the takeover seen-key (returning visitor)'
+        required: false
+        default: ''
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      # Same pin and same install as page-checks.yml, deliberately.
+      - name: Install Playwright and Chromium
+        run: |
+          npm install --no-save playwright@1.56.1
+          npx playwright install --with-deps chromium
+      - name: Look
+        env:
+          P: ${{ inputs.path }}
+          W: ${{ inputs.width }}
+          SKIP: ${{ inputs.skip }}
+        run: |
+          cat > probe.mjs <<'EOF'
+          import { chromium } from 'playwright';
+          const PATH  = process.env.P || '/';
+          const WIDTH = parseInt(process.env.W || '412', 10);
+          const SKIP  = !!process.env.SKIP;
+          const URL   = 'https://www.blinksunited.com' + PATH;
+
+          const b = await chromium.launch();
+          const ctx = await b.newContext({ viewport: { width: WIDTH, height: 915 } });
+          const p = await ctx.newPage();
+
+          // EVERY failure channel, not just the happy one. A page-init throw is
+          // the hypothesis, so an uncaught error has to be reported loudly
+          // rather than leaving a silent "0 cards" that reads as a layout bug.
+          const errs = [], failed = [], console_ = [];
+          p.on('pageerror', e => errs.push(e.message + ' @ ' + (e.stack || '').split('\n')[1]));
+          p.on('console', m => { if (m.type() === 'error') console_.push(m.text().slice(0, 200)); });
+          p.on('requestfailed', r => failed.push(r.url().slice(0, 120) + ' — ' + (r.failure() || {}).errorText));
+
+          if (SKIP) await p.addInitScript(() => {
+            try { sessionStorage.setItem('bu_recap_soon_seen_v1', '1'); } catch (e) {}
+          });
+
+          await p.goto(URL, { waitUntil: 'domcontentloaded', timeout: 60000 });
+          await p.waitForTimeout(4000);
+          // Scroll the way a reader does: the cards fade in on intersection, so
+          // a count taken without scrolling is 0 even when nothing is wrong.
+          for (let i = 0; i < 45; i++) { await p.mouse.wheel(0, 900); await p.waitForTimeout(110); }
+          await p.waitForTimeout(2000);
+
+          const out = await p.evaluate(() => {
+            const sec  = document.getElementById('songs');
+            const host = document.getElementById('targets-host');
+            const rs   = document.getElementById('page-recapsoon');
+            const cards = host ? [...host.querySelectorAll('.song-card')] : [];
+            const op = (el) => el ? getComputedStyle(el).opacity : null;
+            return {
+              url: location.pathname,
+              activePage: [...document.querySelectorAll('.page.active')].map(e => e.id).join(',') || 'NONE',
+              sectionPresent: !!sec,
+              sectionHeight: sec ? Math.round(sec.getBoundingClientRect().height) : null,
+              headingOpacity: sec ? op(sec.querySelector('h2')) : null,
+              hostPresent: !!host,
+              hostChildren: host ? host.children.length : null,
+              tierTabs: host ? host.querySelectorAll('.tier-tab').length : null,
+              cards: cards.length,
+              cardOpacities: [...new Set(cards.map(c => getComputedStyle(c).opacity))],
+              shareButtons: host ? host.querySelectorAll('.tier-share button').length : null,
+              // Did the page's own globals survive init? A throw part-way
+              // through a script block leaves later declarations undefined,
+              // which is the difference between "didn't run" and "isn't there".
+              globals: ['SPOTIFY_TRACKS', 'renderTargetCards', 'targetsCardRows',
+                        'drawTargetsCard', 'routeInitial', 'renderRecapSoon', 'showPage']
+                       .map(n => n + '=' + (typeof window[n])).join(' '),
+              targetCount: (typeof SPOTIFY_TRACKS !== 'undefined') ? SPOTIFY_TRACKS.length : null,
+              streamDataKeys: window.streamData ? Object.keys(window.streamData).join(',') : 'none',
+              recapSoonChildren: rs ? rs.querySelectorAll('*').length : null,
+              recapSoonVisible: rs ? (rs.classList.contains('active')) : null,
+            };
+          });
+
+          console.log('=== ' + URL + (SKIP ? '  (returning visitor)' : '  (first visit)') + '  w=' + WIDTH);
+          for (const [k, v] of Object.entries(out)) console.log(('  ' + k).padEnd(22), JSON.stringify(v));
+          console.log('  pageErrors         ', errs.length ? JSON.stringify(errs.slice(0, 5), null, 1) : 'none');
+          console.log('  consoleErrors      ', console_.length ? JSON.stringify(console_.slice(0, 5), null, 1) : 'none');
+          console.log('  failedRequests     ', failed.length ? JSON.stringify(failed.slice(0, 8), null, 1) : 'none');
+
+          for (const [k, v] of Object.entries(out)) {
+            console.log(`::notice title=live::${k} = ${JSON.stringify(v)}`);
+          }
+          errs.slice(0, 3).forEach(e => console.log(`::error title=pageerror::${e}`));
+
+          await p.screenshot({ path: 'targets.png', fullPage: false });
+          await p.evaluate(() => document.getElementById('songs')?.scrollIntoView());
+          await p.waitForTimeout(1200);
+          await p.screenshot({ path: 'targets-section.png' });
+          await b.close();
+
+          // A page error is the finding; fail the run so it cannot be missed.
+          if (errs.length) process.exit(1);
+          EOF
+          node probe.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: live-targets-screenshots
+          path: '*.png'
+          if-no-files-found: ignore
