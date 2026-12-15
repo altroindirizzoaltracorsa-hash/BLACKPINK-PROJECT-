@@ -251,7 +251,7 @@ async function debugRead(n = 80) {
 // failure of the one thing this exists to do — so
 // .github/scripts/test_extension_version.mjs pins the two together along
 // with the published zip and the download link on the guide page.
-const EXT_LATEST = '1.5.7';
+const EXT_LATEST = '1.7.6';
 const EXT_URL = 'https://www.blinksunited.com/extension';
 const extInfo = () => ({ latest: EXT_LATEST, url: EXT_URL });
 

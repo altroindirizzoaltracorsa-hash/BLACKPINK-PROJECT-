@@ -66,3 +66,30 @@
     console.warn('[bu-shim] could not install localStorage stand-in:', e && e.message);
   }
 })();
+
+// Catch Spotify's ChunkLoadError crash in a LANGUAGE-INDEPENDENT way. When a new
+// Spotify deploy (or a throttled CDN) makes a lazy JS chunk fail, React throws a
+// `ChunkLoadError` and drops the view into its "Something went wrong" screen. The
+// background watchdog used to detect that by scraping the dialog's TEXT, which
+// breaks on non-English tabs (and when the page is too broken to render the text).
+// Instead, listen for the error itself and stamp a timestamp on window; the
+// background reader (same MAIN world) checks it and reloads. The error object is
+// identical in every locale, so this works regardless of UI language.
+(function () {
+  function isChunkError(x) {
+    try {
+      var name = (x && x.name) || '';
+      var msg = (x && x.message) || String(x || '');
+      return name === 'ChunkLoadError' || /loading chunk \S+ failed|chunkloaderror/i.test(msg);
+    } catch (e) { return false; }
+  }
+  function mark() { try { window.__buChunkError = Date.now(); } catch (e) {} }
+  try {
+    window.addEventListener('error', function (ev) {
+      if (isChunkError(ev && (ev.error || ev.message))) mark();
+    }, true);
+    window.addEventListener('unhandledrejection', function (ev) {
+      if (isChunkError(ev && ev.reason)) mark();
+    }, true);
+  } catch (e) { /* listeners are best-effort */ }
+})();

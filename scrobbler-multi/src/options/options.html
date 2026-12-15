@@ -7,26 +7,14 @@
   <link rel="stylesheet" href="options.css" />
 </head>
 <body>
+  <div id="update-bar" class="update-bar" hidden>
+    <span id="update-text"></span>
+    <a id="update-link" href="#">Get it ↑</a>
+  </div>
   <header>
     <h1>Multi-Account Scrobbler</h1>
-    <p class="sub">Scrobbles every SessionBox Spotify tab, including background tabs, straight to your blinksunited.com profile.</p>
+    <p class="sub">Scrobbles every SessionBox Spotify tab, including background tabs.</p>
   </header>
-
-  <!-- Shown only when the server reports a newer build; see update-check.js.
-       Unpacked extensions are never auto-updated, so this bar and the toolbar
-       badge are the only way a fan finds out. -->
-  <div id="update-bar" hidden>
-    <span id="update-text"></span>
-    <a id="update-link" href="https://www.blinksunited.com/extension" target="_blank" rel="noopener">Get the update</a>
-  </div>
-
-  <!-- Live "blinks streaming now" pulse — distinct blinksunited profiles active
-       in the last few minutes, fetched from /api/ingest-scrobble?live=1. The same
-       number also rides each scrobble response onto the toolbar badge. -->
-  <div id="live-blinks" class="live-pill" hidden>
-    <span class="live-dot"></span>
-    <strong id="live-blinks-num">0</strong>&nbsp;<span id="live-blinks-label">blinks streaming now</span>
-  </div>
 
   <section class="card">
     <div class="row space">
@@ -34,7 +22,8 @@
       <button id="clear-stats" class="ghost">Clear</button>
     </div>
     <p class="hint">
-      Counts scrobbles blinksunited <strong>accepted</strong> (its ingest replied ok).
+      Counts scrobbles this browser sent to your blinksunited profile and the
+      server <strong>accepted</strong>.
     </p>
     <div id="stat-counts" class="stat-counts"></div>
     <p class="hint">Click an account to see only its scrobbles and its per-track totals.</p>
@@ -49,9 +38,9 @@
       <label class="toggle"><input type="checkbox" id="blinks-enabled" /> <span>On</span></label>
     </div>
     <p class="hint">
-      Every Spotify tab in this browser scrobbles straight to your
-      <strong>blinksunited.com</strong> profile. Click Connect and log in — no token
-      to copy. Counts are self-reported (it bypasses Last.fm).
+      Send every account's scrobbles straight to your <strong>blinksunited.com</strong>
+      profile. Click Connect and log in — no token to copy. All Spotify tabs in this
+      browser funnel to your profile.
     </p>
     <div class="row">
       <button id="connect-blinks" class="primary">Connect blinksunited account</button>
@@ -69,13 +58,24 @@
 
   <section class="card">
     <div class="row space">
+      <h2>Blinks streaming now <span id="live-count" class="badge">0</span></h2>
+    </div>
+    <p class="hint">
+      How many blinksunited profiles are streaming right now (scrobbled in the last
+      few minutes) — and who, using the same handles shown on the leaderboard.
+    </p>
+    <div id="live-who" class="live-who"></div>
+    <p id="live-empty" class="empty">No one streaming right now.</p>
+  </section>
+
+  <section class="card">
+    <div class="row space">
       <h2>2. Spotify accounts</h2>
       <button id="refresh" class="ghost">Refresh</button>
     </div>
     <p class="hint">
       Play a track in each SessionBox Spotify tab once — the account appears here.
-      All of them funnel to the one blinksunited profile above. Toggle an account
-      off to stop scrobbling that tab.
+      Every account funnels to the blinksunited profile connected above.
     </p>
     <div id="profiles"></div>
     <p id="empty" class="empty">No Spotify accounts detected yet.</p>
