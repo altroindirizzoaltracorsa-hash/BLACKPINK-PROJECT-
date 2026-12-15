@@ -1630,7 +1630,7 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
      ::after, not a character in the markup: the pile is aria-hidden
      decoration and a screen reader should not read out three question
      marks. */
-  .rs-pile i::after, .hr-pile i::after {
+  .rs-pile i::after {
     content: '?';
     font-family: var(--display); font-weight: 400; line-height: 1;
     color: rgba(245,240,240,0.52);
@@ -1789,21 +1789,20 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
      purpose: linking a scrobbler is what makes a fan's Recap exist, and a
      pair of buttons the same weight as it would compete with it. Same rule
      on the home block, where the class differs and the look does not. */
-  .rs-share, .hr-share {
+  .rs-share {
     display: flex; flex-wrap: wrap; gap: 0.6rem; justify-content: center;
     margin-top: 1.5rem;
   }
-  .rs-share button, .hr-share button {
+  .rs-share button {
     font-family: var(--mono); font-size: 0.6rem; letter-spacing: 0.14em;
     text-transform: uppercase; color: var(--white);
     padding: 0.62rem 1.1rem; border-radius: 999px; cursor: pointer;
     border: 1px solid rgba(255,0,102,0.5); background: rgba(255,0,102,0.08);
     transition: background 0.2s ease, border-color 0.2s ease;
   }
-  .rs-share button:hover, .hr-share button:hover {
+  .rs-share button:hover {
     background: rgba(255,0,102,0.2); border-color: var(--pink);
   }
-  .hr-share { margin-top: 1rem; }
 
   .rs-skip { display: inline-block; margin-top: 2.4rem; padding: 0.5rem 0.2rem;
              font-family: var(--wr-sans); font-size: 0.66rem; letter-spacing: 0.16em;
@@ -1811,57 +1810,28 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
              text-underline-offset: 4px; }
   .rs-skip:hover { color: var(--white); }
 
-  /* ── THE RECAP TEASER ON THE HOME PAGE ──────────────────────────────────
-     Deliberately the same furniture as the share card -- blank tilted cards,
-     then pills -- so a fan who meets the teaser here and the card in someone
-     else's story recognises the second one. */
+  /* ── THE RECAP LABEL ON THE HOME PAGE ───────────────────────────────────
+     Was the whole teaser -- pile, title, both groups of pills, share buttons
+     -- and that was the SECOND place a visitor met it in one session: the
+     bare domain already lands on the /soon takeover, so by the time anybody
+     reaches the home page they have read all of it once. Asked for
+     2026-12-15 to be a label instead. One line, one link, and the takeover
+     stays the place that does the explaining. */
   .home-recap {
-    margin: 2.4rem auto 0; max-width: 760px; width: 100%; text-align: center;
-    padding: 1.9rem 1.2rem 1.6rem;
-    border: 1px solid rgba(255,0,102,0.3); border-radius: 22px;
-    background: linear-gradient(180deg, rgba(255,0,102,0.10), rgba(255,0,102,0.02));
+    margin: 2rem auto 0; max-width: 760px; width: 100%; text-align: center;
+    padding: 0;
   }
-  .hr-pile { display: flex; justify-content: center; align-items: flex-end;
-             gap: 0; height: 104px; margin-bottom: 1.1rem; }
-  /* 9:16, the frame the real cards are in. */
-  .hr-pile i::after { font-size: 3rem; }
-  .hr-pile i {
-    display: flex; align-items: center; justify-content: center;
-    width: 54px; height: 96px; border-radius: 9px;
-    border: 1px solid rgba(245,240,240,0.22);
-    background: linear-gradient(180deg, rgba(255,0,102,0.42), rgba(120,20,90,0.20)), #120812;
-    box-shadow: 0 8px 22px rgba(0,0,0,0.45);
+  .hr-link {
+    display: inline-flex; align-items: center; gap: 0.6rem;
+    font-family: var(--mono); font-size: 0.66rem; letter-spacing: 0.2em;
+    text-transform: uppercase; text-decoration: none; color: var(--white);
+    padding: 0.7rem 1.3rem; border-radius: 999px;
+    border: 1px solid rgba(255,0,102,0.45);
+    background: linear-gradient(180deg, rgba(255,0,102,0.12), rgba(255,0,102,0.03));
+    transition: border-color 0.2s ease, background 0.2s ease;
   }
-  .hr-pile i:nth-child(1) { transform: rotate(-10deg) translateX(14px) scale(0.86); }
-  .hr-pile i:nth-child(3) { transform: rotate(10deg)  translateX(-14px) scale(0.86); }
-  .hr-pile i:nth-child(2) { position: relative; z-index: 2; }
-  .hr-kicker { font-family: var(--wr-sans); font-size: 0.6rem; letter-spacing: 0.26em;
-               text-transform: uppercase; color: var(--pink); margin-bottom: 0.5rem; }
-  .hr-title { font-family: var(--display); font-size: clamp(2rem, 9vw, 3.1rem);
-              letter-spacing: 0.04em; line-height: 0.95; color: var(--white); }
-  .hr-title span { color: var(--pink); }
-  .hr-sub { font-family: var(--wr-sans); font-size: 0.72rem; letter-spacing: 0.16em;
-            text-transform: uppercase; color: var(--muted); margin-top: 0.6rem; }
-  .hr-group { font-family: var(--wr-sans); font-size: 0.54rem; letter-spacing: 0.28em;
-              text-transform: uppercase; color: rgba(245,240,240,0.4);
-              margin: 1rem 0 0.55rem; }
-  .hr-pills { display: flex; flex-wrap: wrap; justify-content: center;
-              gap: 0.45rem; margin: 0 0 0.2rem; }
-  /* NO ENTRANCE ANIMATION HERE, deliberately. This block sits in the home
-     page's hero, which a reader scrolls past repeatedly in a session; eleven
-     pills dealing themselves out every time is a tic. The takeover is a
-     landing someone arrives at once. */
-  /* Same fix as .rs-cta above, and for the same reason: .hr-share is a div
-     too, so this margin had already stopped applying here. */
-  #home-recap .btn-primary { margin-top: 1.3rem; }
-  .hr-pills span {
-    font-family: var(--display); font-size: 0.95rem; letter-spacing: 0.06em;
-    padding: 0.32rem 0.8rem 0.22rem; border-radius: 999px;
-    border: 1px solid rgba(255,0,102,0.45); background: rgba(245,240,240,0.06);
-    color: var(--white);
-  }
-  .hr-note { font-family: var(--wr-sans); font-size: 0.6rem; letter-spacing: 0.1em;
-             text-transform: uppercase; color: var(--muted); margin-top: 0.7rem; }
+  .hr-link:hover { border-color: var(--pink); background: rgba(255,0,102,0.2); }
+  .hr-link b { font-weight: 400; color: var(--pink); }
 
   .wr-cards-strip {
     display: flex; gap: 0.7rem; overflow-x: auto; margin: 1rem 0 0.4rem;
@@ -29302,16 +29272,14 @@ function renderHomeRecap() {
   const el = document.getElementById('home-recap');
   if (!el) return;
   const open = Date.now() >= WR_RECAP_LAUNCH;
-  const launch = _wrDate(new Date(WR_RECAP_LAUNCH).toISOString().slice(0, 10), true);
-  const head = '<div class="hr-pile" aria-hidden="true"><i></i><i></i><i></i></div>'
-    + `<p class="hr-kicker">${open ? 'Out now' : `Coming ${escapeHtml(launch)}`}</p>`
-    + '<h2 class="hr-title">The Blinks United<br><span>Recap</span></h2>'
-    + `<p class="hr-sub">${escapeHtml(WR_TEASER_SUB)}</p>`;
-  el.innerHTML = head + wrTeaserPillsHtml('hr') + (open
-    ? '<a class="btn-primary" href="/recap" onclick="showPage(\'wrapped\'); return false;">Open my Recap →</a>'
-    : '<a class="btn-primary" href="/badges" onclick="showPage(\'badges\'); return false;">Link a scrobbler →</a>'
-      + '<p class="hr-note">Before it opens, or yours will be empty.</p>')
-    + wrTeaserShareHtml('hr');
+  // ONE LABEL, AND THE DESTINATION IS THE ONLY THING THAT MOVES. Before the
+  // launch it points at the takeover, which is where the teaser lives; after
+  // it, straight at the Recap. Nothing here needs editing on the day.
+  const href = open ? '/recap' : '/soon';
+  const page = open ? 'wrapped' : 'recapsoon';
+  el.innerHTML =
+    `<a class="hr-link" href="${href}" onclick="showPage('${page}'); return false;">`
+    + '<b>Blinks United</b> 2026 Recap <span aria-hidden="true">\u2192</span></a>';
   el.hidden = false;
 }
 
