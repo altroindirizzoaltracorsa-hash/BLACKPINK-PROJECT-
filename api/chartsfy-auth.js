@@ -402,6 +402,26 @@ export default async function handler(req, res) {
         // What the cron's matcher would read off these items, as a presence
         // check rather than a value: if either is false for every play, the
         // matcher is comparing empty strings and can never count anything.
+        // ── THE STRINGS THEMSELVES (`&titles=1`) ─────────────────────────
+        // Only when asked for, because unlike key names these ARE the fan's
+        // listening history. Use it on your own account.
+        //
+        // It is here because the keys came back right -- `artist`, `track`,
+        // `playedAt`, all present -- so "the matcher reads the wrong fields"
+        // is refuted and the next question is what the fields CONTAIN. That is
+        // the same step `probe-statsfm-title.yml` exists for: when a count
+        // reads 0, the endpoint cannot say which condition refused, and this
+        // repo's standing rule is to read the vendor's strings rather than
+        // guess at the matcher.
+        //
+        // Distinct pairs with counts, not a play-by-play: enough to see a
+        // spelling, not a timeline of somebody's evening.
+        ...(url.searchParams.get('titles') ? { pairs: Object.entries(
+          (plays || []).reduce((m, o) => {
+            const k = `${o?.artist ?? ''} — ${o?.track ?? ''}`;
+            m[k] = (m[k] || 0) + 1; return m;
+          }, {})).sort((a, b) => b[1] - a[1]).slice(0, 30)
+            .map(([k, n]) => `${n}× ${k}`) } : {}),
         cronReads: sample.map(o => ({
           hasTrack: typeof o?.track === 'string' && !!o.track,
           hasArtist: typeof o?.artist === 'string' && !!o.artist,
