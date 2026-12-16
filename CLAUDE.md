@@ -696,25 +696,37 @@ the distinction is gone again.
     them: `ttte` 175 → 5,134 while `solo_rose` 7,992 → 3,033; `flower`
     311 → 5,157 / `solo_jisoo` 8,598 → 3,752; `rockstar` 214 → 1,195 /
     `solo_lisa` 3,771 → 2,790; `solo` 217 → 393 / `solo_jennie` 2,002 → 1,826.
-  - **THREE OF THE FOUR REACHED THE BOARD. `ttte` HAS NOT, AND WHY IS NOT
-    ESTABLISHED.** After two refreshes, `overall_flower` tops out at **3,011**
-    (1,006 before), `rockstar` 663, `solo` 173 — each consistent with one
-    fan's share of what moved. `overall_ttte` reads **127 · 125 · 102 · 16 ·
-    10**, about 380 in total, against 4,959 plays now carrying that id.
-    - **Ruled out:** probe truncation (asked for `ttte` alone, same five
-      figures); the refresh rotation (two runs, byte-identical results); and
-      the SQL function, which groups by `track_id` with no filter of any kind.
-    - **The leading candidate, UNVERIFIED: the fans holding those plays are
-      not being refreshed.** A fan whose only *linked account* is a Pro-gated
-      Last.fm hits the all-dead guard, which rethrows and keeps the row's
-      last-known values — the extension is not a linked account, so it cannot
-      rescue them. That would hit `solo_rose`'s seven fans and not
-      `solo_jisoo`'s six purely by who they are. **Do not write this up as the
-      reason** — `probe-extension-coverage.yml` with one of those accounts is
-      what would settle it.
-    - **Nothing is at risk either way.** The plays are correctly filed in
-      `extension_scrobbles`, so they surface the moment those rows refresh.
-      The database is the record; the board is a cache of it.
+  - **ALL FOUR REACHED THE BOARD. THE "ttte IS MISSING" INVESTIGATION WAS
+    CHASING MY OWN BROKEN PROBE.** Measured with `probe-board-field.yml`:
+    `overall_ttte` max **2,923**, sum 10,794 — against `overall_flower` max
+    3,011, sum 10,526. In line, as it should be. Nothing was ever wrong.
+    - **THE READING THAT STARTED IT WAS AN ARTEFACT OF THE LOG, NOT THE
+      BOARD.** `probe-page.yml`'s `match:` prints every hit as its own
+      `::notice`, and GitHub **caps and collapses** them. A 213-row board came
+      back as five surviving lines — `127 · 125 · 102 · 16 · 10` — which I
+      read as "only five fans have a figure, and the top is 127". **"Five fans
+      have one" and "five notices survived the cap" are indistinguishable from
+      that log and support opposite conclusions.**
+    - **I EVEN "RULED OUT" TRUNCATION — BY RE-RUNNING THE SAME CAPPED
+      PROBE.** Asking for `ttte` alone returned the same five figures, which I
+      took as proof the output was complete. It proves only that the cap is
+      deterministic. **A second reading through the same broken instrument is
+      not a second measurement**, and that is the whole lesson here.
+    - It cost two false hypotheses, each built on the artefact and each
+      disproved by real data: the Pro-gate all-dead guard (refuted — ttte's
+      holders have *more* working sources than flower's, 3 Stats.fm to 2), and
+      a refresh gap (refuted — fan `539382` holds flower 3,012 / solo 173 /
+      rockstar 663 / ttte 1,874 and the board matched the first three to the
+      digit, so their row plainly refreshed).
+    - **`probe-board-field.yml` exists so this cannot recur.** It COMPUTES —
+      rows / non-zero / max / sum per field, via jq — instead of dumping hits
+      into a capped channel. Reach for it over `match:` for anything counted
+      across the board.
+  - **THE ONE REAL RESIDUAL: the four fields are on 58 of 213 rows**, against
+    `overall_jump`'s 175. The publish writes them for every row it refreshes,
+    so the rest gain them as the rotating cursor reaches them. **An absent
+    field reads as 0 at every consumer**, so until then those boards are
+    partially populated — thin, not broken, and self-correcting.
   - **THIS IS NOW A STANDING STEP, missed twice.** Any song added to
     `ingest-scrobble.js` after fans have already been playing it has bucketed
     history behind it. Run the preview the day the matcher entry lands —

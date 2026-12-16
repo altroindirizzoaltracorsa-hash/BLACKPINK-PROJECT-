@@ -1,3 +1,11 @@
+-- OUTCOME, 2026-12-16: THERE WAS NO ttte GAP. This probe's second query is
+-- what settled it -- fan 539382 holds flower 3,012 / solo 173 / rockstar 663
+-- / ttte 1,874, and the board matched the first three to the digit, so their
+-- row had plainly refreshed. The missing ttte figure turned out to be the
+-- GitHub notice cap in probe-page.yml collapsing a 213-row board into five
+-- lines; probe-board-field.yml reads overall_ttte max 2,923. Kept because the
+-- per-fan holdings view is the thing that broke the false hypothesis.
+--
 -- PROBE ONLY — selects, no writes. No usernames: fans are shown as a short
 -- hash of their id, which is enough to tell "the same person" from "a
 -- different person" without identifying either.
@@ -73,5 +81,5 @@ select left(md5(h.app_user_id::text), 6)                       as fan,
          where e.app_user_id = h.app_user_id
            and e.track_id = 'ttte')                            as ttte_plays
 from holders h
-left join profiles p on p.id = h.app_user_id
+left join profiles p on p.id::text = h.app_user_id::text
 order by ttte_plays desc;
