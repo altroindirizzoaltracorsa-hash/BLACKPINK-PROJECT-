@@ -1,0 +1,66 @@
+name: Probe a leaderboard field (read-only)
+
+# WHAT A CAPPED LOG COSTS, AND WHY THIS EXISTS.
+#
+# probe-page.yml's `match:` prints every hit as its own ::notice, and GitHub
+# caps and collapses those. Reading a 213-row board through it returns a
+# handful of values and looks like an answer -- twice in one session it was
+# mistaken for one. "Five fans have a non-zero figure" and "five notices
+# survived the cap" are indistinguishable from the log, and they support
+# opposite conclusions.
+#
+# So this COMPUTES instead of dumping: it fetches /api/leaderboard once and
+# reports, per field, how many rows carry it, how many are non-zero, the max
+# and the sum. A handful of lines, no cap to hide behind, and no fan's figure
+# printed on its own except the maximum, which the board already shows at the
+# top of its own public page.
+#
+# Read-only: one GET, nothing written anywhere.
+on:
+  workflow_dispatch:
+    inputs:
+      fields:
+        description: 'Score fields to summarise, space separated (e.g. "overall_ttte overall_flower")'
+        required: true
+        default: 'overall_ttte overall_flower'
+      path:
+        description: 'Endpoint to read'
+        required: false
+        default: '/api/leaderboard'
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fetch and summarise
+        env:
+          FIELDS: ${{ github.event.inputs.fields }}
+          P: ${{ github.event.inputs.path }}
+        run: |
+          set -eu
+          url="https://www.blinksunited.com${P}"
+          code=$(curl -sS -L -o /tmp/board.json -w '%{http_code}' \
+                   -H 'cache-control: no-cache' "${url}?cb=$RANDOM")
+          echo "GET $url -> HTTP $code · $(wc -c </tmp/board.json) bytes"
+          [ "$code" = "200" ] || { echo "::error::expected 200"; exit 1; }
+
+          # The board's rows live under .users; fall back to an empty object so
+          # a shape change reports as zero rows rather than as a crash.
+          jq '[(.users // {}) | to_entries[] | .value]' /tmp/board.json > /tmp/rows.json
+          echo "rows: $(jq 'length' /tmp/rows.json)"
+          echo ''
+          printf '%-22s %8s %8s %10s %12s\n' field rows nonzero max sum
+          for f in $FIELDS; do
+            jq -r --arg f "$f" '
+              [ .[] | (.scores // {}) | .[$f] ]            as $all
+              | [ $all[] | select(. != null) ]             as $present
+              | [ $present[] | select(. > 0) ]             as $nz
+              | "\($f)\t\($present|length)\t\($nz|length)\t\($nz|max // 0)\t\($nz|add // 0)"
+            ' /tmp/rows.json \
+            | awk -F'\t' '{printf "%-22s %8s %8s %10s %12s\n", $1,$2,$3,$4,$5}'
+          done
+          echo ''
+          echo 'rows = how many fans carry the field AT ALL (absent is NOT zero).'
+          echo 'A field present on far fewer rows than the board holds means the'
+          echo 'publish is not writing it -- which reads identically to everyone'
+          echo 'having played it zero times.'
