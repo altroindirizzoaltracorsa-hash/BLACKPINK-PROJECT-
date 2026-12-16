@@ -839,6 +839,16 @@ jobs:
         if: always()
         run: node .github/scripts/test_daily_count_columns.mjs
 
+      # The column existing and being read is not the same as the fan SEEING it.
+      # The badges page used to compute today from the scrobblers the BROWSER can
+      # read and exclude the server's own row, so a source only the cron reads
+      # (Chartsfy) showed 0 all day and appeared the next morning when today
+      # became a past day. Reported as "that clearly shows it's not counting"
+      # while both stores held the figure.
+      - name: Today is floored against the server's own per-day row
+        if: always()
+        run: node .github/scripts/test_today_server_floor.mjs
+
       # Two things about Sun Showers are NOT known: whether JISOO performs it,
       # and when it comes out. The card must claim neither. This site made the
       # mirror-image mistake six days ago — the Steps card asserted a writing

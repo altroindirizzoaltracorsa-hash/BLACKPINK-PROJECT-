@@ -17665,6 +17665,7 @@ function showBreakdown(type, key) {
         ${a.username}<span class="breakdown-acct-source">${ACCOUNT_SOURCE_LABELS[a.source] || a.source}</span>
         ${ago ? `<span class="breakdown-acct-ago">last scrobble: ${ago}</span>` : ''}
         ${a.sfmError ? `<span class="breakdown-acct-ago" style="color:#e87;display:block"> ⚠ ${a.sfmError}</span>` : ''}
+        ${a.serverOnly ? `<span class="breakdown-acct-ago" style="display:block">ⓘ ${a.serverOnlyNote}</span>` : ''}
       </div>
       <div class="breakdown-val">${getVal(a).toLocaleString()}</div>
     </div>`;
@@ -17878,6 +17879,25 @@ async function fetchSingleAccountStats(source, username) {
       console.warn('Stats.fm fetch failed for', username, e.message);
       res.sfmError = e.message;
     }
+  } else {
+    // A SOURCE THIS FUNCTION HAS NO READER FOR FELL THROUGH EVERY BRANCH ABOVE
+    // AND RETURNED A ROW OF ZEROS, WHICH READS AS "THIS ACCOUNT SENT NOTHING".
+    // Chartsfy is the live instance: it is read in api/cron-scrobbles.js and
+    // nowhere else, so a fan looking at their own account list saw it linked and
+    // contributing 0 — and that zero is the page asserting a cause nobody
+    // checked, the fault CLAUDE.md records six times over. Their plays ARE
+    // counted; the browser cannot see them, and the server floor applied in
+    // loadMultiAccountProfile is where they reach the figures on this page.
+    //
+    // THIS IS THE `else` OF THE CHAIN ABOVE RATHER THAN A LIST OF SERVER-ONLY
+    // SOURCES, on purpose: a hand-written list is the parallel-list fault this
+    // repo keeps paying for, and it would have to be edited in lockstep with the
+    // branches it mirrors. An unhandled source is server-only BY DEFINITION, so
+    // the next scrobbler added server-first is labelled correctly without this
+    // line being touched. `extension` never reaches here — buildExtensionAccount
+    // builds its row separately.
+    res.serverOnly = true;
+    res.serverOnlyNote = 'counted by the server, not readable from your browser';
   }
   return res;
 }
@@ -18081,15 +18101,67 @@ async function loadMultiAccountProfile(accounts) {
     }
   } catch (e) { /* degrade to client sums */ }
 
+  // TODAY IS FLOORED AGAINST THE SERVER TOO, AND IT USED NOT TO BE. This line
+  // read `ds < _todayFrom ? _serverDays[…] : null` — today was deliberately left
+  // to the client's own sum, on the reasoning that it is "still climbing". That
+  // reasoning is satisfied by a MAX, which is what mergeWeekDay does, and the
+  // exclusion cost a fan every play from a source only the SERVER can read.
+  //
+  // Reported 2026-12-16 as "that clearly shows it's not counting", on a badges
+  // page showing ADDICTED 0 while the same fan's board row read 17. Both stores
+  // held the 17 (measured: user_daily_counts.addicted = 17 for that owner id,
+  // 2026_12_probe_badges_daily.sql) — the page was the only surface that could
+  // not see it, because Chartsfy has NO client-side reader at all: it is read in
+  // api/cron-scrobbles.js and nowhere else, so fetchSingleAccountStats returns a
+  // row of zeros for it. The figure would have appeared tomorrow, when today
+  // became a past day, which is the worst possible version of working.
+  //
+  // A MAX cannot double count and cannot lower anything: the server's row
+  // already contains the client's own contribution (the submit's registered
+  // floor and providerScores put it there), so the two are the same quantity
+  // measured by two readers and the larger is the better reading of both.
   const weekDays = [];
   for (let i = 0; i < 7; i++) {
     const ds = weekFrom + i * 86400;
     if (ds * 1000 > Date.now()) { weekDays.push(null); continue; }
-    // Past day → reconcile with the server's frozen value; today stays live.
-    const day = mergeWeekDay(_breakdown, i, ds < _todayFrom ? _serverDays[dayKeyOf(ds)] : null);
+    const day = mergeWeekDay(_breakdown, i, _serverDays[dayKeyOf(ds)]);
     weekDays.push({ label: getDayLabel(ds), counts: day });
   }
   combined.weekDays = weekDays;
+
+  // And the same floor on the DAILY CARDS, which are a different number from a
+  // different place: the grid reads `todayCounts`, not `weekDays`, so fixing the
+  // week cell alone would have left ADDICTED reading 0 on the tile the fan was
+  // actually looking at. Applied after the fetch and before persistTodayStamp /
+  // submitToLeaderboard below, so the stamp and the submit carry the same figure
+  // the page shows rather than three surfaces disagreeing.
+  const _serverToday = _serverDays[dayKeyOf(_todayFrom)];
+  if (_serverToday) for (const k of SCROBBLE_TRACK_IDS) {
+    if (typeof _serverToday[k] === 'number') {
+      combined.todayCounts[k] = Math.max(combined.todayCounts[k] || 0, _serverToday[k]);
+    }
+  }
+
+  // A ROW THAT DOES NOT ADD UP TO ITS OWN TOTAL is the fault the ListenBrainz
+  // merge above already records ("a play showed up in the Total column and in no
+  // day cell"), and raising a day cell without raising the week invites it from
+  // the other direction. `combined.weekCounts` is a straight sum of each
+  // account's own week figure, so it knows nothing about any server floor — not
+  // today's, and not the past days' that mergeWeekDay has been applying all
+  // along. Two reconciliations, both maxes, both from numbers already on the
+  // page: today's cell can never read less than the daily card beside it, and
+  // the week total can never read less than the cells it is drawn above.
+  const _todayIdx = Math.floor((_todayFrom - weekFrom) / 86400);
+  if (_todayIdx >= 0 && _todayIdx < 7 && weekDays[_todayIdx]) {
+    for (const k of SCROBBLE_TRACK_IDS) {
+      weekDays[_todayIdx].counts[k] =
+        Math.max(weekDays[_todayIdx].counts[k] || 0, combined.todayCounts[k] || 0);
+    }
+  }
+  for (const k of SCROBBLE_TRACK_IDS) {
+    const _cells = weekDays.reduce((n, d) => n + (d ? (d.counts[k] || 0) : 0), 0);
+    combined.weekCounts[k] = Math.max(combined.weekCounts[k] || 0, _cells);
+  }
 
   // Assign to global only now — avoids race where two overlapping calls both push to the same array
   acctBreakdown = _breakdown;
