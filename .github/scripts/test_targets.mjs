@@ -653,12 +653,16 @@ console.log('\n--- 6. the combined cards add up');
         'and measures against the goal of those songs, not of all eight',
         `with all: "${fullGoal}" | with one missing: "${gap.goalLine}"`);
 
-  // ── the headline is the DAY, and the day is the sum of the rows ──────────
-  // THE HEADLINE FIGURE IS THE ONE A FAN WILL QUOTE, and on these cards it is
-  // the day's combined streams, not the cumulative total. The two differ by
-  // three orders of magnitude, so pointing it at the wrong one is not subtle
-  // on the card -- but summing the wrong SUBSET of rows is, which is what
-  // these check.
+  // ── there is no combined-day headline any more ───────────────────────────
+  // THIS SECTION USED TO PIN THE OPPOSITE and is rewritten rather than deleted,
+  // because the invariants underneath it are still the ones worth having. The
+  // team asked twice for "the combined streams" to go (2026-12-16) and the
+  // owner confirmed; what replaced it is the per-song day column.
+  //
+  // The risk the old checks guarded against has INVERTED: it used to be a card
+  // summing the wrong subset of rows into one big number, and it is now a card
+  // quietly bringing that number back -- a combined figure on a card whose
+  // columns are per song reads as a seventh song.
   const day = await p.evaluate(() => {
     const read = (scope) => {
       const { rows } = targetsCardRows(scope);
@@ -672,6 +676,7 @@ console.log('\n--- 6. the combined cards add up');
         rows: rows.length,
         withDay: withDay.length,
         daily: withDay.reduce((a, r) => a + r.daily, 0),
+        withDayFigures: withDay.map(r => r.daily.toLocaleString('en-US')),
         gain: withDay.reduce((a, r) => a + (r.gain || 0), 0),
         total: rows.reduce((a, r) => a + r.total, 0),
         said,
@@ -686,14 +691,17 @@ console.log('\n--- 6. the combined cards add up');
         `${day.all.withDay} of ${day.all.rows}`);
   // THE HEADLINE. Painted as its own string, so a card showing the cumulative
   // total in that slot fails here rather than looking merely large.
-  check(day.all.said.includes(fmt(day.all.daily)),
-        "the headline is the day's combined streams",
-        `expected ${fmt(day.all.daily)}; drew ${day.all.said.slice(0, 3).join(' | ')}`);
-  check(!day.all.said.includes(fmt(day.all.total)) ||
-        day.all.said.indexOf(fmt(day.all.total)) > day.all.said.indexOf(fmt(day.all.daily)),
-        'and the cumulative total is not what sits in that slot',
-        `daily at ${day.all.said.indexOf(fmt(day.all.daily))}, ` +
-        `total at ${day.all.said.indexOf(fmt(day.all.total))}`);
+  // THE COMBINED DAY IS NOT DRAWN. Asserted against the exact string the sum
+  // would format to, so a card that reinstates it fails here even if it is
+  // styled as something other than a headline. The mock's songs have distinct
+  // day figures, so this cannot collide with a per-song one by accident --
+  // checked rather than assumed, next line.
+  check(!day.all.withDayFigures.includes(fmt(day.all.daily)),
+        'no per-song figure happens to equal the combined day, so the next check means something',
+        `combined ${fmt(day.all.daily)} vs rows ${day.all.withDayFigures.slice(0, 3).join(' ')}`);
+  check(!day.all.said.includes(fmt(day.all.daily)),
+        'the combined day figure is NOT on the card -- the team asked for it to go',
+        `found ${fmt(day.all.daily)} at index ${day.all.said.indexOf(fmt(day.all.daily))}`);
   // THE SAME INVARIANT AS THE TOTAL, one axis over: the tiers have to add up
   // on the day as well, or a song is being counted twice or not at all in
   // whichever of the three cards is wrong.
@@ -714,8 +722,11 @@ console.log('\n--- 6. the combined cards add up');
   check(day.all.said.some(t => /^[+−]\d/.test(t)),
         "and each song's movement is drawn beside its day",
         day.all.said.filter(t => /^[+−]\d/.test(t)).slice(0, 3).join(' ') || 'none drawn');
-  check(day.all.said.some(t => /vs the day before/.test(t)),
-        'and the combined movement is drawn under the headline',
+  // ...AND THE COMBINED MOVEMENT WENT WITH THE COMBINED FIGURE. A card drawing
+  // "vs the day before" with no headline above it is a caption pointing at
+  // nothing, which is the failure mode CLAUDE.md records as a dangling "which".
+  check(!day.all.said.some(t => /vs the day before/.test(t)),
+        'and the combined movement went with it rather than being left dangling',
         day.all.said.find(t => /vs the day before/.test(t)) || 'none drawn');
 
   // A SONG WITH A TOTAL BUT NO CONFIRMED DAY IS NOT IN THE DAY'S SUM, and the
@@ -736,24 +747,23 @@ console.log('\n--- 6. the combined cards add up');
     window.streamData = keep;
     const r = rows.find(x => x.id === id);
     return { id, stillCounted: r && r.total > 0, said,
-             label: said.find(t => /COMBINED .*STREAMS/.test(t)) || '' };
+             label: said.find(t => /DAY FIGURES FOR /.test(t)) || '' };
   });
   check(noDay.stillCounted, 'the song with no day still has an all-time total',
         `${noDay.id}: ${noDay.stillCounted}`);
-  // THIS ONE IS NOT OPTIONAL AND THE CAPTION MUST REAPPEAR. A song with a
-  // total but no confirmed day is NOT in the headline, so the headline is a
-  // partial sum -- and with the subtitle gone there is nothing else on the
-  // card to say so. Drawing six rows under a number that covers five is the
-  // understatement this check exists to catch, so here the label is required
-  // rather than merely required-to-be-true.
-  check(new RegExp(`· ${day.all.withDay - 1} SONGS? OF `).test(noDay.label),
-        "and the day's headline says so when it counts fewer songs than it shows",
-        noDay.label || 'no headline label drawn');
-  // THE SUM TOO, not just the count -- and this is the half that fails loudly
-  // if a later change makes a missing day read as 0 instead of as absent.
-  check(noDay.said.some(t => /^\d[\d,]*$/.test(t) && t !== fmt(day.all.total)),
-        'and a headline figure is still drawn for the songs that did report',
-        noDay.said.slice(1, 4).join(' | '));
+  // THIS ONE IS NOT OPTIONAL AND THE DISCLOSURE MUST REAPPEAR -- it is the one
+  // thing the removed headline did that nothing else does. With no combined
+  // figure there is no total for an absent day to understate, but the per-day
+  // COLUMN is still short a song, and a reader adding that column up comes out
+  // low with nothing saying why. It now has its own line under the goal bar.
+  check(new RegExp(`DAY FIGURES FOR ${day.all.withDay - 1} OF `).test(noDay.label),
+        'and the card says so when the day column is short a song',
+        noDay.label || 'no disclosure drawn');
+  // AND IT IS DRAWN ONLY WHEN TRUE. A line that is always there says nothing;
+  // this is what stops the fix being "print the caveat unconditionally".
+  check(!day.all.said.some(t => /DAY FIGURES FOR /.test(t)),
+        'and does not say it when every song reported a day',
+        day.all.said.find(t => /DAY FIGURES FOR /.test(t)) || 'not drawn');
   check(noDay.said.some(t => /no day yet/.test(t)),
         'and its row says so rather than printing a zero',
         noDay.said.filter(t => /no day/.test(t)).join(' ') || 'nothing drawn');
@@ -859,11 +869,17 @@ console.log('\n--- 6. the combined cards add up');
   check(logo.wordmark && logo.site, 'with the wordmark and the site beside it',
         `wordmark=${logo.wordmark} site=${logo.site}`);
 
-  // THE ARTIST IS NOT SMALLER THAN THE SONG IT CREDITS. Asked for bigger twice
-  // -- it was 12px at 42% alpha, which reads as a watermark next to a 19px
-  // title. Pinned as a relation rather than a number so the row can be resized
-  // without this becoming a stale literal, and because the failure being
-  // guarded against is specifically "the credit shrank away again".
+  // THE CREDIT IS NEITHER A WATERMARK NOR LARGER THAN THE SONG. Asked for
+  // bigger twice -- it was 12px at 42% alpha, which reads as a watermark next
+  // to a 19px title -- so the floor is the point of this check.
+  //
+  // THE CEILING ARRIVED WITH THE FIFTH COLUMN. This used to demand the credit
+  // be at least as LARGE as the title, and at the roomy row size that cost the
+  // title column 36px and drew "TOXIC TILL THE E..." -- the exact truncation a
+  // fan reported. Nine monospace characters are simply wider than a condensed
+  // title face, so the credit now stops growing before the title does.
+  // Pinned as a relation rather than a number so the row can be resized without
+  // this becoming a stale literal.
   const sizes = await p.evaluate(() => {
     const { rows } = targetsCardRows('all');
     const titles = new Set(rows.map(r => r.title.toUpperCase()));
@@ -881,9 +897,13 @@ console.log('\n--- 6. the combined cards add up');
   check(sizes.title.length > 0 && sizes.artist.length > 0,
         'the title and artist draws were found to measure',
         `${sizes.title.length} titles, ${sizes.artist.length} artists`);
-  check(Math.min(...sizes.artist) >= Math.max(...sizes.title),
-        'the artist is drawn at least as large as the song title',
-        `artist ${[...new Set(sizes.artist)].join('/')}px vs title ${[...new Set(sizes.title)].join('/')}px`);
+  const artDesc = `artist ${[...new Set(sizes.artist)].join('/')}px vs title ${[...new Set(sizes.title)].join('/')}px`;
+  check(Math.min(...sizes.artist) >= Math.max(...sizes.title) * 0.8,
+        'the artist is drawn at nearly the size of the song title, not as a watermark',
+        artDesc);
+  check(Math.max(...sizes.artist) <= Math.max(...sizes.title),
+        'and never larger than the song it credits, which is what eats the title column',
+        artDesc);
 
   // AND THE CARD IS STILL A CARD WITH NO COVERS AT ALL. They arrive over the
   // network; the rows are the thing the card is for.

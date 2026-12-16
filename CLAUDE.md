@@ -771,6 +771,49 @@ the distinction is gone again.
 | Secondary | DDU-DU DDU-DU | BLACKPINK | `69BIczdH6QMnFx7dsSssN8` | 1B | yes |
 | Secondary | GO | BLACKPINK | `0mYa3o6tlUN5HRippmKmwH` | 200M | yes |
 
+- **THE SHARE CARD LOST ITS COMBINED-STREAMS HEADLINE AND GAINED TWO
+  MILESTONE COLUMNS, 2026-12-16.** Asked for by a fan in the team DM ("should we
+  add shutdown as well? and i think remove the 'combined streams', i think we
+  could make all font bigger and more visible? or another column for 'days to
+  next milestones'"), and confirmed by the owner, who asked for **both**
+  milestone columns rather than one. Shut Down was re-tiered `secondary` →
+  `primary` rather than special-cased on the card, which costs the primary tier
+  its "BLACKPINK + one song per member" shape.
+  - **THIS REVERSED AN EARLIER DECISION OF THE OWNER'S, with their say-so**, so
+    the reasoning it overturned is kept in the source rather than deleted: the
+    headline was the DAY and not the all-time pile, because a campaign card is
+    read as "how did we do" and 5.3 billion is the same number tomorrow. Still
+    true; it lost to the table needing the room.
+  - **The one thing the headline did that nothing else does** is say when the
+    day column is short a song. That moved to its own line under the goal bar
+    (`DAY FIGURES FOR N OF M SONGS`), **drawn only when true** — a caveat that is
+    always there says nothing.
+  - **BOTH PROJECTIONS COME FROM THE SEVEN-DAY SPAN RATE, never from yesterday.**
+    `avgDailyRecent()` → `daysToGoal()`, with three outcomes rendered
+    differently: `—` is "we cannot say", `DONE` is past the goal, a number is a
+    number. Folding null into 0 is how a song with no history announces that it
+    has arrived. The single-day rate this file measured 16% high on Magnetic is
+    worth ~27 days on a 1B projection, which is most of the NEXT 50M column.
+  - **FIVE NUMERIC COLUMNS AT 1080 WIDE IS THE BINDING CONSTRAINT, AND ONLY THE
+    RENDER EVER SHOWED IT.** Every collision in this round was invisible in the
+    code and obvious in the PNG: the credit printed through the day figure (row
+    type grew 20 → 26, so nine monospace characters grew 36px); `ALL TIME TO
+    1BNEXT 50M` run together (columns sized to their VALUES — "3.8y" — when the
+    HEADER "TO 1B" is wider); `TOXIC TILL THE E…` truncated, the exact fault a
+    fan had reported; and the change figure drawn through
+    `2,318,046,991` — **thirteen characters, and only the ALL-TARGETS card holds
+    that row, so rendering the primary scope alone missed it**. Render both
+    orientations AND both scopes, and look at them.
+  - **The portrait figures went 17 → 18 → 17 in one afternoon.** The extra point
+    was taken back to buy the gaps; two figures five pixels apart read as one
+    longer figure and no caption fixes that. The type the team asked to enlarge
+    is the song titles (20 → 26), which is where the headline's room went.
+  - **The credit now stops growing before the title does** (`min(rowSize, 22)`),
+    which **inverted a test** that had demanded the opposite. Both bounds are
+    pinned now: at least 80% of the title (it was once a 12px watermark) and
+    never larger (that is what ate the title column). Mutation-tested three ways
+    — headline back: 2 failures; disclosure unconditional: 1; credit unclamped:
+    1.
 - **The tiers are a DISPLAY decision and the server does not know about them.**
   `api/streams.js` fetches, caches and canary-gates every track identically, so
   moving a song between tiers changes nothing but the page.

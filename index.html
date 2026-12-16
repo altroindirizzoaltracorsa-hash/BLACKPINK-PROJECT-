@@ -9376,6 +9376,22 @@ function avgDailyRecent(history, days = 7) {
   return avg > 0 ? avg : null;
 }
 
+// THE NEXT ROUND NUMBER, capped at the goal. 50M because that is the step
+// fans actually say out loud -- 700M, 750M, 800M -- and because at 25M the
+// marks (825M, 675M) stop reading as milestones even though they project
+// more flatteringly. The step is PRINTED in the column header rather than
+// left implicit, so the figure cannot be read as "days to anything round".
+const MILESTONE_STEP = 50_000_000;
+function nextMilestone(total, goal, step = MILESTONE_STEP) {
+  if (!total) return null;
+  const next = (Math.floor(total / step) + 1) * step;
+  // Past the last step before the goal, the goal IS the next milestone --
+  // otherwise a song at 995M would be sent to 1.05B, a number nobody is
+  // chasing and which the card already has a column for.
+  if (!goal) return next;
+  return next >= goal ? goal : next;
+}
+
 // null means "cannot say" and is NOT the same as 0, which means "already
 // there". Every caller has to render the two differently or a song with no
 // history reads as a song that has arrived.
@@ -18821,7 +18837,7 @@ const SPECIAL_BADGES = [
     id: 'jennie-sth-presave',
     icon: '<img src="/steps/someone-to-hold.svg" alt="" style="height:20px;width:auto;max-width:96px;object-fit:contain;vertical-align:middle;">',
     label: 'EARLY SUPPORTER',
-    song: 'Someone to Hold \u2014 JENNIE',
+    song: 'Someone to Hold — JENNIE',
     desc: 'Pre-saved before release',
     check: () => sthEarlySupporterEarned(),
   },
@@ -18829,7 +18845,7 @@ const SPECIAL_BADGES = [
     id: 'jennie-powertrip-dayone',
     icon: '<img src="/powertrip/gta-vi-logo.webp" alt="" style="height:20px;width:auto;max-width:96px;object-fit:contain;vertical-align:middle;">',
     label: 'JENNIE · DAY ONE',
-    song: 'Power Trip \u2014 JENNIE',
+    song: 'Power Trip — JENNIE',
     desc: 'Was there on release day',
     check: () => ptDayOneEarned(),
   },
@@ -18837,7 +18853,7 @@ const SPECIAL_BADGES = [
     id: 'jisoo-sunshowers-presave',
     icon: '<img src="/sunshowers/shumon.webp" alt="" style="height:22px;width:22px;object-fit:contain;vertical-align:middle;">',
     label: 'EARLY SUPPORTER',
-    song: 'Sun Showers \u2014 JISOO',
+    song: 'Sun Showers — JISOO',
     desc: 'Pre-saved before release',
     check: () => ssEarlySupporterEarned(),
   },
@@ -19476,7 +19492,7 @@ function communityGoalLabel() {
     const t = TRACKS.find(x => x.id === id);
     singles.push(t ? t.title : id);
   }
-  return "// Today's Community Goal \u2014 " + [...singles, ...eps].join(' + ');
+  return "// Today's Community Goal — " + [...singles, ...eps].join(' + ');
 }
 
 function computeDailyCommunityTotal(users) {
@@ -23659,8 +23675,8 @@ function renderCcetyPlNote() {
   // copying that here would have the note declare the single out at 00:00 UTC
   // whether or not it is -- the error this card spent the morning having.
   el.textContent = CCETY_OUT_CONFIRMED
-    ? '\u201cChristmas Came Early This Year\u201d is out \u2014 open one and let it run.'
-    : 'Pre-save them \u2014 they\u2019ll be updated the moment the single lands.';
+    ? '\u201cChristmas Came Early This Year\u201d is out — open one and let it run.'
+    : 'Pre-save them — they\u2019ll be updated the moment the single lands.';
 }
 
 function renderCcetyCta() {
@@ -26205,61 +26221,33 @@ function drawTargetsCard(canvas, scope) {
   fillTextFit(ctx, (TARGET_SCOPES[scope]?.label || 'Targets').toUpperCase(),
               PX, titleY, landscape ? 62 : 82, RW, '"Anton", sans-serif');
 
-  // THE HEADLINE IS THE DAY, not the all-time pile. A campaign card is read
-  // as "how did we do", and 5.3 billion is the same number tomorrow. The
-  // cumulative figure is still here, on the goal line below, where it is the
-  // thing the percentage is a percentage OF.
+  // THE COMBINED-STREAMS HEADLINE IS GONE, asked for twice by the team
+  // ("remove the combined streams") and shipped 2026-12-16. It had been the
+  // card's biggest element: the combined DAILY figure, its caption, and the
+  // movement against the day before.
+  //
+  // THIS REVERSES AN EARLIER DECISION OF THE OWNER'S, deliberately and with
+  // their say-so, so the reasoning it overturned is kept rather than deleted:
+  // the headline was the DAY and not the all-time pile, because a campaign
+  // card is read as "how did we do" and 5.3 billion is the same number
+  // tomorrow. That is still true. It lost to a simpler objection -- the table
+  // is what people read, and the headline was taking the room the table
+  // needed. The per-song day column carries the same information, song by
+  // song, and the reader can add.
+  //
+  // WHAT IS DELIBERATELY KEPT: the progress bar and the goal line under it.
+  // Those are the PROJECT's position, not a daily figure, and nobody asked
+  // for them to go.
+  //
+  // THE ONE THING THE HEADLINE USED TO DO THAT NOTHING ELSE DOES is say when
+  // the day is incomplete -- a song with a total and no confirmed day. That
+  // moved onto the day column's own header (see `dayHdr` below), which is
+  // where it belongs anyway.
   const haveDay = withDay.length > 0;
-  ctx.fillStyle = '#FF0066';
-  const numY = landscape ? 232 : 316;
-  fillTextFit(ctx, haveDay ? formatFull(daily) : formatFull(total),
-              PX, numY, landscape ? 92 : 124, RW, '"Anton", sans-serif');
-  // THE SUBTITLE IS GONE WHEN THERE IS A DAY, and the room went into the song
-  // rows -- asked for 2026-12-16 ("remove the combined streams, make all font
-  // bigger and more visible"). Nothing is lost: the DATE moved to the per-day
-  // column header, where it labels the figures it belongs to, and the big
-  // number needs no caption to read as today's.
-  //
-  // THE NO-DAY CASE KEEPS ITS LABEL and must. There the headline silently
-  // becomes the ALL-TIME pile instead of the day, and an uncaptioned
-  // 3,369,122,531 under "1 BILLION PROJECT" reads as a daily figure from
-  // another planet. A caption that only appears when it changes the meaning
-  // is the one worth keeping.
-  //
-  // AND IT COMES BACK WHEN THE HEADLINE IS A PARTIAL SUM. If a song has a
-  // total but no confirmed day it is not in that number, and with no caption
-  // nothing on the card would say so -- the headline would quietly understate
-  // by a whole song while six rows sat underneath it. So the count is printed
-  // exactly when it differs from the rows shown.
-  // A RUNNING CURSOR, not three parallel offset expressions. Two of these
-  // three lines are conditional, so every fixed offset had to encode which
-  // combination preceded it -- and the bar's offset was already a nested
-  // ternary that nobody could check by reading.
-  let subY = numY;
   const partialDay = haveDay && withDay.length !== counted.length;
-  if (!haveDay || partialDay) {
-    subY += landscape ? 30 : 40;
-    ctx.fillStyle = 'rgba(245,240,240,0.55)';
-    ctx.font = `500 ${landscape ? 13 : 16}px "DM Mono", monospace`;
-    ctx.letterSpacing = '4px';
-    const n = haveDay ? withDay.length : counted.length;
-    ctx.fillText(haveDay
-      ? `COMBINED STREAMS${day ? ' ON ' + day : ''} · ${n} SONG${n === 1 ? '' : 'S'} OF ${counted.length}`
-      : `COMBINED SPOTIFY STREAMS · ${n} SONG${n === 1 ? '' : 'S'} · NO DAILY FIGURE YET`,
-      PX, subY);
-    ctx.letterSpacing = '0px';
-  }
-  // The movement against the day before, in the colour of its direction.
-  if (haveDay && gain) {
-    subY += landscape ? 34 : 46;
-    ctx.font = `500 ${landscape ? 17 : 23}px "DM Mono", monospace`;
-    ctx.fillStyle = gain > 0 ? '#5BE37D' : '#FF5B5B';
-    ctx.fillText(`${gain > 0 ? '▲ +' : '▼ '}${formatFull(Math.abs(gain))} vs the day before`,
-                 PX, subY);
-  }
+  const barY = titleY + (landscape ? 52 : 70);
 
   // Progress toward the combined goal.
-  const barY = subY + (landscape ? 24 : 32);
   const barH = landscape ? 10 : 14;
   ctx.fillStyle = 'rgba(245,240,240,0.12)';
   ctx.fillRect(PX, barY, RW, barH);
@@ -26271,6 +26259,16 @@ function drawTargetsCard(canvas, scope) {
   // against -- a percentage whose denominator is off-card is unreadable.
   const goalLine = `${formatFull(total)}  ·  ${pct.toFixed(2)}% OF ${formatMilestone(goal)} ALL TIME`;
   ctx.fillText(goalLine, PX, barY + barH + (landscape ? 26 : 34));
+  // THE DISCLOSURE THE HEADLINE USED TO CARRY. With the combined figure gone
+  // there is no total for an absent day to understate -- but the per-day
+  // COLUMN is still short a song, and a reader adding that column up would
+  // come out low with nothing saying why. Printed only when it is true.
+  if (partialDay) {
+    ctx.fillStyle = 'rgba(245,240,240,0.45)';
+    ctx.font = `500 ${landscape ? 12 : 15}px "DM Mono", monospace`;
+    ctx.fillText(`DAY FIGURES FOR ${withDay.length} OF ${counted.length} SONGS`,
+                 PX, barY + barH + (landscape ? 46 : 60));
+  }
 
   // The songs behind the number. A cumulative figure with no breakdown is a
   // number nobody can check.
@@ -26296,10 +26294,30 @@ function drawTargetsCard(canvas, scope) {
   // with the longest title truncated. These widths are measured against the
   // widest CONTENT each column actually holds (an eleven-digit all-time
   // figure, a four-character "3.8y") rather than guessed from the edge.
-  const daysX  = PX + RW;
-  const totX   = daysX - (landscape ? 110 : 85);
-  const gainX  = totX  - (landscape ? 148 : 135);
-  const dayX   = gainX - (landscape ? 86  : 85);
+  // FIVE NUMERIC COLUMNS SINCE 2026-12-16: the team asked for days to the
+  // next milestone AND days to 1B, not one or the other. Right to left:
+  // NEXT 50M · TO 1B · ALL TIME · CHANGE · PER DAY.
+  //
+  // Widths are measured against the widest CONTENT or HEADER each column
+  // holds, whichever is bigger -- "TO 1B" is wider than "3.8y", and sizing
+  // that column to its values alone is what ran ALL TIME into it last time.
+  //
+  // PORTRAIT IS SIZED ON THE HEADERS, NOT THE VALUES, and the first five-column
+  // attempt was not: "3.8y" is four characters and "TO 1B" is five wider ones,
+  // so the column sized to its values printed "ALL TIME TO 1BNEXT 50M" as one
+  // run of text. The render is what showed it; the numbers underneath were
+  // never touching.
+  const nextX  = PX + RW;
+  const daysX  = nextX - (landscape ? 100 : 92);
+  const totX   = daysX - (landscape ? 85  : 70);
+  // ALL TIME IS SIZED FOR THIRTEEN CHARACTERS, not eleven. DDU-DU DDU-DU is
+  // past a billion, so its figure is "2,318,046,991" -- two characters and a
+  // comma longer than every other row -- and the eleven-character width drew
+  // the change figure through it on the eight-row card. Only the ALL-TARGETS
+  // card holds that row, which is why rendering the primary scope alone did
+  // not show it.
+  const gainX  = totX  - (landscape ? 130 : 148);
+  const dayX   = gainX - (landscape ? 90  : 88);
   // THE TITLE COLUMN RUNS TO THE ARTIST COLUMN, and the artist column had been
   // parked right next to it with a wide empty band between it and the numbers.
   // "TOXIC TILL THE END" did not fit and was drawn clipped -- reported by a fan
@@ -26309,7 +26327,12 @@ function drawTargetsCard(canvas, scope) {
   // The artist column moves LEFT again now that a fourth number column pushes
   // PER DAY inward. "BLACKPINK" is the longest credit on this card and needs
   // ~103px landscape / ~140px portrait, so this still clears the day figure.
-  const artX   = PX + (landscape ? 300 : 380);       // artist column, left-aligned
+  // PORTRAIT'S CREDIT MOVED LEFT AGAIN, 340 -> 296, because the row type grew
+  // to 26px in the same change: "BLACKPINK" is nine monospace characters, so
+  // it widens by 36px when the row does, and the render showed it printed
+  // through the day figure. A credit column's width is the ROW SIZE times its
+  // longest credit, and it has to be re-measured whenever either moves.
+  const artX   = PX + (landscape ? 300 : 322);       // artist column, left-aligned
   const nameW  = artX - PX - (landscape ? 18 : 24);  // the title has this much room
   // The sleeve column is reserved only if a cover actually arrived for one of
   // these songs, so a card drawn before they load is not left with a blank
@@ -26318,13 +26341,19 @@ function drawTargetsCard(canvas, scope) {
   let y = barY + barH + (landscape ? 54 : 74);
 
   ctx.fillStyle = 'rgba(245,240,240,0.32)';
-  ctx.font = `500 ${landscape ? 11 : 14}px "DM Mono", monospace`;
-  ctx.letterSpacing = '3px';
+  // Letter-spacing is most of a five-character header's width, so portrait
+  // spends less of it rather than shrinking the type the team asked to enlarge.
+  ctx.font = `500 ${landscape ? 11 : 13}px "DM Mono", monospace`;
+  ctx.letterSpacing = landscape ? '3px' : '2px';
   ctx.textAlign = 'right';
   ctx.fillText(day ? day.toUpperCase() : 'PER DAY', dayX, y);
   ctx.fillText('CHANGE', gainX, y);
   ctx.fillText('ALL TIME', totX, y);
   ctx.fillText('TO 1B', daysX, y);
+  // THE STEP IS IN THE HEADER, not left for the reader to infer from five
+  // different target numbers. "NEXT" alone would be read as "days to
+  // anything round", which is not what the column measures.
+  ctx.fillText(`NEXT ${formatMilestone(MILESTONE_STEP)}`, nextX, y);
   ctx.textAlign = 'left';
   ctx.letterSpacing = '0px';
   y += landscape ? 24 : 34;
@@ -26336,17 +26365,31 @@ function drawTargetsCard(canvas, scope) {
   const avail = (H - bottomPad) - y;
   // The floor is what a sleeve needs to still read as a cover; below it the
   // tile is noise and the list is better off without one.
+  // BOTH CEILINGS WENT UP WITH THE HEADLINE'S ROOM (58 -> 88, 34 -> 46).
+  // Six rows at 58
+  // left a third of a 1080-tall card empty under the last one, which is the
+  // opposite of "bigger and more visible". The ceiling still matters: without
+  // one, three rows would space themselves across the whole card and read as
+  // three unrelated lines rather than a table.
   const step = Math.max(landscape ? 26 : 38,
-                        Math.min(landscape ? 34 : 58, Math.floor(avail / Math.max(1, rows.length))));
+                        Math.min(landscape ? 46 : 88, Math.floor(avail / Math.max(1, rows.length))));
   const sleeve = haveArt ? step - (landscape ? 7 : 10) : 0;
   const textX  = PX + (sleeve ? sleeve + (landscape ? 12 : 16) : 0);
   // Bumped 2026-12-16 with the subtitle's room ("make all font bigger and more
   // visible"). The small branch is untouched: it is what an eight-row card
   // falls back to, and enlarging that would clip the list instead.
-  // Landscape got the subtitle's room; PORTRAIT DID NOT GET A BUMP and must
-  // not have one. At 28px "TOXIC TILL THE END" no longer clears the credit
-  // column on a 1080-wide card -- verified by rendering it, not by arithmetic.
-  const rowSize = step < (landscape ? 28 : 42) ? (landscape ? 16 : 22) : (landscape ? 21 : 26);
+  // PORTRAIT PAYS FOR THE FIFTH COLUMN AND LANDSCAPE DOES NOT. 1080 wide
+  // cannot carry a full title, a credit and five numbers at 26px -- the
+  // render showed the credit printed through the day figure. Landscape has
+  // 120px more and keeps its bump. Verified by rendering both, not derived.
+  // THREE TIERS IN PORTRAIT, because there are now three cases: a crowded
+  // eight-row card (20), a full one (22), and the roomy five-or-six-row card
+  // the headline's removal created (26). A size chosen for the crowded case and
+  // applied to all of them is what made this card's type small in the first
+  // place.
+  const rowSize = step < (landscape ? 28 : 42) ? (landscape ? 16 : 20)
+                : step >= (landscape ? 36 : 64) ? (landscape ? 24 : 26)
+                : (landscape ? 21 : 22);
   let shown = 0;
   for (const r of rows) {
     if (y > H - bottomPad) break;
@@ -26364,12 +26407,24 @@ function drawTargetsCard(canvas, scope) {
     // Asked for bigger twice; a fixed size that suits the five-row card is
     // oversized against the eight-row one, where the title itself drops to
     // 16px -- a credit larger than the song it credits reads as a mistake.
+    // ...BUT IT STOPS SCALING BEFORE THE TITLE DOES. At the roomy portrait size
+    // the credit is nine monospace characters against a condensed title face,
+    // so letting it reach 26px cost the title column 36px and drew "TOXIC TILL
+    // THE E..." -- the exact truncation a fan reported and this column was
+    // widened to fix. Capped, the credit stays smaller than the song it
+    // credits, which is what the rule above actually wanted.
     ctx.fillStyle = 'rgba(245,240,240,0.72)';
-    ctx.font = `500 ${rowSize}px "DM Mono", monospace`;
+    ctx.font = `500 ${Math.min(rowSize, landscape ? 21 : 22)}px "DM Mono", monospace`;
     ctx.fillText(r.artist.toUpperCase(), artX, y - 1);
 
     ctx.textAlign = 'right';
-    const numFont = `500 ${landscape ? 14 : 19}px "DM Mono", monospace`;
+    // PORTRAIT'S FIGURES WENT 17 -> 18 -> 17 ACROSS ONE AFTERNOON, which is
+    // what a card with five numeric columns at 1080 wide costs: the extra point
+    // was taken back to buy the gaps between the columns, because two figures
+    // five pixels apart read as one longer figure and no caption fixes that.
+    // The TYPE THE TEAM ASKED TO ENLARGE is the song titles (20 -> 26), which
+    // is where the headline's room went.
+    const numFont = `500 ${landscape ? 14 : 17}px "DM Mono", monospace`;
     // The day, and its movement. A row with a total but no confirmed day says
     // so rather than showing a dash, which reads as zero.
     if (r.daily != null) {
@@ -26421,6 +26476,26 @@ function drawTargetsCard(canvas, scope) {
       ctx.fillStyle = dtg <= 365 ? '#5BE37D' : 'rgba(245,240,240,0.75)';
       ctx.font = numFont;
       ctx.fillText(dtg > 365 ? `${(dtg / 365).toFixed(1)}y` : `${dtg}d`, daysX, y);
+    }
+
+    // DAYS TO THE NEXT 50M, the column the team actually asked for. Same
+    // span rate and the same three outcomes -- but this one is nearly always
+    // weeks rather than years, which is the point of having it next to a
+    // figure that reads 3.8y.
+    const nm  = nextMilestone(r.total, r.goal);
+    const dnm = nm === null ? null : daysToGoal(r.total, nm, r.avg);
+    if (dnm === null) {
+      ctx.fillStyle = 'rgba(245,240,240,0.25)';
+      ctx.font = numFont;
+      ctx.fillText('—', nextX, y);
+    } else if (dnm === 0) {
+      ctx.fillStyle = '#5BE37D';
+      ctx.font = numFont;
+      ctx.fillText('DONE', nextX, y);
+    } else {
+      ctx.fillStyle = dnm <= 60 ? '#5BE37D' : 'rgba(245,240,240,0.75)';
+      ctx.font = numFont;
+      ctx.fillText(dnm > 365 ? `${(dnm / 365).toFixed(1)}y` : `${dnm}d`, nextX, y);
     }
     ctx.textAlign = 'left';
     y += step;
@@ -27619,7 +27694,7 @@ const WR_WAITING_ALBUMS =
   + 'Last.fm has it for most of you and its API is paused for us right now; Stats.fm has it for about a quarter of the board. '
   + 'This fills in as soon as one of those opens up.';
 const WR_WAITING_MEMBERS =
-  'This has to count every BLACKPINK song, not just the campaign tracks \u2014 ranking members on those would put ROS\u00c9 last '
+  'This has to count every BLACKPINK song, not just the campaign tracks — ranking members on those would put ROS\u00c9 last '
   + 'for having one tracked song rather than for anything anyone played. The full per-member counts come from your scrobbler, '
   + 'and that is the same thing currently paused.';
 
@@ -34561,7 +34636,7 @@ async function openSunShowersCard() {
     dateLine: 'Out Fri, Nov 20, 2026 · 2PM KST / 12AM EST',
     dateShort: 'Nov 20, 2026',
     // The hour the way the caption says it, read from here rather than typed
-    // into the caption \u2014 the rule dateShort already exists for. Two copies of
+    // into the caption — the rule dateShort already exists for. Two copies of
     // a time is how one survives the edit that moves the other.
     timeShort: '2PM KST / 12AM EST',
     cta: '\u25b6 PRE-SAVE · JISOO.lnk.to/SunShowers',
