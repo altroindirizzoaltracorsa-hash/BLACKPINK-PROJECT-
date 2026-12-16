@@ -256,6 +256,13 @@ jobs:
         if: always()
         run: node .github/scripts/test_linked_account_sources.mjs
 
+      # The matcher behind ?overlap=1 decides whether CHARTSFY_ENABLED can ever
+      # be turned on. Too eager and it keeps a working source off for ever; too
+      # strict and it licenses a double count. Both produce plausible numbers.
+      - name: The Chartsfy/extension overlap matcher
+        if: always()
+        run: node .github/scripts/test_overlap_match.mjs
+
       # Two EP groups share the leaderboard tab row; pointing both at one
       # nested row shows the wrong tracks under a lit tab, silently.
       - name: The leaderboard EP tabs

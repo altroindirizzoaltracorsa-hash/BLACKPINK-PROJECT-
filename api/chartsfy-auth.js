@@ -269,6 +269,78 @@ export default async function handler(req, res) {
     return res.status(200).json(out);
   }
 
+  // ── THE DOUBLE-COUNT COMPARISON THE GATE IS WAITING FOR ──────────────────
+  // GET ?overlap=1&account=<chartsfy username>&hours=48&key=ADMIN_SECRET
+  //
+  // `CHARTSFY_ENABLED` is off because a fan whose Spotify scrobbles to BOTH
+  // the BU extension and Last.fm would have the same play counted twice once
+  // Chartsfy (which reads Last.fm) starts contributing. That was never a
+  // theory to settle by reasoning: both sides carry UTC timestamps, so the
+  // same window from both tells you whether the events coincide.
+  //
+  // READ-ONLY, ADMIN-GATED, AND AGGREGATES ONLY. It reads one fan's listening
+  // history, so it prints counts, percentages and second-offsets and never a
+  // track title, an artist or a timestamp of an individual play.
+  //
+  // IT REFUSES A VERDICT WHEN EITHER SIDE IS EMPTY, which is the trap this
+  // probe would otherwise walk into: no extension rows in the window gives
+  // `matched: 0`, which reads exactly like "the sources are disjoint, safe to
+  // turn on" and means "there was nothing to compare".
+  if (url.searchParams.get('overlap')) {
+    const admin = process.env.ADMIN_SECRET;
+    const given = req.headers['x-admin-secret'] || url.searchParams.get('key');
+    if (!admin || given !== admin) return res.status(401).json({ ok: false, error: 'unauthorized' });
+
+    const account = url.searchParams.get('account') || '';
+    const hours = Math.min(336, Math.max(1, Number(url.searchParams.get('hours')) || 48));
+    const tolSec = Math.min(600, Math.max(5, Number(url.searchParams.get('tolerance')) || 90));
+    const sb = supabase();
+    if (!sb) return res.status(500).json({ ok: false, error: 'supabase not configured' });
+    if (!account) return res.status(400).json({ ok: false, error: 'account is required — a fan can hold several' });
+
+    const { data: row } = await sb.from('chartsfy_tokens')
+      .select('app_user_id, chartsfy_username')
+      .eq('chartsfy_username', account).limit(1).maybeSingle();
+    if (!row) return res.status(404).json({ ok: false, error: 'no chartsfy_tokens row for that account' });
+
+    const toMs = Date.now();
+    const fromMs = toMs - hours * 3600_000;
+    const redis = Redis.fromEnv();
+    const plays = await fetchChartsfyPlays({
+      sb, redis, appUserId: row.app_user_id, chartsfyUsername: row.chartsfy_username,
+      fromISO: new Date(fromMs).toISOString(), toISO: new Date(toMs).toISOString(),
+    });
+
+    const { data: ext } = await sb.from('extension_scrobbles')
+      .select('listened_at')
+      .eq('app_user_id', row.app_user_id)
+      .gte('listened_at', new Date(fromMs).toISOString())
+      .lt('listened_at', new Date(toMs).toISOString());
+
+    const cfyTimes = plays === null ? null
+      : plays.map(pl => Date.parse(pl.playedAt)).filter(Number.isFinite);
+    const extTimes = (ext || []).map(r => Date.parse(r.listened_at)).filter(Number.isFinite);
+    const m = plays === null ? null : matchTimestamps(cfyTimes, extTimes, tolSec);
+
+    res.setHeader('cache-control', 'no-store');
+    return res.status(200).json({
+      ok: true, account, hours, toleranceSeconds: tolSec,
+      // UNREAD IS NOT ZERO. null here means the Chartsfy read failed or
+      // walked out of pages, which must never be reported as "no plays".
+      chartsfyPlays: cfyTimes === null ? null : cfyTimes.length,
+      chartsfyRead: cfyTimes !== null,
+      extensionPlays: extTimes.length,
+      ...(m || {}),
+      verdict:
+        cfyTimes === null ? 'CHARTSFY UNREAD — says nothing either way'
+        : !cfyTimes.length || !extTimes.length
+          ? 'NO VERDICT — one side is empty in this window, so there was nothing to compare'
+        : m.matchedPct >= 70 ? 'OVERLAPPING — the same plays reach us twice; enabling counting would double count this fan'
+        : m.matchedPct <= 15 ? 'LARGELY DISJOINT in this window — but one fan and one window is not the board'
+        : 'PARTIAL — read the numbers, do not take a side from one figure',
+    });
+  }
+
   // ── CALLBACK ─────────────────────────────────────────────────────────────
   const code  = url.searchParams.get('code');
   const state = url.searchParams.get('state');
@@ -484,6 +556,43 @@ async function refreshAccessToken(sb, redis, row, clientId, secret) {
 
   await redis.del(lockKey);
   return tok.body.access_token;
+}
+
+// How many of `a`'s instants have a partner in `b` within `tolSec`. Greedy and
+// one-to-one: a single extension play cannot absorb five Chartsfy plays and
+// make a repeat-listener look like a perfect mirror. Both arrays are sorted
+// here rather than by the caller, because neither API promises an order.
+//
+// Returns the match from BOTH directions. One is not the other: 40 Chartsfy
+// plays all matching into 200 extension plays is "Chartsfy is a subset", which
+// is still a double count, while the reverse is not.
+export function matchTimestamps(a, b, tolSec) {
+  const tol = tolSec * 1000;
+  const A = [...a].sort((x, y) => x - y);
+  const B = [...b].sort((x, y) => x - y);
+  const usedB = new Array(B.length).fill(false);
+  const deltas = [];
+  let i = 0;
+  for (const t of A) {
+    while (i < B.length && B[i] < t - tol) i++;
+    let best = -1, bestD = Infinity;
+    for (let j = i; j < B.length && B[j] <= t + tol; j++) {
+      if (usedB[j]) continue;
+      const d = Math.abs(B[j] - t);
+      if (d < bestD) { bestD = d; best = j; }
+    }
+    if (best >= 0) { usedB[best] = true; deltas.push(Math.round(bestD / 1000)); }
+  }
+  const matched = deltas.length;
+  const sorted = [...deltas].sort((x, y) => x - y);
+  return {
+    matched,
+    matchedPct: A.length ? Math.round(matched / A.length * 1000) / 10 : 0,
+    matchedPctOfExtension: B.length ? Math.round(matched / B.length * 1000) / 10 : 0,
+    medianOffsetSeconds: sorted.length ? sorted[Math.floor(sorted.length / 2)] : null,
+    maxOffsetSeconds: sorted.length ? sorted[sorted.length - 1] : null,
+    exactSameSecond: deltas.filter(d => d === 0).length,
+  };
 }
 
 // Every play in [fromISO, toISO), oldest-first is not guaranteed so callers
