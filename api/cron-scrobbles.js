@@ -320,6 +320,24 @@ const TRACKS = [
   { id: 'rockstar',   artist: 'LISA',   track: 'Rockstar' },
 ];
 
+// A fresh per-track accumulator, one key per TRACKS entry, all at 0.
+//
+// EVERY counting object in this file must come from here rather than be
+// written out, because the failure mode of a hand-written one is silent and
+// looks exactly like the truth. The accumulate sites are all `obj[t.id] += n`
+// over TRACKS; a missing key makes that `undefined + n` = NaN, NaN survives
+// every later `+=`, and the publish line's `|| 0` turns it into a clean,
+// plausible ZERO. No throw, no log, no missing field -- just a song reading
+// "nobody played this" while the scrobbler reported real plays.
+//
+// Measured 2026-12-16: FLOWER / SOLO / toxic till the end / Rockstar joined
+// TRACKS and not these literals, so every cron-written daily count for them
+// was 0. The only fans showing anything were the ones who had opened the site
+// that day, because the CLIENT posts its own scores and line ~1934's
+// Math.max(..., previous) preserved them -- which made it look like a
+// per-account problem rather than a server one.
+const zeroCounts = () => Object.fromEntries(TRACKS.map(t => [t.id, 0]));
+
 // Less Than a Lover leaves the campaign at the reset cutoff. Per-track ltal values
 // are still stored (each fan's profile keeps them), but the *_all ranking sums drop
 // ltal from that moment so it no longer affects leaderboard placement.
@@ -980,7 +998,15 @@ async function extensionCountsForUsers(sb, appUserIds, dayFrom, dayTo, weekFrom,
   // Includes the Fallen Angel EP ids so the extension's per-song plays fold into
   // overall_fallenangel / overall_heaven (the EP boards). They're excluded from
   // campaignTotal / *_all above, so this never inflates the campaign totals.
-  const empty = () => ({ jump: 0, shutdown: 0, ddududu: 0, ltal: 0, go: 0, sawadika: 0, click: 0, fallenangel: 0, heaven: 0, newtrick: 0, v12: 0, cobra: 0, tarantino: 0, cutuoff: 0, sweat: 0, addicted: 0, sth: 0, lwm: 0, powertrip: 0, sunshowers: 0, ccety: 0 });
+  // DERIVED FROM TRACKS, never hand-written. Every caller does
+  // `counts[t.id] += n` over TRACKS, so a key this literal is missing is
+  // `undefined + n` = NaN, and the publish line's `|| 0` then writes a
+  // confident ZERO for a song the fan really played. That is not a
+  // hypothetical: the four 1 Billion Project targets were added to TRACKS on
+  // 2026-12-16 and not to this literal, and every cron-written daily count
+  // for them was forced to 0 for a day. A zero is indistinguishable from
+  // "nobody played it", which is why nothing reported it.
+  const empty = () => zeroCounts();
   const out = { total: empty(), week: empty(), today: empty() };
   if (!sb || !appUserIds || !appUserIds.length) return out;
   // Counted in the database (see supabase/extension_counts_fn.sql) so it scales
@@ -1165,10 +1191,13 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
   const dayWindowKey  = dayKey(dayFrom);
   const weekWindowKey = dayKey(weekFrom);
 
-  const totalPlays  = { jump: 0, shutdown: 0, ddududu: 0, ltal: 0, go: 0, sawadika: 0, click: 0, fallenangel: 0, heaven: 0, newtrick: 0, v12: 0, cobra: 0, tarantino: 0, cutuoff: 0, sweat: 0, addicted: 0, sth: 0, lwm: 0, powertrip: 0, sunshowers: 0, ccety: 0 };
+  // All three DERIVED FROM TRACKS — see the note on zeroCounts(). A missing
+  // key here does not throw and does not log; it turns into NaN on the first
+  // `+=` and is published as 0.
+  const totalPlays  = zeroCounts();
   let artistPlays   = 0;
-  const todayCounts = { jump: 0, shutdown: 0, ddududu: 0, ltal: 0, go: 0, sawadika: 0, click: 0, fallenangel: 0, heaven: 0, newtrick: 0, v12: 0, cobra: 0, tarantino: 0, cutuoff: 0, sweat: 0, addicted: 0, sth: 0, lwm: 0, powertrip: 0, sunshowers: 0, ccety: 0 };
-  const weekCounts  = { jump: 0, shutdown: 0, ddududu: 0, ltal: 0, go: 0, sawadika: 0, click: 0, fallenangel: 0, heaven: 0, newtrick: 0, v12: 0, cobra: 0, tarantino: 0, cutuoff: 0, sweat: 0, addicted: 0, sth: 0, lwm: 0, powertrip: 0, sunshowers: 0, ccety: 0 };
+  const todayCounts = zeroCounts();
+  const weekCounts  = zeroCounts();
   let lastScrobbleAt = entry.lastScrobbleAt || null;
   // Per-scrobbler split of TODAY's counts, for the personal history calendar. Each
   // key is a human label ("Last.fm · Alice9629", "BU Extension", "Musicat / Stats.fm")
@@ -2023,77 +2052,19 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
     todayBySource,
     scores: {
       overall_all:      campaignTotal,
-      overall_jump:     totalPlays.jump,
-      overall_shutdown: totalPlays.shutdown,
-      overall_ddududu:  totalPlays.ddududu,
-      overall_ltal:     totalPlays.ltal,
-      overall_go:       totalPlays.go,
-      overall_sawadika: totalPlays.sawadika,
-      overall_click:    totalPlays.click,
-      overall_fallenangel: totalPlays.fallenangel,
-      overall_heaven:      totalPlays.heaven,
-      overall_newtrick:    totalPlays.newtrick,
-      overall_v12:    totalPlays.v12,
-      overall_cobra:    totalPlays.cobra,
-      overall_tarantino:    totalPlays.tarantino,
-      overall_cutuoff:    totalPlays.cutuoff,
-      overall_sweat:    totalPlays.sweat,
-      overall_addicted: totalPlays.addicted,
-      overall_sth:      totalPlays.sth,
-      overall_lwm:      totalPlays.lwm,
-      overall_powertrip: totalPlays.powertrip,
-      overall_sunshowers: totalPlays.sunshowers,
-      overall_ccety:    totalPlays.ccety,
+      // DERIVED, not written out -- see zeroCounts(). Three lists of ~24
+      // hand-written fields are three chances to add a track to TRACKS and
+      // publish nothing for it. That is exactly what happened on
+      // 2026-12-16: the four targets got their daily_* lines and NEITHER
+      // overall_* NOR weekly_*, so /leaderboard's All Time and This Week
+      // boards read 0 for all 213 fans with nothing anywhere saying why.
+      ...Object.fromEntries(TRACKS.map(t => [`overall_${t.id}`, totalPlays[t.id] || 0])),
       overall_artist:   artistPlays,
       daily_all:        sumTracks(todayCounts),
-      daily_jump:       todayCounts.jump     || 0,
-      daily_shutdown:   todayCounts.shutdown || 0,
-      daily_ddududu:    todayCounts.ddududu  || 0,
-      daily_ltal:       todayCounts.ltal     || 0,
-      daily_go:         todayCounts.go       || 0,
-      daily_sawadika:   todayCounts.sawadika || 0,
-      daily_click:      todayCounts.click    || 0,
-      daily_fallenangel: todayCounts.fallenangel || 0,
-      daily_heaven:      todayCounts.heaven      || 0,
-      daily_newtrick:    todayCounts.newtrick    || 0,
-      daily_v12:    todayCounts.v12    || 0,
-      daily_cobra:    todayCounts.cobra    || 0,
-      daily_tarantino:    todayCounts.tarantino    || 0,
-      daily_cutuoff:    todayCounts.cutuoff    || 0,
-      daily_sweat:    todayCounts.sweat    || 0,
-      daily_addicted: todayCounts.addicted || 0,
-      daily_sth:      todayCounts.sth      || 0,
-      daily_lwm:      todayCounts.lwm      || 0,
-      daily_powertrip: todayCounts.powertrip || 0,
-      daily_sunshowers: todayCounts.sunshowers || 0,
-      daily_ccety:    todayCounts.ccety    || 0,
-      daily_flower: todayCounts.flower || 0,
-      daily_solo: todayCounts.solo || 0,
-      daily_ttte: todayCounts.ttte || 0,
-      daily_rockstar: todayCounts.rockstar || 0,
+      ...Object.fromEntries(TRACKS.map(t => [`daily_${t.id}`, todayCounts[t.id] || 0])),
       daily_date:       todayLabel,
       weekly_all:       sumTracks(weekCounts),
-      weekly_jump:      weekCounts.jump     || 0,
-      weekly_shutdown:  weekCounts.shutdown || 0,
-      weekly_ddududu:   weekCounts.ddududu  || 0,
-      weekly_ltal:      weekCounts.ltal     || 0,
-      weekly_go:        weekCounts.go       || 0,
-      weekly_sawadika:  weekCounts.sawadika || 0,
-      weekly_click:     weekCounts.click    || 0,
-      weekly_fallenangel: weekCounts.fallenangel || 0,
-      weekly_heaven:      weekCounts.heaven      || 0,
-      weekly_newtrick:    weekCounts.newtrick    || 0,
-      weekly_v12:    weekCounts.v12    || 0,
-      weekly_cobra:    weekCounts.cobra    || 0,
-      weekly_tarantino:    weekCounts.tarantino    || 0,
-      weekly_cutuoff:    weekCounts.cutuoff    || 0,
-      weekly_sweat:    weekCounts.sweat    || 0,
-      weekly_addicted: weekCounts.addicted || 0,
-      weekly_sth:      weekCounts.sth      || 0,
-      weekly_lwm:      weekCounts.lwm      || 0,
-      weekly_powertrip: weekCounts.powertrip || 0,
-      weekly_sunshowers: weekCounts.sunshowers || 0,
-      weekly_ccety:    weekCounts.ccety    || 0,
+      ...Object.fromEntries(TRACKS.map(t => [`weekly_${t.id}`, weekCounts[t.id] || 0])),
       weekly_start:     weekStartLabel,
     },
   };
