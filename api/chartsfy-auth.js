@@ -298,10 +298,27 @@ export default async function handler(req, res) {
     if (!sb) return res.status(500).json({ ok: false, error: 'supabase not configured' });
     if (!account) return res.status(400).json({ ok: false, error: 'account is required — a fan can hold several' });
 
-    const { data: row } = await sb.from('chartsfy_tokens')
-      .select('app_user_id, chartsfy_username')
-      .eq('chartsfy_username', account).limit(1).maybeSingle();
-    if (!row) return res.status(404).json({ ok: false, error: 'no chartsfy_tokens row for that account' });
+    // CASE-INSENSITIVE, because that is how the account's identity actually
+    // works everywhere else: the unique index is on `lower(source_username)`
+    // and the page uppercases every name it draws, so the name a reader copies
+    // off the screen is never the stored spelling. An exact compare here
+    // answered "no such account" for an account that is plainly there.
+    // Compared in JS rather than with ilike: `_` and `%` are LIKE wildcards
+    // and a username may contain one.
+    const { data: rows } = await sb.from('chartsfy_tokens')
+      .select('app_user_id, chartsfy_username').limit(500);
+    const row = (rows || []).find(r =>
+      String(r.chartsfy_username || '').toLowerCase() === account.toLowerCase());
+    if (!row) return res.status(404).json({
+      ok: false, error: 'no chartsfy_tokens row for that account',
+      // Masked: enough to tell which name to ask for without printing fans'
+      // account names into an Actions log.
+      rows: (rows || []).length,
+      candidates: (rows || []).map(r => {
+        const u = String(r.chartsfy_username || '');
+        return u.slice(0, 2) + '*'.repeat(Math.max(u.length - 2, 0)) + ` (${u.length})`;
+      }),
+    });
 
     const toMs = Date.now();
     const fromMs = toMs - hours * 3600_000;
