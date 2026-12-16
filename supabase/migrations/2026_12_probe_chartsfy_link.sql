@@ -48,6 +48,15 @@ order by updated_at desc
 limit 20;
 
 \echo ''
+\echo '=== the exact stored spelling (masking it cost two probe cycles) ==='
+-- The account page UPPERCASES every name it draws, so the spelling on screen
+-- is never the stored one, and the masked form above ("Lo*** (15)") was not
+-- enough to address the account from the overlap probe. These are the OWNER's
+-- own linked accounts, named by them in the report that started this; a fan's
+-- would stay masked.
+select chartsfy_username from chartsfy_tokens order by updated_at desc limit 5;
+
+\echo ''
 \echo '=== linked_accounts rows for chartsfy -- THIS is what the account page lists ==='
 -- The page renders whatever linked_accounts holds. A chartsfy_tokens row with
 -- no linked_accounts row means the exchange succeeded and the second write did
