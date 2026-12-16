@@ -556,8 +556,24 @@ the distinction is gone again.
     TRIP, SUN SHOWERS and CHRISTMAS CAME EARLY exists because a tab for a
     board that cannot hold a single play invites a click onto an empty list.
     These four are 2018–2024 catalogue singles, so they ship visible.
+  - **I BLAMED THE PRO GATE FOR AN EMPTY BOARD AND WROTE "DO NOT INVESTIGATE
+    THIS" INTO THIS FILE. IT WAS A REAL BUG, AND A FAN FOUND IT.** The note
+    below is kept verbatim as the record. Everything it *measured* was true;
+    the sentence it ended on was a cause nobody had checked, and it is the
+    sixth instance in this file of exactly that. The reasoning went: the
+    prefixes are right, `missingTracks` is empty, 117 of 213 fans are
+    Pro-gated — therefore an empty board is expected. The step that was never
+    taken was asking the module what it *publishes* for a fan who played the
+    song. Two faults were sitting there (next section), and the file was
+    telling the next reader to walk past them.
+    - **"Nothing is wrong, and here is a measurement" is the most expensive
+      sentence in this file.** It does not merely fail to fix a bug, it
+      spends the next reader's willingness to look. Reported by the owner on
+      2026-12-16 from three of their own accounts on one playlist, which is
+      a far more expensive way to find it than a test.
   - **The boards start near-empty all the same, and that is the Pro gate, not
-    the wiring.** Measured on the live board right after the tabs shipped:
+    the wiring.** *(WRONG — see above. Kept as the record.)* Measured on the
+    live board right after the tabs shipped:
     `daily_*`, `weekly_*` and `overall_*` all exist as keys for all four (so
     the cron is writing them), and exactly **one** fan carried a non-zero
     figure — all-time only, `flower` 8,002 · `rockstar` 2,985 · `ttte` 2,897
@@ -569,6 +585,67 @@ the distinction is gone again.
     new board as a broken matcher** — the prefixes were checked
     (`flower`/`solo`/`toxic till the end`/`rockstar`, lowercase, ROSÉ in NFC)
     and the run reported `missingTracks: []`.
+- **THE REAL CAUSE: `undefined + n` IS NaN, AND `|| 0` LAUNDERS IT INTO A
+  CONFIDENT ZERO.** Found 2026-12-16 from the owner's report — same playlist,
+  same extension, three accounts, and only the one account that had opened the
+  site showed anything for the four. Two faults in `api/cron-scrobbles.js`,
+  both silent, fixed in `96c33a04`.
+  - **1. The accumulators were hand-written and stopped at `ccety`.** Every
+    source does `todayCounts[t.id] += n` over TRACKS. A key the literal lacks
+    makes that `undefined + n` = **NaN**, NaN survives every later `+=`, and
+    the publish line's `|| 0` writes a clean **0**. No throw, no log, no
+    missing field — a song reading "nobody played this" while the scrobbler
+    reported real plays. Four literals: `totalPlays`, `todayCounts`,
+    `weekCounts`, and `empty()` inside `extensionCountsForUsers` (where the
+    damage was different and worse — `if (!(id in out.total)) continue;` meant
+    the extension's plays of those songs were **dropped before counting**).
+  - **2. `overall_*` and `weekly_*` were never published for the four.** Three
+    ~24-line hand-written field lists in the publish object; only `daily_` was
+    updated when the targets were promoted. **An absent field is not visibly
+    different from a zero one** at any consumer — the board, the badges grid
+    and the share card all read `s.overall_x || 0` — and because the published
+    `scores` object REPLACES the row, each cron run also wiped whatever the
+    client had posted. That is why All Time read a real 8,002 in the morning
+    and 0 by the afternoon.
+  - **ONE ACCOUNT LOOKED FINE, WHICH IS WHY IT READ AS AN ACCOUNT PROBLEM.**
+    The registered-value floor (`Math.max(todayCounts[t.id] || 0, _prev[...])`)
+    turns `Math.max(NaN || 0, 70)` into 70, so a fan whose **browser** had
+    posted its own scores kept their daily count while every cron-computed one
+    collapsed. The one working account was the one being looked at.
+  - **BOTH LISTS ARE NOW DERIVED FROM `TRACKS`** — `zeroCounts()` and three
+    `...Object.fromEntries(TRACKS.map(...))` spreads — so adding a song to
+    TRACKS adds its accumulator keys and all three published fields at once.
+    `srcZero()` is deliberately left as a 5-key literal: it is the
+    per-scrobbler split for the history calendar, its fill sites **assign**
+    rather than `+=`, and five is a subset somebody chose. (It is inconsistent
+    — the Stats.fm row gets five keys, the extension row gets all of TRACKS —
+    which is a calendar display question, not this bug.)
+  - **EVERY EXISTING TEST PASSED THROUGHOUT, because they all compare LISTS to
+    LISTS** — `test_scrobbler_track_lists` (five matchers),
+    `test_community_goal_ids` (the goal sum), `test_daily_count_columns` (the
+    Supabase columns), `test_lb_song_labels` (the tabs). Every list did contain
+    the four. **Not one of them asked what the module publishes for a fan who
+    played the song.** `test_published_score_fields.mjs` is that question: feed
+    one source reporting plays for every track, assert each comes back non-zero
+    on all three windows. Mutation-tested against the real broken code —
+    restoring the accumulator literal fails 5 checks *naming the four songs*,
+    restoring the hand-written publish lists fails 6.
+  - **No data was lost.** `extension_scrobbles` holds the raw plays and
+    Stats.fm re-reads on request, so the next refresh recomputed all three
+    windows from source. Verified live: daily and all-time filled on the first
+    post-fix run (`overall_flower` up to 1,006 across 14 fans — a field that
+    had never been published at all), **weekly on the second** (flower 8 fans,
+    ttte 7, rockstar 6, solo 4).
+    - **Why weekly needed a second run is NOT established.** Two candidates,
+      neither confirmed: `/api/statsfm`'s response cache is keyed
+      `sfmcache:v3:<user>:<dayKey>:w<weekTag>:s<sinceTag>` with **no TRACKS
+      signature**, so a payload computed before a new track existed is served
+      as fresh for 20 minutes and as a last-good fallback for 7 days; or the
+      weekly floor simply had nothing to carry forward on the first run. Do
+      not write either up as the reason. The cache's missing track signature
+      is real either way and is the same shape as `trackSig` on the Last.fm
+      cache, which exists precisely because a new release would otherwise be
+      served to every idle fan as a cached 0.
 - **`api/user-week.js` WAS ALREADY MISSING `ccety`** — its column had been
   added and written since 2026-12-04 while nothing ever read it back, so the
   badges grid showed a flat zero for it whatever a fan played.

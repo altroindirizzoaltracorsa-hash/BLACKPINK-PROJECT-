@@ -289,6 +289,17 @@ jobs:
         if: always()
         run: node .github/scripts/test_community_goal_ids.mjs
 
+      # Every check above this one compares a LIST to a LIST, and on
+      # 2026-12-16 all of them passed while four songs published 0 on every
+      # window for all 213 fans: the lists were right and the accumulators
+      # that USE them were hand-written and short, so `undefined + n` = NaN
+      # and `|| 0` turned it into a confident zero. This one asks the other
+      # question -- feed the module a fan who played the song and read what
+      # comes out -- which is the only kind that could have caught it.
+      - name: A track in TRACKS is actually published on all three windows
+        if: always()
+        run: node .github/scripts/test_published_score_fields.mjs
+
       # A campaign can be registered with no goals and a mount that does not
       # exist, and nothing throws — the renderer returns early on both. PRESS
       # PLAY sat like that while the admin picker said "no goals yet".
