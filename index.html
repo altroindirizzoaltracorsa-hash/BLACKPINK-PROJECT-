@@ -7682,6 +7682,19 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
       <div class="lb-subtabs">
         <button class="lb-subtab active" onclick="switchLbSong('all', this)">Overall</button>
         <button class="lb-subtab" onclick="switchLbSong('jump', this)">JUMP</button>
+        <!-- The other four 1 Billion Project targets, promoted from
+             /streams-targets-only on 2026-12-16. They sit next to JUMP, in the
+             same order /streams lists the tier, so the five billion targets read
+             as a group; SHUT DOWN / DDU-DU DDU-DU / GO follow as the secondary
+             three. Unlike the hidden tabs below they ship VISIBLE: those are
+             hidden only until a song is out, and these are catalogue singles
+             from 2018-2024. Their labels come from TRACKS via LB_SONG_TITLE,
+             which is what test_lb_song_labels.mjs pins — it had been failing on
+             "every track has a sub-tab" since the promotion. -->
+        <button class="lb-subtab" onclick="switchLbSong('flower', this)">FLOWER</button>
+        <button class="lb-subtab" onclick="switchLbSong('solo', this)">SOLO</button>
+        <button class="lb-subtab" onclick="switchLbSong('ttte', this)">TOXIC TILL THE END</button>
+        <button class="lb-subtab" onclick="switchLbSong('rockstar', this)">ROCKSTAR</button>
         <button class="lb-subtab" onclick="switchLbSong('shutdown', this)">SHUT DOWN</button>
         <button class="lb-subtab" onclick="switchLbSong('ddududu', this)">DDU-DU DDU-DU</button>
         <button class="lb-subtab" onclick="switchLbSong('go', this)">GO</button>
