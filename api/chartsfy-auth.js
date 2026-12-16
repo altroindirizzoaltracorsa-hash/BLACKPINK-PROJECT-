@@ -377,6 +377,39 @@ export default async function handler(req, res) {
       if (off + PAGE >= EXT_CAP) extTruncated = true;
     }
 
+    // ── WHAT SHAPE IS A PLAY? (`&shape=1`) ───────────────────────────────
+    // `countCfyByTrack` in the cron reads `p.track` and `p.artist`. NOBODY HAS
+    // EVER PRINTED A RAW ITEM, so whether those are the field names Chartsfy
+    // uses is an assumption, and a wrong one would make every play match
+    // nothing and count ZERO -- indistinguishable from "they played nothing",
+    // which is the failure shape this repo keeps hitting. Reported 2026-12-16:
+    // an ADDICTED playlist on the linked account with nothing reaching the
+    // ADDICTED count.
+    //
+    // KEYS ONLY, NEVER VALUES. The key names settle the question and are not
+    // the fan's listening history; a title or an artist would be. If the keys
+    // turn out right, THEN widen it deliberately.
+    if (url.searchParams.get('shape')) {
+      const sample = (plays || []).slice(0, 3);
+      return res.status(200).json({
+        ok: true, account, plays: plays === null ? null : plays.length,
+        itemKeys: [...new Set(sample.flatMap(o => Object.keys(o || {})))].sort(),
+        nestedKeys: Object.fromEntries(sample.flatMap(o => Object.entries(o || {})
+          .filter(([, v]) => v && typeof v === 'object')
+          .map(([k, v]) => [k, Array.isArray(v)
+            ? ['[array]', ...new Set((v[0] && typeof v[0] === 'object') ? Object.keys(v[0]) : [])]
+            : Object.keys(v)]))),
+        // What the cron's matcher would read off these items, as a presence
+        // check rather than a value: if either is false for every play, the
+        // matcher is comparing empty strings and can never count anything.
+        cronReads: sample.map(o => ({
+          hasTrack: typeof o?.track === 'string' && !!o.track,
+          hasArtist: typeof o?.artist === 'string' && !!o.artist,
+          hasPlayedAt: !!o?.playedAt,
+        })),
+      });
+    }
+
     const cfyTimes = plays === null ? null
       : plays.map(pl => Date.parse(pl.playedAt)).filter(Number.isFinite);
     const extTimes = (ext || []).map(r => Date.parse(r.listened_at)).filter(Number.isFinite);
