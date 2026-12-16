@@ -345,14 +345,58 @@ export default async function handler(req, res) {
 
   // The linked_accounts row is what the rest of the site and the cron see, and
   // its created_at is the `since` anchor: a source counts only from the moment
-  // it was linked. ignoreDuplicates, so re-authorizing an existing link does
-  // NOT move that date forward — re-linking would otherwise silently discard
-  // every play counted since the first link.
-  {
-    await sb.from('linked_accounts').upsert(
-      { app_user_id: pending.uid, source: 'chartsfy', source_username: username },
-      { onConflict: 'app_user_id,source,source_username', ignoreDuplicates: true },
-    );
+  // it was linked. Re-authorizing an existing link must NOT move that date
+  // forward — that would silently discard every play counted since the first
+  // link — so an existing row is left exactly as it is.
+  //
+  // THIS WRITE FAILED SILENTLY FOR EVERY LINK UNTIL 2026-12-16, and the fan was
+  // told "Chartsfy connected" anyway. Reported as "I connected chartsfy account
+  // but it's not sending scrobbles and nowhere on our website says connected".
+  // Measured: one `chartsfy_tokens` row with both tokens, ZERO linked_accounts
+  // rows. Three faults stacked, and the third is why the first two lasted:
+  //   1. `source` has a CHECK constraint and 'chartsfy' was not in it, so
+  //      Postgres rejected the row (23514). The constraint had been widened for
+  //      librefm/musicat/statsfm and nobody widened it again.
+  //   2. `onConflict: 'app_user_id,source,source_username'` names a constraint
+  //      that does not exist. The real unique index is on
+  //      `(source, lower(source_username))` — an EXPRESSION index, which
+  //      ON CONFLICT cannot be pointed at by column list at all (42P10). So
+  //      even with the CHECK fixed this could not have worked.
+  //   3. THE RESULT WAS NEVER READ. A bare `await` on a Supabase write swallows
+  //      the error into a resolved promise, so both of the above were invisible
+  //      from the browser, from the log, and from every test.
+  //
+  // So: a plain insert whose error is checked, with the duplicate case decided
+  // on the code rather than assumed.
+  const { error: linkErr } = await sb.from('linked_accounts')
+    .insert({ app_user_id: pending.uid, source: 'chartsfy', source_username: username });
+
+  if (linkErr && linkErr.code === '23505') {
+    // Already linked — but the unique index is GLOBAL (one scrobble account can
+    // only ever belong to one profile), so "already linked" does not mean
+    // "already linked to YOU". Only this fan's own rows are read, so there is no
+    // LIKE pattern to get wrong and no other fan's data to touch.
+    const { data: mine } = await sb.from('linked_accounts')
+      .select('source_username')
+      .eq('app_user_id', pending.uid)
+      .eq('source', 'chartsfy');
+    const ours = (mine || []).some(r =>
+      String(r.source_username || '').toLowerCase() === username.toLowerCase());
+    if (!ours) {
+      // Someone else holds it. Keeping the tokens would let the cron read that
+      // account's plays for this fan as well as for its owner — the same plays
+      // counted twice under two profiles, which is the exact fault the global
+      // unique index exists to prevent. So the authorization goes back.
+      await sb.from('chartsfy_tokens')
+        .delete()
+        .eq('app_user_id', pending.uid)
+        .eq('chartsfy_username', username);
+      return bounce(res, 'chartsfy_already_linked');
+    }
+    // It is this fan's own row. Nothing to do, and deliberately nothing to
+    // update: leaving it untouched is what preserves the `since` anchor.
+  } else if (linkErr) {
+    return bounce(res, 'chartsfy_store_failed');
   }
 
   res.writeHead(302, { Location: '/account?linked=chartsfy' });

@@ -11888,6 +11888,10 @@ function showChartsfyResult() {
         // The account name is what tells your Chartsfy links apart, so a link
         // without one is refused rather than stored unattributable.
         chartsfy_no_profile: 'Chartsfy approved the connection but would not tell us which account it is. Try connecting again.',
+        // One Chartsfy account can only belong to one profile here, or the same
+        // plays would be counted for two fans. Says whose problem it is rather
+        // than inviting a retry that cannot work.
+        chartsfy_already_linked: 'That Chartsfy account is already linked to another Blinks United profile.',
       }[err] || (err.startsWith('chartsfy_token_')
         // THE REASON IS THE WHOLE MESSAGE. "Chartsfy refused the connection"
         // is a conclusion, and the three things it covers need opposite

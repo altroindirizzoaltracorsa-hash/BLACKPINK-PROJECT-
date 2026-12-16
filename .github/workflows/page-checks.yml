@@ -248,6 +248,14 @@ jobs:
         if: always()
         run: node .github/scripts/test_sql_grants.mjs
 
+      # A `source` the server writes that the CHECK constraint refuses is
+      # rejected by Postgres and invisible everywhere above it. That is how
+      # every Chartsfy link stored its tokens and no linked_accounts row until
+      # 2026-12-16, with the fan told "connected" either way.
+      - name: Every linked-account source the server writes is one the database allows
+        if: always()
+        run: node .github/scripts/test_linked_account_sources.mjs
+
       # Two EP groups share the leaderboard tab row; pointing both at one
       # nested row shows the wrong tracks under a lit tab, silently.
       - name: The leaderboard EP tabs

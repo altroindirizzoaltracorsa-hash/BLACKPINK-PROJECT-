@@ -5,7 +5,12 @@
 create table if not exists linked_accounts (
   id uuid primary key default gen_random_uuid(),
   app_user_id uuid not null references auth.users(id) on delete cascade,
-  source text not null check (source in ('lastfm', 'listenbrainz', 'librefm', 'musicat', 'statsfm')),
+  -- KEEP THIS LIST AND THE SERVER'S `source` STRINGS IN STEP. A source the
+  -- server writes and this list refuses is rejected by Postgres with 23514,
+  -- which is invisible anywhere above the database -- that is exactly how every
+  -- Chartsfy link stored its tokens and no row here until 2026-12-16.
+  -- test_linked_account_sources.mjs compares the two.
+  source text not null check (source in ('lastfm', 'listenbrainz', 'librefm', 'musicat', 'statsfm', 'chartsfy')),
   source_username text not null,
   created_at timestamptz not null default now()
 );

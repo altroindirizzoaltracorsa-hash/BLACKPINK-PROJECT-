@@ -34,6 +34,11 @@ function makeWorld({ tokenResponse, profileResponse } = {}) {
     redis: new Map(),
     rows: { chartsfy_tokens: [], linked_accounts: [] },
     upsertOpts: {},
+    // Errors the database should return, keyed "<table>.<op>". The whole point
+    // of the 2026-12-16 bug is that a write CAN fail and the handler has to say
+    // so, which is untestable against a mock that always succeeds.
+    errors: {},
+    queries: [],          // every select/delete, with its filters
     calls: [],            // every outbound request, in order
     redirects: [],
   };
@@ -133,11 +138,40 @@ async function loadHandler(w) {
       auth: { getUser: async (t) => t === 'good-session'
         ? { data: { user: { id: 'uid-1' } }, error: null }
         : { data: {}, error: new Error('bad') } },
-      from: (table) => ({
-        upsert: async (row, opts) => {
-          __w.rows[table].push(row); __w.upsertOpts[table] = opts; return { error: null };
-        },
-      }),
+      from: (table) => {
+        // A thenable chain, because the handler awaits after .eq(). Deliberately
+        // records the FILTERS rather than only the rows that came back: a reader
+        // that lost a filter still gets the right row out of a one-row fixture,
+        // so the query is the thing worth asserting on.
+        const q = { table, op: 'select', filters: {} };
+        const match = (r) => Object.entries(q.filters)
+          .every(([k, v]) => String(r[k]) === String(v));
+        const api = {
+          upsert: async (row, opts) => {
+            const e = __w.errors[table + '.upsert'] || null;
+            if (!e) { __w.rows[table].push(row); }
+            __w.upsertOpts[table] = opts; return { error: e };
+          },
+          insert: async (row) => {
+            const e = __w.errors[table + '.insert'] || null;
+            if (!e) __w.rows[table].push(row);
+            return { error: e };
+          },
+          select(cols) { q.cols = cols; return api; },
+          delete() { q.op = 'delete'; return api; },
+          eq(col, val) { q.filters[col] = val; return api; },
+          then(resolve, reject) {
+            __w.queries.push({ ...q, filters: { ...q.filters } });
+            if (q.op === 'delete') {
+              __w.rows[table] = __w.rows[table].filter(r => !match(r));
+              return Promise.resolve({ error: null }).then(resolve, reject);
+            }
+            return Promise.resolve({ data: __w.rows[table].filter(match), error: null })
+              .then(resolve, reject);
+          },
+        };
+        return api;
+      },
     });
   `;
   globalThis.__CFY_WORLD = w;
@@ -251,9 +285,13 @@ console.log('\n--- 4. a real authorization');
   check(link?.source === 'chartsfy' && link?.source_username === 'blinkfan',
         'a linked_accounts row is written for the rest of the site');
   // created_at on that row is the `since` anchor. Re-linking must not move it,
-  // or every play counted since the first link is silently discarded.
-  check(w.upsertOpts.linked_accounts?.ignoreDuplicates === true,
-        're-linking does not reset the since anchor',
+  // or every play counted since the first link is silently discarded. It used
+  // to be an upsert with ignoreDuplicates; that could never work, because
+  // ON CONFLICT cannot name the expression index this table actually has, so
+  // the row was rejected on every link and the error was never read. §4c and
+  // §4d are the replacement.
+  check(w.upsertOpts.linked_accounts === undefined,
+        'the linked row is a plain insert, not an upsert onto a missing constraint',
         JSON.stringify(w.upsertOpts.linked_accounts));
   check(/linked=chartsfy/.test(w.redirects.at(-1) || ''), 'and the fan lands back on /account',
         w.redirects.at(-1));
@@ -307,6 +345,102 @@ console.log('\n--- 4b. a fan links a second Chartsfy account');
         new Set(w.rows.linked_accounts.map(r => r.source_username)).size === 2,
         'and both show on the account page, each removable on its own',
         w.rows.linked_accounts.map(r => r.source_username).join(' | '));
+}
+
+// ── 4b-i. the link row is written, and a refusal is NOT reported as success ─
+// THE REGRESSION THIS SECTION EXISTS FOR, reported 2026-12-16: "I connected
+// chartsfy account but it's not sending scrobbles and nowhere on our website
+// says connected". Measured in production: 1 chartsfy_tokens row holding both
+// tokens, 0 linked_accounts rows, and the fan redirected to "connected".
+// Nothing above could see it, because the mock's write could not fail.
+console.log('\n--- 4b-i. the linked_accounts write can fail, and then it must be said');
+{
+  const w = makeWorld();
+  w.errors['linked_accounts.insert'] = { code: '23514', message: 'violates check constraint' };
+  const mod = await loadHandler(w);
+  await mod.default({ method: 'POST', url: '/api/chartsfy-auth',
+                      headers: { authorization: 'Bearer good-session' }, body: {} }, w.res);
+  const st = new URL(w.res.payload.url).searchParams.get('state');
+  await mod.default({ method: 'GET', url: `/api/chartsfy-auth?code=c&state=${st}`, headers: {} }, w.res);
+
+  check(w.rows.linked_accounts.length === 0, 'the fixture really did refuse the row',
+        `rows=${w.rows.linked_accounts.length}`);
+  // THE ONE THAT MATTERS. A rejected row with a "connected" redirect is the
+  // production bug exactly: the fan is told it worked and the account page
+  // lists nothing, with no error anywhere to look up.
+  check(!/linked=chartsfy/.test(w.redirects.at(-1) || ''),
+        'a refused row is NOT reported to the fan as connected',
+        w.redirects.at(-1));
+  check(/error=chartsfy_store_failed/.test(w.redirects.at(-1) || ''),
+        'and the reason comes back with them',
+        w.redirects.at(-1));
+}
+
+// ── 4b-ii. re-linking an account the fan already has ───────────────────────
+console.log('\n--- 4b-ii. re-linking your own account');
+{
+  const w = makeWorld();
+  // The row is already there, as it would be on a second authorization, and the
+  // database answers the way Postgres does: a unique violation.
+  w.rows.linked_accounts.push({ app_user_id: 'uid-1', source: 'chartsfy',
+                                source_username: 'BlinkFan', created_at: '2026-01-01T00:00:00Z' });
+  w.errors['linked_accounts.insert'] = { code: '23505', message: 'duplicate key value' };
+  const mod = await loadHandler(w);
+  await mod.default({ method: 'POST', url: '/api/chartsfy-auth',
+                      headers: { authorization: 'Bearer good-session' }, body: {} }, w.res);
+  const st = new URL(w.res.payload.url).searchParams.get('state');
+  await mod.default({ method: 'GET', url: `/api/chartsfy-auth?code=c&state=${st}`, headers: {} }, w.res);
+
+  check(/linked=chartsfy/.test(w.redirects.at(-1) || ''),
+        'a duplicate of your own row is success, not an error',
+        w.redirects.at(-1));
+  // THE CASE IS DECIDED ON CASE-INSENSITIVE EQUALITY, because the unique index
+  // is on lower(source_username): the stored row reads 'BlinkFan' and the
+  // profile answers 'blinkfan'. A strict compare would call the fan's own
+  // account somebody else's and hand back "already linked to another profile".
+  check(w.rows.linked_accounts.length === 1 &&
+        w.rows.linked_accounts[0].created_at === '2026-01-01T00:00:00Z',
+        'and the existing row is left alone, so the since anchor does not move',
+        JSON.stringify(w.rows.linked_accounts));
+  check(w.rows.chartsfy_tokens.length === 1,
+        'while the tokens are refreshed as usual', `rows=${w.rows.chartsfy_tokens.length}`);
+}
+
+// ── 4b-iii. the account belongs to someone else ────────────────────────────
+console.log("\n--- 4b-iii. someone else's Chartsfy account");
+{
+  const w = makeWorld();
+  // Same unique violation, but the row behind it is another profile's. The
+  // index is GLOBAL — one scrobble account can only ever belong to one profile
+  // — so this is a real outcome, not a hypothetical.
+  w.rows.linked_accounts.push({ app_user_id: 'uid-OTHER', source: 'chartsfy',
+                                source_username: 'blinkfan' });
+  w.errors['linked_accounts.insert'] = { code: '23505', message: 'duplicate key value' };
+  const mod = await loadHandler(w);
+  await mod.default({ method: 'POST', url: '/api/chartsfy-auth',
+                      headers: { authorization: 'Bearer good-session' }, body: {} }, w.res);
+  const st = new URL(w.res.payload.url).searchParams.get('state');
+  await mod.default({ method: 'GET', url: `/api/chartsfy-auth?code=c&state=${st}`, headers: {} }, w.res);
+
+  check(/error=chartsfy_already_linked/.test(w.redirects.at(-1) || ''),
+        'the fan is told the account is taken, not told it worked',
+        w.redirects.at(-1));
+  // THE TOKENS GO BACK. Keeping them would let the cron read that one Chartsfy
+  // account's plays for BOTH fans — the same plays counted twice under two
+  // profiles, which is the fault the global unique index exists to prevent.
+  check(w.rows.chartsfy_tokens.length === 0,
+        'and the authorization we just stored is given back',
+        `rows=${w.rows.chartsfy_tokens.length}`);
+  // Only this fan's rows are read on the way there: no scan of the table, no
+  // LIKE pattern to get wrong, and nothing of another fan's in memory.
+  const look = w.queries.find(q => q.table === 'linked_accounts' && q.op === 'select');
+  check(look?.filters?.app_user_id === 'uid-1',
+        "and the lookup is scoped to the fan, not to the whole table",
+        JSON.stringify(look?.filters || null));
+  check(w.rows.linked_accounts.length === 1 &&
+        w.rows.linked_accounts[0].app_user_id === 'uid-OTHER',
+        "while the other profile's row is untouched",
+        JSON.stringify(w.rows.linked_accounts));
 }
 
 // ── 4c. the counting gate ──────────────────────────────────────────────────
