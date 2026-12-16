@@ -722,11 +722,26 @@ the distinction is gone again.
       rows / non-zero / max / sum per field, via jq — instead of dumping hits
       into a capped channel. Reach for it over `match:` for anything counted
       across the board.
-  - **THE ONE REAL RESIDUAL: the four fields are on 58 of 213 rows**, against
-    `overall_jump`'s 175. The publish writes them for every row it refreshes,
-    so the rest gain them as the rotating cursor reaches them. **An absent
-    field reads as 0 at every consumer**, so until then those boards are
-    partially populated — thin, not broken, and self-correcting.
+  - **THE ONE REAL RESIDUAL: the four fields are on ~57 of 213 rows**, against
+    `overall_jump`'s 175. **An absent field reads as 0 at every consumer**, so
+    those four boards show only a quarter of the fandom.
+    - **AND IT IS NOT SELF-CORRECTING, which I said first and had to take
+      back.** The obvious reading is "the rotating cursor has not reached the
+      rest yet", and a second measurement an hour later killed it: the
+      per-fan figures climbed hard (`overall_flower` max 3,011 → 9,393, ttte
+      2,923 → 5,210) while **`rows` moved 58 → 57**. Coverage is not
+      spreading; it is pinned.
+    - **57 IS THE PRO GATE, EXACTLY.** The 2026-12-16 runs read `refreshed:
+      58 · failed: 117 · dead: 38 · unverified: 1` — and 58 is precisely the
+      population that can be refreshed at all. A field is only written when a
+      row is republished, and a Last.fm-only fan frozen by error 33 keeps a
+      last-known row that predates these four columns entirely. **So the four
+      boards will stay at ~57 rows until Last.fm clears**, and no amount of
+      waiting or extra refreshes changes that.
+    - The older tracks look fuller (`overall_jump` 175 rows) only because
+      their fields were written back when those rows last refreshed — before
+      1 December. Field coverage is a fossil of when a row was last written,
+      not a measure of who plays what.
   - **THIS IS NOW A STANDING STEP, missed twice.** Any song added to
     `ingest-scrobble.js` after fans have already been playing it has bucketed
     history behind it. Run the preview the day the matcher entry lands —
