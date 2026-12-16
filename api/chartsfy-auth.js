@@ -341,11 +341,29 @@ export default async function handler(req, res) {
       fromISO: new Date(fromMs).toISOString(), toISO: new Date(toMs).toISOString(),
     });
 
-    const { data: ext } = await sb.from('extension_scrobbles')
-      .select('listened_at')
-      .eq('app_user_id', row.app_user_id)
-      .gte('listened_at', new Date(fromMs).toISOString())
-      .lt('listened_at', new Date(toMs).toISOString());
+    // PAGED, AND TRUNCATION IS REPORTED. PostgREST caps a select at 1000 rows,
+    // and the first run of this probe returned exactly 1000 extension plays
+    // against 32 Chartsfy plays and 0 matches -- which reads as "the sources
+    // are disjoint, safe to enable" and actually meant "I read an arbitrary
+    // slice of one side". A sorted, paged read is the only way the zero means
+    // anything, and if the cap below is ever hit the verdict is refused rather
+    // than computed from a partial side.
+    const EXT_CAP = 20000, PAGE = 1000;
+    const ext = [];
+    let extTruncated = false;
+    for (let off = 0; off < EXT_CAP; off += PAGE) {
+      const { data: page } = await sb.from('extension_scrobbles')
+        .select('listened_at')
+        .eq('app_user_id', row.app_user_id)
+        .gte('listened_at', new Date(fromMs).toISOString())
+        .lt('listened_at', new Date(toMs).toISOString())
+        .order('listened_at', { ascending: true })
+        .range(off, off + PAGE - 1);
+      if (!page || !page.length) break;
+      ext.push(...page);
+      if (page.length < PAGE) break;
+      if (off + PAGE >= EXT_CAP) extTruncated = true;
+    }
 
     const cfyTimes = plays === null ? null
       : plays.map(pl => Date.parse(pl.playedAt)).filter(Number.isFinite);
@@ -360,9 +378,12 @@ export default async function handler(req, res) {
       chartsfyPlays: cfyTimes === null ? null : cfyTimes.length,
       chartsfyRead: cfyTimes !== null,
       extensionPlays: extTimes.length,
+      extensionTruncated: extTruncated,
       ...(m || {}),
       verdict:
         cfyTimes === null ? 'CHARTSFY UNREAD — says nothing either way'
+        : extTruncated
+          ? 'NO VERDICT — the extension side hit the read cap, so a miss may just be an unread row'
         : !cfyTimes.length || !extTimes.length
           ? 'NO VERDICT — one side is empty in this window, so there was nothing to compare'
         : m.matchedPct >= 70 ? 'OVERLAPPING — the same plays reach us twice; enabling counting would double count this fan'

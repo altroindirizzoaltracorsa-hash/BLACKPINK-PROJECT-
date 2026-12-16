@@ -133,6 +133,16 @@ check(/CHARTSFY UNREAD/.test(src),
 // A diagnostic that reads a fan's listening history must not print it.
 check(!/select\('listened_at,\s*(artist|title)/.test(src),
       'and the extension read asks for timestamps only, not titles');
+// THE FIRST LIVE RUN READ 1000 EXTENSION PLAYS AND CALLED IT DISJOINT.
+// PostgREST caps a select at 1000 rows, so an unpaged read returns a slice and
+// a zero-match reads as evidence of disjointness when it is evidence of
+// nothing. Both halves are pinned: the read is ordered and paged, and hitting
+// the cap refuses the verdict.
+check(/\.order\('listened_at'/.test(src) && /\.range\(off/.test(src),
+      'the extension side is read sorted and paged, not capped at PostgREST default',
+      /\.range\(/.test(src) ? 'paged' : 'UNPAGED — a 1000-row slice');
+check(/extTruncated[\s\S]{0,120}NO VERDICT/.test(src),
+      'and hitting the read cap refuses the verdict rather than reporting a miss');
 
 console.log(fails.length ? `\nFAILURES: ${fails.length}` : '\nFAILURES: 0');
 process.exit(fails.length ? 1 : 0);
