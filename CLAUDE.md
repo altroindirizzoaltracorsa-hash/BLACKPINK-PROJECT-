@@ -646,6 +646,59 @@ the distinction is gone again.
       is real either way and is the same shape as `trackSig` on the Last.fm
       cache, which exists precisely because a new release would otherwise be
       served to every idle fan as a cached 0.
+- **THE OTHER SCROBBLERS DO COUNT THEM — verified by feeding a scrobble in,
+  not by comparing lists.** Asked 2026-12-16 (*"check the other scrobblers are
+  counting them too"*). All four paths match all four songs onto their own id
+  and no other: `cron-scrobbles` `countByTrack` (Last.fm/Libre.fm/ListenBrainz),
+  the badges page in a real browser, the extension's `matchTrack`, and a
+  Stats.fm entry whose prefix really prefixes the title under a matching
+  artist.
+  - **No existing test could have answered that question.**
+    `test_scrobbler_track_lists` compares lists to lists (zero references to
+    any matcher), and `test_artist_credit_parity` checks only that the four
+    paths **AGREE** — and four matchers unanimously returning "no match" is
+    perfect parity. The common failure (a song in every list, matched by
+    nobody) was invisible to all of it. A new section in the parity test now
+    walks `TRACKS` and asks each path *"given this song's own canonical title
+    and artist, do you say it is this song?"*, so tomorrow's release is
+    covered with no list to forget. Mutation-tested: dropping `flower` from
+    the extension and typo-ing the `ttte` prefix each fail one named check.
+  - **`test_artist_credit_parity` WAS CRASHING, SO IT ASSERTED NOTHING.**
+    `api/ingest-scrobble.js` gained an `@upstash/redis` import that its
+    staging block never stripped; the staged copy could not resolve it and the
+    dynamic import threw uncaught on load. Now stripped, `Redis` stubbed, and
+    a load failure is a FAILED CHECK rather than a dead run — the sixth
+    harness in this file to hit that, and the reason the rule is **count what
+    a harness asserted, not what it failed**.
+  - **THE STATS.FM CHECK IS ABOUT OUR ENTRY, NOT THEIR DATA.** It proves the
+    prefix *can* match our own canonical title; it says nothing about the
+    strings Stats.fm actually returns. `probe-statsfm-title.yml` is still the
+    only thing that answers that, and `LiSA` is the standing reminder of why.
+- **THE EXTENSION'S OWN HISTORY IS A SEPARATE, OLDER GAP — 10,962 plays, and
+  the same one the ADDICTED backfill repaired.** `ingest-scrobble.js` decides
+  a `track_id` **at ingest time**, so a play that arrived before a song's
+  matcher entry existed was filed by `classifyArtist()` under the generic
+  `solo_<member>` bucket: counted toward the fan's "Solo Scrobbles" and
+  toward nothing else. Measured by `2026_12_backfill_targets_preview.sql`:
+
+  | target | bucket | plays | fans | since |
+  |---|---|---|---|---|
+  | `ttte` | `solo_rose` | 4,959 | 7 | 2026-08-23 |
+  | `flower` | `solo_jisoo` | 4,846 | 6 | 2026-08-23 |
+  | `rockstar` | `solo_lisa` | 981 | 6 | 2026-08-23 |
+  | `solo` | `solo_jennie` | 176 | 4 | 2026-09-02 |
+
+  Against the **911** those four currently carry. Near misses: **0** — exactly
+  four canonical artist/title pairs match.
+  - **`2026_12_backfill_targets_extension_scrobbles.sql` is written and NOT
+    APPLIED.** It rewrites four months of fan-visible history, which is the
+    owner's call. Moving a row MOVES its count (extension_counts groups by
+    track_id) rather than adding one, and lands almost entirely in **all-time**
+    because the plays span four months.
+  - **THIS IS NOW A STANDING STEP, missed twice.** Any song added to
+    `ingest-scrobble.js` after fans have already been playing it has bucketed
+    history behind it. Run the preview the day the matcher entry lands —
+    `probe-extension-coverage.yml` exists for the per-account version.
 - **`api/user-week.js` WAS ALREADY MISSING `ccety`** — its column had been
   added and written since 2026-12-04 while nothing ever read it back, so the
   badges grid showed a flat zero for it whatever a fan played.
