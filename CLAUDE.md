@@ -528,15 +528,47 @@ the distinction is gone again.
   `TRACKS` (the badge/scrobble list) are separate lists, and adding to the
   first does nothing for the second.
 - **THE DANGEROUS STATE IS HALF-WIRED, not target-only.** Doing this on
-  2026-12-16 needed ELEVEN sites, and four of them were missed on the first
-  pass and caught only by tests: the client-side per-member counting branch
-  in `index.html` (caught by `test_track_wiring.mjs`, the Playwright one —
-  the text-parsing `test_scrobbler_track_lists.mjs` passed throughout), the
-  nightly recompute sum in `api/cron-scrobbles.js` (caught by
-  `test_community_goal_ids.mjs`), and `api/user-week.js`'s tolerant query and
-  day object (caught by `test_daily_count_columns.mjs`). A half-wired track
-  shows on the page and counts in one place while vanishing in another, with
-  no error anywhere.
+  2026-12-16 needed **TWELVE** sites, and five of them were missed on the
+  first pass and caught only by tests: the client-side per-member counting
+  branch in `index.html` (caught by `test_track_wiring.mjs`, the Playwright
+  one — the text-parsing `test_scrobbler_track_lists.mjs` passed throughout),
+  the nightly recompute sum in `api/cron-scrobbles.js` (caught by
+  `test_community_goal_ids.mjs`), `api/user-week.js`'s tolerant query and
+  day object (caught by `test_daily_count_columns.mjs`), and **the
+  leaderboard sub-tab** (caught by `test_lb_song_labels.mjs`). A half-wired
+  track shows on the page and counts in one place while vanishing in another,
+  with no error anywhere.
+  - **THE SUB-TAB IS THE TWELFTH AND IT FAILS IN ITS OWN DIRECTION: the
+    ranking EXISTS AND IS UNREACHABLE.** `rankTids()`, both `TIDS` lists and
+    `empty()` all carried the four, so `/api/leaderboard` was ranking them
+    from the hour they were promoted — with no button on `/leaderboard` to
+    open the board. Nothing about that reads as broken from either end: the
+    endpoint is complete and the page is tidy. `test_lb_song_labels.mjs`'s
+    last section is the guard, and it checks the pairing in **both**
+    directions — every `switchLbSong()` id resolves to a track *and* every
+    track has a tab. Only the second half caught this.
+  - Labels are free: `LB_SONG_TITLE` is `Object.fromEntries(TRACKS.map(…))`,
+    so a tab needs no hand-written title. That is the fix for the 2026-10-25
+    bug where five hand-written ternary chains made the whole PRESS PLAY EP
+    announce itself as LESS THAN A LOVER — do not reintroduce a label map.
+  - **A new tab ships VISIBLE only if the song is out.** The `display:none` +
+    `xxxLive()` treatment on NEW TRICK, SOMEONE TO HOLD, LEAVE WITH ME, POWER
+    TRIP, SUN SHOWERS and CHRISTMAS CAME EARLY exists because a tab for a
+    board that cannot hold a single play invites a click onto an empty list.
+    These four are 2018–2024 catalogue singles, so they ship visible.
+  - **The boards start near-empty all the same, and that is the Pro gate, not
+    the wiring.** Measured on the live board right after the tabs shipped:
+    `daily_*`, `weekly_*` and `overall_*` all exist as keys for all four (so
+    the cron is writing them), and exactly **one** fan carried a non-zero
+    figure — all-time only, `flower` 8,002 · `rockstar` 2,985 · `ttte` 2,897
+    · `solo` 1,613 — with every `daily_*`/`weekly_*` at 0. The 04:51 UTC run
+    that day read `refreshed: 58 · failed: 117`, all 117 error 33. So 117
+    fans cannot contribute to these boards at all until Last.fm clears, and
+    the all-time column for the rest is the windowed-from-link-date figure
+    the 2026-12-03 overlap decision left them with. **Do not read an empty
+    new board as a broken matcher** — the prefixes were checked
+    (`flower`/`solo`/`toxic till the end`/`rockstar`, lowercase, ROSÉ in NFC)
+    and the run reported `missingTracks: []`.
 - **`api/user-week.js` WAS ALREADY MISSING `ccety`** — its column had been
   added and written since 2026-12-04 while nothing ever read it back, so the
   badges grid showed a flat zero for it whatever a fan played.
