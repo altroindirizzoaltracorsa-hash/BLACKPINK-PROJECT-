@@ -307,8 +307,21 @@ export default async function handler(req, res) {
     // and a username may contain one.
     const { data: rows } = await sb.from('chartsfy_tokens')
       .select('app_user_id, chartsfy_username').limit(500);
-    const row = (rows || []).find(r =>
-      String(r.chartsfy_username || '').toLowerCase() === account.toLowerCase());
+    const want = account.toLowerCase();
+    const all = rows || [];
+    // Exact first, then an UNAMBIGUOUS PREFIX -- and only unambiguous. The
+    // name on screen is uppercased by the page, so a reader copying it off a
+    // screenshot gets the letters and loses any trailing character; a prefix
+    // that matches exactly one row is the same account by any reading, and one
+    // that matches two is refused rather than guessed.
+    let row = all.find(r => String(r.chartsfy_username || '').toLowerCase() === want);
+    if (!row) {
+      const pre = all.filter(r => String(r.chartsfy_username || '').toLowerCase().startsWith(want));
+      if (pre.length === 1) row = pre[0];
+      else if (pre.length > 1) return res.status(409).json({
+        ok: false, error: `"${account}" is a prefix of ${pre.length} accounts — give the full name`,
+      });
+    }
     if (!row) return res.status(404).json({
       ok: false, error: 'no chartsfy_tokens row for that account',
       // Masked: enough to tell which name to ask for without printing fans'
