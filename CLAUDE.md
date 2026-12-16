@@ -372,7 +372,34 @@ mcp__github__actions_run_trigger
           - **THE GRANT IS SEPARATE FROM RLS AND WAS MISSING.** `chartsfy_tokens.sql` configured RLS exactly as intended and never granted `service_role`, which **bypasses RLS but not table grants** — so the whole read path would have been refused by Postgres on a table that looked correctly locked down. Supabase auto-grants Data API access to new public tables in some projects and not others, so it would have worked or not depending on the project. `test_sql_grants.mjs` caught it; nothing else would have, until a fan linked an account and nothing arrived.
         - **`/v1/me/profile` DOES NOT SAY WHETHER A CHARTSFY ACCOUNT IS BACKED BY LAST.FM OR BY APPLE MUSIC.** Asked 2026-12-12. It returns `username`, `imageUrl`, `country`, `albumCount`, `trackCount`, `playCount`, `reviewCount` and nothing about the source. **Not detected**, decided 2026-12-12 by the owner: we have never excluded Apple Music from scrobbles — no platform gate exists anywhere in `cron-scrobbles.js`, `statsfm.js`, `ingest-scrobble.js` or `leaderboard.js`, the matchers take a title and an artist and nothing else — so the answer would not change whether a play counts. Apple plays reaching us through a fan's Last.fm have counted all along, and excluding them for Chartsfy would make the same play count or not depending on how the fan routed it, which is the fault `test_artist_credit_parity.mjs` exists to prevent.
           - **TWO CLAIMS WERE MADE HERE AND BOTH WERE WRONG.** (1) *"An Apple-backed account simply never collides during dedup"* — true only of the **extension**, which is Spotify-only by construction; it can still collide with the fan's own Last.fm row if they scrobble Apple→Last.fm. (2) The bigger one: **everything we know about Chartsfy's behaviour is LAST.FM-SCOPED and must not be generalised.** Their 2026-12-12 reply says plays are read by calling *"the last.fm API"*, that a connected Last.fm account is permanently bound and cannot be repointed, that tracks in Last.fm's `nowplaying` status are dropped and re-checked hourly, and that connecting pulls *"all their last.fm data"* — **but both questions asked were about Last.fm**, so the reply establishes the Last.fm path and nothing else. Whether an Apple-linked account returns plays at all, carries the same timestamps, imports history, or is equally locked is **unknown and unmeasured**. Reading that reply as "Chartsfy is a Last.fm mirror" is an answer generalised past its question — the same error as the `LastFMUser` 200 / `SpotifyUser` 404 inference, made again two notes below the record of it.
-        - **CLOUDFLARE CHALLENGES OUR SERVER, SO THE TOKEN EXCHANGE CAN NEVER COMPLETE — AND IT IS NOT OUR CREDENTIALS.** Settled 2026-12-13 with `probe-chartsfy-token.yml` (read-only, no secret sent), after Chartsfy fixed the `CreateBridgeCode` 401 and the first non-owner link got through their authorize screen and then failed at our server-to-server exchange.
+        - **LIFTED 2026-12-16 — CHARTSFY FIXED IT, AND IT IS MEASURED FROM VERCEL, NOT TAKEN ON TRUST.** They changed their Cloudflare rule and wrote "I tested it here and it seems it's working now" — which is exactly what a fix and no-change-for-us look like alike, since the block was never about the endpoint being down but about *our* client being refused. Re-run of both probes:
+
+          | from | POST /oauth/token | headers |
+          |---|---|---|
+          | GitHub runner (`probe-chartsfy-token.yml`) | **400** `{"error":"invalid_grant"}` | `server: Kestrel`, `via: 1.1 Caddy`, no `cf-ray` |
+          | **Vercel** (`/api/chartsfy-auth?probe=1`) | **400** `{"error":"invalid_grant"}` | `cfMitigated: null`, `cfRay: null`, `looksLikeChallenge: false` |
+
+          A never-issued code MUST draw a JSON OAuth error from a reachable
+          endpoint, and an HTML challenge page cannot carry one — so `400
+          invalid_grant` from `server: Kestrel` is proof the request reached
+          their application. `developers-api…/` answers **404 from Kestrel**
+          too. The Vercel row is the one that counts: that is where the
+          exchange runs.
+          - **`chartsfy.com.br` (the main site) still answers 403 from
+            Cloudflare with `cf-ray`.** Only the API host was exempted. We
+            never call the main site, so this costs nothing — but do not
+            read a 403 from that host as the block being back.
+          - **The integration is unblocked; `CHARTSFY_ENABLED` stays OFF.**
+            That gate is about double counting, not about reachability, and
+            nothing below it has been settled. What is now possible is the
+            comparison the gate was waiting for: a linked account can be
+            read via `/v1/me/plays` and its UTC timestamps lined up against
+            `extension_scrobbles` for the same window.
+          - The note below is kept as the record of what the block looked
+            like, and because the method — ask for something that *cannot*
+            succeed, then read which layer answers — is what settled it in
+            both directions.
+        - **(HISTORICAL, LIFTED 2026-12-16) CLOUDFLARE CHALLENGED OUR SERVER, SO THE TOKEN EXCHANGE COULD NEVER COMPLETE — AND IT WAS NOT OUR CREDENTIALS.** Settled 2026-12-13 with `probe-chartsfy-token.yml` (read-only, no secret sent), after Chartsfy fixed the `CreateBridgeCode` 401 and the first non-owner link got through their authorize screen and then failed at our server-to-server exchange.
 
           | asked | answer |
           |---|---|
@@ -384,7 +411,7 @@ mcp__github__actions_run_trigger
           - **`cf-mitigated: challenge` is the finding.** A browser runs the JavaScript and passes; a server-to-server client cannot, by construction. That is exactly why the fan's browser clears the authorize screen and Vercel's exchange is refused one step later: same site, different kind of client.
           - **WE NEVER REACHED THEIR APPLICATION**, which is what makes this conclusive rather than suggestive. The probe sent **no secret** and a code that was never issued — a reachable OAuth endpoint must still answer with *some* JSON error (`invalid_grant`, or a complaint about the missing secret). An HTML challenge instead means the request died at the edge, so credentials, the code and the redirect URI are all untested and all irrelevant.
           - **This blocks the WHOLE integration, not just linking.** The same host serves `/v1/me/plays` and `/v1/me/profile`, so even a token obtained some other way would read nothing. Note the link now also requires the profile lookup, so this would fail the link even if the exchange succeeded.
-          - **Nothing on our side fixes it** — same conclusion as libre.fm, reached the same way and for the same reason. Not the user-agent (that was the fixable suspect and it was tested and refuted on libre.fm), not headers, not retries. Only Chartsfy can exempt their OAuth and `/v1` paths from the bot challenge.
+          - **Nothing on our side fixed it** (true until 2026-12-16, when they exempted the API host) — same conclusion as libre.fm, reached the same way and for the same reason. Not the user-agent (that was the fixable suspect and it was tested and refuted on libre.fm), not headers, not retries. Only Chartsfy can exempt their OAuth and `/v1` paths from the bot challenge.
           - **The error message had to be fixed before this could even be seen.** `showChartsfyResult` collapsed every `chartsfy_token_*` into "Chartsfy refused the connection", so the server's own reason — already in the query string — was deleted before a human read it. The bracketed reason (`(403)`) is what pointed at the edge rather than at `invalid_client`. Fifth instance in this file of a label asserting a cause nobody checked.
         - **FIVE HARNESSES CRASHED FOR A MONTH'S WORTH OF A DAY AND IT DID NOT READ AS A FAILURE.** `api/cron-scrobbles.js` gained `import … from './chartsfy-auth.js'` — a **sibling module**, not an npm package — and the five harnesses that stage the module into a temp directory (`test_artist_credit_parity`, `test_track_spellings`, `test_statsfm_backfill`, `backfill_lastfm.mjs`, `backfill_statsfm_days.mjs`) could not resolve it. They threw `ERR_MODULE_NOT_FOUND` on load, so they printed **zero `FAIL` lines** and a Node stack trace: a run that tests nothing looks, to anything counting failures, exactly like a run that passes. The seven harnesses with an explicit `IMPORTS` guard said so loudly instead, which is what that guard is for. **Count what a harness asserted, not what it failed.**
           - **The gate is stubbed OPEN in every one of them**, with the reason written next to it: production defaults it closed, and a gate stubbed closed would let every assertion about that branch pass by never reaching it.
