@@ -450,23 +450,30 @@ console.log('\n--- 4c. CHARTSFY_ENABLED');
   const mod = await loadHandler(w);
   const g = mod.chartsfyCountingEnabled;
   check(typeof g === 'function', 'the gate is exported, so the cron and any probe share ONE rule');
-  // DEFAULT OFF. Counting Chartsfy wakes the dormant extension/Last.fm double
-  // count, so the safe state has to be the one you get by doing nothing --
-  // including on a fresh deploy, a preview, and any environment where somebody
-  // forgot to set it.
-  check(g({}) === false, 'unset means OFF', String(g({})));
-  check(g({ CHARTSFY_ENABLED: '' }) === false, 'and so does empty');
-  check(g({ CHARTSFY_ENABLED: '0' }) === false, 'and "0"');
+  // DEFAULT ON SINCE 2026-12-16. This section asserted the exact opposite until
+  // the overlap was measured (zero coincident plays on the one linked account)
+  // and the owner decided to count Chartsfy. Rewritten rather than deleted,
+  // because the rule that matters survived the flip: the gate is an ALLOWLIST
+  // of recognised words, not a truthiness test, and it is now the OFF words
+  // that are listed.
+  check(g({}) === true, 'unset means ON', String(g({})));
+  check(g({ CHARTSFY_ENABLED: '' }) === true, 'and so does empty');
+  check(g({ CHARTSFY_ENABLED: '1' }) === true, 'and "1"');
+  check(g({ CHARTSFY_ENABLED: 'TRUE' }) === true, 'and "TRUE", whatever case');
+  // THE OFF SWITCH IS THE ONE THAT HAS TO WORK, because it is the one somebody
+  // reaches for when the numbers look wrong.
+  check(g({ CHARTSFY_ENABLED: '0' }) === false, '"0" turns it OFF');
   check(g({ CHARTSFY_ENABLED: 'false' }) === false, 'and "false" -- the string, which is truthy in JS',
         String(g({ CHARTSFY_ENABLED: 'false' })));
-  check(g({ CHARTSFY_ENABLED: '1' }) === true, '"1" turns it on');
-  check(g({ CHARTSFY_ENABLED: 'TRUE' }) === true, 'and "TRUE", whatever case');
-  // A typo must read as OFF, never as on. Vercel's UI takes free text, and
-  // "enabled" or "yes please" is a plausible thing to type into a box named
-  // CHARTSFY_ENABLED -- so the rule is an allowlist, not a truthiness test.
-  check(g({ CHARTSFY_ENABLED: 'enabled' }) === false,
-        'and anything unrecognised reads as OFF, not as on',
-        String(g({ CHARTSFY_ENABLED: 'enabled' })));
+  check(g({ CHARTSFY_ENABLED: 'OFF' }) === false, 'and "OFF", whatever case');
+  check(g({ CHARTSFY_ENABLED: 'no' }) === false, 'and "no"');
+  // A typo fails to the DECIDED state, which is now on. Vercel's UI takes free
+  // text, so "disabled" or "nope" in a box named CHARTSFY_ENABLED does not turn
+  // it off -- the same allowlist reasoning as before, pointed the other way.
+  // Pinned so a future reader can see the direction was chosen, not inherited.
+  check(g({ CHARTSFY_ENABLED: 'disabled' }) === true,
+        'and anything unrecognised reads as the decided state (on), not as off',
+        String(g({ CHARTSFY_ENABLED: 'disabled' })));
 }
 
 // ── 5. a failed exchange is never retried ──────────────────────────────────
@@ -555,9 +562,17 @@ console.log('\n--- 7b. the build can be asked what URL it produces');
   // THE RUNNING BUILD'S OWN READING OF THE GATE. CHARTSFY_ENABLED is an env
   // var, a new one needs a commit rather than a redeploy to take effect, and
   // the Vercel settings page says what was saved, not what is running -- the
-  // same gap that produced the wrong `%20` deploy claim. This test does not
-  // set the var, so the line has to read `off`.
-  check(/\ncounting=off$/.test(body), 'and says which way THIS build reads the counting gate',
+  // same gap that produced the wrong `%20` deploy claim.
+  //
+  // COMPARED AGAINST THE GATE ITSELF, not against a hardcoded word. This used
+  // to assert `counting=off` because the default was off; the default flipped
+  // on 2026-12-16 and the assertion failed for being a stale literal rather
+  // than because anything was wrong. What has to hold in either direction is
+  // that the line REPORTS THE RUNNING BUILD -- a preview that says one thing
+  // while the cron does another is the whole fault this check exists for.
+  const expected = mod.chartsfyCountingEnabled(process.env) ? 'ON' : 'off';
+  check(new RegExp(`\ncounting=${expected}$`).test(body),
+        `and says which way THIS build reads the counting gate (expected ${expected})`,
         (body.match(/counting=\w+/) || ['(absent)'])[0]);
   check(/scope=plays\.read%20profile\.read/.test(body),
         'and shows the scope encoding, which is the thing that could not be seen',

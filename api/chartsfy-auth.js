@@ -31,28 +31,40 @@ import { Redis } from '@upstash/redis';
 import { createClient } from '@supabase/supabase-js';
 import { randomBytes, createHash } from 'crypto';
 
-// THE COUNTING GATE. Linking is always allowed; CONTRIBUTING TO THE NUMBERS is
-// not, until `CHARTSFY_ENABLED` is set to one of the values below.
+// THE COUNTING GATE. Linking is always allowed; CONTRIBUTING TO THE NUMBERS was
+// not, until the measurement below was taken.
 //
-// Why a gate at all, and why it defaults to OFF: Chartsfy carries a fan's
-// Last.fm plays, and a fan's Spotify listening can reach Last.fm by routes we
-// do not control (Spotify's own Last.fm connection, Pano, Web Scrobbler) while
-// ALSO reaching us through the BU extension. Those are the same plays arriving
-// twice, and CLAUDE.md records that double count as dormant rather than fixed:
-// invisible today only because Last.fm itself is Pro-gated. Counting Chartsfy
-// is what wakes it. So the link, the tokens and the read path all ship and can
-// be measured against `extension_scrobbles` -- which is the only way to size
-// the overlap, since both sides carry UTC timestamps -- and the arithmetic
-// stays off until that measurement exists and a dedup is built on it.
+// WHY THE GATE EXISTED: Chartsfy carries a fan's Last.fm plays, and a fan's
+// Spotify listening can reach Last.fm by routes we do not control (Spotify's
+// own Last.fm connection, Pano, Web Scrobbler) while ALSO reaching us through
+// the BU extension. Those would be the same plays arriving twice. So the link,
+// the tokens and the read path shipped and the arithmetic stayed off until the
+// overlap could be measured against `extension_scrobbles` -- the only way to
+// size it, since both sides carry UTC timestamps.
 //
-// DELIBERATELY AN ENV VAR AND NOT A ROW: it has to be switchable without a
-// deploy in the direction that matters (off), and a bad day must not be able to
-// turn it on. Note that a new Vercel env var needs a COMMIT to take effect, not
-// a redeploy -- see CLAUDE.md; the redeploy button reports its refusal as
-// "Canceled" and has cost two investigations already.
+// ON SINCE 2026-12-16, ON THE OWNER'S DECISION AND ON A MEASUREMENT.
+// `?overlap=1` against the one linked account, over 72 hours: 32 Chartsfy
+// plays, 5,768 extension plays, and **zero** of them the same play within ten
+// minutes. At that density ten-minute windows cover most of the timeline, so a
+// shared set of plays would have matched; it did not. One fan and one window
+// does not settle the board, which is why the owner's call was to turn it on
+// while the blast radius is a single row and re-measure as fans link.
+//
+// THE DEFAULT IS NOW ON, AND THE ALLOWLIST IS INVERTED RATHER THAN DROPPED.
+// It used to read "anything unrecognised is OFF", so a typo in Vercel's free
+// text box could only fail safe. Safe has changed direction: the decision is
+// that Chartsfy counts, so the values that are recognised are the ones that
+// turn it OFF, and a typo now fails to the decided state instead of silently
+// reverting it. Unset means ON -- including on a preview and a fresh deploy,
+// which is correct now and was not before.
+//
+// TO TURN IT OFF: set `CHARTSFY_ENABLED` to 0 / false / off / no, and push a
+// commit touching something outside `data/` so a build picks it up. A Vercel
+// env var is read by a BUILD -- the redeploy button reports its refusal as
+// "Canceled" and has cost two investigations already (see CLAUDE.md).
 export function chartsfyCountingEnabled(env = process.env) {
   const v = String(env.CHARTSFY_ENABLED ?? '').trim().toLowerCase();
-  return v === '1' || v === 'true' || v === 'on' || v === 'yes';
+  return !(v === '0' || v === 'false' || v === 'off' || v === 'no');
 }
 
 const AUTHORIZE_URL = 'https://chartsfy.com.br/oauth/authorize';
