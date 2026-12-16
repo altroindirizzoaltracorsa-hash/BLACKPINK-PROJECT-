@@ -641,17 +641,16 @@ console.log('\n--- 6. the combined cards add up');
   check(gap.songLine === '' || new RegExp(`· ${sums.all.n - 1} SONGS? OF`).test(gap.songLine),
         'and never claims to have summed more songs than it did',
         gap.songLine || 'no song line drawn');
-  const fullGoal = await p.evaluate(() => {
-    const cv = document.createElement('canvas'); cv.width = 1200; cv.height = 675;
-    const ctx = cv.getContext('2d'); const said = [];
-    const realFill = ctx.fillText.bind(ctx);
-    ctx.fillText = (t, x, y) => { said.push(String(t)); return realFill(t, x, y); };
-    drawTargetsCard(cv, 'all');
-    return said.find(t => /% OF /.test(t)) || '';
-  });
-  check(gap.goalLine && fullGoal && gap.goalLine !== fullGoal,
-        'and measures against the goal of those songs, not of all eight',
-        `with all: "${fullGoal}" | with one missing: "${gap.goalLine}"`);
+  // THE GOAL LINE AND ITS PERCENTAGE ARE GONE TOO (2026-12-16, "obviously %
+  // must be gone too"). This used to check that the percentage's DENOMINATOR
+  // shrank when a song dropped out of the sum -- a real hazard while a
+  // combined figure existed, and moot once none does. Inverted rather than
+  // deleted, because the hazard comes back the moment anyone reinstates a
+  // percentage: a combined total and a share of a combined goal ARE the
+  // combined streams, however they are worded.
+  check(!gap.goalLine,
+        'and no percentage of a combined goal is drawn when a song is missing',
+        gap.goalLine || 'none drawn');
 
   // ── there is no combined-day headline any more ───────────────────────────
   // THIS SECTION USED TO PIN THE OPPOSITE and is rewritten rather than deleted,
@@ -708,12 +707,16 @@ console.log('\n--- 6. the combined cards add up');
   check(day.all.daily === day.primary.daily + day.secondary.daily,
         "and the day adds up across the tiers, same as the total does",
         `${day.primary.daily} + ${day.secondary.daily} = ${day.all.daily}`);
-  // THE CUMULATIVE FIGURE IS STILL ON THE CARD -- moved to the goal line, not
-  // dropped. A card that shows only the day loses the thing the goal bar is
-  // measuring.
-  check(day.all.said.some(t => t.includes(fmt(day.all.total)) && /% OF /.test(t)),
-        'the cumulative total moved onto the goal line rather than off the card',
-        day.all.said.find(t => /% OF /.test(t)) || 'no goal line');
+  // NOTHING ON THE CARD SUMS THE ROWS ANY MORE -- not the day, not the
+  // cumulative total, not a percentage of a combined goal. Three separate
+  // strings to catch, because the combined figure has now come back twice in
+  // a different costume: first as a headline, then as "N  ·  72.74% OF 6B".
+  check(!day.all.said.includes(fmt(day.all.total)),
+        'and the cumulative total is not drawn either',
+        `found ${fmt(day.all.total)} at index ${day.all.said.indexOf(fmt(day.all.total))}`);
+  check(!day.all.said.some(t => /% OF /.test(t)),
+        'and no percentage of a combined goal is drawn',
+        day.all.said.find(t => /% OF /.test(t)) || 'none drawn');
   // THE MOVEMENT, per song and combined. A gain of zero is legitimate, so the
   // mock is asserted to actually move first -- otherwise this passes on a card
   // that draws no gains at all.
@@ -767,6 +770,43 @@ console.log('\n--- 6. the combined cards add up');
   check(noDay.said.some(t => /no day yet/.test(t)),
         'and its row says so rather than printing a zero',
         noDay.said.filter(t => /no day/.test(t)).join(' ') || 'nothing drawn');
+
+  // ── the two projection columns say what they are ────────────────────────
+  // "NEXT 50M" was shipped and the owner could not read it: "next to 50m what
+  // the hell does it mean". The header says neither DAYS nor WHICH 50 million,
+  // and a column whose meaning has to be guessed is worse than one more line
+  // of small type. These pin the replacement rather than the old string, so
+  // the wording can change and the GUARANTEE cannot: both columns are labelled
+  // in a way that pairs them, and the card states the unit and the pace.
+  const legend = await p.evaluate(() => {
+    const cv = document.createElement('canvas'); cv.width = 1200; cv.height = 675;
+    const ctx = cv.getContext('2d'); const said = [];
+    const realFill = ctx.fillText.bind(ctx);
+    ctx.fillText = (t, x, y) => { said.push(String(t)); return realFill(t, x, y); };
+    drawTargetsCard(cv, 'all');
+    return said;
+  });
+  check(legend.some(t => /^TO 1B$/.test(t)) && legend.some(t => /^TO \+\d+[MB]$/.test(t)),
+        'the two projection columns are headed so they read as the same kind of figure',
+        legend.filter(t => /^TO /.test(t)).join(' | ') || 'no TO headers');
+  check(!legend.some(t => /^NEXT \d+[MB]$/.test(t)),
+        'and the unreadable "NEXT 50M" header is gone',
+        legend.find(t => /^NEXT /.test(t)) || 'gone');
+  // THE UNIT. Both columns print bare numbers with a letter stuck on ("26d",
+  // "3.8y"); nothing on the card said they were days until this line.
+  check(legend.some(t => /\bDAYS\b/i.test(t) && /PACE/i.test(t)),
+        'and the card says they are days, and at what pace',
+        legend.find(t => /\bDAYS\b/i.test(t)) || 'no legend drawn');
+  // THE PACE IS SEVEN DAYS AND THE LEGEND MUST NOT CLAIM OTHERWISE. The whole
+  // reason this column is trustworthy is that it does not come from yesterday.
+  check(legend.some(t => /7 DAYS/.test(t)),
+        'and names the seven-day window rather than leaving "pace" to mean anything',
+        legend.find(t => /PACE/i.test(t)) || 'no pace line');
+  // AND THE LEGEND EXPLAINS THE MILESTONE, which is the half the header cannot
+  // carry: +50M is the next 50-million mark for THAT song, not a shared target.
+  check(legend.some(t => /\+\d+[MB] = THE NEXT/i.test(t)),
+        'and says what the milestone is',
+        legend.find(t => /= THE NEXT/i.test(t)) || 'not explained');
 
   // ── the sleeves ──────────────────────────────────────────────────────────
   // THE COVERS ARE FETCHED BY SPOTIFY ID, not by the badge-track id. Four of

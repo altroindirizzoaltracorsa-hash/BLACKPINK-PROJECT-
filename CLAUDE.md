@@ -808,12 +808,37 @@ the distinction is gone again.
     was taken back to buy the gaps; two figures five pixels apart read as one
     longer figure and no caption fixes that. The type the team asked to enlarge
     is the song titles (20 → 26), which is where the headline's room went.
+  - **AND THEN THE BAR AND THE GOAL LINE WENT TOO** — *"obviously % must be
+    gone too"*. The first pass kept them, reasoning that they are the
+    PROJECT's position rather than a daily figure. **That missed what the ask
+    was about: a combined total and a share of a combined goal ARE the
+    combined streams, arranged as a sentence, and the progress bar is the same
+    percentage drawn.** Removing the number and leaving its picture would have
+    been a cosmetic answer to a real request. **Every figure on the card is now
+    per song**, so nothing on it can be quoted as a project-wide number the
+    card never checked. The test was inverted rather than deleted, because the
+    hazard returns the moment anyone reinstates a percentage — it has already
+    come back once in a different costume (headline → goal line).
+  - **"NEXT 50M" WAS UNREADABLE AND SHIPPED ANYWAY** — *"next to 50m what the
+    hell does it mean"*. Two sentences fit that header ("next **to** 50M", "the
+    next 50M") and **neither of them says DAYS**, which is what the column
+    holds. Now `TO +50M`, parallel with `TO 1B` beside it, plus a legend under
+    the table: `DAYS AT THE LAST 7 DAYS' PACE · +50M = THE NEXT 50M MARK`.
+    - **The rate basis had been written down only in a source comment**, which
+      is a fact nobody reading the card has — the same "recorded where it
+      cannot be found" fault this file keeps hitting. A fan quoting a
+      projection should be able to see what is behind it.
+    - **A header at eleven pixels cannot carry an explanation**, so it stopped
+      trying. The test pins the GUARANTEE (both columns labelled so they pair,
+      the unit stated, the seven-day window named, the milestone explained)
+      rather than the wording, so the copy can change and the promise cannot.
   - **The credit now stops growing before the title does** (`min(rowSize, 22)`),
     which **inverted a test** that had demanded the opposite. Both bounds are
     pinned now: at least 80% of the title (it was once a 12px watermark) and
     never larger (that is what ate the title column). Mutation-tested three ways
     — headline back: 2 failures; disclosure unconditional: 1; credit unclamped:
-    1.
+    1; goal line back: 2; "NEXT 50M" restored: 2; legend dropped: 3; legend
+    saying "recent pace" instead of seven days: 1.
 - **The tiers are a DISPLAY decision and the server does not know about them.**
   `api/streams.js` fetches, caches and canary-gates every track identically, so
   moving a song between tiers changes nothing but the page.

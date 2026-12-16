@@ -26182,8 +26182,6 @@ function drawTargetsCard(canvas, scope) {
   const landscape = W > H;
   const { rows, missing } = targetsCardRows(scope);
   const counted = rows.filter(r => r.total > 0);
-  const total   = counted.reduce((a, r) => a + r.total, 0);
-  const goal    = counted.reduce((a, r) => a + r.goal, 0);
   // THE DAILY IS ITS OWN SUBSET. A song can have a total and no confirmed day
   // yet, so the daily is summed over the songs that HAVE one -- counting the
   // others as zero would read as a quiet day rather than as a missing figure.
@@ -26191,7 +26189,6 @@ function drawTargetsCard(canvas, scope) {
   const daily   = withDay.reduce((a, r) => a + r.daily, 0);
   const gain    = withDay.filter(r => r.gain != null).reduce((a, r) => a + r.gain, 0);
   const day     = (withDay.find(r => r.day) || {}).day || null;
-  const pct     = goal ? Math.min(100, total / goal * 100) : 0;
 
   // Ground
   ctx.fillStyle = '#080808';
@@ -26235,9 +26232,17 @@ function drawTargetsCard(canvas, scope) {
   // needed. The per-song day column carries the same information, song by
   // song, and the reader can add.
   //
-  // WHAT IS DELIBERATELY KEPT: the progress bar and the goal line under it.
-  // Those are the PROJECT's position, not a daily figure, and nobody asked
-  // for them to go.
+  // THE BAR AND THE GOAL LINE WENT WITH IT, a few hours later -- "obviously %
+  // must be gone too". The first pass kept them, on the reasoning that they
+  // are the PROJECT's position rather than a daily figure. That reasoning
+  // missed what the ask was actually about: the combined total and the
+  // percentage of a combined goal ARE the combined streams, just arranged as
+  // a sentence, and the bar is the same percentage drawn. Removing the number
+  // and leaving its picture would have been a cosmetic answer to a real one.
+  //
+  // SO EVERY FIGURE ON THIS CARD IS NOW PER SONG. There is nothing left on it
+  // that sums the rows, which also means nothing on it can be quoted as a
+  // project-wide number that this card never checked.
   //
   // THE ONE THING THE HEADLINE USED TO DO THAT NOTHING ELSE DOES is say when
   // the day is incomplete -- a song with a total and no confirmed day. That
@@ -26245,29 +26250,15 @@ function drawTargetsCard(canvas, scope) {
   // where it belongs anyway.
   const haveDay = withDay.length > 0;
   const partialDay = haveDay && withDay.length !== counted.length;
-  const barY = titleY + (landscape ? 52 : 70);
-
-  // Progress toward the combined goal.
-  const barH = landscape ? 10 : 14;
-  ctx.fillStyle = 'rgba(245,240,240,0.12)';
-  ctx.fillRect(PX, barY, RW, barH);
-  ctx.fillStyle = '#FF0066';
-  ctx.fillRect(PX, barY, Math.max(2, RW * pct / 100), barH);
-  ctx.fillStyle = 'rgba(245,240,240,0.78)';
-  ctx.font = `500 ${landscape ? 14 : 18}px "DM Mono", monospace`;
-  // The cumulative total lives here now, next to the goal it is measured
-  // against -- a percentage whose denominator is off-card is unreadable.
-  const goalLine = `${formatFull(total)}  ·  ${pct.toFixed(2)}% OF ${formatMilestone(goal)} ALL TIME`;
-  ctx.fillText(goalLine, PX, barY + barH + (landscape ? 26 : 34));
-  // THE DISCLOSURE THE HEADLINE USED TO CARRY. With the combined figure gone
-  // there is no total for an absent day to understate -- but the per-day
-  // COLUMN is still short a song, and a reader adding that column up would
-  // come out low with nothing saying why. Printed only when it is true.
+  // THE DISCLOSURE THE HEADLINE USED TO CARRY, and the only card-level line
+  // left. The per-day COLUMN can be short a song, and a reader adding that
+  // column up would come out low with nothing saying why. Printed only when
+  // it is true: a caveat that is always there says nothing.
   if (partialDay) {
     ctx.fillStyle = 'rgba(245,240,240,0.45)';
     ctx.font = `500 ${landscape ? 12 : 15}px "DM Mono", monospace`;
     ctx.fillText(`DAY FIGURES FOR ${withDay.length} OF ${counted.length} SONGS`,
-                 PX, barY + barH + (landscape ? 46 : 60));
+                 PX, titleY + (landscape ? 34 : 46));
   }
 
   // The songs behind the number. A cumulative figure with no breakdown is a
@@ -26338,7 +26329,11 @@ function drawTargetsCard(canvas, scope) {
   // these songs, so a card drawn before they load is not left with a blank
   // gutter down its left edge.
   const haveArt = rows.some(r => _targetsArt[r.id]);
-  let y = barY + barH + (landscape ? 54 : 74);
+  // The table starts a fixed distance under the title now that nothing sits
+  // between them. Constant whether or not the partial-day line is drawn: the
+  // 16px it would save is not worth a header row that moves between shares of
+  // the same card.
+  let y = titleY + (landscape ? 68 : 92);
 
   ctx.fillStyle = 'rgba(245,240,240,0.32)';
   // Letter-spacing is most of a five-character header's width, so portrait
@@ -26350,10 +26345,17 @@ function drawTargetsCard(canvas, scope) {
   ctx.fillText('CHANGE', gainX, y);
   ctx.fillText('ALL TIME', totX, y);
   ctx.fillText('TO 1B', daysX, y);
-  // THE STEP IS IN THE HEADER, not left for the reader to infer from five
-  // different target numbers. "NEXT" alone would be read as "days to
-  // anything round", which is not what the column measures.
-  ctx.fillText(`NEXT ${formatMilestone(MILESTONE_STEP)}`, nextX, y);
+  // "NEXT 50M" WAS UNREADABLE AND THE OWNER SAID SO: "next to 50m what the
+  // hell does it mean". Two different sentences fit it -- "next to 50M" and
+  // "the next 50M" -- and neither of them says DAYS, which is what the column
+  // holds. "TO +50M" sits parallel with "TO 1B" beside it, so the two read as
+  // the same kind of figure, which they are.
+  //
+  // THE HEADER CANNOT CARRY THE WHOLE EXPLANATION at eleven pixels, so it no
+  // longer tries: the legend under the table says what the unit is and what
+  // the pace behind it is. A column whose meaning has to be guessed is worse
+  // than one more line of small type.
+  ctx.fillText(`TO +${formatMilestone(MILESTONE_STEP)}`, nextX, y);
   ctx.textAlign = 'left';
   ctx.letterSpacing = '0px';
   y += landscape ? 24 : 34;
@@ -26361,18 +26363,21 @@ function drawTargetsCard(canvas, scope) {
   // THE STEP GIVES BEFORE THE LIST DOES. Eight rows at a comfortable step do
   // not fit the landscape card, so the room available is divided between the
   // rows it actually has, floored at something still legible.
-  const bottomPad = (landscape ? 84 : 128) + (missing.length ? (landscape ? 22 : 30) : 0);
+  // The legend under the table is part of the bottom furniture, so the rows
+  // have to stop above it rather than being drawn through it.
+  const bottomPad = (landscape ? 106 : 164) + (missing.length ? (landscape ? 22 : 30) : 0);
   const avail = (H - bottomPad) - y;
   // The floor is what a sleeve needs to still read as a cover; below it the
   // tile is noise and the list is better off without one.
-  // BOTH CEILINGS WENT UP WITH THE HEADLINE'S ROOM (58 -> 88, 34 -> 46).
+  // BOTH CEILINGS WENT UP TWICE: once with the headline's room, again when the
+  // progress bar and goal line went too (58 -> 88 -> 104, 34 -> 46 -> 58).
   // Six rows at 58
   // left a third of a 1080-tall card empty under the last one, which is the
   // opposite of "bigger and more visible". The ceiling still matters: without
   // one, three rows would space themselves across the whole card and read as
   // three unrelated lines rather than a table.
   const step = Math.max(landscape ? 26 : 38,
-                        Math.min(landscape ? 46 : 88, Math.floor(avail / Math.max(1, rows.length))));
+                        Math.min(landscape ? 58 : 104, Math.floor(avail / Math.max(1, rows.length))));
   const sleeve = haveArt ? step - (landscape ? 7 : 10) : 0;
   const textX  = PX + (sleeve ? sleeve + (landscape ? 12 : 16) : 0);
   // Bumped 2026-12-16 with the subtitle's room ("make all font bigger and more
@@ -26506,8 +26511,19 @@ function drawTargetsCard(canvas, scope) {
   if (shown < rows.length) {
     ctx.fillStyle = 'rgba(245,240,240,0.45)';
     ctx.font = `500 ${landscape ? 12 : 15}px "DM Mono", monospace`;
-    ctx.fillText(`+ ${rows.length - shown} more, counted in the total above`, textX, y + (landscape ? 4 : 6));
+    ctx.fillText(`+ ${rows.length - shown} more, not shown`, textX, y + (landscape ? 4 : 6));
   }
+
+  // WHAT THE TWO RIGHT-HAND COLUMNS ARE, said on the card. Both are days, and
+  // both come from the last seven days' pace rather than from yesterday --
+  // neither fact is inferable from "3.8y" and "26d", and a fan quoting a
+  // projection deserves to know what is behind it. The rate basis had been
+  // written down only in a source comment, which is a fact nobody reading the
+  // card has.
+  ctx.fillStyle = 'rgba(245,240,240,0.42)';
+  ctx.font = `500 ${landscape ? 11 : 14}px "DM Mono", monospace`;
+  ctx.fillText(`DAYS AT THE LAST 7 DAYS' PACE  ·  +${formatMilestone(MILESTONE_STEP)} = THE NEXT ${formatMilestone(MILESTONE_STEP)} MARK`,
+               PX, H - (landscape ? 84 : 126));
 
   // What the sum leaves out, said on the card rather than in a comment.
   if (missing.length) {
