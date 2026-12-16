@@ -690,11 +690,31 @@ the distinction is gone again.
 
   Against the **911** those four currently carry. Near misses: **0** — exactly
   four canonical artist/title pairs match.
-  - **`2026_12_backfill_targets_extension_scrobbles.sql` is written and NOT
-    APPLIED.** It rewrites four months of fan-visible history, which is the
-    owner's call. Moving a row MOVES its count (extension_counts groups by
-    track_id) rather than adding one, and lands almost entirely in **all-time**
-    because the plays span four months.
+  - **APPLIED 2026-12-16 on the owner's go-ahead — `UPDATE 10962`, and the
+    arithmetic conserves exactly.** Every song gained precisely what its
+    bucket lost, which is the check that it moved counts rather than inventing
+    them: `ttte` 175 → 5,134 while `solo_rose` 7,992 → 3,033; `flower`
+    311 → 5,157 / `solo_jisoo` 8,598 → 3,752; `rockstar` 214 → 1,195 /
+    `solo_lisa` 3,771 → 2,790; `solo` 217 → 393 / `solo_jennie` 2,002 → 1,826.
+  - **THREE OF THE FOUR REACHED THE BOARD. `ttte` HAS NOT, AND WHY IS NOT
+    ESTABLISHED.** After two refreshes, `overall_flower` tops out at **3,011**
+    (1,006 before), `rockstar` 663, `solo` 173 — each consistent with one
+    fan's share of what moved. `overall_ttte` reads **127 · 125 · 102 · 16 ·
+    10**, about 380 in total, against 4,959 plays now carrying that id.
+    - **Ruled out:** probe truncation (asked for `ttte` alone, same five
+      figures); the refresh rotation (two runs, byte-identical results); and
+      the SQL function, which groups by `track_id` with no filter of any kind.
+    - **The leading candidate, UNVERIFIED: the fans holding those plays are
+      not being refreshed.** A fan whose only *linked account* is a Pro-gated
+      Last.fm hits the all-dead guard, which rethrows and keeps the row's
+      last-known values — the extension is not a linked account, so it cannot
+      rescue them. That would hit `solo_rose`'s seven fans and not
+      `solo_jisoo`'s six purely by who they are. **Do not write this up as the
+      reason** — `probe-extension-coverage.yml` with one of those accounts is
+      what would settle it.
+    - **Nothing is at risk either way.** The plays are correctly filed in
+      `extension_scrobbles`, so they surface the moment those rows refresh.
+      The database is the record; the board is a cache of it.
   - **THIS IS NOW A STANDING STEP, missed twice.** Any song added to
     `ingest-scrobble.js` after fans have already been playing it has bucketed
     history behind it. Run the preview the day the matcher entry lands —
