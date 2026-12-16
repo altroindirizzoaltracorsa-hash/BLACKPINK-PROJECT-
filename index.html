@@ -9169,9 +9169,22 @@ const SPOTIFY_TRACKS = [
     title: 'TOXIC TILL THE END', titleHtml: 'TOXIC TILL<br>THE END', artist: 'ROSÉ',      year: '2024', era: 'ROSIE', longTitle: true },
   { id: 'rockstar', tier: 'primary',   trackId: '65ZihkVQO3KqPj7ZKxmcev', goal: 1_000_000_000,
     title: 'ROCKSTAR',           titleHtml: 'ROCKSTAR',             artist: 'LISA',      year: '2024', era: 'ALTER EGO', longTitle: true },
-  // ── SECONDARY ──────────────────────────────────────────────────────────
-  { id: 'shutdown', tier: 'secondary', trackId: '6tCd8bPvYnceDG7W9M1RMk', goal: 1_000_000_000,
+  // SHUT DOWN MOVED HERE 2026-12-16, asked for by the team ("should we add
+  // shutdown as well?") about the share CARD. It is re-tiered rather than
+  // special-cased into the card, because the card is generated from the page's
+  // own scope: a card-only exception would make the 1 Billion Project tab show
+  // five songs and its own share button produce six, and would put Shut Down
+  // on the secondary tab and the primary card at once.
+  //
+  // IT DOES COST THE TIER ITS SHAPE, which is worth knowing. Primary was
+  // BLACKPINK plus exactly one song per member -- a grouping that explained
+  // itself. With two BLACKPINK songs it is now "the six chasing a billion",
+  // which is a fair rule too, just a different one. DDU-DU DDU-DU is the
+  // closest of all to 1B and is deliberately NOT here: that was asked and
+  // answered, Shut Down only.
+  { id: 'shutdown', tier: 'primary',   trackId: '6tCd8bPvYnceDG7W9M1RMk', goal: 1_000_000_000,
     title: 'SHUT DOWN',          titleHtml: 'SHUT<br>DOWN',         artist: 'BLACKPINK', year: '2022', era: 'BORN PINK' },
+  // ── SECONDARY ──────────────────────────────────────────────────────────
   { id: 'ddududu',  tier: 'secondary', trackId: '69BIczdH6QMnFx7dsSssN8', goal: 1_000_000_000,
     title: 'DDU-DU DDU-DU',      titleHtml: 'DDU-DU<br>DDU-DU',     artist: 'BLACKPINK', year: '2018', era: 'SQUARE UP', longTitle: true },
   // GO hit its 100M community goal on 28/08/2026 — next target is 200M. reachedGoals
@@ -9346,19 +9359,42 @@ function getSeededIncrease(id) {
 }
 
 // ── DAYS TO GOAL ─────────────────────────────────────────────
+// ── ONE RATE, ONE PROJECTION ──────────────────────────────────
+// The /streams page and the share card both answer "days to 1B", and two
+// hand-rolled averages would drift the day somebody tunes one -- the parallel
+// -list fault this repo keeps paying for. Both go through these.
+//
+// SEVEN DAYS, NOT YESTERDAY, AND THAT IS NOT A STYLE CHOICE. CLAUDE.md
+// records the measurement: a single day's figure read 16% high against the
+// span average on Magnetic, which cut ~27 days off a 1B projection. A card
+// that reprints yesterday's rate would also swing by hundreds of days
+// between two consecutive shares of the same song.
+function avgDailyRecent(history, days = 7) {
+  const recent = (history || []).slice(-days);
+  if (recent.length < 2) return null;          // one point is not a rate
+  const avg = recent.reduce((s, h) => s + h.streams, 0) / recent.length;
+  return avg > 0 ? avg : null;
+}
+
+// null means "cannot say" and is NOT the same as 0, which means "already
+// there". Every caller has to render the two differently or a song with no
+// history reads as a song that has arrived.
+function daysToGoal(total, goal, avg) {
+  if (!goal || avg == null) return null;
+  const remaining = goal - total;
+  if (remaining <= 0) return 0;
+  return Math.ceil(remaining / avg);
+}
+
 function renderDaysToGoal(id, history, total, goal) {
   const el = document.getElementById(`days-${id}`);
   if (!el) return;
-  if (!goal) { el.textContent = ''; return; }
-  const remaining = goal - total;
-  if (remaining <= 0) { el.innerHTML = `<strong>🎉 Goal reached!</strong>`; return; }
-  const recent = history.slice(-7);
-  if (recent.length < 2) { el.textContent = ''; return; }
-  const avg = recent.reduce((s, h) => s + h.streams, 0) / recent.length;
-  if (avg <= 0) { el.textContent = ''; return; }
-  const days = Math.ceil(remaining / avg);
-  const goalFmt = formatGoal(goal);
-  el.innerHTML = `~ <strong>${days.toLocaleString()} days</strong> to ${goalFmt} · avg ${formatFull(Math.round(avg))}/day (last ${recent.length} days)`;
+  const avg  = avgDailyRecent(history);
+  const days = daysToGoal(total, goal, avg);
+  if (days === null) { el.textContent = ''; return; }
+  if (days === 0) { el.innerHTML = `<strong>🎉 Goal reached!</strong>`; return; }
+  const used = Math.min(7, (history || []).length);
+  el.innerHTML = `~ <strong>${days.toLocaleString()} days</strong> to ${formatGoal(goal)} · avg ${formatFull(Math.round(avg))}/day (last ${used} days)`;
 }
 
 // ── HISTORY CHART ─────────────────────────────────────────────
@@ -9880,6 +9916,10 @@ async function fetchSpotifyStreams() {
           total:     plays,
           daily:     lastConfirmed?.streams ?? null,
           dailyDate: lastConfirmed?.date    ?? null,
+          // The SPAN rate the share card projects from, computed here from the
+          // same history renderDaysToGoal just used so the card and the page
+          // can never print different "days to 1B" for one song.
+          avg7:      avgDailyRecent(merged),
         };
 
         // ── Update the diff label — only show diff when positive ─
@@ -13862,7 +13902,7 @@ function renderVoteCampaigns() {
       const wi  = win ? (window.BU_VMA_WINS || []).indexOf(win) : -1;
       return `
         <div class="vote-video${win ? ' won' : ''}${ended && !win && !v.noms.some(n => n.ig) ? ' past' : ''}">
-          ${win ? `<div class="vote-video-ribbon">\u{1F3C6} Winner \u00b7 ${win.cat}</div>` : ''}
+          ${win ? `<div class="vote-video-ribbon">\u{1F3C6} Winner · ${win.cat}</div>` : ''}
           <img class="vote-video-img" src="${v.img}" alt="${v.name}" loading="lazy">
           <div class="vote-video-name" data-no-i18n>${v.name}</div>
           <div class="vote-video-noms" data-no-i18n>
@@ -14146,10 +14186,10 @@ function vvWinsHtml(list = 'BU_VMA_WINS', label = '2026 VMAs') {
   const wins = window[list] || [];
   if (!wins.length) return '';
   return `<div class="vv-wins">
-    <div class="vv-wins-hd">\u{1F3C6} ${wins.length > 1 ? 'Winners' : 'Winner'} \u00b7 ${_vvEsc(label)}</div>
+    <div class="vv-wins-hd">\u{1F3C6} ${wins.length > 1 ? 'Winners' : 'Winner'} · ${_vvEsc(label)}</div>
     ${wins.map((w, i) => `<div class="vv-win">
       <div class="vv-win-who">${_vvEsc(w.who)}</div>
-      <div class="vv-win-cat">${_vvEsc(w.cat)}${w.song ? ` \u00b7 <i>${_vvEsc(w.song)}</i>` : ''}</div>
+      <div class="vv-win-cat">${_vvEsc(w.cat)}${w.song ? ` · <i>${_vvEsc(w.song)}</i>` : ''}</div>
       ${w.note ? `<div class="vv-win-note">${_vvEsc(w.note)}</div>` : ''}
       <button class="vv-win-share" onclick="shareAwardWin('${list}', ${i}, this)">\u2191 Share this win</button>
     </div>`).join('')}
@@ -14190,7 +14230,7 @@ function shareAwardWin(list, i, btn) {
     // Kept so the format toggle can redraw without re-fetching the picture.
     _vmaWinCardImg = img;
     window.BUWinCard.draw(canvas, win, img);
-    label.textContent = `${win.who.toUpperCase()} \u00b7 ${win.cat.toUpperCase()}`;
+    label.textContent = `${win.who.toUpperCase()} · ${win.cat.toUpperCase()}`;
   });
 }
 let _vmaWinCardData = null, _vmaWinCardImg = null;
@@ -18788,7 +18828,7 @@ const SPECIAL_BADGES = [
   {
     id: 'jennie-powertrip-dayone',
     icon: '<img src="/powertrip/gta-vi-logo.webp" alt="" style="height:20px;width:auto;max-width:96px;object-fit:contain;vertical-align:middle;">',
-    label: 'JENNIE \u00b7 DAY ONE',
+    label: 'JENNIE · DAY ONE',
     song: 'Power Trip \u2014 JENNIE',
     desc: 'Was there on release day',
     check: () => ptDayOneEarned(),
@@ -26108,7 +26148,11 @@ function targetsCardRows(scope) {
                // streams fall, and a card that only ever shows a rise is
                // lying on the days that matter most.
                daily: d.daily ?? null, gain: d.dailyChange ?? null,
-               day: d.dailyDate || null };
+               day: d.dailyDate || null,
+               // The 7-day span rate, for the DAYS TO 1B column. Null when
+               // there is not enough history to state one -- which the card
+               // must draw as "—" and never as 0.
+               avg: d.avg7 ?? null };
     });
   // A FIGURE WE DO NOT HAVE IS NOT A ZERO. If any target has not reported,
   // the sum understates by a whole song and nothing on the card would say so,
@@ -26170,24 +26214,52 @@ function drawTargetsCard(canvas, scope) {
   const numY = landscape ? 232 : 316;
   fillTextFit(ctx, haveDay ? formatFull(daily) : formatFull(total),
               PX, numY, landscape ? 92 : 124, RW, '"Anton", sans-serif');
-  ctx.fillStyle = 'rgba(245,240,240,0.55)';
-  ctx.font = `500 ${landscape ? 13 : 16}px "DM Mono", monospace`;
-  ctx.letterSpacing = '4px';
-  const headLabel = haveDay
-    ? `COMBINED STREAMS${day ? ' ON ' + day : ' IN A DAY'} · ${withDay.length} SONG${withDay.length === 1 ? '' : 'S'}`
-    : `COMBINED SPOTIFY STREAMS · ${counted.length} SONG${counted.length === 1 ? '' : 'S'} · NO DAILY FIGURE YET`;
-  ctx.fillText(headLabel, PX, numY + (landscape ? 30 : 40));
-  ctx.letterSpacing = '0px';
+  // THE SUBTITLE IS GONE WHEN THERE IS A DAY, and the room went into the song
+  // rows -- asked for 2026-12-16 ("remove the combined streams, make all font
+  // bigger and more visible"). Nothing is lost: the DATE moved to the per-day
+  // column header, where it labels the figures it belongs to, and the big
+  // number needs no caption to read as today's.
+  //
+  // THE NO-DAY CASE KEEPS ITS LABEL and must. There the headline silently
+  // becomes the ALL-TIME pile instead of the day, and an uncaptioned
+  // 3,369,122,531 under "1 BILLION PROJECT" reads as a daily figure from
+  // another planet. A caption that only appears when it changes the meaning
+  // is the one worth keeping.
+  //
+  // AND IT COMES BACK WHEN THE HEADLINE IS A PARTIAL SUM. If a song has a
+  // total but no confirmed day it is not in that number, and with no caption
+  // nothing on the card would say so -- the headline would quietly understate
+  // by a whole song while six rows sat underneath it. So the count is printed
+  // exactly when it differs from the rows shown.
+  // A RUNNING CURSOR, not three parallel offset expressions. Two of these
+  // three lines are conditional, so every fixed offset had to encode which
+  // combination preceded it -- and the bar's offset was already a nested
+  // ternary that nobody could check by reading.
+  let subY = numY;
+  const partialDay = haveDay && withDay.length !== counted.length;
+  if (!haveDay || partialDay) {
+    subY += landscape ? 30 : 40;
+    ctx.fillStyle = 'rgba(245,240,240,0.55)';
+    ctx.font = `500 ${landscape ? 13 : 16}px "DM Mono", monospace`;
+    ctx.letterSpacing = '4px';
+    const n = haveDay ? withDay.length : counted.length;
+    ctx.fillText(haveDay
+      ? `COMBINED STREAMS${day ? ' ON ' + day : ''} · ${n} SONG${n === 1 ? '' : 'S'} OF ${counted.length}`
+      : `COMBINED SPOTIFY STREAMS · ${n} SONG${n === 1 ? '' : 'S'} · NO DAILY FIGURE YET`,
+      PX, subY);
+    ctx.letterSpacing = '0px';
+  }
   // The movement against the day before, in the colour of its direction.
   if (haveDay && gain) {
-    ctx.font = `500 ${landscape ? 16 : 21}px "DM Mono", monospace`;
+    subY += landscape ? 34 : 46;
+    ctx.font = `500 ${landscape ? 17 : 23}px "DM Mono", monospace`;
     ctx.fillStyle = gain > 0 ? '#5BE37D' : '#FF5B5B';
     ctx.fillText(`${gain > 0 ? '▲ +' : '▼ '}${formatFull(Math.abs(gain))} vs the day before`,
-                 PX, numY + (landscape ? 56 : 74));
+                 PX, subY);
   }
 
   // Progress toward the combined goal.
-  const barY = numY + (landscape ? (gain && haveDay ? 78 : 56) : (gain && haveDay ? 102 : 74));
+  const barY = subY + (landscape ? 24 : 32);
   const barH = landscape ? 10 : 14;
   ctx.fillStyle = 'rgba(245,240,240,0.12)';
   ctx.fillRect(PX, barY, RW, barH);
@@ -26210,16 +26282,34 @@ function drawTargetsCard(canvas, scope) {
   // daily figure, which made each row two lines tall -- and at 1200x675 that
   // fits six of eight rows, so the card summed eight songs and listed six.
   // A breakdown that silently drops rows is worse than no breakdown.
-  const gainX  = PX + RW - (landscape ? 200 : 268);
-  const dayX   = gainX - (landscape ? 86 : 112);
-  const totX   = PX + RW;
+  // FOUR NUMERIC COLUMNS SINCE 2026-12-16, the fourth being DAYS TO 1B.
+  // ALL TIME was carrying 268px for an eleven-character number that needs
+  // ~125, so the new column comes out of that slack rather than out of the
+  // title. Right to left: DAYS · ALL TIME · CHANGE · PER DAY.
+  // The header, not the value, is what sets this column's width: "ALL TIME"
+  // and a ten-character "DAYS TO 1B" came out 8px apart and read as one
+  // string. The header is "TO 1B" and each VALUE carries its own unit, which
+  // also fixes a column headed DAYS that was printing "3.8y".
+  // PORTRAIT IS THE TIGHT ONE AND LANDSCAPE HID IT. 1080 wide has to carry a
+  // title, a credit and FOUR numbers; the first attempt reused landscape's
+  // proportions and the render showed "BLACKPINK" printed through "453,170"
+  // with the longest title truncated. These widths are measured against the
+  // widest CONTENT each column actually holds (an eleven-digit all-time
+  // figure, a four-character "3.8y") rather than guessed from the edge.
+  const daysX  = PX + RW;
+  const totX   = daysX - (landscape ? 110 : 85);
+  const gainX  = totX  - (landscape ? 148 : 135);
+  const dayX   = gainX - (landscape ? 86  : 85);
   // THE TITLE COLUMN RUNS TO THE ARTIST COLUMN, and the artist column had been
   // parked right next to it with a wide empty band between it and the numbers.
   // "TOXIC TILL THE END" did not fit and was drawn clipped -- reported by a fan
   // as wanting the full title. The artist names are short ("BLACKPINK" is the
   // longest), so the artist column moves right into that empty band and the
   // title takes the room it frees.
-  const artX   = PX + (landscape ? 340 : 440);       // artist column, left-aligned
+  // The artist column moves LEFT again now that a fourth number column pushes
+  // PER DAY inward. "BLACKPINK" is the longest credit on this card and needs
+  // ~103px landscape / ~140px portrait, so this still clears the day figure.
+  const artX   = PX + (landscape ? 300 : 380);       // artist column, left-aligned
   const nameW  = artX - PX - (landscape ? 18 : 24);  // the title has this much room
   // The sleeve column is reserved only if a cover actually arrived for one of
   // these songs, so a card drawn before they load is not left with a blank
@@ -26234,6 +26324,7 @@ function drawTargetsCard(canvas, scope) {
   ctx.fillText(day ? day.toUpperCase() : 'PER DAY', dayX, y);
   ctx.fillText('CHANGE', gainX, y);
   ctx.fillText('ALL TIME', totX, y);
+  ctx.fillText('TO 1B', daysX, y);
   ctx.textAlign = 'left';
   ctx.letterSpacing = '0px';
   y += landscape ? 24 : 34;
@@ -26249,7 +26340,13 @@ function drawTargetsCard(canvas, scope) {
                         Math.min(landscape ? 34 : 58, Math.floor(avail / Math.max(1, rows.length))));
   const sleeve = haveArt ? step - (landscape ? 7 : 10) : 0;
   const textX  = PX + (sleeve ? sleeve + (landscape ? 12 : 16) : 0);
-  const rowSize = step < (landscape ? 28 : 42) ? (landscape ? 16 : 22) : (landscape ? 19 : 26);
+  // Bumped 2026-12-16 with the subtitle's room ("make all font bigger and more
+  // visible"). The small branch is untouched: it is what an eight-row card
+  // falls back to, and enlarging that would clip the list instead.
+  // Landscape got the subtitle's room; PORTRAIT DID NOT GET A BUMP and must
+  // not have one. At 28px "TOXIC TILL THE END" no longer clears the credit
+  // column on a 1080-wide card -- verified by rendering it, not by arithmetic.
+  const rowSize = step < (landscape ? 28 : 42) ? (landscape ? 16 : 22) : (landscape ? 21 : 26);
   let shown = 0;
   for (const r of rows) {
     if (y > H - bottomPad) break;
@@ -26295,6 +26392,36 @@ function drawTargetsCard(canvas, scope) {
     ctx.fillStyle = r.total ? 'rgba(245,240,240,0.9)' : 'rgba(245,240,240,0.35)';
     ctx.font = numFont;
     ctx.fillText(r.total ? formatFull(r.total) : 'not reported', totX, y);
+
+    // DAYS TO 1B, from the SEVEN-DAY span rate -- never from `r.daily`.
+    // Yesterday alone swings this by hundreds of days between two shares of
+    // the same song, and CLAUDE.md measured a single-day rate reading 16%
+    // high on Magnetic, worth ~27 days on a 1B projection.
+    //
+    // THREE OUTCOMES, THREE DIFFERENT THINGS TO DRAW. null is "we cannot say"
+    // and must not render as a number; 0 is "already past the goal". Folding
+    // either into the other is how a song with no history ends up announcing
+    // that it has arrived.
+    const dtg = daysToGoal(r.total, r.goal, r.avg);
+    if (dtg === null) {
+      ctx.fillStyle = 'rgba(245,240,240,0.25)';
+      ctx.font = numFont;
+      ctx.fillText('—', daysX, y);
+    } else if (dtg === 0) {
+      ctx.fillStyle = '#5BE37D';
+      ctx.font = numFont;
+      ctx.fillText('DONE', daysX, y);
+    } else {
+      // Over a year is a number nobody reads as days, so it is said in years
+      // instead. Still honest -- and the raw figure was going to be four
+      // digits on most of this list.
+      // THE UNIT IS ON THE VALUE, always. Four digits of days is a number
+      // nobody converts in their head, and a bare "1240" next to a bare
+      // "280" invites reading them as the same scale.
+      ctx.fillStyle = dtg <= 365 ? '#5BE37D' : 'rgba(245,240,240,0.75)';
+      ctx.font = numFont;
+      ctx.fillText(dtg > 365 ? `${(dtg / 365).toFixed(1)}y` : `${dtg}d`, daysX, y);
+    }
     ctx.textAlign = 'left';
     y += step;
   }
@@ -34431,13 +34558,13 @@ async function openSunShowersCard() {
     // and would now put the share card up to most of a day away from the card
     // it was made from.
     releaseAt: ssReleaseAt(),
-    dateLine: 'Out Fri, Nov 20, 2026 \u00b7 2PM KST / 12AM EST',
+    dateLine: 'Out Fri, Nov 20, 2026 · 2PM KST / 12AM EST',
     dateShort: 'Nov 20, 2026',
     // The hour the way the caption says it, read from here rather than typed
     // into the caption \u2014 the rule dateShort already exists for. Two copies of
     // a time is how one survives the edit that moves the other.
     timeShort: '2PM KST / 12AM EST',
-    cta: '\u25b6 PRE-SAVE \u00b7 JISOO.lnk.to/SunShowers',
+    cta: '\u25b6 PRE-SAVE · JISOO.lnk.to/SunShowers',
     verb: 'is coming', verbCta: 'Pre-save it',
   };
   label.textContent = earned ? "I'M AN EARLY SUPPORTER" : 'SUN SHOWERS';

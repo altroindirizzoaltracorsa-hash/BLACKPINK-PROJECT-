@@ -631,8 +631,15 @@ console.log('\n--- 6. the combined cards add up');
   // target, and still says "8 SONGS", reports a percentage of a total nobody
   // is chasing. Caught by folding the zero rows back into `counted` and
   // watching every other check here pass.
-  check(new RegExp(`· ${sums.all.n - 1} SONGS`).test(gap.songLine),
-        'and counts only the songs it actually summed',
+  // THE CAPTION IS NOW CONDITIONAL, so the guarantee is stated as a rule
+  // rather than as a fixed string: the card may only claim a song count when
+  // that count DIFFERS from the rows it drew, and the claim has to be right.
+  // The subtitle was removed on 2026-12-16 ("remove the combined streams,
+  // make all font bigger") and a card that says nothing cannot say anything
+  // false -- what still has to hold is that the missing song is disclosed,
+  // which the NOT INCLUDED check above carries.
+  check(gap.songLine === '' || new RegExp(`· ${sums.all.n - 1} SONGS? OF`).test(gap.songLine),
+        'and never claims to have summed more songs than it did',
         gap.songLine || 'no song line drawn');
   const fullGoal = await p.evaluate(() => {
     const cv = document.createElement('canvas'); cv.width = 1200; cv.height = 675;
@@ -733,8 +740,14 @@ console.log('\n--- 6. the combined cards add up');
   });
   check(noDay.stillCounted, 'the song with no day still has an all-time total',
         `${noDay.id}: ${noDay.stillCounted}`);
-  check(new RegExp(`· ${day.all.withDay - 1} SONGS`).test(noDay.label),
-        "and the day's headline counts the songs that reported a day, not every song",
+  // THIS ONE IS NOT OPTIONAL AND THE CAPTION MUST REAPPEAR. A song with a
+  // total but no confirmed day is NOT in the headline, so the headline is a
+  // partial sum -- and with the subtitle gone there is nothing else on the
+  // card to say so. Drawing six rows under a number that covers five is the
+  // understatement this check exists to catch, so here the label is required
+  // rather than merely required-to-be-true.
+  check(new RegExp(`· ${day.all.withDay - 1} SONGS? OF `).test(noDay.label),
+        "and the day's headline says so when it counts fewer songs than it shows",
         noDay.label || 'no headline label drawn');
   // THE SUM TOO, not just the count -- and this is the half that fails loudly
   // if a later change makes a missing day read as 0 instead of as absent.
