@@ -223,14 +223,27 @@ async function buildModule(relPath, dropImports, exportLine, name) {
     }
     b = b.replace(line, '');
   }
-  b = `const createClient = () => ({});\n` + b + `\n${exportLine}\n`;
+  b = `const createClient = () => ({});\nconst Redis = { fromEnv: () => ({}) };\n` + b + `\n${exportLine}\n`;
   const p = join(mkdtempSync(join(tmpdir(), 'bu-parity-')), name);
   writeFileSync(p, b);
-  return import('file://' + p);
+  // AN UNRESOLVABLE IMPORT MUST FAIL A CHECK, NOT KILL THE RUN. This threw
+  // uncaught for as long as api/ingest-scrobble.js had an @upstash/redis
+  // import that the list below did not strip: the staged copy could not
+  // resolve it, the whole harness died on load, and a run that asserted
+  // NOTHING printed no FAIL line -- indistinguishable from a pass to anything
+  // counting failures. Same shape CLAUDE.md records for the five harnesses the
+  // chartsfy sibling import crashed.
+  try {
+    return await import('file://' + p);
+  } catch (e) {
+    bad(`harness: could not load the staged copy of ${relPath}`, e.message);
+    return null;
+  }
 }
 
 const ingest = await buildModule('/api/ingest-scrobble.js',
-  ["import { createClient } from '@supabase/supabase-js';"],
+  ["import { createClient } from '@supabase/supabase-js';",
+   "import { Redis } from '@upstash/redis';"],
   'export { matchTrack, isDifferentRecording };', 'ingest.mjs');
 const sfm = await buildModule('/api/statsfm.js', [],
   'export { isDifferentRecording };', 'sfm.mjs');
@@ -305,6 +318,81 @@ for (const [title, shouldBeVariant] of [
 // And the hyphen inside the song's own name must survive the dash split.
 check(sfm.isDifferentRecording('ddu-du ddu-du') === false,
       "'DDU-DU DDU-DU' is not split on its own hyphens");
+
+// ── EVERY TRACKED SONG COUNTS AS ITSELF, ON EVERY PATH ─────────────────────
+//
+// Everything above this point checks that the paths AGREE. That is the right
+// check for the bug this file was written for, and it is worthless against
+// the bug that is actually common: a new song added to the lists and matched
+// by nobody. Four matchers unanimously returning "no match" is perfect
+// parity.
+//
+// So this walks TRACKS itself and asks each path the simplest possible
+// question: given this song's own canonical title and artist -- the exact
+// strings the module declares -- do you say it is this song? Derived from
+// TRACKS, so a release added tomorrow is covered the day it lands, with no
+// list here to forget.
+//
+// Asked on 2026-12-16 ("check the other scrobblers are counting them too")
+// after FLOWER / SOLO / toxic till the end / Rockstar published 0 on every
+// window. That turned out to be the accumulators rather than the matchers --
+// but nothing in this repo could have told the two apart, because no test
+// ever fed a scrobble in and read which id came out.
+console.log('\n--- every tracked song is matched as itself by every path');
+{
+  // Stats.fm's countTracks lives inside its handler and cannot be imported,
+  // so its DATA is checked against the conditions the handler applies:
+  // name.startsWith(prefix) and a case-insensitive artist compare. That is a
+  // real check on the entry (a prefix that does not prefix the title can
+  // never match), not a mirror of the function.
+  const sfmEntries = new Map();
+  for (const m of sfmSrc.matchAll(
+    /\{\s*id:\s*'([^']+)'\s*,\s*prefix:\s*'([^']+)'\s*,\s*artist:\s*'([^']+)'\s*\}/g)) {
+    sfmEntries.set(m[1], { prefix: m[2], artist: m[3] });
+  }
+  check(sfmEntries.size >= mod.TRACKS.length,
+        `parsed ${sfmEntries.size} Stats.fm prefix entries`,
+        sfmEntries.size < mod.TRACKS.length ? 'the entry shape changed -- fix the regex, do not ignore this' : '');
+
+  const canon = mod.TRACKS.map(t => [t.track, t.artist, t.id]);
+  const clientOwn = await page.evaluate(({ rows }) => {
+    const out = {};
+    for (const [title, artist, id] of rows) {
+      const counts = countLbByTrack([{ track_metadata: { track_name: title, artist_name: artist } }]);
+      out[id] = Object.entries(counts).filter(([, n]) => n > 0).map(([k]) => k);
+    }
+    return out;
+  }, { rows: canon });
+
+  for (const t of mod.TRACKS) {
+    const server = Object.entries(mod.countByTrack([{ name: t.track, artist: { '#text': t.artist } }]))
+      .filter(([, n]) => n > 0).map(([id]) => id);
+    const client = clientOwn[t.id] || [];
+    const ext    = ingest.matchTrack(t.artist, t.track);
+    const e      = sfmEntries.get(t.id);
+    // NFC on both sides: an NFC 'É' and an NFD 'E'+accent render identically
+    // and are different strings, which is the ROSÉ trap this repo already
+    // records. Lowercasing is safe here only because the title prefix is
+    // checked alongside it, exactly as countTracks does.
+    const norm = s => String(s || '').normalize('NFC').trim().toLowerCase();
+    const sfmOk = !!e
+      && norm(t.track).startsWith(norm(e.prefix))
+      && norm(e.artist) === norm(t.artist);
+
+    check(server.includes(t.id), `${t.id}: Last.fm/Libre.fm/ListenBrainz count ${JSON.stringify(t.track)}`,
+          server.length ? `landed on [${server}]` : 'matched NOTHING');
+    check(client.includes(t.id), `${t.id}: the badges page counts it`,
+          client.length ? `landed on [${client}]` : 'matched NOTHING');
+    check(ext === t.id, `${t.id}: the BU extension counts it`,
+          ext === null ? 'matched NOTHING' : `landed on ${ext}`);
+    check(sfmOk, `${t.id}: Stats.fm has a prefix entry that can match it`,
+          !e ? 'NO ENTRY AT ALL'
+             : `prefix ${JSON.stringify(e.prefix)} / artist ${JSON.stringify(e.artist)} vs ${JSON.stringify(t.track)} by ${JSON.stringify(t.artist)}`);
+    // A song landing on somebody ELSE's id as well is its own bug -- the
+    // PRESS PLAY EP reading as LESS THAN A LOVER was exactly this shape.
+    check(server.length === 1, `${t.id}: and on no other track's id`, `[${server}]`);
+  }
+}
 
 await browser.close();
 server.close();
