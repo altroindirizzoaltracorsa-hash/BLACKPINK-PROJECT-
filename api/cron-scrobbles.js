@@ -93,7 +93,7 @@ function communityGoalTotal(users, todayDDMM) {
     // Whole campaign incl. the Fallen Angel EP — matches computeDailyCommunityTotal
     // (client) and the record-goal path in leaderboard.js so all three agree.
     return sum + (s.daily_jump || 0) + (s.daily_shutdown || 0) + (s.daily_ddududu || 0) + (s.daily_go || 0)
-      + (s.daily_ltal || 0) + (s.daily_fallenangel || 0) + (s.daily_heaven || 0) + (s.daily_sawadika || 0) + (s.daily_click || 0) + (s.daily_newtrick || 0) + (s.daily_v12 || 0) + (s.daily_cobra || 0) + (s.daily_tarantino || 0) + (s.daily_cutuoff || 0) + (s.daily_sweat || 0) + (s.daily_addicted || 0) + (s.daily_sth || 0) + (s.daily_lwm || 0) + (s.daily_powertrip || 0) + (s.daily_sunshowers || 0) + (s.daily_ccety || 0);
+      + (s.daily_ltal || 0) + (s.daily_fallenangel || 0) + (s.daily_heaven || 0) + (s.daily_sawadika || 0) + (s.daily_click || 0) + (s.daily_newtrick || 0) + (s.daily_v12 || 0) + (s.daily_cobra || 0) + (s.daily_tarantino || 0) + (s.daily_cutuoff || 0) + (s.daily_sweat || 0) + (s.daily_addicted || 0) + (s.daily_sth || 0) + (s.daily_lwm || 0) + (s.daily_powertrip || 0) + (s.daily_sunshowers || 0) + (s.daily_ccety || 0) + (s.daily_flower || 0) + (s.daily_solo || 0) + (s.daily_ttte || 0) + (s.daily_rockstar || 0);
   }, 0);
 }
 
@@ -298,6 +298,26 @@ const TRACKS = [
   // to look for, and unlike a parenthetical suffix trackKey() will NOT
   // collapse it, so if fans scrobble that form it needs its own `also` entry.
   { id: 'ccety',      artist: 'LISA',   track: 'Christmas Came Early' },
+  // THE FOUR 1 BILLION PROJECT TARGETS, promoted to tracked songs 2026-12-16
+  // at the owner's request so they count toward the daily and weekly goals.
+  // They were /streams targets only since 2026-12-15: their Spotify totals
+  // showed on the page and their share cards drew, but a fan scrobbling one
+  // earned nothing and moved no goal.
+  //
+  // `track` MUST stay byte-identical to index.html's TRACKS entry, as the
+  // notes on sunshowers and ccety above say. `artist: 'ROSÉ'` is NFC (one
+  // U+00C9), matching every other ROSÉ entry in this file.
+  //
+  // NO `also:` LIST YET, AND THAT IS A KNOWN GAP. audit-track-spellings.yml
+  // is what finds a song's other Last.fm spellings, and it needs the API key,
+  // which is Pro-gated (error 33). These are catalogue singles with years of
+  // scrobbles, so splits are likely -- Power Trip was 46% short from exactly
+  // this. Run the audit for all four the day the key works, and expect the
+  // fingerprint meanwhile: all-time low while daily looks right.
+  { id: 'flower',     artist: 'JISOO',  track: 'FLOWER' },
+  { id: 'solo',       artist: 'JENNIE', track: 'SOLO' },
+  { id: 'ttte',       artist: 'ROSÉ',   track: 'toxic till the end' },
+  { id: 'rockstar',   artist: 'LISA',   track: 'Rockstar' },
 ];
 
 // Less Than a Lover leaves the campaign at the reset cutoff. Per-track ltal values
@@ -2047,6 +2067,10 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
       daily_powertrip: todayCounts.powertrip || 0,
       daily_sunshowers: todayCounts.sunshowers || 0,
       daily_ccety:    todayCounts.ccety    || 0,
+      daily_flower: todayCounts.flower || 0,
+      daily_solo: todayCounts.solo || 0,
+      daily_ttte: todayCounts.ttte || 0,
+      daily_rockstar: todayCounts.rockstar || 0,
       daily_date:       todayLabel,
       weekly_all:       sumTracks(weekCounts),
       weekly_jump:      weekCounts.jump     || 0,
@@ -2527,6 +2551,10 @@ export default async function handler(req, res) {
             powertrip: s.daily_powertrip || 0,
             sunshowers: s.daily_sunshowers || 0,
             ccety:    s.daily_ccety    || 0,
+            flower: s.daily_flower || 0,
+            solo: s.daily_solo || 0,
+            ttte: s.daily_ttte || 0,
+            rockstar: s.daily_rockstar || 0,
             by_source: Object.keys(bySrc).length ? bySrc : null,
           });
         }

@@ -12873,6 +12873,13 @@ const TRACKS = [
   { id: 'sunshowers',  title: 'SUN SHOWERS',       artist: 'JISOO',  track: 'Sun Showers (From "The Angry Birds Movie 3”)', year: '2026', era: 'THE ANGRY BIRDS MOVIE 3', spotify: 'https://open.spotify.com/track/43LLlCRgC6fYYqIaXGLmpd' },
   // `track` MUST stay byte-identical to api/cron-scrobbles.js's entry.
   { id: 'ccety',       title: 'CHRISTMAS CAME EARLY', artist: 'LISA', track: 'Christmas Came Early', year: '2026', era: 'CHRISTMAS CAME EARLY', spotify: 'https://open.spotify.com/track/391cyQGBom3dN2oCqE5r62' },
+  // THE FOUR 1 BILLION PROJECT TARGETS, promoted to tracked songs 2026-12-16
+  // so they count toward the daily and weekly goals. `track` MUST stay
+  // byte-identical to api/cron-scrobbles.js's entries.
+  { id: 'flower',     title: 'FLOWER',                artist: 'JISOO', track: 'FLOWER', year: '2023', era: 'ME' },
+  { id: 'solo',       title: 'SOLO',                  artist: 'JENNIE', track: 'SOLO', year: '2018', era: 'SOLO' },
+  { id: 'ttte',       title: 'TOXIC TILL THE END',    artist: 'ROSÉ', track: 'toxic till the end', year: '2024', era: 'ROSIE' },
+  { id: 'rockstar',   title: 'ROCKSTAR',              artist: 'LISA', track: 'Rockstar', year: '2024', era: 'ALTER EGO' },
 ];
 
 // Display name for a leaderboard sub-tab, taken from TRACKS rather than typed
@@ -12932,7 +12939,7 @@ const EP_TRACK_IDS = ['ltal', 'fallenangel', 'heaven'];
 // STAMP stays campaign-only — see CAMPAIGN_TRACK_IDS above).
 // PRESS PLAY's other five join SaWaDiKa here: the EP counts toward the
 // community goal, the way the Fallen Angel EP does.
-const CAMPAIGN_TOTAL_IDS = ['jump', 'shutdown', 'ddududu', 'ltal', 'go', 'fallenangel', 'heaven', 'sawadika', 'click', 'newtrick', 'v12', 'cobra', 'tarantino', 'cutuoff', 'sweat', 'addicted', 'sth', 'lwm', 'powertrip', 'sunshowers', 'ccety'];
+const CAMPAIGN_TOTAL_IDS = ['jump', 'shutdown', 'ddududu', 'ltal', 'go', 'fallenangel', 'heaven', 'sawadika', 'click', 'newtrick', 'v12', 'cobra', 'tarantino', 'cutuoff', 'sweat', 'addicted', 'sth', 'lwm', 'powertrip', 'sunshowers', 'ccety', 'flower', 'solo', 'ttte', 'rockstar'];
 function campaignTotalOf(tp) { return CAMPAIGN_TOTAL_IDS.reduce((s, id) => s + (tp?.[id] || 0), 0); }
 
 // ── The 1k-a-day / 10k-a-week prestige totals ────────────────
@@ -16101,6 +16108,13 @@ const DAILY_TIERS = {
   // LISA's Christmas single — 40, the singles' bar, same as the rest of
   // the standalone singles above and not the EP tracks' 30.
   ccety:       makeTiers(40, 'CHRISTMAS CAME EARLY'),
+  // The four 1 Billion Project targets, 2026-12-16. 40 is the singles' bar
+  // this file already gives every standalone single; all four are exactly
+  // that, not EP tracks, so none takes the EP tracks' 30.
+  flower:      makeTiers(40, 'FLOWER'),
+  solo:        makeTiers(40, 'SOLO'),
+  ttte:        makeTiers(40, 'TOXIC TILL THE END'),
+  rockstar:    makeTiers(40, 'ROCKSTAR'),
 };
 
 const WEEKLY_TIERS = {
@@ -16130,6 +16144,10 @@ const WEEKLY_TIERS = {
   powertrip:   makeTiers(40 * 7, 'POWER TRIP', '/wk'),
   sunshowers:  makeTiers(40 * 7, 'SUN SHOWERS', '/wk'),
   ccety:       makeTiers(40 * 7, 'CHRISTMAS CAME EARLY', '/wk'),
+  flower:      makeTiers(40 * 7, 'FLOWER', '/wk'),
+  solo:        makeTiers(40 * 7, 'SOLO', '/wk'),
+  ttte:        makeTiers(40 * 7, 'TOXIC TILL THE END', '/wk'),
+  rockstar:    makeTiers(40 * 7, 'ROCKSTAR', '/wk'),
 };
 
 function getDailyBadge(trackId, count) {
@@ -16515,6 +16533,9 @@ function countLbByTrack(listens) {
       // the stylized 'pOwEr tRiP', which is invisible here because _trackKey
       // lowercases before it strips — both spellings reduce to 'powertrip'.
       else if (k === 'powertrip') counts.powertrip++;
+      // SOLO (2018) — a 1 Billion Project target promoted to a tracked
+      // song 2026-12-16. Bare title, nothing for _trackKey to strip.
+      else if (k === 'solo') counts.solo++;
     } else if (_lbMemberKey(l.track_metadata?.artist_name) === 'lisa') {
       if (k === 'sawadika') counts.sawadika++;
       else if (PRESS_PLAY_KEYS.includes(k)) counts[k]++;
@@ -16529,6 +16550,8 @@ function countLbByTrack(listens) {
       // api/cron-scrobbles.js; audit-track-spellings.yml settles it once
       // the Last.fm key is off its Pro gate.
       else if (k === 'christmascameearly') counts.ccety++;
+      // Rockstar (2024, Alter Ego) — promoted 2026-12-16.
+      else if (k === 'rockstar') counts.rockstar++;
     } else if (_lbMemberKey(l.track_metadata?.artist_name) === 'jisoo') {
       if (k === 'click') counts.click++;
       else if (k === 'addicted') counts.addicted++;
@@ -16536,8 +16559,13 @@ function countLbByTrack(listens) {
       // and [...] before comparing, so the film suffix collapses to the bare
       // title, the same rule the Steps and Always Lalisa suffixes take above.
       else if (k === 'sunshowers') counts.sunshowers++;
+      // FLOWER (2023, ME) — promoted 2026-12-16.
+      else if (k === 'flower') counts.flower++;
     } else if (_lbMemberKey(l.track_metadata?.artist_name) === 'rose') {
       if (k === 'newtrick') counts.newtrick++;
+      // toxic till the end (2024, rosie) — promoted 2026-12-16. Lowercase
+      // on the release; _trackKey lowercases before comparing either way.
+      else if (k === 'toxictilltheend') counts.ttte++;
     }
   }
   return counts;
@@ -19417,7 +19445,7 @@ function computeDailyCommunityTotal(users) {
     // Heaven) and PRESS PLAY (SaWaDiKa + the five new tracks) — so a
     // release lifts the community goal — mirrors CAMPAIGN_TOTAL_IDS / daily_all.
     return sum + (s.daily_jump || 0) + (s.daily_shutdown || 0) + (s.daily_ddududu || 0) + (s.daily_go || 0)
-      + (s.daily_ltal || 0) + (s.daily_fallenangel || 0) + (s.daily_heaven || 0) + (s.daily_sawadika || 0) + (s.daily_click || 0) + (s.daily_v12 || 0) + (s.daily_cobra || 0) + (s.daily_tarantino || 0) + (s.daily_cutuoff || 0) + (s.daily_sweat || 0) + (s.daily_newtrick || 0) + (s.daily_addicted || 0) + (s.daily_sth || 0) + (s.daily_lwm || 0) + (s.daily_powertrip || 0) + (s.daily_sunshowers || 0) + (s.daily_ccety || 0);
+      + (s.daily_ltal || 0) + (s.daily_fallenangel || 0) + (s.daily_heaven || 0) + (s.daily_sawadika || 0) + (s.daily_click || 0) + (s.daily_v12 || 0) + (s.daily_cobra || 0) + (s.daily_tarantino || 0) + (s.daily_cutuoff || 0) + (s.daily_sweat || 0) + (s.daily_newtrick || 0) + (s.daily_addicted || 0) + (s.daily_sth || 0) + (s.daily_lwm || 0) + (s.daily_powertrip || 0) + (s.daily_sunshowers || 0) + (s.daily_ccety || 0) + (s.daily_flower || 0) + (s.daily_solo || 0) + (s.daily_ttte || 0) + (s.daily_rockstar || 0);
   }, 0);
 }
 
@@ -19528,6 +19556,10 @@ async function submitToLeaderboard(userInfo, totalPlays, todayCounts, weekCounts
       overall_powertrip: totalPlays.powertrip || 0,
       overall_sunshowers: totalPlays.sunshowers || 0,
       overall_ccety:    totalPlays.ccety    || 0,
+      overall_flower: totalPlays.flower || 0,
+      overall_solo: totalPlays.solo || 0,
+      overall_ttte: totalPlays.ttte || 0,
+      overall_rockstar: totalPlays.rockstar || 0,
       // Fallen Angel EP tracks — submitted so the per-track boards fill live from
       // badges visits (the daily cron only recomputes them once at 01:15 UTC). Kept
       // out of overall_all/daily_all/weekly_all so they never inflate campaign totals.
@@ -19566,6 +19598,10 @@ async function submitToLeaderboard(userInfo, totalPlays, todayCounts, weekCounts
       daily_powertrip:  todayCounts.powertrip || 0,
       daily_sunshowers: todayCounts.sunshowers || 0,
       daily_ccety:      todayCounts.ccety   || 0,
+      daily_flower: todayCounts.flower || 0,
+      daily_solo: todayCounts.solo || 0,
+      daily_ttte: todayCounts.ttte || 0,
+      daily_rockstar: todayCounts.rockstar || 0,
       daily_fallenangel: todayCounts.fallenangel || 0,
       daily_heaven:      todayCounts.heaven      || 0,
       daily_newtrick:    todayCounts.newtrick    || 0,
@@ -19585,6 +19621,10 @@ async function submitToLeaderboard(userInfo, totalPlays, todayCounts, weekCounts
       weekly_powertrip: weekCounts.powertrip || 0,
       weekly_sunshowers: weekCounts.sunshowers || 0,
       weekly_ccety:      weekCounts.ccety   || 0,
+      weekly_flower: weekCounts.flower || 0,
+      weekly_solo: weekCounts.solo || 0,
+      weekly_ttte: weekCounts.ttte || 0,
+      weekly_rockstar: weekCounts.rockstar || 0,
       weekly_fallenangel: weekCounts.fallenangel || 0,
       weekly_heaven:      weekCounts.heaven      || 0,
       weekly_newtrick:    weekCounts.newtrick    || 0,

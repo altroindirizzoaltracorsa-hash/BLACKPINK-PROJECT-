@@ -517,21 +517,47 @@ mcp__github__actions_run_trigger
 
 ## Campaign Track IDs
 
-**EIGHT SINCE 2026-12-15, IN TWO TIERS — and a TARGET IS NOT A TRACKED SONG.**
-That distinction did not exist before this change: every target happened to
-also be on the badge list, so nothing had to say which concept a song belonged
-to. Four of these are targets ONLY — their Spotify streams are counted on
-/streams and their share cards draw, and a fan scrobbling them earns no badge
-and moves no daily goal. Putting them on the badge side is the separate
-six-files-and-a-column job this file describes under *Adding a release*.
+**EIGHT SINCE 2026-12-15, IN TWO TIERS, AND ALL EIGHT ARE TRACKED SONGS AGAIN
+SINCE 2026-12-16.** For one day the four new ones were targets ONLY — counted
+on /streams, earning no badge and moving no daily goal — and this file pinned
+that distinction because it had never existed before. The owner asked on
+2026-12-16 for them to count, so the six-files-and-a-column job was done and
+the distinction is gone again.
+- **It is still a real distinction, and the next target will be on the wrong
+  side of it the day it ships.** `SPOTIFY_TRACKS` (the /streams targets) and
+  `TRACKS` (the badge/scrobble list) are separate lists, and adding to the
+  first does nothing for the second.
+- **THE DANGEROUS STATE IS HALF-WIRED, not target-only.** Doing this on
+  2026-12-16 needed ELEVEN sites, and four of them were missed on the first
+  pass and caught only by tests: the client-side per-member counting branch
+  in `index.html` (caught by `test_track_wiring.mjs`, the Playwright one —
+  the text-parsing `test_scrobbler_track_lists.mjs` passed throughout), the
+  nightly recompute sum in `api/cron-scrobbles.js` (caught by
+  `test_community_goal_ids.mjs`), and `api/user-week.js`'s tolerant query and
+  day object (caught by `test_daily_count_columns.mjs`). A half-wired track
+  shows on the page and counts in one place while vanishing in another, with
+  no error anywhere.
+- **`api/user-week.js` WAS ALREADY MISSING `ccety`** — its column had been
+  added and written since 2026-12-04 while nothing ever read it back, so the
+  badges grid showed a flat zero for it whatever a fan played.
+  `test_daily_count_columns.mjs` had been failing on exactly that the whole
+  time and the failure was being carried as known. Fixed in the same pass.
+- **NO `also:` SPELLING LIST EXISTS FOR THE FOUR, and that is the open gap.**
+  `audit-track-spellings.yml` needs the Last.fm key, which is Pro-gated. These
+  are catalogue singles with years of scrobbles, so splits are likely — Power
+  Trip was 46% short from exactly this. Run the audit for all four the day the
+  key works; the fingerprint meanwhile is all-time low while daily looks right.
+- **The daily community goal is now summed over four more songs.** The 15,000
+  bar was set when it counted twenty; it counts twenty-four now, so the same
+  bar is easier to clear. Nobody has decided whether it should move.
 
 | Tier | Track | Artist | Spotify ID | Goal | Badge list? |
 |---|---|---|---|---|---|
 | Primary | JUMP | BLACKPINK | `5H1sKFMzDeMtXwND3V6hRY` | 1B | yes |
-| Primary | FLOWER | JISOO | `69CrOS7vEHIrhC2ILyEi0s` | 1B | **no** |
-| Primary | SOLO | JENNIE | `2wVDWtLKXunswWecARNILj` | 1B | **no** |
-| Primary | toxic till the end | ROSÉ | `1z5ebC9238uGoBgzYyvGpQ` | 1B | **no** |
-| Primary | Rockstar | LISA | `65ZihkVQO3KqPj7ZKxmcev` | 1B | **no** |
+| Primary | FLOWER | JISOO | `69CrOS7vEHIrhC2ILyEi0s` | 1B | yes |
+| Primary | SOLO | JENNIE | `2wVDWtLKXunswWecARNILj` | 1B | yes |
+| Primary | toxic till the end | ROSÉ | `1z5ebC9238uGoBgzYyvGpQ` | 1B | yes |
+| Primary | Rockstar | LISA | `65ZihkVQO3KqPj7ZKxmcev` | 1B | yes |
 | Secondary | Shut Down | BLACKPINK | `6tCd8bPvYnceDG7W9M1RMk` | 1B | yes |
 | Secondary | DDU-DU DDU-DU | BLACKPINK | `69BIczdH6QMnFx7dsSssN8` | 1B | yes |
 | Secondary | GO | BLACKPINK | `0mYa3o6tlUN5HRippmKmwH` | 200M | yes |

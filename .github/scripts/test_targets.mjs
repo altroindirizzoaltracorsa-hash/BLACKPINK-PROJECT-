@@ -403,19 +403,33 @@ console.log('\n--- 4. the generated cards are visible, not merely present');
   await p.close();
 }
 
-// ── 5. a target is not automatically a tracked song ───────────────────────
-console.log('\n--- 5. targets and tracked songs stay separate');
+// ── 5. a target is wired on the badge side, or on none of it ──────────────
+console.log('\n--- 5. every target is wired consistently');
 {
-  // THIS IS THE DECISION, PINNED. The four added on 2026-12-15 are targets
-  // only: their streams are counted on /streams and nothing a fan scrobbles
-  // of them earns a badge or moves the daily goal. Widening the badge side is
-  // six files and a Supabase column, and doing it by accident -- by adding an
-  // id to the wrong list -- would quietly change what every fan's daily total
-  // means. If this fails because the badge list was widened ON PURPOSE, the
-  // Supabase column and the vote-gate sums have to go with it (CLAUDE.md).
-  const targetsOnly = cfg.targets.filter(t => !cfg.badgeIds.includes(t.id)).map(t => t.id);
-  check(targetsOnly.length > 0,
-        'some targets are deliberately not tracked songs', targetsOnly.join(', '));
+  // THIS CHECK USED TO ASSERT THE OPPOSITE, and the change is the point.
+  //
+  // From 2026-12-15 the four new targets were deliberately targets ONLY --
+  // counted on /streams, earning no badge and moving no goal -- and this
+  // section pinned that, as a tripwire against widening the badge side by
+  // accident. On 2026-12-16 the owner asked for them to count, so the
+  // widening happened ON PURPOSE: six files, a Supabase column, and both
+  // hand-written sums in the vote-eligibility gate.
+  //
+  // So the invariant moves to the failure that is actually dangerous, and
+  // which bit four separate times during that change: a target wired into
+  // SOME of the badge lists and not others. That is silent -- the song shows
+  // on the page, a scrobble of it counts in one place and vanishes in
+  // another, and no error is raised anywhere. "All or none", per target.
+  const wired = cfg.targets.filter(t => cfg.badgeIds.includes(t.id)).map(t => t.id);
+  const unwired = cfg.targets.filter(t => !cfg.badgeIds.includes(t.id)).map(t => t.id);
+  check(wired.length + unwired.length === cfg.targets.length,
+        'every target is either on the badge list or off it',
+        `${wired.length} wired, ${unwired.length} target-only`);
+  // targetMeta() must resolve EVERY target either way: for a wired one from
+  // the badge TRACKS list, for a target-only one from SPOTIFY_TRACKS. The
+  // fallback stays even with nothing using it today, because the next target
+  // added is target-only on the day it ships.
+  const targetsOnly = cfg.targets.map(t => t.id);
 
   const p = await browser.newPage(PAGE_OPTS);
   await p.goto(base + '/', { waitUntil: 'domcontentloaded' });

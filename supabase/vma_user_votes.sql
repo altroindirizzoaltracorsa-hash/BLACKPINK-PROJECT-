@@ -131,14 +131,16 @@ as $$
       -- 2026_11_powertrip_stream_column.sql, and `sunshowers` (JISOO, from THE
       -- ANGRY BIRDS MOVIE 3) with 2026_11_sunshowers_stream_column.sql, and
       -- `ccety` (LISA, "Christmas Came Early") with
-      -- 2026_12_ccety_stream_column.sql, each
+      -- 2026_12_ccety_stream_column.sql, and the four 1 Billion Project
+      -- targets (`flower`, `solo`, `ttte`, `rockstar`) with
+      -- 2026_12_targets_stream_columns.sql, each
       -- of which ALTERs its column before re-applying this file. Re-running an
       -- OLDER migration that also \ir's this file on a database without those
       -- columns would fail here. Apply forward.
       sum(coalesce(jump,0)+coalesce(shutdown,0)+coalesce(ddududu,0)+coalesce(ltal,0)+coalesce(go,0)
-          +coalesce(sawadika,0)+coalesce(click,0)+coalesce(fallenangel,0)+coalesce(heaven,0)+coalesce(newtrick,0)+coalesce(addicted,0)+coalesce(sth,0)+coalesce(lwm,0)+coalesce(powertrip,0)+coalesce(sunshowers,0)+coalesce(ccety,0))  as all_streams,
+          +coalesce(sawadika,0)+coalesce(click,0)+coalesce(fallenangel,0)+coalesce(heaven,0)+coalesce(newtrick,0)+coalesce(addicted,0)+coalesce(sth,0)+coalesce(lwm,0)+coalesce(powertrip,0)+coalesce(sunshowers,0)+coalesce(ccety,0)+coalesce(flower,0)+coalesce(solo,0)+coalesce(ttte,0)+coalesce(rockstar,0))  as all_streams,
       sum((coalesce(jump,0)+coalesce(shutdown,0)+coalesce(ddududu,0)+coalesce(ltal,0)+coalesce(go,0)
-           +coalesce(sawadika,0)+coalesce(click,0)+coalesce(fallenangel,0)+coalesce(heaven,0)+coalesce(newtrick,0)+coalesce(addicted,0)+coalesce(sth,0)+coalesce(lwm,0)+coalesce(powertrip,0)+coalesce(sunshowers,0)+coalesce(ccety,0)))
+           +coalesce(sawadika,0)+coalesce(click,0)+coalesce(fallenangel,0)+coalesce(heaven,0)+coalesce(newtrick,0)+coalesce(addicted,0)+coalesce(sth,0)+coalesce(lwm,0)+coalesce(powertrip,0)+coalesce(sunshowers,0)+coalesce(ccety,0)+coalesce(flower,0)+coalesce(solo,0)+coalesce(ttte,0)+coalesce(rockstar,0)))
         filter (where day_key::date = (now() at time zone 'America/New_York')::date)                    as today_streams
     from user_daily_counts
     group by app_user_id

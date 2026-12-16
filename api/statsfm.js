@@ -471,6 +471,14 @@ export default async function handler(request) {
       // Year" or a soundtrack attribution is caught without this list
       // carrying it — the broadest of the four matchers, deliberately.
       { id: 'ccety',       prefix: 'christmas came early', artist: 'LISA' },
+      // The four 1 Billion Project targets, promoted 2026-12-16. This is the
+      // broadest of the four matchers (startsWith), which is what catches a
+      // release-name suffix without listing it -- and isDifferentRecording()
+      // is what still keeps remixes and live cuts out.
+      { id: 'flower',      prefix: 'flower',               artist: 'JISOO' },
+      { id: 'solo',        prefix: 'solo',                 artist: 'JENNIE' },
+      { id: 'ttte',        prefix: 'toxic till the end',   artist: 'ROSÉ' },
+      { id: 'rockstar',    prefix: 'rockstar',             artist: 'LISA' },
     ];
 
     function countTracks(list) {
