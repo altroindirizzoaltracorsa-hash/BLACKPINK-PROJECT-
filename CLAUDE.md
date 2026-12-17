@@ -471,19 +471,46 @@ mcp__github__actions_run_trigger
                 it was done. It was done sending what it HAS. The gap is in
                 their data, not in our pagination — which `plays: 276` alone
                 could never have told anyone.
-              - **THIS MATTERS FAR MORE THAN THE BOUNDARY HOUR, and is not
-                settled.** If Chartsfy can be missing whole days, then every
-                figure the cron takes from it is missing those days too — the
-                daily counts, the badges, the goal — and the day-end repair is
-                a small correction sitting on top of a much larger hole. The
-                likeliest explanation is the one this file already records
-                (*"THE IMPORT ARRIVES OVER TIME, so an early reading is a
-                floor"*, 32 plays → 53 in 50 minutes) and it is **a guess
-                until the same window is re-read and the three days either
-                fill in or do not.** Do not write it up either way before
-                that.
-            - **(THE READING THAT WAS WRONG, kept as the record.) ASKED OF THE
-              RIGHT ACCOUNT, THE BAND IS EMPTY — 0%.**
+              - **I THEN RAISED AN ALARM ABOUT CHARTSFY DROPPING WHOLE DAYS.
+                IT IS RETIRED, NOT OPEN.** The wording was: *"if Chartsfy can
+                be missing whole days, then every figure the cron takes from
+                it is missing those days too … the day-end repair is a small
+                correction sitting on top of a much larger hole."* The owner
+                supplied the missing fact: **the linked Last.fm/Chartsfy
+                account is a TEST account.** It is not streamed every day, so
+                the three absent days are days nobody used it. Chartsfy is not
+                losing data, and nothing about the cron's figures is in doubt
+                on this evidence.
+                - **That retraction matters as much as the finding did.** An
+                  unresolved "their data may be lossy" sitting in this file
+                  would have had the next reader re-investigating a vendor
+                  over an account that was never meant to be representative —
+                  this file's own *"it is this file that raised the false
+                  alarm"* failure, one page later.
+              - **THREE MEASUREMENTS, THREE WRONG POPULATIONS, AND THE ANSWER
+                WAS IN THE FIRST SENTENCE THE OWNER SAID.** Extension fans,
+                then one heavy listener inside them, then a test account. Each
+                time the fix was to go and find a better number; each time the
+                number could not answer the question. **The owner streams
+                daily, including the last hours of the UTC day** — they said
+                so plainly, they know their own listening, and that is better
+                evidence than anything measurable from here. The at-risk band
+                is NOT empty for a real fan, so the repair is live rather than
+                dormant.
+                - **`?clock=1` only means something pointed at an account
+                  somebody actually streams on.** Against a test account it
+                  reports that account's idleness in the shape of a listening
+                  pattern. That is not a flaw to fix in the probe; it is a
+                  question about which account to ask.
+                - **The lesson is about ORDER, not about rigour.** Measuring
+                  was right; preferring a measurement I could take over a fact
+                  the owner already held was not. When someone says "trust me,
+                  I stream then", the cheap move is to ask which account is
+                  linked — not to go and measure a third population.
+            - **(THE READING THAT WAS WRONG TWICE OVER, kept as the record.
+              It was not "the right account" at all — it is a TEST account,
+              and the empty band is its idleness, not anyone's listening.)
+              ASKED OF THE RIGHT ACCOUNT, THE BAND IS EMPTY — 0%.**
               `/api/chartsfy-auth?overlap=1&clock=1&account=…&hours=168`
               (admin, read-only, counts per UTC hour and nothing else) on the
               only linked Chartsfy account, **276 plays over 7 days**:

@@ -416,7 +416,22 @@ export default async function handler(req, res) {
         spanHoursRequested: hours,
         perDay: byDay,
         daysWithPlays: Object.keys(byDay).length,
-        caveat: `one account over ${hours}h — do not generalise this to other fans`,
+        // THE HISTOGRAM REFUSES TO SPEAK WHEN THE DAYS ARE SPARSE, because
+        // that is exactly how it misled once already. A read covering 4 of 7
+        // days was reported as "0% of plays fall in the last two hours" — and
+        // the account turned out to be a TEST account, streamed occasionally.
+        // Its empty hours were its idleness, not anybody's listening.
+        //
+        // An account somebody really streams on has plays on most days. One
+        // that does not cannot describe a listening pattern at all, so the
+        // verdict is withheld rather than printed with a footnote nobody
+        // carries into the summary.
+        usable: Object.keys(byDay).length >= Math.max(2, Math.floor((hours / 24) * 0.8)),
+        caveat: Object.keys(byDay).length < Math.max(2, Math.floor((hours / 24) * 0.8))
+          ? `UNUSABLE: plays on only ${Object.keys(byDay).length} of ~${Math.round(hours / 24)} days. `
+            + `An account streamed this rarely cannot show which hours are busy — `
+            + `the empty hours are its idleness. Point this at an account somebody streams on daily.`
+          : `one account over ${hours}h — do not generalise this to other fans`,
       });
     }
 
