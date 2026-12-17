@@ -1067,9 +1067,19 @@ the distinction is gone again.
   are catalogue singles with years of scrobbles, so splits are likely — Power
   Trip was 46% short from exactly this. Run the audit for all four the day the
   key works; the fingerprint meanwhile is all-time low while daily looks right.
-- **The daily community goal is now summed over four more songs.** The 15,000
-  bar was set when it counted twenty; it counts twenty-four now, so the same
-  bar is easier to clear. Nobody has decided whether it should move.
+- **The daily community goal is now summed over four more songs, and the bar
+  STAYS AT 15,000 — decided by the owner 2026-12-17.** It was set when the sum
+  counted twenty songs and it counts twenty-four now, so the same bar is
+  easier to clear than it was before 2026-12-16. `GOAL_PRIMARY` is 15,000 in
+  `api/leaderboard.js` and `api/cron-scrobbles.js`, and
+  `COMMUNITY_GOAL_TIERS[0]` in `index.html`; all three must move together or
+  the page and the history disagree about what was reached.
+  - **So a day either side of 2026-12-16 is NOT comparable on difficulty**,
+    and `GOAL_HISTORY_KEY` records only days that crossed the bar — it stores
+    no total for a near miss, so there is no way to re-judge an older day
+    against the wider sum. A run of newly-reached days after this date is
+    partly the wider list, not only more listening. Same trap as reading a
+    `derived: true` 4-track day against the same bar.
 
 | Tier | Track | Artist | Spotify ID | Goal | Badge list? |
 |---|---|---|---|---|---|
