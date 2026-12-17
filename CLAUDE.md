@@ -967,13 +967,54 @@ the distinction is gone again.
     message). Now 0.68 at 13/15px. **Most of the fix is the alpha on purpose**:
     contrast costs no width, and every point of type size has to come out of
     the gutter to the column on its left.
+  - **AND THEN THE FIGURES THEMSELVES — "make all this data more visible",
+    same day, after the headers.** They were **14px in landscape** on a 1200px
+    card, at 0.9 alpha, with the projections at 0.75. Now **18px landscape /
+    17px portrait, drawn at full strength**, with the projections at 0.92.
+    - **THE CONSTANTS COULD NOT SIMPLY BE GROWN, and measuring said why.** DM
+      Mono's advance is **exactly 0.6em** (measured in the renderer, not
+      assumed), so at 14px the thirteen characters of `2,318,046,991` already
+      needed 109px of the 130px ALL TIME had: that column's ceiling was
+      **15.1px** and landscape could not reach 16. Meanwhile TO +50M held
+      **100px for a four-character value needing 34**. The width was never
+      missing — it was in the wrong columns.
+    - **So the columns are DERIVED from the type size now**, each asking for
+      what its own worst case needs (`colW(valueChars, headerChars)`), and the
+      leftovers fall where they are useful. **A HEADER IS CONTENT**: the first
+      version measured values only, and at 18px `TO +50M` is 76 tracked pixels
+      against a 44px `351d`, so the render read `TO 1B TO +50M` as one string —
+      the same fault the five-column layout had already produced once as
+      `ALL TIME TO 1BNEXT 50M`.
+    - **20px between figures, 22 between headers, both measured rather than
+      chosen.** 13 was tried and the render refused it twice. The 20 is the
+      same bound §11 enforces, so the constant and the test move together.
+    - **PORTRAIT PAID FOR IT OUT OF THE ARTWORK AND THE CREDIT, not out of the
+      numbers.** 1080 wide had no spare band, and `BLACKPINK 397,544` came out
+      **9px apart** — same face, same weight, one string. The sleeve is capped
+      (66 → 56), the credit column moved left (`artX` 322 → 300) and its cap
+      went 22 → 17. **Shrinking the credit alone would have taken it to 14px**
+      to find the same clearance; the artwork is decoration on a table of
+      figures, so it gave way first.
   - **`test_targets.mjs` §11 NOW CHECKS THE GEOMETRY INSTEAD OF TRUSTING THE
     EYE.** It intercepts every `fillText`, measures the box each string really
     occupies in the font and alignment active at the time, and refuses (a) any
-    two that overlap on a baseline and (b) any two adjacent FIGURES closer than
-    12px — a title and its credit are exempt, because the eye separates
-    different kinds of thing without a gutter. It is general: it costs nothing
-    per future column and catches the class rather than the instance.
+    two that overlap on a baseline and (b) any two **same-face** neighbours
+    closer than **20px**. **THE RULE IS THE FACE, NOT "IS IT A NUMBER"**, and
+    the first version got that wrong: it held only figures to the gutter,
+    reasoning that a title and its credit are different kinds of thing the eye
+    separates on its own. True of the title (Anton against DM Mono) and **false
+    of the credit, which is DM Mono exactly like the figures beside it** — so
+    `BLACKPINK 397,544` rendered as one run at 15px apart and the check said
+    nothing. It is general: it costs nothing per future column and catches the
+    class rather than the instance.
+    - **§11 CANNOT SPEAK FOR THE FIGURES BEING LEGIBLE AT ALL**: a card whose
+      numbers shrink back to 14px and dim to 0.72 has no overlaps whatever.
+      Shrinking `numSize` and dimming the all-time fill each passed every check
+      in the file until §12 gained floors for both. **Every one of those
+      anchors asserts it matched exactly once**, which immediately caught
+      `ctx.fillStyle = r.total ? …` matching the TITLE as well as ALL TIME —
+      the same ambiguity that had already made the header check measure a
+      different card's header.
     - **Three of these checks passed against broken code before they worked**,
       every one for a reason this file already records. (1) §11 set **every**
       total past the goal to force the thirteen-character figure, so every

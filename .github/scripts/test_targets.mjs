@@ -1225,7 +1225,10 @@ console.log('\n--- 11. no two drawn strings overlap');
           const wd = ctx.measureText(s).width;
           const left = ctx.textAlign === 'right' ? x - wd
                      : ctx.textAlign === 'center' ? x - wd / 2 : x;
-          boxes.push({ s, y, left, right: left + wd });
+          // The FACE is recorded because it is what decides whether two
+          // neighbours read as one string (see the gutter rule below).
+          const face = (ctx.font.match(/"([^"]+)"/) || [, ctx.font])[1];
+          boxes.push({ s, y, left, right: left + wd, face });
         }
         return realFill(t, x, y);
       };
@@ -1246,13 +1249,19 @@ console.log('\n--- 11. no two drawn strings overlap');
           // NOT OVERLAPPING IS NOT THE SAME AS READABLE, and the difference is
           // what the days change actually produced: "647,409,739" and "1,663d"
           // cleared each other by NINE pixels in portrait and read as one
-          // figure. Only neighbouring FIGURES are held to this -- a title and
-          // its credit are different kinds of thing and the eye separates them
-          // without a gutter.
-          const fig = s => /^[\d,.]+[dy]?$|^DONE$|^—$|^[+-]/.test(s);
-          if (!fig(a.s) || !fig(b.s)) continue;
+          // figure.
+          //
+          // THE RULE IS THE FACE, NOT "IS IT A NUMBER". The first version held
+          // only FIGURES to this, reasoning that a title and its credit are
+          // different kinds of thing the eye separates on its own. True of the
+          // title (Anton against DM Mono) and false of the credit, which is DM
+          // Mono exactly like the figures beside it — so "BLACKPINK 397,544"
+          // rendered as one run at 15px apart and this check said nothing.
+          // Two strings in the SAME face at the same weight read as one string
+          // whatever they mean, which is the property that actually matters.
+          if (a.face !== b.face) continue;
           const gap = a.left < b.left ? b.left - a.right : a.left - b.right;
-          if (gap < 12) tight.push(`"${a.s}"|"${b.s}" ${gap.toFixed(0)}px @y${Math.round(a.y)}`);
+          if (gap < 20) tight.push(`"${a.s}"|"${b.s}" ${gap.toFixed(0)}px @y${Math.round(a.y)}`);
         }
       }
       return { out, tight };
@@ -1261,8 +1270,8 @@ console.log('\n--- 11. no two drawn strings overlap');
           `${scope} ${w}×${h}: every string clears its neighbours`,
           hits.out.slice(0, 4).join(' | ') || 'no overlaps');
     check(hits.tight.length === 0,
-          `${scope} ${w}×${h}: and adjacent figures keep a readable gutter`,
-          hits.tight.slice(0, 4).join(' | ') || 'all ≥12px apart');
+          `${scope} ${w}×${h}: and same-face neighbours keep a readable gutter`,
+          hits.tight.slice(0, 4).join(' | ') || "all ≥20px apart");
   }
   await p.close();
 }
@@ -1333,6 +1342,48 @@ console.log('\n--- 12. the projections are days');
           'and large enough to read at a glance',
           `landscape ${hdr[2]}px / portrait ${hdr[3]}px (were 11 / 13)`);
   }
+}
+
+// THE FIGURES THEMSELVES, which §11 cannot speak for: a card whose numbers
+// shrink back to 14px and dim to 0.72 has no overlaps at all. "Make all this
+// data more visible" (2026-12-17) was about the values, and nothing had been
+// holding them — shrinking numSize and dimming the all-time fill both passed
+// every other check in this file.
+//
+// EACH ANCHOR IS ASSERTED UNIQUE. The header check two blocks up matched a
+// different canvas header entirely and reported its sizes as this card's, so
+// a lone `.match()` is not enough to know what was measured.
+{
+  const once = (re, what) => {
+    const all = page.match(new RegExp(re.source, re.flags + 'g')) || [];
+    check(all.length === 1, `the ${what} anchor matches exactly once`,
+          `${all.length} match(es)`);
+    return all.length === 1 ? page.match(re) : null;
+  };
+  const sz = once(/const numSize = landscape \? (\d+) : (\d+);/, 'figure size');
+  if (sz) {
+    check(Number(sz[1]) >= 17 && Number(sz[2]) >= 16,
+          'the figures are big enough to be the subject of the card',
+          `landscape ${sz[1]}px / portrait ${sz[2]}px (landscape was 14)`);
+  }
+  // Full strength, not "nearly". On a near-black ground 0.9 is a visible step
+  // down from the titles beside it, which is what the report was about.
+  // Anchored on the line it precedes, because the TITLE is also drawn
+  // `r.total ? … : …` and the first version matched both — caught by the
+  // uniqueness guard rather than by reading the file, which is the point of
+  // having one.
+  const tot = once(
+    /ctx\.fillStyle = r\.total \? '([^']+)'[\s\S]{0,120}?ctx\.fillText\(r\.total \? formatFull/,
+    'all-time fill');
+  if (tot) check(tot[1] === '#F5F0F0', 'the all-time figure is drawn at full strength', tot[1]);
+  const day = once(/if \(r\.daily != null\) \{\s*\n\s*ctx\.fillStyle = '([^']+)';/, 'day fill');
+  if (day) check(day[1] === '#F5F0F0', 'and so is the day figure', day[1]);
+  // The projections were the dimmest figures on the card at 0.75.
+  const proj = page.match(/ctx\.fillStyle = (?:dtg <= 365|dnm <= 60) \? '#5BE37D' : 'rgba\(245,240,240,([\d.]+)\)'/g) || [];
+  check(proj.length === 2, 'both projection columns were located', `${proj.length}`);
+  const alphas = proj.map(m => Number(m.match(/,([\d.]+)\)/)[1]));
+  check(alphas.every(a => a >= 0.9), 'and both are drawn near full strength',
+        alphas.join(' / ') + ' (were 0.75)');
 }
 
 await browser.close();

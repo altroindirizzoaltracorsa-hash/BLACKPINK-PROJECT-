@@ -26404,17 +26404,52 @@ function drawTargetsCard(canvas, scope) {
   // so the column sized to its values printed "ALL TIME TO 1BNEXT 50M" as one
   // run of text. The render is what showed it; the numbers underneath were
   // never touching.
+  // THE COLUMNS ARE DERIVED FROM THE TYPE SIZE NOW, not five hand-tuned
+  // constants. Asked for 2026-12-17 ("make all this data more visible") after
+  // the headers were brightened: it was the FIGURES that were small, 14px in
+  // landscape on a 1200px card.
+  //
+  // The constants could not simply be grown, and measuring said why. DM Mono's
+  // advance is exactly 0.6em (measured, not assumed), so at 14px the thirteen
+  // characters of "2,318,046,991" need 109px of the 130px ALL TIME had — the
+  // ceiling for that column was **15.1px** and landscape could not reach 16.
+  // Meanwhile TO +50M held 100px for a four-character value needing 34. The
+  // width was never missing; it was in the wrong columns.
+  //
+  // So each column asks for what its own worst case needs, and the leftovers
+  // fall where they are useful. Landscape goes 14 -> 18 and the whole block
+  // still starts ~110px clear of the credit. PORTRAIT STAYS AT 17: 1080 wide
+  // has no spare band to its left, which the renders have shown twice.
+  //
+  // THE WORST CASE IS NOT TODAY'S DATA. "−123,456" is eight characters and
+  // today's changes are seven; "2,318,046,991" is thirteen and only the
+  // ALL-TARGETS card holds it. Both have already collided on this card by
+  // being sized against the fixture rather than against the maximum.
+  const numSize = landscape ? 18 : 17;
+  // 13px is the readable gutter between two right-aligned figures, and it is
+  // the same bound test_targets.mjs §11 enforces against the render — two
+  // numbers nine pixels apart read as one number, which is exactly how the
+  // days column arrived.
+  // EVERY COLUMN IS SIZED BY ITS VALUE **OR** ITS HEADER, whichever is wider,
+  // and the first version of this only measured the value: at 18px "TO +50M"
+  // is 76 tracked pixels against a 44px "351d", so the render came out reading
+  // "TO 1B TO +50M" as one string — the exact fault the five-column layout had
+  // already produced once as "ALL TIME TO 1BNEXT 50M". A header is content.
+  const hAdv = (landscape ? 13 : 15) * 0.6 + (landscape ? 3 : 2); // tracked
+  // 20px BETWEEN FIGURES, 22 BETWEEN HEADERS, both measured rather than
+  // chosen. 13 was tried first and the render refused it twice: at 18px the
+  // thirteen-character all-time figure sat 14px off the change column and read
+  // as one number, and "TO 1B"/"TO +50M" -- which both begin "TO " -- grouped
+  // into one string at anything closer than ~22. §11 enforces the 20 against
+  // the render, so this constant and that bound move together or the test
+  // fails, which is the point.
+  const colW = (valChars, hdrChars) =>
+    Math.ceil(Math.max(valChars * numSize * 0.6 + 20, hdrChars * hAdv + 22));
   const nextX  = PX + RW;
-  const daysX  = nextX - (landscape ? 100 : 92);
-  const totX   = daysX - (landscape ? 85  : 70);
-  // ALL TIME IS SIZED FOR THIRTEEN CHARACTERS, not eleven. DDU-DU DDU-DU is
-  // past a billion, so its figure is "2,318,046,991" -- two characters and a
-  // comma longer than every other row -- and the eleven-character width drew
-  // the change figure through it on the eight-row card. Only the ALL-TARGETS
-  // card holds that row, which is why rendering the primary scope alone did
-  // not show it.
-  const gainX  = totX  - (landscape ? 130 : 148);
-  const dayX   = gainX - (landscape ? 90  : 88);
+  const daysX  = nextX - colW(4,  7);   // "351d"          · "TO +50M"
+  const totX   = daysX - colW(6,  5);   // "12345d"        · "TO 1B"
+  const gainX  = totX  - colW(13, 8);   // "2,318,046,991" · "ALL TIME"
+  const dayX   = gainX - colW(8,  7);   // "−123,456"      · "PER DAY"
   // THE TITLE COLUMN RUNS TO THE ARTIST COLUMN, and the artist column had been
   // parked right next to it with a wide empty band between it and the numbers.
   // "TOXIC TILL THE END" did not fit and was drawn clipped -- reported by a fan
@@ -26436,7 +26471,7 @@ function drawTargetsCard(canvas, scope) {
   // It buys the title column 52px, which is what a fallback face needs for
   // "TOXIC TILL THE END" so it does not have to shrink at all. PORTRAIT IS NOT
   // TOUCHED: 1080 wide has no such band, and the shrink above covers it there.
-  const artX   = PX + (landscape ? 352 : 322);       // artist column, left-aligned
+  const artX   = PX + (landscape ? 352 : 300);       // artist column, left-aligned
   const nameW  = artX - PX - (landscape ? 18 : 24);  // the title has this much room
   // The sleeve column is reserved only if a cover actually arrived for one of
   // these songs, so a card drawn before they load is not left with a blank
@@ -26501,7 +26536,12 @@ function drawTargetsCard(canvas, scope) {
   // three unrelated lines rather than a table.
   const step = Math.max(landscape ? 26 : 38,
                         Math.min(landscape ? 58 : 104, Math.floor(avail / Math.max(1, rows.length))));
-  const sleeve = haveArt ? step - (landscape ? 7 : 10) : 0;
+  // THE SLEEVE IS CAPPED IN PORTRAIT so the title block can give width to the
+  // number columns. At an 8-row step the cover was 66px square, and this card
+  // is a table of figures with a thumbnail, not a gallery -- 56 reads the same
+  // at a glance and buys the gutter "BLACKPINK 397,544" needed. Landscape has
+  // room and is untouched.
+  const sleeve = haveArt ? (landscape ? step - 7 : Math.min(step - 10, 56)) : 0;
   const textX  = PX + (sleeve ? sleeve + (landscape ? 12 : 16) : 0);
   // Bumped 2026-12-16 with the subtitle's room ("make all font bigger and more
   // visible"). The small branch is untouched: it is what an eight-row card
@@ -26562,6 +26602,14 @@ function drawTargetsCard(canvas, scope) {
     // Asked for bigger twice; a fixed size that suits the five-row card is
     // oversized against the eight-row one, where the title itself drops to
     // 16px -- a credit larger than the song it credits reads as a mistake.
+    // PORTRAIT'S CAP WENT 22 -> 17 on 2026-12-17. The render showed
+    // "BLACKPINK 397,544" reading as one string -- same face, same weight,
+    // 15px apart -- once the figures grew. Two points off the credit is 11px
+    // Five points off the credit is 27px of nine monospace characters, and the
+    // rest of the gutter came from moving the whole credit column left (artX
+    // 322 -> 300) and capping the sleeve -- shrinking the credit ALONE would
+    // have taken it to 14px to find the same clearance. Measured at 25px of
+    // gutter, not estimated. Landscape has a ~76px band there and keeps 21.
     // ...BUT IT STOPS SCALING BEFORE THE TITLE DOES. At the roomy portrait size
     // the credit is nine monospace characters against a condensed title face,
     // so letting it reach 26px cost the title column 36px and drew "TOXIC TILL
@@ -26569,7 +26617,7 @@ function drawTargetsCard(canvas, scope) {
     // widened to fix. Capped, the credit stays smaller than the song it
     // credits, which is what the rule above actually wanted.
     ctx.fillStyle = 'rgba(245,240,240,0.72)';
-    ctx.font = `500 ${Math.min(rowSize, landscape ? 21 : 22)}px "DM Mono", monospace`;
+    ctx.font = `500 ${Math.min(rowSize, landscape ? 21 : 17)}px "DM Mono", monospace`;
     ctx.fillText(r.artist.toUpperCase(), artX, y - 1);
 
     ctx.textAlign = 'right';
@@ -26579,27 +26627,38 @@ function drawTargetsCard(canvas, scope) {
     // five pixels apart read as one longer figure and no caption fixes that.
     // The TYPE THE TEAM ASKED TO ENLARGE is the song titles (20 -> 26), which
     // is where the headline's room went.
-    const numFont = `500 ${landscape ? 14 : 17}px "DM Mono", monospace`;
+    // ONE SIZE FOR EVERY FIGURE, AND IT IS `numSize` — the same value the
+    // column widths above are derived from. They used to be separate numbers
+    // that had to be kept in step by hand, and the change column was a point
+    // smaller than its neighbours in landscape for no reason anyone recorded.
+    const numFont = `500 ${numSize}px "DM Mono", monospace`;
+    // AND THEY ARE DRAWN AT FULL STRENGTH. Every figure on this card was
+    // 0.9 alpha or less and the projections were 0.75, which on a near-black
+    // ground is a visible step down from the titles beside them — "make all
+    // this data more visible" was about the numbers, not only the headers
+    // brightened in the same message. The dimmed states still mean something
+    // and keep their alpha: a row with no day, a total we do not have, a
+    // projection we cannot make.
     // The day, and its movement. A row with a total but no confirmed day says
     // so rather than showing a dash, which reads as zero.
     if (r.daily != null) {
-      ctx.fillStyle = 'rgba(245,240,240,0.9)';
+      ctx.fillStyle = '#F5F0F0';
       ctx.font = numFont;
       ctx.fillText(formatFull(r.daily), dayX, y);
       if (r.gain != null) {
-        ctx.fillStyle = r.gain > 0 ? 'rgba(91,227,125,0.95)'
-                      : r.gain < 0 ? 'rgba(255,91,91,0.95)' : 'rgba(245,240,240,0.4)';
-        ctx.font = `500 ${landscape ? 13 : 17}px "DM Mono", monospace`;
+        ctx.fillStyle = r.gain > 0 ? '#5BE37D'
+                      : r.gain < 0 ? '#FF5B5B' : 'rgba(245,240,240,0.45)';
+        ctx.font = numFont;
         ctx.fillText(r.gain === 0 ? '±0'
                      : `${r.gain > 0 ? '+' : '−'}${formatFull(Math.abs(r.gain))}`, gainX, y);
       }
     } else {
       ctx.fillStyle = 'rgba(245,240,240,0.3)';
-      ctx.font = `500 ${landscape ? 12 : 15}px "DM Mono", monospace`;
+      ctx.font = `500 ${Math.round(numSize * 0.85)}px "DM Mono", monospace`;
       ctx.fillText('no day yet', dayX, y);
     }
 
-    ctx.fillStyle = r.total ? 'rgba(245,240,240,0.9)' : 'rgba(245,240,240,0.35)';
+    ctx.fillStyle = r.total ? '#F5F0F0' : 'rgba(245,240,240,0.35)';
     ctx.font = numFont;
     ctx.fillText(r.total ? formatFull(r.total) : 'not reported', totX, y);
 
@@ -26622,7 +26681,7 @@ function drawTargetsCard(canvas, scope) {
       ctx.font = numFont;
       ctx.fillText('DONE', daysX, y);
     } else {
-      ctx.fillStyle = dtg <= 365 ? '#5BE37D' : 'rgba(245,240,240,0.75)';
+      ctx.fillStyle = dtg <= 365 ? '#5BE37D' : 'rgba(245,240,240,0.92)';
       ctx.font = numFont;
       ctx.fillText(fmtDaysLeft(dtg), daysX, y);
     }
@@ -26642,7 +26701,7 @@ function drawTargetsCard(canvas, scope) {
       ctx.font = numFont;
       ctx.fillText('DONE', nextX, y);
     } else {
-      ctx.fillStyle = dnm <= 60 ? '#5BE37D' : 'rgba(245,240,240,0.75)';
+      ctx.fillStyle = dnm <= 60 ? '#5BE37D' : 'rgba(245,240,240,0.92)';
       ctx.font = numFont;
       ctx.fillText(fmtDaysLeft(dnm), nextX, y);
     }
