@@ -1006,6 +1006,178 @@ console.log('\n--- 6. the combined cards add up');
   await p.close();
 }
 
+// ── the card draws in the font it measured in ─────────────────────────────
+//
+// "TOXIC TILL THE END" came back clipped twice, and the second time the column
+// was provably wide enough: with Anton loaded the title measures 183px into
+// 219px of room. What differed was the FACE. Measured off the reported card,
+// every string drawn in Anton came out ~1.4x wider than the same strings
+// render here, while the DM Mono columns sat at identical positions -- and
+// `wrapNone` measures whatever is active, so it cut the title to fit.
+//
+// THE MECHANISM IS THAT A CANVAS DOES NOT PULL A WEBFONT IN. A face is fetched
+// when something USES it; assigning `ctx.font` is not a use. Anton appears in
+// no CSS rule on this page, so nothing ever requests it and
+// `document.fonts.ready` resolves having waited for nothing.
+console.log('\n--- 9. the card draws in the font it measured in');
+{
+  const p = await browser.newPage(PAGE_OPTS);
+  await p.goto(base + '/', { waitUntil: 'domcontentloaded' });
+  await p.waitForFunction(() => typeof openTargetsCard === 'function', null, { timeout: 20000 });
+
+  // THE FIRST HALF IS THE BUG, ASSERTED DIRECTLY. If this ever reads true the
+  // page has started using Anton in CSS somewhere, and the preload below stops
+  // being load-bearing -- which is worth knowing, not worth silently passing.
+  const before = await p.evaluate(async () => {
+    await document.fonts.ready;
+    return { anton: document.fonts.check('24px "Anton"'),
+             mono:  document.fonts.check('500 14px "DM Mono"') };
+  });
+  check(before.anton === false,
+        'fonts.ready alone leaves Anton unloaded — the card cannot rely on it',
+        `anton=${before.anton}`);
+  check(before.mono === true,
+        'while DM Mono is there, because the PAGE uses it and a canvas does not',
+        `dm mono=${before.mono}`);
+
+  // THE SECOND HALF IS THE FIX. Opening the card must leave Anton loaded
+  // BEFORE anything is drawn, which is what the explicit fonts.load() does.
+  const after = await p.evaluate(async () => {
+    await openTargetsCard('all');
+    document.getElementById('card-overlay').style.display = 'none';
+    const probe = document.createElement('canvas').getContext('2d');
+    const S = 'TOXIC TILL THE END';
+    probe.font = '24px "Anton", sans-serif'; const wAnton = probe.measureText(S).width;
+    probe.font = '24px sans-serif';          const wPlain = probe.measureText(S).width;
+    return { check: document.fonts.check('24px "Anton"'), wAnton, wPlain };
+  });
+  check(after.check === true, 'and opening the card loads it before drawing',
+        `anton after open=${after.check}`);
+  // Corroborated by width, because check() answers "is there anything left to
+  // load" and would say yes to a family that does not exist at all.
+  check(after.wAnton < after.wPlain * 0.9,
+        'and it is really Anton doing the drawing, not a fallback that satisfies check()',
+        `"Anton" ${after.wAnton.toFixed(1)}px vs plain sans-serif ${after.wPlain.toFixed(1)}px`);
+  await p.close();
+}
+
+// A DEVICE THAT CANNOT GET THE FONT AT ALL STILL GETS THE WHOLE TITLE, which
+// is the belt to the preload's braces: the fan who reported this had no Anton,
+// and no amount of preloading helps if the request is refused. Reproduced by
+// aborting the font requests -- the card that comes out matches the reported
+// one, headline width included.
+console.log('\n--- 10. with the font refused, the title shrinks rather than clips');
+{
+  // ITS OWN BROWSER, NOT ANOTHER PAGE IN THE SHARED ONE. The first attempt
+  // routed the font hosts on a page of `browser` and the stylesheet came back
+  // from the HTTP cache without touching the network, so the route saw one
+  // request, Anton was present, and the two checks below "passed" against a
+  // render that had the font -- i.e. they would have passed with the whole fix
+  // reverted. The precondition check is what caught it; keep it first.
+  const fontless = await chromium.launch();
+  const p = await fontless.newPage(PAGE_OPTS);
+  let blocked = 0;
+  await p.route(u => /fonts\.(googleapis|gstatic)\.com/.test(u.href),
+                r => { blocked++; return r.abort(); });
+  await p.goto(base + '/', { waitUntil: 'domcontentloaded' });
+  await p.waitForFunction(() => typeof openTargetsCard === 'function', null, { timeout: 20000 });
+  const said = await p.evaluate(async () => {
+    await openTargetsCard('all');
+    document.getElementById('card-overlay').style.display = 'none';
+    const titles = targetsCardRows('all').rows.map(r => r.title.toUpperCase());
+    const cv = document.createElement('canvas'); cv.width = 1200; cv.height = 675;
+    const ctx = cv.getContext('2d');
+    const out = [];
+    const realFill = ctx.fillText.bind(ctx);
+    ctx.fillText = (t, x, y) => { out.push(String(t)); return realFill(t, x, y); };
+    drawTargetsCard(cv, 'all');
+    // THE PRECONDITION IS MEASURED, NOT ASKED. `document.fonts.check()` is
+    // useless here and says the opposite of what it looks like: with the
+    // stylesheet blocked there is no @font-face for Anton at all, so there is
+    // nothing to load and check() returns TRUE. It reported "anton=true" for a
+    // render that plainly had no Anton in it. Comparing the same string in
+    // `"Anton", sans-serif` against plain `sans-serif` needs no @font-face and
+    // no magic number: identical widths mean the first fell back to the second.
+    const probe = document.createElement('canvas').getContext('2d');
+    const S = 'TOXIC TILL THE END';
+    probe.font = '24px "Anton", sans-serif'; const wAnton = probe.measureText(S).width;
+    probe.font = '24px sans-serif';          const wPlain = probe.measureText(S).width;
+    return { wAnton, wPlain, out, titles };
+  });
+  check(Math.abs(said.wAnton - said.wPlain) < 0.5,
+        'the font really was refused for this render',
+        `blocked ${blocked} request(s); "Anton" measures ${said.wAnton.toFixed(1)}px ` +
+        `vs plain sans-serif ${said.wPlain.toFixed(1)}px — equal means it fell back`);
+  // Only the titles. The numbers are right-aligned and never pass through
+  // wrapNone, and a clipped credit would be a different bug with its own fix.
+  const clipped = said.out.filter(t => t.endsWith('…'));
+  check(clipped.length === 0,
+        'and no title is cut off, in landscape, with no webfont at all',
+        clipped.length ? `clipped: ${clipped.join(', ')}` : `${said.titles.length} titles drawn whole`);
+  // EVERY TITLE IS THERE, not merely un-ellipsised: a title dropped entirely
+  // would also pass the check above.
+  const missing = said.titles.filter(t => !said.out.includes(t));
+  check(missing.length === 0, 'and every one of them was drawn',
+        missing.length ? `missing: ${missing.join(', ')}` : 'all present');
+
+  // A TITLE THAT GENUINELY DOES NOT FIT, so the shrink is exercised rather
+  // than merely present. The two checks above pass on today's titles even with
+  // the shrink reverted, because the column was widened in the same change --
+  // true, and it makes them a guard on the column rather than on the shrink.
+  // This one is too long for the column at full size in any face, so a drawer
+  // that only clips must clip it.
+  const long = await p.evaluate(() => {
+    const keep = SPOTIFY_TRACKS[0].title;
+    SPOTIFY_TRACKS[0].title = 'Toxic Till The Very End';
+    const cv = document.createElement('canvas'); cv.width = 1200; cv.height = 675;
+    const ctx = cv.getContext('2d');
+    const out = [];
+    const realFill = ctx.fillText.bind(ctx);
+    ctx.fillText = (t, x, y) => { out.push(String(t)); return realFill(t, x, y); };
+    drawTargetsCard(cv, 'all');
+    SPOTIFY_TRACKS[0].title = keep;
+    // THE PREFIX HAS TO CLEAR THE REAL ROW AND STILL CATCH A CUT. Matching the
+    // whole phrase would miss a cut landing inside it and then report "not
+    // drawn at all", a detail this test would be asserting without having
+    // checked it; matching bare /^TOXIC/ picks up ROSÉ's own TOXIC TILL THE
+    // END, which is a different row. "THE V" is the first character that
+    // separates them.
+    return out.filter(t => /^TOXIC TILL THE V/.test(t));
+  });
+  check(long.length === 1 && long[0] === 'TOXIC TILL THE VERY END',
+        'and an over-long title is shrunk to fit, not cut',
+        long.length ? `drawn as: ${long.join(' | ')}`
+                    : 'nothing starting "TOXIC TILL THE V" was drawn — cut shorter than that, or not drawn');
+  await p.close();
+  await fontless.close();
+}
+
+// THE SOURCE HALF, because both checks above pass on a page that happens to
+// have the font and a drawer that happens to fit: a behavioural check cannot
+// see a branch it never reaches. These name the two things that must stay.
+{
+  const open = page.match(/async function openTargetsCard\(scope\)[\s\S]*?\n\}/);
+  check(!!open && /document\.fonts\.load\(\s*'24px "Anton"'\s*\)/.test(open[0]),
+        'openTargetsCard explicitly loads Anton',
+        'a canvas never requests a webfont on its own');
+  check(!!open && /document\.fonts\.load\([^)]*"DM Mono"/.test(open[0]),
+        'and DM Mono, whose advance width sizes the number columns');
+  if (open) {
+    const iLoad = open[0].indexOf('document.fonts.load');
+    const iDraw = open[0].indexOf('drawTargetsCard(');
+    check(iLoad > 0 && iDraw > iLoad,
+          'and it loads them BEFORE it draws',
+          `load@${iLoad} draw@${iDraw}`);
+  }
+  const row = page.match(/const titleUp = r\.title\.toUpperCase\(\);[\s\S]{0,700}?ctx\.fillText\(wrapNone/);
+  check(!!row && /ctx\.measureText\(titleUp\)\.width/.test(row ? row[0] : ''),
+        'the title size is derived from what the ACTIVE font measures',
+        'a fixed size assumes a face that may not be there');
+  check(!!row && /Math\.max\(Math\.round\(rowSize \* 0\.72\)/.test(row ? row[0] : ''),
+        'and it shrinks to a floor before the ellipsis is reached',
+        'without a floor a long title shrinks to unreadable');
+}
+
 await browser.close();
 server.close();
 console.log(`\nFAILURES: ${fails}`);

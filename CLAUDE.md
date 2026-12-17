@@ -891,6 +891,61 @@ the distinction is gone again.
     — headline back: 2 failures; disclosure unconditional: 1; credit unclamped:
     1; goal line back: 2; "NEXT 50M" restored: 2; legend dropped: 3; legend
     saying "recent pace" instead of seven days: 1.
+  - **"TOXIC TILL THE END" WAS CUT OFF A THIRD TIME, AND THE COLUMN WAS NEVER
+    THE PROBLEM. A CANVAS DOES NOT PULL A WEBFONT IN.** Reported 2026-12-17
+    ("toxic till the end got cut off again") on a card where the title had
+    room: rendered with Anton loaded it measures **183px into 219px**. What
+    differed was the FACE. Measured off the reported card against the same
+    strings rendered here, **every string drawn in Anton — all six titles AND
+    the headline — came out ~1.4× wider**, while the DM Mono columns sat at
+    identical positions. `wrapNone` measures whatever is active, so it cut the
+    title to fit. Confirmed in the renderer: Anton 165.5px vs fallback 239.6px
+    on that string — **1.45×**, the ratio read off the screenshot.
+    - **A FACE IS FETCHED WHEN SOMETHING USES IT, AND `ctx.font` IS NOT A USE.**
+      **`Anton` appears in no CSS rule on this page** — grep it: every other
+      mention is a `ctx.font` string — so nothing ever requests it, and
+      `document.fonts.ready` resolves having waited for nothing. Asserted
+      directly rather than reasoned: after `fonts.ready`,
+      `document.fonts.check('24px "Anton"')` is **false** while
+      `'500 14px "DM Mono"'` is **true**, because the PAGE uses DM Mono.
+    - **That is why it "came back" twice.** Whether Anton happens to be there
+      at draw time depends on what else the session did first, so the card is
+      right on one load and clipped on the next, with nothing in any log. Three
+      other cards in this file (Cinzel, Angkor, IBM Plex) already do the
+      explicit `document.fonts.load()`; the targets card did not.
+    - **The fix is the preload; the shrink is the belt to its braces.** A
+      device that *cannot* get the font is not helped by asking earlier, so the
+      row size is now derived from what the ACTIVE font measures and only below
+      **72% of the row size** does the ellipsis come back. A slightly smaller
+      full title beats a confident "TOXIC TILL TH…", which reads as the song
+      being called that.
+    - **PORTRAIT STILL CLIPS WITH NO WEBFONT AT ALL**, and that is stated
+      rather than papered over: at 1080 wide the 8-row card hits the 72% floor
+      and `wrapNone` takes over. Landscape got 52px of the measured dead band
+      between the credit and the first number (`artX` 300 → 352); portrait has
+      no such band, so it was left alone.
+    - **TWO CHECKS "PASSED" AGAINST A RENDER THAT HAD THE FONT.** The §10
+      precondition is what caught both. (1) Routing the font hosts on a page of
+      the shared browser let the stylesheet come back from the HTTP cache
+      without touching the network — its own `chromium.launch()` now. (2)
+      **`document.fonts.check()` says the opposite of what it looks like when
+      the stylesheet is blocked**: with no `@font-face` there is nothing to
+      load, so it returns **true**. The precondition is measured instead —
+      the same string in `"Anton", sans-serif` against plain `sans-serif`,
+      equal widths meaning it fell back, which needs no `@font-face` and no
+      magic number.
+    - `test_targets.mjs` §9–§10, mutation-tested four ways: preload removed
+      (5 failures, including `anton after open=false` live), shrink reverted to
+      plain clipping (3), shrink floor removed (1), landscape widening reverted
+      (1). The over-long-title check had to be **calibrated** — the first probe
+      title was past the floor and clipped on correct code, and the second
+      collided with ROSÉ's own title on a loose prefix.
+  - **SHUT DOWN SITS SECOND, under JUMP** (2026-12-17, *"put shut down under
+    jump"*): the two BLACKPINK songs together, then the four solos in member
+    order. **It is the /streams card order too**, because the share card is
+    generated from the page's own list rather than carrying a running order of
+    its own — which is the same property that made re-tiering the right move
+    rather than special-casing the card.
 - **The tiers are a DISPLAY decision and the server does not know about them.**
   `api/streams.js` fetches, caches and canary-gates every track identically, so
   moving a song between tiers changes nothing but the page.

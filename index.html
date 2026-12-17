@@ -9161,20 +9161,17 @@ const SPOTIFY_TRACKS = [
   // The group's current single plus one per member, all of them chasing 1B.
   { id: 'jump',     tier: 'primary',   trackId: '5H1sKFMzDeMtXwND3V6hRY', goal: 1_000_000_000,
     title: 'JUMP',               titleHtml: 'JUMP',                 artist: 'BLACKPINK', year: '2025', era: 'DEADLINE' },
-  { id: 'flower',   tier: 'primary',   trackId: '69CrOS7vEHIrhC2ILyEi0s', goal: 1_000_000_000,
-    title: 'FLOWER',             titleHtml: 'FLOWER',               artist: 'JISOO',     year: '2023', era: 'ME' },
-  { id: 'solo',     tier: 'primary',   trackId: '2wVDWtLKXunswWecARNILj', goal: 1_000_000_000,
-    title: 'SOLO',               titleHtml: 'SOLO',                 artist: 'JENNIE',    year: '2018', era: 'SOLO' },
-  { id: 'ttte',     tier: 'primary',   trackId: '1z5ebC9238uGoBgzYyvGpQ', goal: 1_000_000_000,
-    title: 'TOXIC TILL THE END', titleHtml: 'TOXIC TILL<br>THE END', artist: 'ROSÉ',      year: '2024', era: 'ROSIE', longTitle: true },
-  { id: 'rockstar', tier: 'primary',   trackId: '65ZihkVQO3KqPj7ZKxmcev', goal: 1_000_000_000,
-    title: 'ROCKSTAR',           titleHtml: 'ROCKSTAR',             artist: 'LISA',      year: '2024', era: 'ALTER EGO', longTitle: true },
-  // SHUT DOWN MOVED HERE 2026-12-16, asked for by the team ("should we add
-  // shutdown as well?") about the share CARD. It is re-tiered rather than
-  // special-cased into the card, because the card is generated from the page's
-  // own scope: a card-only exception would make the 1 Billion Project tab show
-  // five songs and its own share button produce six, and would put Shut Down
-  // on the secondary tab and the primary card at once.
+  // SHUT DOWN JOINED THIS TIER 2026-12-16, asked for by the team ("should we
+  // add shutdown as well?") about the share CARD, and MOVED TO SECOND on
+  // 2026-12-17 ("put shut down under jump"). The two BLACKPINK songs now sit
+  // together at the top with the four solos after them in member order.
+  //
+  // IT IS RE-TIERED RATHER THAN SPECIAL-CASED INTO THE CARD, because the card
+  // is generated from the page's own scope: a card-only exception would make
+  // the 1 Billion Project tab show five songs and its own share button produce
+  // six, and would put Shut Down on the secondary tab and the primary card at
+  // once. THE ORDER IS THE PAGE'S TOO for the same reason — Shut Down is now
+  // the second card on /streams, not only the second row on the card.
   //
   // IT DOES COST THE TIER ITS SHAPE, which is worth knowing. Primary was
   // BLACKPINK plus exactly one song per member -- a grouping that explained
@@ -9184,6 +9181,14 @@ const SPOTIFY_TRACKS = [
   // answered, Shut Down only.
   { id: 'shutdown', tier: 'primary',   trackId: '6tCd8bPvYnceDG7W9M1RMk', goal: 1_000_000_000,
     title: 'SHUT DOWN',          titleHtml: 'SHUT<br>DOWN',         artist: 'BLACKPINK', year: '2022', era: 'BORN PINK' },
+  { id: 'flower',   tier: 'primary',   trackId: '69CrOS7vEHIrhC2ILyEi0s', goal: 1_000_000_000,
+    title: 'FLOWER',             titleHtml: 'FLOWER',               artist: 'JISOO',     year: '2023', era: 'ME' },
+  { id: 'solo',     tier: 'primary',   trackId: '2wVDWtLKXunswWecARNILj', goal: 1_000_000_000,
+    title: 'SOLO',               titleHtml: 'SOLO',                 artist: 'JENNIE',    year: '2018', era: 'SOLO' },
+  { id: 'ttte',     tier: 'primary',   trackId: '1z5ebC9238uGoBgzYyvGpQ', goal: 1_000_000_000,
+    title: 'TOXIC TILL THE END', titleHtml: 'TOXIC TILL<br>THE END', artist: 'ROSÉ',      year: '2024', era: 'ROSIE', longTitle: true },
+  { id: 'rockstar', tier: 'primary',   trackId: '65ZihkVQO3KqPj7ZKxmcev', goal: 1_000_000_000,
+    title: 'ROCKSTAR',           titleHtml: 'ROCKSTAR',             artist: 'LISA',      year: '2024', era: 'ALTER EGO', longTitle: true },
   // ── SECONDARY ──────────────────────────────────────────────────────────
   { id: 'ddududu',  tier: 'secondary', trackId: '69BIczdH6QMnFx7dsSssN8', goal: 1_000_000_000,
     title: 'DDU-DU DDU-DU',      titleHtml: 'DDU-DU<br>DDU-DU',     artist: 'BLACKPINK', year: '2018', era: 'SQUARE UP', longTitle: true },
@@ -26399,7 +26404,14 @@ function drawTargetsCard(canvas, scope) {
   // it widens by 36px when the row does, and the render showed it printed
   // through the day figure. A credit column's width is the ROW SIZE times its
   // longest credit, and it has to be re-measured whenever either moves.
-  const artX   = PX + (landscape ? 300 : 322);       // artist column, left-aligned
+  // LANDSCAPE 300 -> 352, 2026-12-17: there is a measured band of dead space
+  // between the credit and the first number on this card. "BLACKPINK" is the
+  // longest credit and runs 113px at 21px DM Mono, so at 352 it ends ~529 and
+  // the day figure's left edge is ~671 — a 142px gutter that was 194px before.
+  // It buys the title column 52px, which is what a fallback face needs for
+  // "TOXIC TILL THE END" so it does not have to shrink at all. PORTRAIT IS NOT
+  // TOUCHED: 1080 wide has no such band, and the shrink above covers it there.
+  const artX   = PX + (landscape ? 352 : 322);       // artist column, left-aligned
   const nameW  = artX - PX - (landscape ? 18 : 24);  // the title has this much room
   // The sleeve column is reserved only if a cover actually arrived for one of
   // these songs, so a card drawn before they load is not left with a blank
@@ -26479,9 +26491,36 @@ function drawTargetsCard(canvas, scope) {
     // the row: the text sits on `y`, so the tile is hung off that.
     if (sleeve) wrCardSleeve(ctx, _targetsArt[r.id], PX, y - sleeve + (landscape ? 5 : 7), sleeve, null, false);
     ctx.fillStyle = r.total ? '#F5F0F0' : 'rgba(245,240,240,0.4)';
-    ctx.font = `${rowSize}px "Anton", sans-serif`;
     ctx.letterSpacing = '1px';
-    ctx.fillText(wrapNone(ctx, r.title.toUpperCase(), nameW - (textX - PX)), textX, y);
+    // THE TITLE SHRINKS TO FIT. IT IS NOT CLIPPED, AND CLIPPING IT WAS NEVER
+    // ABOUT THE COLUMN BEING TOO NARROW.
+    //
+    // "TOXIC TILL THE END" came back truncated a second time (2026-12-17,
+    // "toxic till the end got cut off again") on a card where the column was
+    // demonstrably wide enough: rendered here with Anton loaded, the title
+    // measures 183px into 219px of room and fits with 36px to spare. Measured
+    // off the reported card, every string drawn in Anton — all six titles AND
+    // the headline — came out ~1.4x wider than the same strings render here,
+    // while the DM Mono columns sat at identical positions. That ratio is a
+    // FONT SUBSTITUTION, not a layout problem: on that device Anton was not the
+    // face doing the drawing, and `wrapNone` measured the fallback and cut the
+    // title to fit. Why Anton was missing there is NOT established — do not
+    // write it up as one cause — but the card must not depend on the answer.
+    //
+    // So the size is derived from what the ACTIVE font measures, whatever it
+    // is, and only below 72% of the row size does the ellipsis come back. A
+    // slightly smaller full title beats a confident "TOXIC TILL TH…", which
+    // reads as the song being called that.
+    const titleUp = r.title.toUpperCase();
+    const titleW  = nameW - (textX - PX);
+    let tSize = rowSize;
+    ctx.font = `${tSize}px "Anton", sans-serif`;
+    const tW = ctx.measureText(titleUp).width;
+    if (tW > titleW) {
+      tSize = Math.max(Math.round(rowSize * 0.72), Math.floor(tSize * titleW / tW));
+      ctx.font = `${tSize}px "Anton", sans-serif`;
+    }
+    ctx.fillText(wrapNone(ctx, titleUp, titleW), textX, y);
     ctx.letterSpacing = '0px';
     ctx.textAlign = 'left';
     // THE ARTIST SCALES WITH THE ROW, rather than sitting at a fixed size.
@@ -26663,6 +26702,34 @@ async function openTargetsCard(scope) {
   const canvas = document.getElementById('card-canvas');
   canvas.width = 1200; canvas.height = 675;
   await document.fonts.ready;
+  // `document.fonts.ready` IS NOT ENOUGH FOR A CANVAS, AND THAT IS WHY THIS
+  // CARD KEPT COMING BACK WITH A TRUNCATED TITLE.
+  //
+  // A webfont is fetched when something USES it, and setting `ctx.font` on a
+  // canvas does not count as a use — the browser never requests the face.
+  // `document.fonts.ready` then resolves straight away, having waited for
+  // nothing. ANTON APPEARS IN NO CSS RULE ON THIS PAGE (grep it: every other
+  // mention is a `ctx.font` string), so on a load where nothing else happened
+  // to pull it in, every title and the headline were drawn in the fallback —
+  // ~1.4x wider, measured off a reported card against the same strings
+  // rendered here — and `wrapNone` cut "TOXIC TILL THE END" to fit. Timing and
+  // device dependent, which is exactly how it came back after being "fixed".
+  //
+  // Reproduced by blocking fonts.googleapis/gstatic in the renderer: the card
+  // that comes out matches the reported one, headline width included.
+  //
+  // DM Mono is loaded alongside it because the number columns are sized off
+  // its advance width. Both sizes are nominal — a face loads once per weight,
+  // not once per size. Failure is swallowed: a blocked device still gets a
+  // card, and the shrink-to-fit in drawTargetsCard is what keeps it readable.
+  // This is the same pattern the Cinzel, Angkor and IBM Plex cards in this
+  // file already use, for the same reason.
+  try {
+    await Promise.all([
+      document.fonts.load('24px "Anton"'),
+      document.fonts.load('500 14px "DM Mono"'),
+    ]);
+  } catch {}
   _cardLogo = await getBuLogo();
   await loadTargetsArt(_targetsCardScope);
   drawTargetsCard(canvas, _targetsCardScope);
