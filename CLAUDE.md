@@ -428,6 +428,39 @@ mcp__github__actions_run_trigger
                 cannot survive being quoted without its hedge, the hedge
                 belongs **in the figure** — the same rule this file already
                 records for `SAMPLED 1-in-N` on the visitor panel.
+              - **"HOW CAN IT BE 10 ACCOUNTS WHEN I'M THE ONLY ONE WHO
+                CONNECTED CHARTSFY?" — because they were EXTENSION accounts**,
+                a different population entirely, and the summary never made
+                that plain. So the number was wrong twice over: wrong
+                population, and one listener inside it.
+            - **ASKED OF THE RIGHT ACCOUNT, THE BAND IS EMPTY — 0%.**
+              `/api/chartsfy-auth?overlap=1&clock=1&account=…&hours=168`
+              (admin, read-only, counts per UTC hour and nothing else) on the
+              only linked Chartsfy account, **276 plays over 7 days**:
+
+              | UTC hour | 01–05 | 15–21 | **22–23** | 00 |
+              |---|---|---|---|---|
+              | plays | 110 | 146 | **0** | 0 |
+
+              `lastHourPct: 0`, `lastTwoHrPct: 0`. Their listening is 02:00–
+              06:00 and 16:00–22:00 Rome, and the closest it comes to the
+              boundary is UTC 21:00 — far enough clear that a 1–2h lag still
+              lands inside the same day.
+              - **SO THE REPAIR CURRENTLY RECOVERS NOTHING, and that is worth
+                saying plainly rather than leaving to be discovered.** The bug
+                is real and structural — a closed day is never re-opened, and
+                `test_chartsfy_cron` §1 had encoded the loss as correct for
+                months — but for the one fan who has Chartsfy today it is
+                **dormant**. It goes live the moment listening shifts an hour
+                later, or the moment a fan links who does listen late.
+              - **The measurement is valid for the question**, checked rather
+                than assumed: `/v1/me/plays` returns Chartsfy's own record,
+                which holds a play whether or not our cron ever counted it, so
+                an empty hour means nobody listened and not that we lost it.
+                276 plays against a 600-play page budget, so not truncated.
+              - **One account over one week is not a rule**, and the response
+                says so in its own body (`caveat`) rather than in a comment,
+                because that is exactly the mistake above.
             - **THE 23:58 SWEEP ALREADY EXISTED AND IS NOT THE ANSWER.**
               `refresh-scrobbles.yml` runs a slot two minutes before the reset
               *"so the day frozen into the archive is as complete as it can
