@@ -1,3 +1,17 @@
+-- ****************************************************************************
+-- SUPERSEDED 2026-12-17, THE SAME DAY. DO NOT RUN THIS AS A RULE.
+--
+-- The owner's decision changed to "define albums like we have defined them in
+-- the spotify catalogue" -- Spotify's own metadata, no exclusion list of ours.
+-- The marker list below EXCLUDED `Ruby (The Complete Collection)`, 21 tracks,
+-- and there is no plain `Ruby` row in the catalogue to absorb those plays: it
+-- erased JENNIE's album of the year rather than demoting it.
+--
+-- Kept only as the record of what was tried, and because printing the verdicts
+-- for review is the only reason the Ruby fault was caught at all.
+-- See `2026_12_probe_album_collision.sql` for the measurement that replaced it.
+-- ****************************************************************************
+--
 -- READ-ONLY. Which of the 69 releases count as albums for a Wrapped chart?
 --
 -- Decided by the owner 2026-12-17: STUDIO ONLY, SINGLES KEPT. Live albums, JP

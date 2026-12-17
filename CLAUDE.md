@@ -1910,6 +1910,86 @@ minutes at the key's rate — a one-time job, not an ongoing load.
   interesting figure, and the phrasing makes the relationship impossible to
   misread.
 
+## The Wrapped's album chart — AN ALBUM IS WHAT THE SPOTIFY CATALOGUE SAYS IT IS
+
+Asked 2026-12-17: *"since we know what album a song belongs to, can't we just
+put the pieces of the puzzle together?"* Yes, and the pieces were further along
+than the answer first given. Then, having been shown a hand-made rule misfire:
+*"i think we should define albums like we have defined them in the spotify
+catalogue"* — which is the decision, and it is better than the rule it replaced.
+
+- **THE MAPPING IS ALREADY THERE AND ALREADY RIGHT.**
+  `fetch_artist_streams.py` has been writing `artist_tracks.album` and
+  `album_release_date` from Spotify's own metadata every day. Measured
+  (`2026_12_probe_album_coverage.sql`): **231 tracks, 100% carry an album AND a
+  release date, zero nulls**, across 69 releases. So this is a join, not a
+  thing to build.
+- **AND IT IS UNAMBIGUOUS, FOR A REASON WORTH KNOWING.** Not one normalised
+  title maps to two releases — `worst = 1`, 0%. That is not luck: `artist_tracks`
+  is `unique (artist_id, name)` with a `source_track_ids[]` array, so discovery
+  already folds the single, the album cut and the reissue into ONE canonical
+  row. **The "one song, several albums" problem was resolved upstream** — by a
+  rule chosen for counting streams, which is a different question, so it was
+  worth checking rather than assuming it transferred. It did.
+- **A MARKER LIST WAS WRITTEN AND WITHDRAWN WITHIN THE HOUR. It deleted
+  JENNIE's album of the year.** The first decision was "studio only, singles
+  kept", implemented as a regex over release names (`live|tour|jp ver|complete
+  collection|…`). It excluded **`Ruby (The Complete Collection)` — 21 tracks,
+  the biggest release in the catalogue — and there is no plain `Ruby` row to
+  absorb those plays.** Checked every JENNIE release: One of the Girls, like
+  JENNIE, Fallen Angel, Dracula, the singles. No standard Ruby. So the rule did
+  not demote her record, it erased it.
+  - **It was printed for review rather than applied, which is the only reason
+    this was caught.** 69 rows labelled with their reason, read in one screen.
+    A silent regex would have shipped a Wrapped with JENNIE's album missing and
+    nothing anywhere reporting it.
+  - **One trap WAS avoided, and only because the sibling rule was refused.**
+    `isDifferentRecording` treats `instrumental` as disqualifying — right for a
+    track title, wrong for a release: `Dracula (with JENNIE) + Instrumental` is
+    the studio single bundled with its instrumental, and reusing that list
+    would have dropped Dracula from JENNIE's chart, a song the Wrapped rules
+    say counts for her. *A bug's shape is not evidence about its neighbour*,
+    applied successfully for once.
+  - `2026_12_probe_album_scope.sql` is **SUPERSEDED** and kept only as the
+    record. Do not run it as a rule.
+- **"FIVE LIVE ALBUMS HOLD MORE TRACKS THAN BORN PINK, SO THEY WILL OUTRANK IT"
+  WAS READ OFF THE WRONG QUANTITY, AND IS WITHDRAWN.** The track-count table
+  does show the live records on top (OSAKA 15, THE SHOW 15, SEOUL 14, TOKYO
+  DOME 12, IN YOUR AREA JP 9, against THE ALBUM 8 and BORN PINK 8) — but
+  **plays drive the chart, not how many tracks a release holds.** A 15-track
+  live album nobody listens to scores zero. Same family as the other misreads
+  this file records: a measurement that did not answer the question asked.
+- **THE ONE REAL MECHANISM WAS MEASURED BEFORE THE LIST WAS DROPPED**
+  (`2026_12_probe_album_collision.sql`). A live cut titled *identically* to its
+  studio cut would collapse into one row carrying one album, and every studio
+  play of that song would resolve to whichever release survived — the only way
+  a live record could absorb plays nobody gave it. Measured:
+  - **0 collisions.** No normalised title on more than one release.
+  - **Every live/JP cut carries its own suffix** — `DDU-DU DDU-DU - Live`,
+    `DDU-DU DDU-DU - JP Ver./TOKYO DOME`, `BOOMBAYAH - Live`,
+    `WHISTLE - Acoustic Ver. Japanese Version`. They cannot collide.
+  - **Every famous song sits on exactly one release, and it is the right one**:
+    DDU-DU DDU-DU → SQUARE UP · How You Like That / Lovesick Girls / Pretty
+    Savage → THE ALBUM · BOOMBAYAH → SQUARE ONE · Kill This Love → KILL THIS
+    LOVE · Shut Down → BORN PINK · JUMP → DEADLINE.
+  So a live album can only chart if fans actually scrobbled titles ending
+  `- Live`, which is both rare and honest. **Spotify's own labelling is
+  sufficient; no exclusion list is needed.**
+- **STILL OPEN, AND IT IS THE ACTUAL CEILING: the resolution rate.** Everything
+  above measures the CATALOGUE. What fraction of a fan's *played* titles match
+  a row in it is untested — Chartsfy hands us **Last.fm's** spelling,
+  `artist_tracks.name` is **Spotify's**, and that join is the axis this repo
+  has the worst record on (Power Trip 46% short; `LiSA` casing zeroing eight
+  tracks; the `also:` lists; DDU‐DU's look-alike hyphen). Those were hand-tuned
+  for 20 campaign tracks; an album chart joins ~231 titles with no `also:` list
+  behind any of them. **Measure resolution on the test account before drawing a
+  single chart** — 95% resolving means sound, 70% means not.
+- **Two display residuals, cosmetic not definitional:** `Ruby (The Complete
+  Collection)` and `Dua Lipa (Complete Edition)` are awkward names on a Wrapped
+  card, and `EYES CLOSED (with ZAYN) [BARE/UNVEILED]` / `[2X]` may be
+  alternate-cut bundles. Under this decision all three simply appear as Spotify
+  names them.
+
 ## Auto-discovery of new releases
 
 `fetch_artist_streams.py` (the daily `fetch-catalog.yml` job) **auto-detects brand-new releases** so a fresh single/EP is counted from day one — no manual `FIXED_TRACKS` edit needed. This is what fixes the old failure mode where a drop (e.g. Jennie's *Fallen Angel* EP) went uncounted until someone noticed.
