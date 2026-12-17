@@ -1131,6 +1131,63 @@ the distinction is gone again.
   - Mutation-tested six ways in all: face reverted to DM Mono (4), preload and
     `--display` both removed (5), shrink-to-fit removed (2), header width
     ignored (4), a proportional-figure face (4), credit measure/draw drift (2).
+  - **ENLARGING THE FIGURES BROKE THE HEADER ROW TWO WAYS AT ONCE, AND NEITHER
+    WAS VISIBLE TO ANY CHECK IN THE FILE.** Reported immediately: *"the column
+    names are now less visible and their sitting right on top of the first
+    line (especially in the landscape)"*. Both halves were right.
+    - **A BASELINE DISTANCE IS NOT A GAP.** The header-to-first-row distance
+      was a hardcoded 24px landscape, set when a row held an 18px figure. At
+      28px the row's ascenders grew straight up into it and the header ended
+      **2.0px** clear of the glyph tops below (measured). The fix derives it
+      from the type: the header's descender depth, plus the tallest ascender in
+      the row beneath, plus 14px of air. Landscape 2.0 → 13.0px, and portrait
+      lands on the same 13 instead of its own separate constant.
+      - **This is the THIRD constant on this card that was right once** — after
+        the per-em column arithmetic and the row size itself. The pattern is
+        always the same: a number measured correctly against one set of sizes,
+        written down, and then outliving them.
+      - **`avail` uses the gap's UPPER BOUND, which breaks a real circle**: the
+        gap depends on the row size, the row size on the step, the step on
+        `avail`. The bound is the gap at the largest sizes the orientation can
+        produce, so the real gap is never bigger than the room reserved and the
+        rows cannot overflow the legend.
+      - **The `max(titleAscent, figureAscent)` is DEFENSIVE, not load-bearing,
+        and a mutation says so**: dropping the figure's ascent fails nothing,
+        because the 24px Anton title and the 28px Bebas figure land within
+        ~0.2px and the title is the taller. It would matter the moment
+        `numSize` gained on `rowSize`. Recorded as defensive rather than
+        written up as proven.
+    - **"LESS VISIBLE" WAS TRUE WITH NOTHING ABOUT THEM CHANGED.** The headers
+      were 0.68 alpha at 13px before and after. What moved was everything
+      around them. **Legibility on this card is relative, not absolute**, so a
+      value pinned once — and passed by a check written at the time — stops
+      being the right value when its neighbours change weight. 0.68 → 0.82,
+      13/15 → 15/16; the test's floor went 0.55 → 0.75 for the same reason.
+      The alpha does most of it again because it costs no width, and width here
+      comes out of the figures: two of the five columns are header-sized, so
+      portrait paid one point (25 → 24px).
+    - **§11 COULD NOT SEE ANY OF IT: it compares only strings sharing a
+      baseline.** It skips every pair more than 4px apart in y — which is
+      exactly the pairs that stack — so a header printing into the row below
+      was outside its reach by construction, with all four of its assertions
+      green. It now also measures the vertical extent of every string and
+      requires 8px between rows stacked above each other.
+      - **SCOPED TO THE TABLE, FROM THE HEADER ROW DOWN, and the first version
+        was not**: it flagged the kicker 7px above the headline, which is a
+        kicker-and-headline relationship on purpose. That is a different kind
+        of adjacency — a label bound to the thing it introduces, versus two
+        rows that must read as two rows. **Loosening the threshold to 7 to make
+        it pass would have fitted the rule to the counter-example** and left
+        the real 2.0px fault only 5px from passing.
+      - Mutation-tested: the hardcoded gap restored reproduces the report
+        exactly (2 failures, naming `"ALL TIME"/"738,214,377" 4.0px` and the
+        day column at 2.0px); the 14px of air removed (4); headers back to 0.68
+        (1); headers back to 13/15 (1).
+    - **`hdrFont` was a SECOND COPY of the header font string** — one for
+      measuring the columns, one for drawing them. That is precisely the fault
+      §11 is mutation-tested against (measure the credit at 12px, draw it at
+      17), sitting in the file as two literals that have to be edited together.
+      Both now read `headRowFont`.
 - **The tiers are a DISPLAY decision and the server does not know about them.**
   `api/streams.js` fetches, caches and canary-gates every track identically, so
   moving a song between tiers changes nothing but the page.

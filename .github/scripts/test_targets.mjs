@@ -1259,13 +1259,20 @@ console.log('\n--- 11. no two drawn strings overlap');
       ctx.fillText = (t, x, y) => {
         const s = String(t);
         if (s.trim()) {
-          const wd = ctx.measureText(s).width;
+          const m = ctx.measureText(s);
+          const wd = m.width;
           const left = ctx.textAlign === 'right' ? x - wd
                      : ctx.textAlign === 'center' ? x - wd / 2 : x;
           // The FACE is recorded because it is what decides whether two
           // neighbours read as one string (see the gutter rule below).
           const face = (ctx.font.match(/"([^"]+)"/) || [, ctx.font])[1];
-          boxes.push({ s, y, left, right: left + wd, face });
+          // THE VERTICAL EXTENT TOO. Without it this section can only compare
+          // strings sharing a baseline, which is how a header row ended up
+          // 2.0px above the glyph tops of the row beneath it with every check
+          // in this file green.
+          boxes.push({ s, y, left, right: left + wd, face,
+                       top: y - m.actualBoundingBoxAscent,
+                       bot: y + m.actualBoundingBoxDescent });
         }
         return realFill(t, x, y);
       };
@@ -1275,7 +1282,39 @@ console.log('\n--- 11. no two drawn strings overlap');
       // Same baseline means same visual row. The credit is drawn at y-1 and
       // the numbers at y, so a tolerance of a few pixels is what groups a row
       // rather than splitting it into two that can never collide.
-      const out = [], tight = [];
+      const out = [], tight = [], stacked = [];
+      // ROWS ABOVE AND BELOW EACH OTHER, which the same-baseline loop below
+      // cannot see by construction — it skips every pair more than 4px apart
+      // in y, i.e. exactly the pairs that stack. The header row against the
+      // first data row is the instance that shipped: a baseline distance of 24
+      // was set when a row held an 18px figure, and at 28px the ascenders came
+      // up to 2.0px under the header while every check here stayed green.
+      //
+      // Horizontal overlap is the precondition: two strings in different
+      // columns can share vertical space all day.
+      //
+      // SCOPED TO THE TABLE, FROM THE HEADER ROW DOWN, and the first version
+      // was not — it flagged the kicker 7px above the headline, which is a
+      // kicker-and-headline relationship on purpose. **That is a different
+      // kind of adjacency**: a label bound to the thing it introduces, versus
+      // two rows that must read as two rows. Loosening the threshold to 7 to
+      // make it pass would have been fitting the rule to the counter-example
+      // and would have left the real fault (2.0px) only 5px from passing.
+      const hdrY = Math.min(...boxes.filter(b2 => b2.s === 'ALL TIME').map(b2 => b2.y));
+      for (let i = 0; i < boxes.length; i++) {
+        for (let j = i + 1; j < boxes.length; j++) {
+          const a = boxes[i], b = boxes[j];
+          if (!(a.y >= hdrY && b.y >= hdrY)) continue;
+          if (Math.abs(a.y - b.y) <= 4) continue;
+          if (a.right <= b.left + 0.5 || b.right <= a.left + 0.5) continue;
+          const vgap = a.y < b.y ? b.top - a.bot : a.top - b.bot;
+          // 8px, not 0: touching is already too close to read as two rows, and
+          // the fault being guarded is a gap that shrinks as the type grows.
+          if (vgap < 8) {
+            stacked.push(`"${a.s}"/"${b.s}" ${vgap.toFixed(1)}px apart vertically`);
+          }
+        }
+      }
       for (let i = 0; i < boxes.length; i++) {
         for (let j = i + 1; j < boxes.length; j++) {
           const a = boxes[i], b = boxes[j];
@@ -1312,7 +1351,7 @@ console.log('\n--- 11. no two drawn strings overlap');
           }
         }
       }
-      return { out, tight };
+      return { out, tight, stacked };
     }, [scope, w, h]);
     check(hits.out.length === 0,
           `${scope} ${w}×${h}: every string clears its neighbours`,
@@ -1320,6 +1359,9 @@ console.log('\n--- 11. no two drawn strings overlap');
     check(hits.tight.length === 0,
           `${scope} ${w}×${h}: and every neighbour keeps a readable gutter`,
           hits.tight.slice(0, 4).join(' | ') || "all ≥20px apart");
+    check(hits.stacked.length === 0,
+          `${scope} ${w}×${h}: and rows stacked above each other clear vertically`,
+          hits.stacked.slice(0, 4).join(' | ') || 'all ≥8px apart');
   }
   await p.close();
 }
@@ -1379,16 +1421,29 @@ console.log('\n--- 12. the projections are days');
   // 0.68/13/15 — a check that was measuring something else entirely while
   // looking exactly like a real failure. `ctx.fillText('CHANGE', gainX, y)` is
   // this card's and nothing else's.
+  // The size now lives on `headRowFont`, a single declaration that both the
+  // drawing AND the column sizing read — so this is two anchors, each asserted
+  // present: the alpha at the row it labels, the size at that declaration.
   const hdr = page.match(
-    /ctx\.fillStyle = 'rgba\(245,240,240,([\d.]+)\)';[\s\S]{0,1600}?ctx\.font = `500 \$\{landscape \? (\d+) : (\d+)\}px "DM Mono"[\s\S]{0,400}?ctx\.fillText\('CHANGE', gainX, y\);/);
+    /ctx\.fillStyle = 'rgba\(245,240,240,([\d.]+)\)';[\s\S]{0,1600}?ctx\.font = headRowFont;[\s\S]{0,400}?ctx\.fillText\('CHANGE', gainX, y\);/);
+  const hsz = page.match(
+    /const headRowFont = `500 \$\{landscape \? (\d+) : (\d+)\}px "DM Mono", monospace`;/);
   check(!!hdr, 'the header style was located',
-        hdr ? `alpha ${hdr[1]}, ${hdr[2]}px / ${hdr[3]}px` : 'no block ending at the CHANGE header');
+        hdr ? `alpha ${hdr[1]}` : 'no block ending at the CHANGE header');
+  check(!!hsz, 'and the header size was located',
+        hsz ? `${hsz[1]}px / ${hsz[2]}px` : 'no headRowFont declaration');
   if (hdr) {
-    check(Number(hdr[1]) >= 0.55, 'the column headers are legible against the card',
-          `alpha ${hdr[1]} (was 0.32)`);
-    check(Number(hdr[2]) >= 13 && Number(hdr[3]) >= 15,
+    // RAISED FROM 0.55 TO 0.75, because 0.68 was reported as "less visible"
+    // while being the exact value this check had passed as legible. The floor
+    // was measured against 14px figures; the figures are 28px now and the
+    // headers lost the comparison without changing at all.
+    check(Number(hdr[1]) >= 0.75, 'the column headers are legible against the card',
+          `alpha ${hdr[1]} (was 0.32, then 0.68)`);
+  }
+  if (hsz) {
+    check(Number(hsz[1]) >= 15 && Number(hsz[2]) >= 16,
           'and large enough to read at a glance',
-          `landscape ${hdr[2]}px / portrait ${hdr[3]}px (were 11 / 13)`);
+          `landscape ${hsz[1]}px / portrait ${hsz[2]}px (were 11 / 13)`);
   }
 }
 

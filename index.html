@@ -26398,15 +26398,53 @@ function drawTargetsCard(canvas, scope) {
   // 16px it would save is not worth a header row that moves between shares of
   // the same card.
   const headerY = titleY + (landscape ? 68 : 92);
+  // THE GAP UNDER THE HEADER ROW IS DERIVED FROM THE TYPE, NOT A CONSTANT, and
+  // this is the third thing on this card to have been a constant that was
+  // right once. It was 24px landscape, set when a row held an 18px figure --
+  // at 28px the row's ascent grew straight up into it and the header ended up
+  // **2.0px** clear of the glyph tops below (measured, not guessed). The owner
+  // saw it immediately: "they're sitting right on top of the first line".
+  //
+  // A BASELINE DISTANCE IS NOT A GAP. What a reader sees is the header's
+  // descender bottom against the tallest ascender in the row under it, and
+  // which string that is changes with the sizes.
+  //
+  // THE `max` IS DEFENSIVE AND IS NOT CURRENTLY LOAD-BEARING — said plainly
+  // because a mutation proved it: dropping `aN` and keeping only the title's
+  // ascent fails nothing. The 24px Anton title and the 28px Bebas figure land
+  // within ~0.2px of each other here and the title is the taller, so today the
+  // figures never set this gap. They would the moment `numSize` gained on
+  // `rowSize`, which is one edit away, and measuring both is what stops that
+  // coincidence from being the thing holding the layout up.
+  const headRowFont = `500 ${landscape ? 15 : 16}px "DM Mono", monospace`;
+  const rowTopGap = (rSize, nSize) => {
+    const f = ctx.font;
+    ctx.font = headRowFont;
+    const hd = ctx.measureText('PER DAY').actualBoundingBoxDescent;
+    ctx.font = `${rSize}px "Anton", sans-serif`;
+    const aT = ctx.measureText('JUMP').actualBoundingBoxAscent;
+    ctx.font = `400 ${nSize}px "Bebas Neue", "DM Mono", monospace`;
+    const aN = ctx.measureText('1,234,567').actualBoundingBoxAscent;
+    ctx.font = f;
+    // 14px of air under the header. Less and the two rows read as one block;
+    // more and the header stops looking attached to the column it labels.
+    return Math.ceil(hd + Math.max(aT, aN) + 14);
+  };
   // THE STEP GIVES BEFORE THE LIST DOES. Eight rows at a comfortable step do
   // not fit the landscape card, so the room available is divided between the
   // rows it actually has, floored at something still legible.
   // The legend under the table is part of the bottom furniture, so the rows
   // have to stop above it rather than being drawn through it.
   const bottomPad = (landscape ? 106 : 164) + (missing.length ? (landscape ? 22 : 30) : 0);
-  // The rows start one header row below `headerY`. Written out rather than
-  // read off a mutated `y`, which is what tied this to the drawing order.
-  const avail = (H - bottomPad) - (headerY + (landscape ? 24 : 34));
+  // AND `avail` USES THE GAP'S UPPER BOUND, which is what breaks a circle that
+  // would otherwise be real: the gap depends on the row size, the row size on
+  // the step, the step on `avail`. The bound is the gap at the LARGEST sizes
+  // this orientation can produce (`rowSize` is capped at 24/26 and `numSize`
+  // at rowSize + 4), so the real gap is never bigger than the room reserved
+  // for it and the rows cannot overflow the legend. A smaller row simply gets
+  // a little more air under the header, which is the harmless direction.
+  const avail = (H - bottomPad) -
+    (headerY + rowTopGap(landscape ? 24 : 26, (landscape ? 24 : 26) + 4));
   // The floor is what a sleeve needs to still read as a cover; below it the
   // tile is noise and the list is better off without one.
   // BOTH CEILINGS WENT UP TWICE: once with the headline's room, again when the
@@ -26527,7 +26565,10 @@ function drawTargetsCard(canvas, scope) {
   // Bebas Neue ships one weight. Asking for 500 gets a synthesized face whose
   // digits are not the ones that were measured.
   const numWt    = 400;
-  const hdrFont  = `500 ${landscape ? 13 : 15}px "DM Mono", monospace`;
+  // `headRowFont`, not a second copy of the same string. A column sized in one
+  // font and drawn in another is precisely the fault test_targets §11 is
+  // mutation-tested against (measure the credit at 12px, draw it at 17), and
+  // two literals that have to be edited together are how that happens.
   const hdrTrack = landscape ? 3 : 2;
   const widthIn = (font, s, track) => {
     const f = ctx.font, ls = ctx.letterSpacing;
@@ -26562,7 +26603,7 @@ function drawTargetsCard(canvas, scope) {
   ];
   const colWidths = (size) => COLS.map(([v, h]) => Math.ceil(Math.max(
     widthIn(`${numWt} ${size}px ${numFace}`, v) + GAP_NUM,
-    widthIn(hdrFont, h, hdrTrack) + GAP_HDR)));
+    widthIn(headRowFont, h, hdrTrack) + GAP_HDR)));
   // THE FIGURES ARE NOW AT LEAST AS BIG AS THE SONG TITLE BESIDE THEM. They
   // were 18px against a 24px title in landscape and 17px against 26px in
   // portrait -- the subject of the card set smaller than the label on it,
@@ -26621,10 +26662,20 @@ function drawTargetsCard(canvas, scope) {
   // the gap to the column on its left. Five right-aligned headers at 1080 wide
   // is already the binding constraint this card keeps running into, so the
   // size moves by two points and the contrast does the rest.
-  ctx.fillStyle = 'rgba(245,240,240,0.68)';
+  // RAISED AGAIN 2026-12-17, and nothing about them had changed: "the column
+  // names are now less visible". They were 0.68 at 13px before and after. What
+  // moved was everything AROUND them — the figures went to 28px at full
+  // strength — so the same ink reads as fainter beside them. **Legibility on
+  // this card is relative, not absolute**, and a value pinned once stops being
+  // the right value the moment its neighbours change weight.
+  //
+  // The alpha does most of the work again because it costs no width, and
+  // width here comes out of the figures: two of the five columns are sized by
+  // their HEADER, so every point of header size is paid for by the numbers.
+  ctx.fillStyle = 'rgba(245,240,240,0.82)';
   // Letter-spacing is most of a five-character header's width, so portrait
   // spends less of it rather than shrinking the type the team asked to enlarge.
-  ctx.font = `500 ${landscape ? 13 : 15}px "DM Mono", monospace`;
+  ctx.font = headRowFont;
   ctx.letterSpacing = landscape ? '3px' : '2px';
   ctx.textAlign = 'right';
   ctx.fillText(day ? day.toUpperCase() : 'PER DAY', dayX, y);
@@ -26644,7 +26695,8 @@ function drawTargetsCard(canvas, scope) {
   ctx.fillText(`TO +${formatMilestone(MILESTONE_STEP)}`, nextX, y);
   ctx.textAlign = 'left';
   ctx.letterSpacing = '0px';
-  y += landscape ? 24 : 34;
+  // The derived gap, not the constant that produced the 2px clearance.
+  y += rowTopGap(rowSize, numSize);
 
   let shown = 0;
   for (const r of rows) {
