@@ -1178,6 +1178,163 @@ console.log('\n--- 10. with the font refused, the title shrinks rather than clip
         'without a floor a long title shrinks to unreadable');
 }
 
+// ── nothing on this card is drawn through anything else ───────────────────
+//
+// FIVE RIGHT-ALIGNED NUMERIC COLUMNS AT 1080 WIDE IS THIS CARD'S BINDING
+// CONSTRAINT, and every collision it has had was invisible in the diff and
+// obvious in the PNG: the credit printed through the day figure, "ALL TIME TO
+// 1BNEXT 50M" run together, a thirteen-character billion figure drawn through
+// the change column. The latest was the 2026-12-17 switch from "1.5y" to days
+// — "1,663d" is six monospace characters against a 70px column, and in
+// portrait it printed hard up against "647,409,739" on four of eight rows.
+//
+// So this does what reading the code never does: it intercepts every fillText,
+// measures the box each string really occupies in the font and alignment
+// active at the time, and refuses any two that overlap on the same baseline.
+// It is general — it costs nothing per future column and catches the whole
+// class rather than the instance that prompted it.
+console.log('\n--- 11. no two drawn strings overlap');
+{
+  const p = await browser.newPage(PAGE_OPTS);
+  await p.goto(base + '/', { waitUntil: 'domcontentloaded' });
+  await p.waitForFunction(() => typeof openTargetsCard === 'function', null, { timeout: 20000 });
+  for (const [scope, w, h] of [['primary', 1200, 675], ['all', 1200, 675],
+                               ['primary', 1080, 1080], ['all', 1080, 1080]]) {
+    const hits = await p.evaluate(async ([sc, W, H]) => {
+      // ONE ROW GETS THE BIGGEST FIGURE THIS CARD CAN HOLD, not every row.
+      // DDU-DU DDU-DU is past a billion in production and its thirteen
+      // characters are two wider than any other row's, and rendering only what
+      // the fixture happens to carry is how that collision shipped.
+      //
+      // ONLY ONE, AND THE FIRST VERSION GOT THIS WRONG: setting every total
+      // past the goal made every projection read "DONE", so the four-digit day
+      // figures this section exists to check were not on the card at all. It
+      // passed with the real collision reinstated. A fixture that removes the
+      // case is worse than no fixture.
+      const keep = window.streamData?.ddududu?.total;
+      if (window.streamData?.ddududu) window.streamData.ddududu.total = 2_318_046_991;
+      await openTargetsCard(sc);
+      document.getElementById('card-overlay').style.display = 'none';
+      const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+      const ctx = cv.getContext('2d');
+      const boxes = [];
+      const realFill = ctx.fillText.bind(ctx);
+      ctx.fillText = (t, x, y) => {
+        const s = String(t);
+        if (s.trim()) {
+          const wd = ctx.measureText(s).width;
+          const left = ctx.textAlign === 'right' ? x - wd
+                     : ctx.textAlign === 'center' ? x - wd / 2 : x;
+          boxes.push({ s, y, left, right: left + wd });
+        }
+        return realFill(t, x, y);
+      };
+      drawTargetsCard(cv, sc);
+      if (window.streamData?.ddududu && keep != null) window.streamData.ddududu.total = keep;
+      // Same baseline means same visual row. The credit is drawn at y-1 and
+      // the numbers at y, so a tolerance of a few pixels is what groups a row
+      // rather than splitting it into two that can never collide.
+      const out = [], tight = [];
+      for (let i = 0; i < boxes.length; i++) {
+        for (let j = i + 1; j < boxes.length; j++) {
+          const a = boxes[i], b = boxes[j];
+          if (Math.abs(a.y - b.y) > 4) continue;
+          if (a.right > b.left + 0.5 && b.right > a.left + 0.5) {
+            out.push(`"${a.s}" × "${b.s}" @y${Math.round(a.y)}`);
+            continue;
+          }
+          // NOT OVERLAPPING IS NOT THE SAME AS READABLE, and the difference is
+          // what the days change actually produced: "647,409,739" and "1,663d"
+          // cleared each other by NINE pixels in portrait and read as one
+          // figure. Only neighbouring FIGURES are held to this -- a title and
+          // its credit are different kinds of thing and the eye separates them
+          // without a gutter.
+          const fig = s => /^[\d,.]+[dy]?$|^DONE$|^—$|^[+-]/.test(s);
+          if (!fig(a.s) || !fig(b.s)) continue;
+          const gap = a.left < b.left ? b.left - a.right : a.left - b.right;
+          if (gap < 12) tight.push(`"${a.s}"|"${b.s}" ${gap.toFixed(0)}px @y${Math.round(a.y)}`);
+        }
+      }
+      return { out, tight };
+    }, [scope, w, h]);
+    check(hits.out.length === 0,
+          `${scope} ${w}×${h}: every string clears its neighbours`,
+          hits.out.slice(0, 4).join(' | ') || 'no overlaps');
+    check(hits.tight.length === 0,
+          `${scope} ${w}×${h}: and adjacent figures keep a readable gutter`,
+          hits.tight.slice(0, 4).join(' | ') || 'all ≥12px apart');
+  }
+  await p.close();
+}
+
+// ── the projections are days, never years ─────────────────────────────────
+//
+// Asked for 2026-12-17: "the estimate time, put it in days instead of 1.5y".
+// The two projection columns sit side by side, so mixing units made the reader
+// convert one before they could be compared at all.
+console.log('\n--- 12. the projections are days');
+{
+  const p = await browser.newPage(PAGE_OPTS);
+  await p.goto(base + '/', { waitUntil: 'domcontentloaded' });
+  await p.waitForFunction(() => typeof openTargetsCard === 'function', null, { timeout: 20000 });
+  const said = await p.evaluate(async () => {
+    await openTargetsCard('all');
+    document.getElementById('card-overlay').style.display = 'none';
+    const cv = document.createElement('canvas'); cv.width = 1200; cv.height = 675;
+    const ctx = cv.getContext('2d');
+    const out = [];
+    const realFill = ctx.fillText.bind(ctx);
+    ctx.fillText = (t, x, y) => { out.push(String(t)); return realFill(t, x, y); };
+    drawTargetsCard(cv, 'all');
+    return out;
+  });
+  const years = said.filter(t => /^\d+(\.\d+)?y$/.test(t));
+  check(years.length === 0, 'no projection is rendered in years',
+        years.length ? `found: ${years.join(', ')}` : 'none');
+  // AND THE DAYS ARE REALLY THERE. "no years" alone passes on a card that
+  // dropped both columns, which is the shape of a check that passes on
+  // nothing.
+  // THE FILTER HAS TO ADMIT THE SHAPE IT IS LOOKING FOR. This matched
+  // /^\d+d$/, which a separated "1,663d" fails -- so restoring the separator
+  // emptied the very set the next check inspects and the check passed on a
+  // card that had it back. Same family as a mutation "passing" because its
+  // anchor never matched.
+  const days = said.filter(t => /^[\d,]+d$/.test(t));
+  check(days.length >= 2, 'and the day figures are drawn',
+        days.length ? `${days.length}: ${days.slice(0, 5).join(', ')}` : 'none drawn');
+  // Four digits is normal on a 1B projection, so the unit must stay attached
+  // or a bare 1663 reads on the same scale as a bare 24.
+  check(days.every(t => /d$/.test(t)), 'each carrying its unit');
+  check(!days.some(t => /,/.test(t)),
+        'and no thousands separator — it costs a whole character in the 70px portrait column',
+        days.filter(t => /,/.test(t)).join(', ') || 'none');
+}
+
+// THE HEADERS ARE READABLE, asked for in the same message ("the columns names
+// ... could you please make it more visible?"). Pinned as a floor rather than
+// an exact value, so the design can move and the promise cannot: they were
+// 0.32 alpha at 11px, the dimmest and smallest type on a card whose whole job
+// is those five figures.
+{
+  // ANCHORED ON THE ROW IT LABELS, not on the first header-shaped pair in the
+  // file. Unanchored, this matched a DIFFERENT canvas header earlier in
+  // index.html and reported "alpha 0.45, 12px/15px" for a block that reads
+  // 0.68/13/15 — a check that was measuring something else entirely while
+  // looking exactly like a real failure. `ctx.fillText('CHANGE', gainX, y)` is
+  // this card's and nothing else's.
+  const hdr = page.match(
+    /ctx\.fillStyle = 'rgba\(245,240,240,([\d.]+)\)';[\s\S]{0,1600}?ctx\.font = `500 \$\{landscape \? (\d+) : (\d+)\}px "DM Mono"[\s\S]{0,400}?ctx\.fillText\('CHANGE', gainX, y\);/);
+  check(!!hdr, 'the header style was located',
+        hdr ? `alpha ${hdr[1]}, ${hdr[2]}px / ${hdr[3]}px` : 'no block ending at the CHANGE header');
+  if (hdr) {
+    check(Number(hdr[1]) >= 0.55, 'the column headers are legible against the card',
+          `alpha ${hdr[1]} (was 0.32)`);
+    check(Number(hdr[2]) >= 13 && Number(hdr[3]) >= 15,
+          'and large enough to read at a glance',
+          `landscape ${hdr[2]}px / portrait ${hdr[3]}px (were 11 / 13)`);
+  }
+}
+
 await browser.close();
 server.close();
 console.log(`\nFAILURES: ${fails}`);

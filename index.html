@@ -9407,6 +9407,31 @@ function daysToGoal(total, goal, avg) {
   return Math.ceil(remaining / avg);
 }
 
+// BOTH PROJECTION COLUMNS SAY DAYS, NEVER YEARS. Asked for 2026-12-17 ("the
+// estimate time, put it in days instead of 1.5y"), which reverses the reasoning
+// the card shipped with: over a year was rendered as "1.5y" on the grounds that
+// four digits of days is a number nobody converts in their head.
+//
+// The owner is right and that reasoning had it backwards. The two columns sit
+// side by side and are the same kind of figure, so "1.5y" next to "24d" forces
+// the reader to convert one of them before they can be compared at all — which
+// is the conversion the old comment was trying to spare them. One unit for both
+// removes it: 548 against 24 is a comparison; 1.5y against 24d is arithmetic.
+//
+// NO THOUSANDS SEPARATOR, AND THAT IS A WIDTH DECISION THE RENDER MADE. The
+// first version used one, and in PORTRAIT "1,663d" is six monospace characters
+// against a 70px column — it printed hard up against "647,409,739" on four of
+// the eight rows. Only the render showed it; the landscape card was fine.
+//
+// Four digits with the unit attached read perfectly well, and the alternative
+// was taking the width out of ALL TIME (sized for a thirteen-character figure
+// and 15px from its neighbour already) or shrinking the figures the team asked
+// to enlarge. The unit stays on the value, because a bare 1663 beside a bare 24
+// invites reading them as the same scale.
+function fmtDaysLeft(days) {
+  return `${days}d`;
+}
+
 function renderDaysToGoal(id, history, total, goal) {
   const el = document.getElementById(`days-${id}`);
   if (!el) return;
@@ -26423,10 +26448,20 @@ function drawTargetsCard(canvas, scope) {
   // the same card.
   let y = titleY + (landscape ? 68 : 92);
 
-  ctx.fillStyle = 'rgba(245,240,240,0.32)';
+  // THE HEADERS WERE TOO FAINT TO READ, asked for 2026-12-17 ("the columns
+  // names, could you please make it more visible?"). They were 0.32 alpha at
+  // 11px, i.e. the dimmest and smallest type on the card, labelling the five
+  // figures everything else on it exists to present.
+  //
+  // MOST OF THE FIX IS THE ALPHA, AND THAT IS DELIBERATE: 0.32 -> 0.68 costs
+  // no width at all, while every extra point of type size has to come out of
+  // the gap to the column on its left. Five right-aligned headers at 1080 wide
+  // is already the binding constraint this card keeps running into, so the
+  // size moves by two points and the contrast does the rest.
+  ctx.fillStyle = 'rgba(245,240,240,0.68)';
   // Letter-spacing is most of a five-character header's width, so portrait
   // spends less of it rather than shrinking the type the team asked to enlarge.
-  ctx.font = `500 ${landscape ? 11 : 13}px "DM Mono", monospace`;
+  ctx.font = `500 ${landscape ? 13 : 15}px "DM Mono", monospace`;
   ctx.letterSpacing = landscape ? '3px' : '2px';
   ctx.textAlign = 'right';
   ctx.fillText(day ? day.toUpperCase() : 'PER DAY', dayX, y);
@@ -26587,15 +26622,9 @@ function drawTargetsCard(canvas, scope) {
       ctx.font = numFont;
       ctx.fillText('DONE', daysX, y);
     } else {
-      // Over a year is a number nobody reads as days, so it is said in years
-      // instead. Still honest -- and the raw figure was going to be four
-      // digits on most of this list.
-      // THE UNIT IS ON THE VALUE, always. Four digits of days is a number
-      // nobody converts in their head, and a bare "1240" next to a bare
-      // "280" invites reading them as the same scale.
       ctx.fillStyle = dtg <= 365 ? '#5BE37D' : 'rgba(245,240,240,0.75)';
       ctx.font = numFont;
-      ctx.fillText(dtg > 365 ? `${(dtg / 365).toFixed(1)}y` : `${dtg}d`, daysX, y);
+      ctx.fillText(fmtDaysLeft(dtg), daysX, y);
     }
 
     // DAYS TO THE NEXT 50M, the column the team actually asked for. Same
@@ -26615,7 +26644,7 @@ function drawTargetsCard(canvas, scope) {
     } else {
       ctx.fillStyle = dnm <= 60 ? '#5BE37D' : 'rgba(245,240,240,0.75)';
       ctx.font = numFont;
-      ctx.fillText(dnm > 365 ? `${(dnm / 365).toFixed(1)}y` : `${dnm}d`, nextX, y);
+      ctx.fillText(fmtDaysLeft(dnm), nextX, y);
     }
     ctx.textAlign = 'left';
     y += step;

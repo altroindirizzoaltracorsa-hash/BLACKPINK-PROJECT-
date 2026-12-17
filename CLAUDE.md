@@ -946,6 +946,48 @@ the distinction is gone again.
     generated from the page's own list rather than carrying a running order of
     its own — which is the same property that made re-tiering the right move
     rather than special-casing the card.
+  - **BOTH PROJECTIONS SAY DAYS, AND THE OLD REASONING HAD IT BACKWARDS.**
+    *"the estimate time, put it in days instead of 1.5y"* (2026-12-17). Over a
+    year used to render as `1.5y`, on the stated grounds that four digits of
+    days is a number nobody converts in their head. **The two columns sit side
+    by side and are the same kind of figure**, so `1.5y` next to `24d` forced
+    exactly the conversion that reasoning was trying to spare — 548 against 24
+    is a comparison, `1.5y` against `24d` is arithmetic. `/streams` had been
+    saying days with a separator all along; the card was the odd one out.
+    - **NO THOUSANDS SEPARATOR, and the render is what decided it.** The first
+      version had one, and in portrait `1,663d` is six monospace characters
+      against a 70px column: it cleared `647,409,739` by **nine pixels** on
+      four of eight rows and read as one figure. The width had nowhere else to
+      come from — ALL TIME is sized for a thirteen-character figure and sits
+      15px off its neighbour already, and the alternative was shrinking the
+      numbers the team had asked to enlarge.
+  - **THE COLUMN HEADERS WERE 0.32 ALPHA AT 11px**, i.e. the faintest and
+    smallest type on a card whose entire job is the five figures they label
+    (*"the columns names, could you please make it more visible?"*, same
+    message). Now 0.68 at 13/15px. **Most of the fix is the alpha on purpose**:
+    contrast costs no width, and every point of type size has to come out of
+    the gutter to the column on its left.
+  - **`test_targets.mjs` §11 NOW CHECKS THE GEOMETRY INSTEAD OF TRUSTING THE
+    EYE.** It intercepts every `fillText`, measures the box each string really
+    occupies in the font and alignment active at the time, and refuses (a) any
+    two that overlap on a baseline and (b) any two adjacent FIGURES closer than
+    12px — a title and its credit are exempt, because the eye separates
+    different kinds of thing without a gutter. It is general: it costs nothing
+    per future column and catches the class rather than the instance.
+    - **Three of these checks passed against broken code before they worked**,
+      every one for a reason this file already records. (1) §11 set **every**
+      total past the goal to force the thirteen-character figure, so every
+      projection read `DONE` and the four-digit day figures it exists to check
+      were not on the card — *a fixture that removes the case is worse than no
+      fixture*; one row gets the big number now. (2) §12 filtered day strings
+      with `/^\d+d$/`, which a separated `1,663d` fails, so restoring the
+      separator **emptied the set the next check inspects**. (3) The header
+      check's regex was unanchored and matched a different canvas header
+      earlier in `index.html`, reporting `alpha 0.45, 12px/15px` for a block
+      that reads 0.68/13/15 — it is anchored on `ctx.fillText('CHANGE', gainX,
+      y)` now. Mutation-tested four ways: years back (1), separator back (3,
+      including the 9px gutter), faint headers back (2), portrait credit column
+      pushed into the numbers (2).
 - **The tiers are a DISPLAY decision and the server does not know about them.**
   `api/streams.js` fetches, caches and canary-gates every track identically, so
   moving a song between tiers changes nothing but the page.
