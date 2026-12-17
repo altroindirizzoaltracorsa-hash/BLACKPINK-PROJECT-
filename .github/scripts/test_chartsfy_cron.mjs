@@ -284,18 +284,21 @@ console.log('\n--- 8. a fan with NO chartsfy says nothing, rather than zero');
 
 console.log('\n--- 9. the repair adds the delta onto the stored row');
 {
-  globalThis.__store.clear();
   const yKey = yKeyFor(dayFromInWindow);
-  // What Chartsfy had contributed by the time the day closed.
-  globalThis.__store.set(`bu_cfy_day_v1:uid-1:${yKey}`, JSON.stringify({ [JUMP]: 4 }));
-  // The stored day row: 10 plays, of which 4 were Chartsfy's.
-  const sb = fakeSb([{ app_user_id: 'uid-1', [JUMP]: 10 }]);
+  // The stored day row: 10 plays, of which 4 were Chartsfy's. The share lives
+  // in the ROW now, not in Redis -- one store, so the repair is one write.
+  const sb = fakeSb([{ app_user_id: 'uid-1', [JUMP]: 10, chartsfy_counts: { [JUMP]: 4 } }]);
   const map = new Map([['uid-1', { today: { [JUMP]: 0 }, yesterday: { [JUMP]: 7 } }]]);
 
   const out = await mod.repairYesterdayChartsfy(sb, map, dayFromInWindow);
   const row = sb.calls.upserts[0]?.[0];
-  check(row?.[JUMP] === 13, 'stored 10 + (7 now - 4 then) = 13',
+  check(row?.[JUMP] === 13, 'others(10-4) + max(4,7) = 13',
         `jump=${row?.[JUMP]}`);
+  // The share must move WITH the total, in the same write. Separating them is
+  // the two-store hazard this design exists to remove.
+  check(row?.chartsfy_counts?.[JUMP] === 7,
+        'and the new share rides along in the same upsert',
+        `chartsfy_counts.jump=${row?.chartsfy_counts?.[JUMP]}`);
   check(out.plays === 3, 'and it reports the three plays it recovered',
         `plays=${out.plays}`);
   check(row?.day_key === yKey, 'written against YESTERDAY, not today',
@@ -303,7 +306,7 @@ console.log('\n--- 9. the repair adds the delta onto the stored row');
 
   // IDEMPOTENT. The repair runs on every slot in the window -- nothing
   // guarantees it runs exactly once -- so a second pass must be a no-op.
-  const sb2 = fakeSb([{ app_user_id: 'uid-1', [JUMP]: 13 }]);
+  const sb2 = fakeSb([{ app_user_id: 'uid-1', [JUMP]: 13, chartsfy_counts: { [JUMP]: 7 } }]);
   const out2 = await mod.repairYesterdayChartsfy(sb2, map, dayFromInWindow);
   check(sb2.calls.upserts.length === 0, 'a second run writes nothing at all',
         `upserts=${sb2.calls.upserts.length}`);
@@ -312,8 +315,8 @@ console.log('\n--- 9. the repair adds the delta onto the stored row');
 
 console.log('\n--- 10. a missing baseline SKIPS the fan, it does not assume zero');
 {
-  globalThis.__store.clear();                       // no baseline at all
-  const sb = fakeSb([{ app_user_id: 'uid-1', [JUMP]: 10 }]);
+  // The row exists but its share was never recorded.
+  const sb = fakeSb([{ app_user_id: 'uid-1', [JUMP]: 10, chartsfy_counts: null }]);
   const map = new Map([['uid-1', { today: { [JUMP]: 0 }, yesterday: { [JUMP]: 7 } }]]);
   const out = await mod.repairYesterdayChartsfy(sb, map, dayFromInWindow);
   // Absent means "we never recorded what Chartsfy had contributed by then".
@@ -328,10 +331,7 @@ console.log('\n--- 10. a missing baseline SKIPS the fan, it does not assume zero
 
 console.log('\n--- 11. outside the window it does not even read');
 {
-  globalThis.__store.clear();
-  const yKey = yKeyFor(dayFromTooLate);
-  globalThis.__store.set(`bu_cfy_day_v1:uid-1:${yKey}`, JSON.stringify({ [JUMP]: 4 }));
-  const sb = fakeSb([{ app_user_id: 'uid-1', [JUMP]: 10 }]);
+  const sb = fakeSb([{ app_user_id: 'uid-1', [JUMP]: 10, chartsfy_counts: { [JUMP]: 4 } }]);
   const map = new Map([['uid-1', { today: { [JUMP]: 0 }, yesterday: { [JUMP]: 7 } }]]);
   const out = await mod.repairYesterdayChartsfy(sb, map, dayFromTooLate);
   check(sb.calls.selected === null, 'no Supabase read is spent', `selected=${sb.calls.selected}`);
@@ -340,9 +340,6 @@ console.log('\n--- 11. outside the window it does not even read');
 
 console.log('\n--- 12. a day the fan was never counted on is not invented');
 {
-  globalThis.__store.clear();
-  const yKey = yKeyFor(dayFromInWindow);
-  globalThis.__store.set(`bu_cfy_day_v1:uid-1:${yKey}`, JSON.stringify({ [JUMP]: 0 }));
   const sb = fakeSb([]);                             // no row for that day
   const map = new Map([['uid-1', { today: { [JUMP]: 0 }, yesterday: { [JUMP]: 7 } }]]);
   await mod.repairYesterdayChartsfy(sb, map, dayFromInWindow);
@@ -353,10 +350,7 @@ console.log('\n--- 12. a day the fan was never counted on is not invented');
 
 console.log('\n--- 13. a lower re-read never subtracts');
 {
-  globalThis.__store.clear();
-  const yKey = yKeyFor(dayFromInWindow);
-  globalThis.__store.set(`bu_cfy_day_v1:uid-1:${yKey}`, JSON.stringify({ [JUMP]: 9 }));
-  const sb = fakeSb([{ app_user_id: 'uid-1', [JUMP]: 10 }]);
+  const sb = fakeSb([{ app_user_id: 'uid-1', [JUMP]: 10, chartsfy_counts: { [JUMP]: 9 } }]);
   const map = new Map([['uid-1', { today: { [JUMP]: 0 }, yesterday: { [JUMP]: 4 } }]]);
   await mod.repairYesterdayChartsfy(sb, map, dayFromInWindow);
   // Chartsfy reading lower than before is not a retraction to act on, and
@@ -392,6 +386,44 @@ console.log('\n--- 14. the fetch reaches yesterday EVEN ON A MONDAY');
   // into an over-count, the one direction nobody reports.
   check(/countCfyByTrack\(plays\.filter\(pl => inWindow\(pl, weekFrom, dayTo\)\)\)/.test(src),
         'and the week bucket is filtered rather than counting the whole fetch');
+}
+
+console.log('\n--- 15. the other scrobblers\' finished work is carried through');
+{
+  // The owner's framing, and the reason `others` is DERIVED rather than
+  // stored: "the calculation of the extension and the other scrobblers are
+  // already finished and should not be touched: they just need to be summed up
+  // to the finalised chartsfy number."
+  //
+  // So: the row read 20 when the day closed, of which 4 were Chartsfy's. Some
+  // OTHER source then raised it to 26 -- a client submit, a later extension
+  // read -- while Chartsfy caught up from 4 to 7. The repair must keep all 22
+  // of the non-Chartsfy part and re-add Chartsfy's own best figure.
+  const sb = fakeSb([{ app_user_id: 'uid-1', [JUMP]: 26, chartsfy_counts: { [JUMP]: 4 } }]);
+  const map = new Map([['uid-1', { today: { [JUMP]: 0 }, yesterday: { [JUMP]: 7 } }]]);
+  await mod.repairYesterdayChartsfy(sb, map, dayFromInWindow);
+  const row = sb.calls.upserts[0]?.[0];
+  check(row?.[JUMP] === 29, 'others(26-4=22) + max(4,7)=7 -> 29, the other sources intact',
+        `jump=${row?.[JUMP]}`);
+  // ONE WRITE, carrying both. Two writes is the hazard this design removed:
+  // the share and the total in separate stores, with no transaction between
+  // them, so a half-failure either loses the repair or repeats it.
+  check(sb.calls.upserts.length === 1 && sb.calls.upserts[0].length === 1,
+        'in a single upsert carrying the total AND the share',
+        `writes=${sb.calls.upserts.length}`);
+}
+
+console.log('\n--- 16. the share is kept in the row, not in a second store');
+{
+  // Behaviour cannot tell these apart -- `stored + max(0, now-base)` and
+  // `(stored-base) + max(base,now)` are the same arithmetic. The difference is
+  // entirely WHERE the share lives, so only the source can assert it.
+  const cron = readFileSync(root + 'api/cron-scrobbles.js', 'utf8');
+  check(!/bu_cfy_day_v1/.test(cron),
+        'no Redis baseline key survives',
+        'bu_cfy_day_v1 absent');
+  check(/chartsfy_counts/.test(cron) && /select\(\[\x27app_user_id\x27, \.\.\.cols, \x27chartsfy_counts\x27\]/.test(cron),
+        'the repair reads the share from the day row it is about to rewrite');
 }
 
 console.log(fails ? `\nFAILURES: ${fails}` : '\nAll correct.');

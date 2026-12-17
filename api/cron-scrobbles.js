@@ -376,46 +376,64 @@ function fullDateLabel(date) {
 
 // ── The Chartsfy day repair ────────────────────────────────────
 //
-// `CFY_BASE_KEY:<fan>:<day>` holds Chartsfy's per-track contribution to that
-// day as of the last run that counted it. Redis rather than a column on
-// user_daily_counts: it is scaffolding for a correction, not an archive, it
-// needs no migration, and `by_source` — the one existing per-scrobbler store —
-// is read by the badges history calendar and carries five track ids by design.
+// `user_daily_counts.chartsfy_counts` holds Chartsfy's per-track share of that
+// day, as of the last run that counted it, BESIDE that day's totals.
 //
-// TTL is deliberately longer than the repair window. The window bounds how long
-// we KEEP LOOKING; the key has to outlive it so a late run still finds a real
-// baseline instead of skipping the fan.
-const CFY_BASE_KEY = 'bu_cfy_day_v1';
-const CFY_BASE_TTL = 4 * 86400;
-// Six hours past midnight, against a lag measured at ~1-2h. Generous on
-// purpose: being early costs one no-op delta, being late loses the day for
-// good, and those are not symmetrical.
+// THE SHARE LIVES IN THE ROW, NOT IN REDIS, AND THAT IS THE WHOLE DESIGN. The
+// first version kept it in a Redis key, which put the total and the share in
+// two stores with no transaction between them: whichever was written first, a
+// failure of the other either lost the correction or re-applied it on the next
+// run, so an ordering had to be chosen and a loss accepted. The owner's framing
+// removed the problem instead of managing it — keep Chartsfy's OWN day figure,
+// take the larger of successive readings, and leave every other scrobbler's
+// finished contribution alone:
+//
+//     others   = stored_total - chartsfy_counts      (derived, never stored)
+//     repaired = others + max(chartsfy_counts, now)
+//
+// Which is the same arithmetic the Redis version computed — this is a
+// robustness change, not a correctness fix — but now it is ONE atomic write,
+// re-running is identical by construction, there is no baseline to advance and
+// nothing to skip for want of a key. `others` is whatever is left after
+// subtracting Chartsfy's part, so anything that legitimately raised the day in
+// between (a client submit, a later extension read) is carried along untouched.
+//
+// Six hours past midnight, against a lag of ~1-2h. Generous on purpose: being
+// early costs one no-op pass, being late loses the day for good, and those are
+// not symmetrical. **It deliberately does not depend on Chartsfy's own
+// schedule**, which is unmeasured — whether their hourly check runs at a fixed
+// minute, staggered per account or drifting is not something we can see, and a
+// window tuned to it would silently stop fitting when they changed it. The pass
+// re-reads until the figure stops growing, which needs no such knowledge.
 const CFY_REPAIR_WINDOW_S = 6 * 3600;
 
-function cfyBaseKey(uid, dayKeyStr) { return `${CFY_BASE_KEY}:${uid}:${dayKeyStr}`; }
-
-// Stores Chartsfy's share of TODAY, so tomorrow's run has something to diff
-// against. Written every run; the last one before midnight is the baseline the
-// repair actually uses.
-async function storeChartsfyBaseline(chartsfyByUser, dayFrom) {
-  if (!redis || !chartsfyByUser.size) return 0;
+// Only Chartsfy fans, and written as its own upsert for the same reason
+// `by_source` is: a batch upsert must carry the same columns for every row, and
+// including this one for a fan who has no Chartsfy (or whose read failed this
+// run) would write NULL over a share we had recorded. Its failure modes are
+// both safe — the total is already written, and a missing share makes the next
+// repair skip rather than guess.
+async function storeChartsfyBaseline(sb, chartsfyByUser, dayFrom) {
+  if (!sb || !chartsfyByUser.size) return 0;
   const k = dayKey(dayFrom);
-  let n = 0;
+  const rows = [];
   for (const [uid, c] of chartsfyByUser) {
-    if (!c.today) continue;
-    try {
-      await redis.set(cfyBaseKey(uid, k), JSON.stringify(c.today), { ex: CFY_BASE_TTL });
-      n++;
-    } catch { /* a missing baseline only costs a skipped repair, never a bad one */ }
+    if (!c.today) continue;          // unread: leave whatever is recorded alone
+    rows.push({ app_user_id: uid, day_key: k, chartsfy_counts: c.today });
   }
-  return n;
+  if (!rows.length) return 0;
+  const { error } = await sb
+    .from('user_daily_counts')
+    .upsert(rows, { onConflict: 'app_user_id,day_key' });
+  if (error) throw error;
+  return rows.length;
 }
 
 // Adds (now - baseline) onto yesterday's stored row. Returns what it did, so a
 // run that repairs nothing can be told from one that was never asked to.
 async function repairYesterdayChartsfy(sb, chartsfyByUser, dayFrom) {
   const out = { considered: 0, repaired: 0, noBaseline: 0, plays: 0 };
-  if (!sb || !redis || !chartsfyByUser.size) return out;
+  if (!sb || !chartsfyByUser.size) return out;
   // Outside the window there is nothing left to catch, and re-reading every
   // fan's row all day would spend Supabase round trips to compute zero.
   const sinceMidnight = Math.floor(Date.now() / 1000) - dayFrom;
@@ -432,7 +450,7 @@ async function repairYesterdayChartsfy(sb, chartsfyByUser, dayFrom) {
   const cols = TRACKS.map(t => t.id);
   const { data: existing, error } = await sb
     .from('user_daily_counts')
-    .select(['app_user_id', ...cols].join(','))
+    .select(['app_user_id', ...cols, 'chartsfy_counts'].join(','))
     .eq('day_key', yKey)
     .in('app_user_id', ids);
   if (error) throw error;
@@ -441,52 +459,42 @@ async function repairYesterdayChartsfy(sb, chartsfyByUser, dayFrom) {
   const rows = [];
   for (const id of ids) {
     const now = chartsfyByUser.get(id).yesterday;
-    let base = null;
-    try {
-      const raw = await redis.get(cfyBaseKey(id, yKey));
-      base = typeof raw === 'string' ? JSON.parse(raw) : raw;
-    } catch { base = null; }
-    // ABSENT IS NOT ZERO. Treating it as zero would add the fan's whole
-    // Chartsfy day on top of a row that already contains it.
-    if (!base || typeof base !== 'object') { out.noBaseline++; continue; }
-
     const stored = exMap.get(id);
     // No row for that day means the fan was never counted then; there is
     // nothing to add to, and inventing a row from one source alone would
     // publish a day that never existed.
     if (!stored) continue;
 
-    const row = { app_user_id: id, day_key: yKey };
+    // ABSENT IS NOT ZERO. A null share means we never recorded what Chartsfy
+    // had contributed by the time the day closed; reading it as 0 would make
+    // the fan's whole Chartsfy day look new and add it on top of a row that
+    // already holds most of it. Skipped, and counted so the skip is visible.
+    const base = stored.chartsfy_counts;
+    if (!base || typeof base !== 'object') { out.noBaseline++; continue; }
+
+    // Chartsfy's own figure for that day, taking the larger of the two
+    // readings. It only grows as Chartsfy catches up; a SMALLER re-read is a
+    // play deleted upstream, not a retraction to act on, and subtracting would
+    // take away plays a different scrobbler contributed.
+    const merged = {};
     let moved = 0;
     for (const t of TRACKS) {
-      // Clamped at 0: Chartsfy re-reading LOWER than before is not a
-      // retraction we should act on, and subtracting would take away plays
-      // another source may have contributed.
-      const d = Math.max(0, (now[t.id] || 0) - (base[t.id] || 0));
-      if (d) moved += d;
-      row[t.id] = (stored[t.id] || 0) + d;
+      const b = base[t.id] || 0;
+      const n = now[t.id]  || 0;
+      merged[t.id] = Math.max(b, n);
+      moved += merged[t.id] - b;
     }
     if (!moved) continue;
 
-    // THE BASELINE IS ADVANCED BEFORE THE ROW IS WRITTEN, and the order is the
-    // decision, not an accident. These are two stores and there is no
-    // transaction across them, so one of two failures has to be chosen:
-    //
-    //   baseline first, row fails  -> the delta is dropped. An UNDER-count,
-    //                                 which is the status quo being repaired.
-    //   row first, baseline fails  -> the next run diffs against a stale
-    //                                 baseline and adds the same plays again.
-    //                                 An OVER-count, out of nothing.
-    //
-    // The second invents plays nobody made, and this file is explicit that
-    // that is the worse failure precisely because it flatters and nobody
-    // reports it. A skipped repair is visible in the figures; a phantom play
-    // is not. If the baseline write itself throws, the fan is skipped outright
-    // rather than repaired against a baseline we failed to move.
-    try {
-      await redis.set(cfyBaseKey(id, yKey), JSON.stringify(now), { ex: CFY_BASE_TTL });
-    } catch { continue; }
-
+    // `others` is derived, never stored: whatever the row holds minus the part
+    // that was Chartsfy's. So a figure some OTHER source raised in the
+    // meantime is carried along untouched, which is the half that makes this
+    // safe to run repeatedly.
+    const row = { app_user_id: id, day_key: yKey, chartsfy_counts: merged };
+    for (const t of TRACKS) {
+      const others = (stored[t.id] || 0) - (base[t.id] || 0);
+      row[t.id] = Math.max(0, others) + merged[t.id];
+    }
     rows.push(row);
     out.plays += moved;
   }
@@ -3000,13 +3008,13 @@ export default async function handler(req, res) {
         console.error('chartsfy day repair failed:', eRep.message || eRep);
         chartsfyRepair = { error: String(eRep.message || eRep) };
       }
-      // Today's baseline, for tomorrow's repair to diff against. AFTER the
-      // repair, never before: the repair reads YESTERDAY's key and this writes
-      // TODAY's, so the order cannot matter for correctness — but running it
-      // second keeps a thrown repair from being masked by a baseline write
-      // that succeeded, which is the sort of thing that makes a log lie.
+      // Today's share, for tomorrow's repair to subtract. AFTER the repair:
+      // the repair reads YESTERDAY's row and this writes TODAY's, so the order
+      // cannot matter for correctness — but running it second keeps a thrown
+      // repair from being masked by a share write that succeeded, which is the
+      // sort of thing that makes a log lie.
       try {
-        await storeChartsfyBaseline(chartsfyByUser, dayFrom);
+        await storeChartsfyBaseline(sb, chartsfyByUser, dayFrom);
       } catch (eBase) {
         console.error('chartsfy baseline write failed:', eBase.message || eBase);
       }

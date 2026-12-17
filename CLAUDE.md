@@ -393,10 +393,41 @@ mcp__github__actions_run_trigger
             the sum of its days.
             - **Measured, read-only** (`2026_12_probe_day_boundary_lag.sql`):
               **465 day rows over 7 days, 0 of them written after their own day
-              ended** — the structural half taken from the data rather than
-              from reading the code. And the band is not a tail: **3.69% of
-              this fandom's plays fall in the final UTC hour, 7.25% in the
-              final two** (116k extension plays over 30 days).
+              ended** — the structural half, taken from the data rather than
+              from reading the code. That part is solid.
+            - **THE SIZE FIGURE WAS NOT, AND IT WAS QUOTED AS IF IT WERE.** The
+              same probe pooled 116k extension plays over 30 days and reported
+              *"3.69% of plays fall in the final UTC hour, 7.25% in the final
+              two"*. The probe's own comments said to read it as "when do these
+              fans listen", not as "this much was lost" — and the summary
+              written from it dropped that and stated the percentage flat. The
+              owner challenged it; `2026_12_probe_hour_concentration.sql`
+              settled it, and the challenge was right:
+
+              | | |
+              |---|---|
+              | accounts in the sample | **10** |
+              | biggest account's share | **39%** (top 3 = 85%) |
+              | pooled last-2h figure with that one account removed | **7.25% → 3.00%** |
+              | per-account spread (6 accounts ≥200 plays) | **0% – 13.9%**, median **2.7%** |
+              | accounts holding BOTH chartsfy and the extension | **1** |
+
+              **Pooling hid a single listener's bedtime.** More than half the
+              headline came from one account; another has literally zero plays
+              in those hours. And it is the **extension** population, not the
+              Chartsfy one, which we cannot measure at all — their plays are
+              not in a table we own.
+              - **The honest reading is a BETTER argument for the repair, not a
+                weaker one.** It is not a small uniform tax; it is **nothing
+                for a morning listener and up to ~14% of the day for a
+                late-night one.** That is the kind of unfairness that averages
+                away to "minor" and is not minor to the person it lands on.
+              - **A hedged measurement becomes a quoted fact the moment it is
+                summarised.** The caveat lived in the probe's comments, where
+                the person reading the summary never sees it. If a figure
+                cannot survive being quoted without its hedge, the hedge
+                belongs **in the figure** — the same rule this file already
+                records for `SAMPLED 1-in-N` on the visitor panel.
             - **THE 23:58 SWEEP ALREADY EXISTED AND IS NOT THE ANSWER.**
               `refresh-scrobbles.yml` runs a slot two minutes before the reset
               *"so the day frozen into the archive is as complete as it can
