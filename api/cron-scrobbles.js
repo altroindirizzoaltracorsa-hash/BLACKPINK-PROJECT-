@@ -374,6 +374,133 @@ function fullDateLabel(date) {
   return `${String(date.getUTCDate()).padStart(2,'0')}/${String(date.getUTCMonth()+1).padStart(2,'0')}/${date.getUTCFullYear()}`;
 }
 
+// ── The Chartsfy day repair ────────────────────────────────────
+//
+// `CFY_BASE_KEY:<fan>:<day>` holds Chartsfy's per-track contribution to that
+// day as of the last run that counted it. Redis rather than a column on
+// user_daily_counts: it is scaffolding for a correction, not an archive, it
+// needs no migration, and `by_source` — the one existing per-scrobbler store —
+// is read by the badges history calendar and carries five track ids by design.
+//
+// TTL is deliberately longer than the repair window. The window bounds how long
+// we KEEP LOOKING; the key has to outlive it so a late run still finds a real
+// baseline instead of skipping the fan.
+const CFY_BASE_KEY = 'bu_cfy_day_v1';
+const CFY_BASE_TTL = 4 * 86400;
+// Six hours past midnight, against a lag measured at ~1-2h. Generous on
+// purpose: being early costs one no-op delta, being late loses the day for
+// good, and those are not symmetrical.
+const CFY_REPAIR_WINDOW_S = 6 * 3600;
+
+function cfyBaseKey(uid, dayKeyStr) { return `${CFY_BASE_KEY}:${uid}:${dayKeyStr}`; }
+
+// Stores Chartsfy's share of TODAY, so tomorrow's run has something to diff
+// against. Written every run; the last one before midnight is the baseline the
+// repair actually uses.
+async function storeChartsfyBaseline(chartsfyByUser, dayFrom) {
+  if (!redis || !chartsfyByUser.size) return 0;
+  const k = dayKey(dayFrom);
+  let n = 0;
+  for (const [uid, c] of chartsfyByUser) {
+    if (!c.today) continue;
+    try {
+      await redis.set(cfyBaseKey(uid, k), JSON.stringify(c.today), { ex: CFY_BASE_TTL });
+      n++;
+    } catch { /* a missing baseline only costs a skipped repair, never a bad one */ }
+  }
+  return n;
+}
+
+// Adds (now - baseline) onto yesterday's stored row. Returns what it did, so a
+// run that repairs nothing can be told from one that was never asked to.
+async function repairYesterdayChartsfy(sb, chartsfyByUser, dayFrom) {
+  const out = { considered: 0, repaired: 0, noBaseline: 0, plays: 0 };
+  if (!sb || !redis || !chartsfyByUser.size) return out;
+  // Outside the window there is nothing left to catch, and re-reading every
+  // fan's row all day would spend Supabase round trips to compute zero.
+  const sinceMidnight = Math.floor(Date.now() / 1000) - dayFrom;
+  if (sinceMidnight > CFY_REPAIR_WINDOW_S) return out;
+
+  const yKey = dayKey(dayFrom - 86400);
+  const ids = [...chartsfyByUser.keys()].filter(id => chartsfyByUser.get(id).yesterday);
+  if (!ids.length) return out;
+  out.considered = ids.length;
+
+  // Only the columns a repair can touch — the tracked songs. Selected by name
+  // because a `select('*')` here would carry `by_source` and `updated_at` into
+  // an upsert that has no business rewriting them.
+  const cols = TRACKS.map(t => t.id);
+  const { data: existing, error } = await sb
+    .from('user_daily_counts')
+    .select(['app_user_id', ...cols].join(','))
+    .eq('day_key', yKey)
+    .in('app_user_id', ids);
+  if (error) throw error;
+  const exMap = new Map((existing || []).map(r => [r.app_user_id, r]));
+
+  const rows = [];
+  for (const id of ids) {
+    const now = chartsfyByUser.get(id).yesterday;
+    let base = null;
+    try {
+      const raw = await redis.get(cfyBaseKey(id, yKey));
+      base = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    } catch { base = null; }
+    // ABSENT IS NOT ZERO. Treating it as zero would add the fan's whole
+    // Chartsfy day on top of a row that already contains it.
+    if (!base || typeof base !== 'object') { out.noBaseline++; continue; }
+
+    const stored = exMap.get(id);
+    // No row for that day means the fan was never counted then; there is
+    // nothing to add to, and inventing a row from one source alone would
+    // publish a day that never existed.
+    if (!stored) continue;
+
+    const row = { app_user_id: id, day_key: yKey };
+    let moved = 0;
+    for (const t of TRACKS) {
+      // Clamped at 0: Chartsfy re-reading LOWER than before is not a
+      // retraction we should act on, and subtracting would take away plays
+      // another source may have contributed.
+      const d = Math.max(0, (now[t.id] || 0) - (base[t.id] || 0));
+      if (d) moved += d;
+      row[t.id] = (stored[t.id] || 0) + d;
+    }
+    if (!moved) continue;
+
+    // THE BASELINE IS ADVANCED BEFORE THE ROW IS WRITTEN, and the order is the
+    // decision, not an accident. These are two stores and there is no
+    // transaction across them, so one of two failures has to be chosen:
+    //
+    //   baseline first, row fails  -> the delta is dropped. An UNDER-count,
+    //                                 which is the status quo being repaired.
+    //   row first, baseline fails  -> the next run diffs against a stale
+    //                                 baseline and adds the same plays again.
+    //                                 An OVER-count, out of nothing.
+    //
+    // The second invents plays nobody made, and this file is explicit that
+    // that is the worse failure precisely because it flatters and nobody
+    // reports it. A skipped repair is visible in the figures; a phantom play
+    // is not. If the baseline write itself throws, the fan is skipped outright
+    // rather than repaired against a baseline we failed to move.
+    try {
+      await redis.set(cfyBaseKey(id, yKey), JSON.stringify(now), { ex: CFY_BASE_TTL });
+    } catch { continue; }
+
+    rows.push(row);
+    out.plays += moved;
+  }
+
+  if (rows.length) {
+    const { error: upErr } = await sb
+      .from('user_daily_counts')
+      .upsert(rows, { onConflict: 'app_user_id,day_key' });
+    if (upErr) throw upErr;
+    out.repaired = rows.length;
+  }
+  return out;
+}
+
 // ── Past-leaderboard archive ───────────────────────────────────
 async function archivePeriod(sb, period, periodKey, label, users) {
   if (!sb || !periodKey || !Object.keys(users).length) return;
@@ -1203,6 +1330,33 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
   // key is a human label ("Last.fm · Alice9629", "BU Extension", "Musicat / Stats.fm")
   // → {jump,shutdown,ddududu,ltal,go}. Frozen into the day's row at the 00:00 UTC reset.
   const todayBySource = {};
+  // CHARTSFY'S OWN CONTRIBUTION TO TODAY AND TO YESTERDAY, kept apart from the
+  // totals above because a day has to be REPAIRABLE after it closes.
+  //
+  // Chartsfy re-checks Last.fm on its own hourly cycle, so a play from the last
+  // hour of a UTC day typically reaches Chartsfy after midnight -- by which time
+  // `todayKey` has moved on and nothing ever writes a previous day's row again
+  // (465 day rows in the last 7 days, 0 written after their own day ended).
+  // The play lands in `weekCounts` and in no day at all, so the week stops
+  // equalling the sum of its days. Measured: 3.69% of this fandom's plays fall
+  // in the final UTC hour, 7.25% in the final two.
+  //
+  // THE 23:58 END-OF-DAY SWEEP CANNOT FIX THIS, which is the whole reason the
+  // repair has to exist. That slot makes the day complete for any source that
+  // is fresh WHEN READ; Chartsfy is stale AT SOURCE, so reading it two minutes
+  // before midnight still returns nothing for the hour about to be frozen. No
+  // amount of scheduling reaches a play the upstream does not have yet.
+  //
+  // AND IT MUST BE ADDED, NOT MAX-MERGED. A fan's Chartsfy account and their
+  // extension are different accounts carrying different listening, so no other
+  // scrobbler's figure can stand in for these plays: `max(stored, chartsfy)`
+  // keeps the stored total and recovers nothing. The repair below adds the
+  // DELTA against this baseline, which is why the baseline has to be kept.
+  // `chartsfySeen` separates "read Chartsfy, it had nothing" from "this fan has
+  // no Chartsfy" -- see the return below for why a zero is not safe there.
+  let chartsfySeen = false;
+  const chartsfyToday     = zeroCounts();
+  const chartsfyYesterday = zeroCounts();
   const srcZero = () => ({ jump: 0, shutdown: 0, ddududu: 0, ltal: 0, go: 0 });
   // Stats.fm handles this run actually fetched and counted server-side, with
   // the payload kept so the providerScores block at the bottom can roll them
@@ -1681,8 +1835,14 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
           // and omitting this would read one account's plays under the other's
           // name -- silently, since both answer.
           chartsfyUsername: acct.username,
-          fromISO: new Date(weekFrom * 1000).toISOString(),
-          toISO:   new Date(dayTo    * 1000).toISOString(),
+          // WIDENED TO COVER YESTERDAY, because on a MONDAY yesterday is not in
+          // this week. `weekFrom` is Monday 00:00 UTC, so a window starting
+          // there excludes Sunday entirely and the repair below would silently
+          // do nothing one day in seven -- the exact shape of silent gap this
+          // file keeps recording. The fetch is already paged, so one extra day
+          // costs at most another page.
+          fromISO: new Date(Math.min(weekFrom, dayFrom - 86400) * 1000).toISOString(),
+          toISO:   new Date(dayTo * 1000).toISOString(),
         });
         // null means UNREAD -- an expired link, a failed page, a partial
         // walk. An empty array is a real answer ("played nothing this week")
@@ -1692,17 +1852,31 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
           sourcesComplete = false;
           console.warn(`Chartsfy unread for ${acct.username || appUserId}`);
         } else {
-          const cfyWeek = countCfyByTrack(plays);
+          // EVERY window is filtered by timestamp now, the week included.
+          // It used to count whatever the fetch returned, which was right only
+          // while the fetch asked for exactly the week -- widening it by a day
+          // above would otherwise have folded a pre-week Sunday into the week
+          // figure, turning a repair into an over-count.
+          const inWindow = (pl, from, to) => {
+            const ms = Date.parse(pl.playedAt);
+            return Number.isFinite(ms) && ms >= from * 1000 && ms < to * 1000;
+          };
+          const cfyWeek = countCfyByTrack(plays.filter(pl => inWindow(pl, weekFrom, dayTo)));
           for (const t of TRACKS) weekCounts[t.id] += cfyWeek[t.id] || 0;
 
-          // Filtered by timestamp rather than by trusting the order the API
-          // returned: their docs promise a window, not a sort.
-          const todayPlays = plays.filter(pl => {
-            const ms = Date.parse(pl.playedAt);
-            return Number.isFinite(ms) && ms >= dayFrom * 1000 && ms < dayTo * 1000;
-          });
-          const cfyToday = countCfyByTrack(todayPlays);
+          const cfyToday = countCfyByTrack(plays.filter(pl => inWindow(pl, dayFrom, dayTo)));
           for (const t of TRACKS) todayCounts[t.id] += cfyToday[t.id] || 0;
+
+          // Yesterday, for the post-midnight repair. Summed ACROSS accounts: a
+          // fan with two Chartsfy links has two of these branches, and the
+          // baseline the repair diffs against has to describe all of them or
+          // the second account's plays read as a delta every single run.
+          chartsfySeen = true;
+          const cfyYest = countCfyByTrack(plays.filter(pl => inWindow(pl, dayFrom - 86400, dayFrom)));
+          for (const t of TRACKS) {
+            chartsfyToday[t.id]     += cfyToday[t.id] || 0;
+            chartsfyYesterday[t.id] += cfyYest[t.id]  || 0;
+          }
           todayBySource[`Chartsfy · ${acct.username || ''}`.trim()] = {
             jump: cfyToday.jump || 0, shutdown: cfyToday.shutdown || 0,
             ddududu: cfyToday.ddududu || 0, ltal: cfyToday.ltal || 0, go: cfyToday.go || 0,
@@ -2050,6 +2224,13 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
     providerScores: entry.providerScores || null,
     // Per-scrobbler split of today's counts, for the personal history calendar.
     todayBySource,
+    // Chartsfy's own share of today and of yesterday, for the day repair.
+    // `null` when this fan has no readable Chartsfy account, which the repair
+    // treats as "nothing to say about this fan" rather than as a zero — a zero
+    // would be a claim that Chartsfy contributed nothing, and writing it as a
+    // baseline would make the next run's delta the fan's whole day.
+    chartsfyToday:     chartsfySeen ? chartsfyToday     : null,
+    chartsfyYesterday: chartsfySeen ? chartsfyYesterday : null,
     scores: {
       overall_all:      campaignTotal,
       // DERIVED, not written out -- see zeroCounts(). Three lists of ~24
@@ -2460,6 +2641,8 @@ export default async function handler(req, res) {
   // overwrite the previous day, and Musicat/Stats.fm history (which the client
   // can't re-derive for past days) is frozen here while it was still "today".
   const dailyByUser = new Map();
+  // Chartsfy's share of today and yesterday per fan, for the day repair below.
+  const chartsfyByUser = new Map();
 
   const batchSize = 3;
   for (let i = 0; i < users.length; i += batchSize) {
@@ -2494,6 +2677,12 @@ export default async function handler(req, res) {
         // confusion that caused earlier mislabels.
         const duKey = refreshed.appUserId
           || (refreshed.displayName ? `user_${refreshed.displayName.toLowerCase()}` : null);
+        if (duKey && refreshed.chartsfyYesterday) {
+          chartsfyByUser.set(duKey, {
+            today:     refreshed.chartsfyToday,
+            yesterday: refreshed.chartsfyYesterday,
+          });
+        }
         if (duKey) {
           const s = refreshed.scores || {};
           const bySrc = refreshed.todayBySource || {};
@@ -2740,6 +2929,9 @@ export default async function handler(req, res) {
   // made durable and device-independent. Wrapped so a missing table (before the
   // one-time migration is applied) degrades to a no-op instead of failing the run.
   let dailyArchived = 0;
+  // What the yesterday repair did. Reported rather than logged: a repair that
+  // silently does nothing and one that was never asked to run look identical.
+  let chartsfyRepair = null;
   if (sb && dailyByUser.size) {
     try {
       const ids = [...dailyByUser.keys()];
@@ -2776,6 +2968,48 @@ export default async function handler(req, res) {
         .upsert(rows, { onConflict: 'app_user_id,day_key' });
       if (upErr) throw upErr;
       dailyArchived = rows.length;
+
+      // ── REPAIR YESTERDAY, for the plays Chartsfy handed us after it closed ──
+      //
+      // See the note at `chartsfyToday` for why this is needed at all and why
+      // no scheduling change can replace it. The arithmetic:
+      //
+      //     stored_row  already contains Chartsfy's share AS OF ITS LAST WRITE
+      //     baseline    is exactly that share, kept per (fan, day)
+      //     now         is Chartsfy's share re-read, after it caught up
+      //     repaired    = stored_row + (now - baseline)
+      //
+      // ADDED, NEVER MAX-MERGED. The fan's Chartsfy account and their extension
+      // are different accounts carrying different listening, so the stored
+      // total is not an upper bound on the truth and `max()` would recover
+      // nothing. The delta is the only operation that is right here.
+      //
+      // IDEMPOTENT BY CONSTRUCTION: the baseline is advanced to `now` in the
+      // same pass, so a second run in the same window computes a delta of zero.
+      // That is what makes it safe to run on every slot in the window rather
+      // than exactly once, which nothing here could guarantee anyway.
+      //
+      // A MISSING BASELINE SKIPS THE FAN — it does not treat it as zero. Absent
+      // means "we never recorded what Chartsfy had contributed by then", and
+      // the difference between that and zero is the fan's entire day counted
+      // twice. The baseline is written for TODAY on every run below, so it is
+      // present for any day this cron actually counted.
+      try {
+        chartsfyRepair = await repairYesterdayChartsfy(sb, chartsfyByUser, dayFrom);
+      } catch (eRep) {
+        console.error('chartsfy day repair failed:', eRep.message || eRep);
+        chartsfyRepair = { error: String(eRep.message || eRep) };
+      }
+      // Today's baseline, for tomorrow's repair to diff against. AFTER the
+      // repair, never before: the repair reads YESTERDAY's key and this writes
+      // TODAY's, so the order cannot matter for correctness — but running it
+      // second keeps a thrown repair from being masked by a baseline write
+      // that succeeded, which is the sort of thing that makes a log lie.
+      try {
+        await storeChartsfyBaseline(chartsfyByUser, dayFrom);
+      } catch (eBase) {
+        console.error('chartsfy baseline write failed:', eBase.message || eBase);
+      }
 
       // Per-scrobbler breakdown, written SEPARATELY so a missing by_source column
       // (before its migration is applied) can't fail the totals write above. Only
@@ -3063,6 +3297,7 @@ export default async function handler(req, res) {
     // Chartsfy accounts this run read nothing from BY CHOICE -- not a failure,
     // and deliberately not counted as one.
     chartsfyCounting: chartsfyCountingEnabled(),
+    chartsfyRepair,
     chartsfyGated,
     // Same account linked twice on one row (e.g. 'name' and '@name').
     duplicateAccounts,

@@ -59,7 +59,7 @@ const Redis = { fromEnv: () => ({
 const createClient = () => { throw new Error('supabase must not be constructed in this test'); };
 `;
 built = prelude + built + `
-export { refreshUser, TRACKS };
+export { refreshUser, TRACKS, repairYesterdayChartsfy, storeChartsfyBaseline, CFY_REPAIR_WINDOW_S };
 `;
 const dir = mkdtempSync(join(tmpdir(), 'bu-cfy-'));
 const modPath = join(dir, 'cron-scrobbles.mjs');
@@ -201,6 +201,197 @@ console.log('\n--- 6. the read names WHICH Chartsfy account');
         `chartsfyUsername=${JSON.stringify(cfyCalls[0]?.chartsfyUsername)}`);
   check(cfyCalls[0]?.appUserId === 'uid-1', 'alongside the fan it belongs to',
         `appUserId=${JSON.stringify(cfyCalls[0]?.appUserId)}`);
+}
+
+
+// ── THE DAY REPAIR ────────────────────────────────────────────────────────
+//
+// Chartsfy re-checks Last.fm on its own hourly cycle, so a play from the last
+// hour of a UTC day normally reaches us AFTER midnight. Every user_daily_counts
+// write is pinned to todayKey and nothing ever re-opens a closed day (measured:
+// 465 day rows over 7 days, 0 written after their own day ended), so that play
+// landed in weekCounts and in no day at all.
+//
+// §1 of this file has encoded that the whole time -- `weekly_JUMP === 2` with
+// `daily_JUMP === 1`, the yesterday play in the week and in no day -- and read
+// as correct, because for TODAY'S row it is. What was missing was anything
+// asking where the other play went.
+//
+// THE REPAIR MUST ADD, NOT MAX-MERGE. A fan's Chartsfy account and their
+// extension are different accounts carrying different listening, so the stored
+// total is not an upper bound on the truth; `max(stored, chartsfy)` keeps the
+// stored figure and recovers nothing. These sections are mostly about the ways
+// adding can go wrong.
+
+const SEC = () => Math.floor(Date.now() / 1000);
+// A fabricated "midnight" an hour ago puts us inside the repair window without
+// mocking the clock, and makes the window itself testable by moving it.
+const dayFromInWindow  = SEC() - 3600;
+const dayFromTooLate   = SEC() - (7 * 3600);
+
+// Minimal Supabase stand-in: records what was asked for and what was written.
+function fakeSb(existingRows) {
+  const calls = { selected: null, upserts: [] };
+  return {
+    calls,
+    from() {
+      const q = {
+        select(cols) { calls.selected = cols; return q; },
+        eq()  { return q; },
+        in()  { return Promise.resolve({ data: existingRows, error: null }); },
+        upsert(rows) { calls.upserts.push(rows); return Promise.resolve({ error: null }); },
+      };
+      return q;
+    },
+  };
+}
+const yKeyFor = (dayFrom) => {
+  const d = new Date((dayFrom - 86400) * 1000);
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth()+1).padStart(2,'0')}-${String(d.getUTCDate()).padStart(2,'0')}`;
+};
+
+console.log('\n--- 7. yesterday\'s plays leave refreshUser at all');
+{
+  const e = entry([
+    play('JUMP', now.toISOString()),
+    play('JUMP', yesterday2300),
+    play('JUMP', yesterday2300),
+  ]);
+  const r = await mod.refreshUser(e, null, null, null, {}, 'example.test');
+  check(r?.chartsfyYesterday?.[JUMP] === 2,
+        'the two plays from yesterday are carried out separately',
+        `chartsfyYesterday.jump=${r?.chartsfyYesterday?.[JUMP]}`);
+  check(r?.chartsfyToday?.[JUMP] === 1, 'and today\'s is not folded in with them',
+        `chartsfyToday.jump=${r?.chartsfyToday?.[JUMP]}`);
+  // Nothing may have changed about the published figures; this is extra
+  // bookkeeping, not a new contribution.
+  check(r?.scores?.[`daily_${JUMP}`] === 1, 'today\'s published figure is unchanged');
+  check(r?.scores?.[`weekly_${JUMP}`] === 3, 'and the week still counts all three');
+}
+
+console.log('\n--- 8. a fan with NO chartsfy says nothing, rather than zero');
+{
+  const e = { username: 'nofan', displayName: 'nofan', appUserId: 'uid-2',
+              linkedAccounts: [], scores: {} };
+  globalThis.__cfy = async () => { throw new Error('must not be called'); };
+  const r = await mod.refreshUser(e, null, null, null, {}, 'example.test');
+  // A zero here would be a CLAIM that Chartsfy contributed nothing, and
+  // banking it as a baseline would make the next run's delta the fan's entire
+  // Chartsfy day -- out of nothing, for a fan who has no Chartsfy at all.
+  check(r?.chartsfyYesterday === null, 'chartsfyYesterday is null, not a zeroed object',
+        `got ${JSON.stringify(r?.chartsfyYesterday)}`);
+}
+
+console.log('\n--- 9. the repair adds the delta onto the stored row');
+{
+  globalThis.__store.clear();
+  const yKey = yKeyFor(dayFromInWindow);
+  // What Chartsfy had contributed by the time the day closed.
+  globalThis.__store.set(`bu_cfy_day_v1:uid-1:${yKey}`, JSON.stringify({ [JUMP]: 4 }));
+  // The stored day row: 10 plays, of which 4 were Chartsfy's.
+  const sb = fakeSb([{ app_user_id: 'uid-1', [JUMP]: 10 }]);
+  const map = new Map([['uid-1', { today: { [JUMP]: 0 }, yesterday: { [JUMP]: 7 } }]]);
+
+  const out = await mod.repairYesterdayChartsfy(sb, map, dayFromInWindow);
+  const row = sb.calls.upserts[0]?.[0];
+  check(row?.[JUMP] === 13, 'stored 10 + (7 now - 4 then) = 13',
+        `jump=${row?.[JUMP]}`);
+  check(out.plays === 3, 'and it reports the three plays it recovered',
+        `plays=${out.plays}`);
+  check(row?.day_key === yKey, 'written against YESTERDAY, not today',
+        `day_key=${row?.day_key}`);
+
+  // IDEMPOTENT. The repair runs on every slot in the window -- nothing
+  // guarantees it runs exactly once -- so a second pass must be a no-op.
+  const sb2 = fakeSb([{ app_user_id: 'uid-1', [JUMP]: 13 }]);
+  const out2 = await mod.repairYesterdayChartsfy(sb2, map, dayFromInWindow);
+  check(sb2.calls.upserts.length === 0, 'a second run writes nothing at all',
+        `upserts=${sb2.calls.upserts.length}`);
+  check(out2.plays === 0, 'and recovers nothing further', `plays=${out2.plays}`);
+}
+
+console.log('\n--- 10. a missing baseline SKIPS the fan, it does not assume zero');
+{
+  globalThis.__store.clear();                       // no baseline at all
+  const sb = fakeSb([{ app_user_id: 'uid-1', [JUMP]: 10 }]);
+  const map = new Map([['uid-1', { today: { [JUMP]: 0 }, yesterday: { [JUMP]: 7 } }]]);
+  const out = await mod.repairYesterdayChartsfy(sb, map, dayFromInWindow);
+  // Absent means "we never recorded what Chartsfy had contributed by then".
+  // Reading it as 0 would add the fan's whole Chartsfy day onto a row that
+  // already contains most of it -- inventing plays nobody made, which this
+  // repo is explicit is the worse failure because nobody reports it.
+  check(sb.calls.upserts.length === 0, 'nothing is written',
+        `upserts=${sb.calls.upserts.length}`);
+  check(out.noBaseline === 1, 'and the skip is reported rather than silent',
+        `noBaseline=${out.noBaseline}`);
+}
+
+console.log('\n--- 11. outside the window it does not even read');
+{
+  globalThis.__store.clear();
+  const yKey = yKeyFor(dayFromTooLate);
+  globalThis.__store.set(`bu_cfy_day_v1:uid-1:${yKey}`, JSON.stringify({ [JUMP]: 4 }));
+  const sb = fakeSb([{ app_user_id: 'uid-1', [JUMP]: 10 }]);
+  const map = new Map([['uid-1', { today: { [JUMP]: 0 }, yesterday: { [JUMP]: 7 } }]]);
+  const out = await mod.repairYesterdayChartsfy(sb, map, dayFromTooLate);
+  check(sb.calls.selected === null, 'no Supabase read is spent', `selected=${sb.calls.selected}`);
+  check(out.considered === 0 && out.repaired === 0, 'and nothing is repaired');
+}
+
+console.log('\n--- 12. a day the fan was never counted on is not invented');
+{
+  globalThis.__store.clear();
+  const yKey = yKeyFor(dayFromInWindow);
+  globalThis.__store.set(`bu_cfy_day_v1:uid-1:${yKey}`, JSON.stringify({ [JUMP]: 0 }));
+  const sb = fakeSb([]);                             // no row for that day
+  const map = new Map([['uid-1', { today: { [JUMP]: 0 }, yesterday: { [JUMP]: 7 } }]]);
+  await mod.repairYesterdayChartsfy(sb, map, dayFromInWindow);
+  // Building a row from one source alone would publish a day that never
+  // existed, with every other source reading zero.
+  check(sb.calls.upserts.length === 0, 'no row is conjured for a day with none');
+}
+
+console.log('\n--- 13. a lower re-read never subtracts');
+{
+  globalThis.__store.clear();
+  const yKey = yKeyFor(dayFromInWindow);
+  globalThis.__store.set(`bu_cfy_day_v1:uid-1:${yKey}`, JSON.stringify({ [JUMP]: 9 }));
+  const sb = fakeSb([{ app_user_id: 'uid-1', [JUMP]: 10 }]);
+  const map = new Map([['uid-1', { today: { [JUMP]: 0 }, yesterday: { [JUMP]: 4 } }]]);
+  await mod.repairYesterdayChartsfy(sb, map, dayFromInWindow);
+  // Chartsfy reading lower than before is not a retraction to act on, and
+  // subtracting would take away plays another source contributed.
+  check(sb.calls.upserts.length === 0, 'a smaller figure is ignored, not applied',
+        `upserts=${sb.calls.upserts.length}`);
+}
+
+console.log('\n--- 14. the fetch reaches yesterday EVEN ON A MONDAY');
+{
+  // `weekFrom` is MONDAY 00:00 UTC, so a window starting there excludes Sunday
+  // and the repair would silently do nothing one day in seven.
+  //
+  // THE BEHAVIOURAL CHECK BELOW CANNOT CARRY THIS ON ITS OWN, and that was
+  // found by mutation rather than by reasoning: reverting the widening fails
+  // NOTHING from Tuesday to Sunday, because on those days `weekFrom` is
+  // already further back than yesterday. A check that only bites on a Monday
+  // is the same shape as the bug -- fine except on the day it matters -- so
+  // the source assertion is what actually holds this, every day of the week.
+  check(/fromISO: new Date\(Math\.min\(weekFrom, dayFrom - 86400\) \* 1000\)/.test(src),
+        'the fetch start is min(weekFrom, yesterday) in source',
+        'Math.min(weekFrom, dayFrom - 86400)');
+  const e = entry([play('JUMP', now.toISOString())]);
+  await mod.refreshUser(e, null, null, null, {}, 'example.test');
+  const from = Date.parse(cfyCalls[0]?.fromISO);
+  const d = new Date();
+  const dayStart = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+  check(from <= dayStart - 86400000,
+        'and the window really does reach back that far today',
+        `fromISO=${cfyCalls[0]?.fromISO}`);
+  // The other half of widening it: the WEEK bucket must still be filtered to
+  // the week, or the extra day is added to the week figure -- a repair turning
+  // into an over-count, the one direction nobody reports.
+  check(/countCfyByTrack\(plays\.filter\(pl => inWindow\(pl, weekFrom, dayTo\)\)\)/.test(src),
+        'and the week bucket is filtered rather than counting the whole fetch');
 }
 
 console.log(fails ? `\nFAILURES: ${fails}` : '\nAll correct.');

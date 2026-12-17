@@ -382,6 +382,91 @@ mcp__github__actions_run_trigger
               - **A row must add up to its own cells, in both directions.** `combined.weekCounts` is a plain sum of each account's own week figure and knew nothing about any server floor — not today's and not the past days' that `mergeWeekDay` had been applying all along. It is floored against the sum of the rendered cells, and today's cell against the card beside it. The mirror-image fault is already on the record in that function's own comment (*"a play showed up in the Total column and in no day cell"*).
               - **A LINKED ACCOUNT THE BROWSER CANNOT READ NOW SAYS SO, instead of showing a bare 0** — the seventh instance in this file of a label asserting a cause nobody checked, and this one was the fan's own account list telling them Chartsfy had sent nothing. It is the **`else` of the branch chain**, never a list of server-only sources: an unhandled source is server-only by definition, so the next scrobbler added server-first is labelled with nothing to edit.
               - **`test_today_server_floor.mjs` FAILED ITS OWN FIRST RUN AGAINST CORRECT CODE, for the reason this file keeps recording.** §1 looks for the removed ternary coming back, and `index.html` quotes that ternary verbatim in the comment explaining why it went — **the anchor matched prose**. Deleting the comment is the wrong half to change, so comments are stripped before every source-shape check, with a check that the strip works. **The same trap then caught the verification probe**: a `forbid:` on that string matches the comment too, because comments ship to the browser. Mutation-tested seven ways, every anchor asserted (3/2/1/1/3/2/2).
+          - **THE LAST HOUR OF EVERY DAY WAS BEING LOST, AND NO CRON SLOT COULD
+            EVER HAVE CAUGHT IT.** Raised by the owner 2026-12-17: *"if we get
+            data every 2 hours… that's an issue, especially when a day ends"*.
+            Correct. Chartsfy re-checks Last.fm on its own hourly cycle and our
+            cron is hourly, so a play from the end of a UTC day typically
+            reaches us after midnight — by which time `todayKey` has moved and
+            **nothing ever writes a previous day's row again.** The play landed
+            in `weekCounts` and in no day at all, so the week stopped equalling
+            the sum of its days.
+            - **Measured, read-only** (`2026_12_probe_day_boundary_lag.sql`):
+              **465 day rows over 7 days, 0 of them written after their own day
+              ended** — the structural half taken from the data rather than
+              from reading the code. And the band is not a tail: **3.69% of
+              this fandom's plays fall in the final UTC hour, 7.25% in the
+              final two** (116k extension plays over 30 days).
+            - **THE 23:58 SWEEP ALREADY EXISTED AND IS NOT THE ANSWER.**
+              `refresh-scrobbles.yml` runs a slot two minutes before the reset
+              *"so the day frozen into the archive is as complete as it can
+              be"*. That makes a day complete for any source that is **fresh
+              when read**; Chartsfy is **stale at source**, so reading it at
+              23:58 still returns nothing for the hour about to be frozen.
+              **No scheduling change can reach a play the upstream does not
+              have yet** — which is why this needed a repair rather than
+              another cron line, and why reaching for one more slot would have
+              looked like a fix and done nothing.
+            - **IT MUST BE ADDED, NOT MAX-MERGED — the owner's correction, and
+              it overturned my first design.** I proposed re-deriving yesterday
+              and max-merging, and offered to let the extension stand in. Their
+              answer: *"chartsfy and the extension shouldn't count the same
+              scrobbles. They're supposedly connected to different accounts…
+              So we can't use the extension or another scrobbler to
+              compensate."* Right, and it is fatal to `max()`: the stored total
+              is **not an upper bound on the truth**, because these plays exist
+              nowhere else, so `max(stored, chartsfy)` keeps the stored figure
+              and recovers exactly nothing. Only the delta is correct.
+            - **So a baseline is kept per (fan, day)** — `bu_cfy_day_v1`, Redis,
+              4-day TTL — holding Chartsfy's per-track share of that day as of
+              the last run that counted it. `repaired = stored + (now − base)`,
+              and the baseline is advanced in the same pass, so running on
+              every slot in the window is a no-op after the first.
+              - **ABSENT IS NOT ZERO.** A missing baseline **skips** the fan.
+                Reading it as 0 would add the fan's whole Chartsfy day onto a
+                row that already contains most of it — inventing plays nobody
+                made, which this file is explicit is the worse failure because
+                it flatters and nobody reports it.
+              - **The baseline is advanced BEFORE the row is written, and the
+                order is the decision.** Two stores, no transaction, so one
+                failure has to be chosen: baseline-first loses a delta (an
+                under-count, i.e. the status quo being repaired); row-first
+                re-adds the same plays next run (an over-count, out of
+                nothing). A skipped repair is visible in the figures; a phantom
+                play is not.
+              - A **lower** re-read never subtracts, and a day with **no stored
+                row** is never conjured from one source alone.
+            - **`user_daily_counts` IS THE RIGHT STORE TO REPAIR, and that was
+              already settled in this repo.** `api/leaderboard.js` prefers it
+              over the `leaderboard_archive` snapshot in as many words — the
+              snapshot *"is frozen at the rollover … so it badly undercounts a
+              day's true community total"*. So repairing that row carries the
+              badges grid and the week (`/api/user-week`), and the goal history
+              is recoverable through the existing idempotent
+              `?action=backfill-goal-history`. The frozen board snapshot stays
+              short; it is already documented as the less accurate store.
+            - **WIDENING THE FETCH WAS LOAD-BEARING AND NEARLY SILENT.**
+              `weekFrom` is **Monday** 00:00 UTC, so a window starting there
+              excludes Sunday and the repair would have done nothing one day in
+              seven. It now starts at `min(weekFrom, yesterday)` — and the
+              **week bucket had to be filtered to the week in the same change**,
+              because it counted whatever the fetch returned, so the extra day
+              would have been added to the week figure: a repair turning into
+              an over-count.
+              - **The behavioural check for that cannot hold it, found by
+                mutation rather than by reasoning.** Reverting the widening
+                fails nothing from Tuesday to Sunday, because on those days
+                `weekFrom` is already further back than yesterday. **A check
+                that only bites on a Monday has the same shape as the bug it
+                guards**, so a source assertion sits next to it.
+            - Mutation-tested six ways in `test_chartsfy_cron.mjs` §7–§14:
+              max-merge instead of the delta (1), a missing baseline read as
+              zero (2), the baseline never advanced — idempotence gone (2), the
+              repair window removed (2), the fetch not widened (1), the week
+              bucket counting the whole fetch (1). **§1 had encoded this bug as
+              correct the whole time** — `weekly 2` against `daily 1`, the
+              yesterday play in the week and in no day — and nothing asked
+              where the other play had gone.
           - **UNLINKING AND RE-LINKING CAN ONLY LOSE TIME.** The `linked_accounts` row's `created_at` is the `since` anchor, preserved on a re-authorization precisely so re-linking does not discard what has been counted. **Unlinking deletes the row**, so the next link writes a *later* anchor. There is no state a re-link repairs that a wait does not.
           - **THE IMPORT ARRIVES OVER TIME, so an early reading is a floor.** Same account, same endpoint, 50 minutes apart: **32 plays → 53**. Chartsfy's own reply (recorded above) says connecting pulls *"all their last.fm data"* and that `nowplaying` tracks are dropped and re-checked **hourly** — and our cron is hourly too, so a play can be ~2h behind before anything is wrong. **Do not read a low figure in the first hours as a broken link.**
             - **At that reading, 24h and 72h BOTH returned 53, which is not evidence the window filter is ignored** — the fan had been listening that evening, so every play Chartsfy held legitimately fell inside both. Two explanations fit and nothing here distinguishes them. The endpoint only takes "the last N hours", so settling it needs a window that EXCLUDES the recent plays. **If the filter ever is ignored, `weekCounts` would absorb the whole import** (the week figure sums `plays` as given, while `todayCounts` re-filters by timestamp), so this is worth settling before a fan's import goes deeper than seven days.
