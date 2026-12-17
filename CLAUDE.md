@@ -448,25 +448,56 @@ mcp__github__actions_run_trigger
               is **not an upper bound on the truth**, because these plays exist
               nowhere else, so `max(stored, chartsfy)` keeps the stored figure
               and recovers exactly nothing. Only the delta is correct.
-            - **So a baseline is kept per (fan, day)** — `bu_cfy_day_v1`, Redis,
-              4-day TTL — holding Chartsfy's per-track share of that day as of
-              the last run that counted it. `repaired = stored + (now − base)`,
-              and the baseline is advanced in the same pass, so running on
-              every slot in the window is a no-op after the first.
-              - **ABSENT IS NOT ZERO.** A missing baseline **skips** the fan.
+            - **CHARTSFY'S SHARE OF THE DAY IS KEPT IN THE DAY'S OWN ROW** —
+              `user_daily_counts.chartsfy_counts` — and that placement is the
+              design, arrived at by the owner correcting the first one:
+
+                  others   = stored_total − chartsfy_counts   (derived, never stored)
+                  repaired = others + max(chartsfy_counts, now)
+
+              *"look at chartsfy numbers only and keep its bigger number of the
+              day; the calculation of the extension and the other scrobblers
+              are already finished and should not be touched: they just need to
+              be summed up to the finalised chartsfy number."*
+              - **THE FIRST VERSION PUT THE SHARE IN REDIS, AND THAT WAS THE
+                MISTAKE.** It is the same arithmetic — `stored + max(0, now −
+                base)` and `(stored − base) + max(base, now)` are equal, so
+                this was a robustness change and not a correctness fix — but it
+                split the total and the share across **two stores with no
+                transaction between them**. That forced a write ORDER to be
+                chosen and a failure mode to be accepted: baseline-first loses
+                a correction, row-first re-applies it. I wrote three paragraphs
+                justifying the choice. **The right move was to remove the
+                choice.** With the share in the row it is one atomic write,
+                re-running is identical by construction, there is no baseline
+                to advance, and nothing is skipped for want of a key.
+              - **`others` IS DERIVED, WHICH IS WHAT KEEPS THE PROMISE.**
+                Whatever some other source legitimately added to that day in
+                the meantime — a client submit, a later extension read — is
+                carried through untouched, because it is simply what is left
+                after subtracting Chartsfy's part. Pinned by a test where the
+                row rises 20 → 26 from elsewhere while Chartsfy goes 4 → 7.
+              - **ABSENT IS NOT ZERO.** A null share **skips** the fan.
                 Reading it as 0 would add the fan's whole Chartsfy day onto a
                 row that already contains most of it — inventing plays nobody
                 made, which this file is explicit is the worse failure because
                 it flatters and nobody reports it.
-              - **The baseline is advanced BEFORE the row is written, and the
-                order is the decision.** Two stores, no transaction, so one
-                failure has to be chosen: baseline-first loses a delta (an
-                under-count, i.e. the status quo being repaired); row-first
-                re-adds the same plays next run (an over-count, out of
-                nothing). A skipped repair is visible in the figures; a phantom
-                play is not.
-              - A **lower** re-read never subtracts, and a day with **no stored
-                row** is never conjured from one source alone.
+              - A **lower** re-read never subtracts (that is a play deleted
+                upstream, not a retraction to act on), and a day with **no
+                stored row** is never conjured from one source alone.
+            - **THE WINDOW DELIBERATELY DOES NOT DEPEND ON CHARTSFY'S OWN
+              SCHEDULE, which is unmeasured.** Asked 2026-12-17 whether their
+              hourly check runs at a fixed minute or at random: **we do not
+              know.** Their reply only ever said `nowplaying` tracks are
+              "re-checked hourly" — a frequency, not a schedule — and whether
+              it is fixed, staggered per account or drifting is not visible
+              from here. Settle it by asking them, or by sampling
+              `/v1/me/plays` every ~10 minutes for a few hours and watching the
+              age of the newest play (a fixed cron gives a sawtooth resetting
+              on the same minute). **But it should not change the design**: the
+              pass re-reads until the figure stops growing, so it needs no
+              knowledge of their cadence, and a window tuned to one would
+              silently stop fitting the day they changed it.
             - **`user_daily_counts` IS THE RIGHT STORE TO REPAIR, and that was
               already settled in this repo.** `api/leaderboard.js` prefers it
               over the `leaderboard_archive` snapshot in as many words — the
@@ -490,7 +521,12 @@ mcp__github__actions_run_trigger
                 `weekFrom` is already further back than yesterday. **A check
                 that only bites on a Monday has the same shape as the bug it
                 guards**, so a source assertion sits next to it.
-            - Mutation-tested six ways in `test_chartsfy_cron.mjs` §7–§14:
+            - Mutation-tested eleven ways in `test_chartsfy_cron.mjs` §7–§16.
+              The row-stored design: a null share read as zero (2), the share
+              not written back so idempotence goes (1), `others` discarded so
+              the other scrobblers are overwritten (2), a lower re-read applied
+              (1), the share column not selected (1). Earlier, on the
+              arithmetic itself:
               max-merge instead of the delta (1), a missing baseline read as
               zero (2), the baseline never advanced — idempotence gone (2), the
               repair window removed (2), the fetch not widened (1), the week
