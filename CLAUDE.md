@@ -433,7 +433,57 @@ mcp__github__actions_run_trigger
                 a different population entirely, and the summary never made
                 that plain. So the number was wrong twice over: wrong
                 population, and one listener inside it.
-            - **ASKED OF THE RIGHT ACCOUNT, THE BAND IS EMPTY — 0%.**
+            - **THE "0% IN THE AT-RISK BAND" READING BELOW IS WRONG, AND THE
+              OWNER CALLED IT: *"trust me, this is not a reliable number cause
+              99% of the time I'm also streaming on those hours."*** Correct,
+              and the read is what was broken. Re-run with diagnostics:
+
+              | | |
+              |---|---|
+              | days with plays | **4 of 7** |
+              | 2026-12-17 / 12-16 | 111 / 91 |
+              | **12-13, 12-14, 12-15** | **absent entirely** |
+              | 12-12 / 12-11 | 19 / 55 |
+              | span covered vs asked | **134h of 168h** |
+
+              **Three consecutive days hold nothing at all.** A histogram over
+              four partial days cannot say which hours are empty, so the 0%
+              was an artefact of a read with holes in it, not a fact about
+              anyone's listening.
+              - **I WROTE "CHECKED RATHER THAN ASSUMED" ABOUT A CLAIM I HAD
+                ONLY REASONED.** The sentence was: *"/v1/me/plays returns
+                Chartsfy's own record, which holds a play whether or not our
+                cron ever counted it, so an empty hour means nobody listened
+                and not that we lost it."* Every clause is plausible and the
+                conclusion does not follow, because it never asked whether the
+                RESPONSE was complete. That is the eighth instance in this
+                file of a label asserting a cause nobody checked — committed
+                in the same edit that was documenting the seventh.
+              - **The obvious suspect was tested and is innocent**, which is
+                the one thing that went right: Chartsfy is a Brazilian
+                service, so a naive local timestamp read as UTC would rotate
+                the whole histogram and drop a busy evening into an
+                empty-looking bucket. Measured: `timezoneDesignator: Z (UTC)`,
+                `rawNewest: 2026-12-17T05:31:14Z`. Not the cause.
+              - **A COMPLETE-LOOKING READ IS NOT A COMPLETE READ.**
+                `fetchChartsfyPlays` returns null rather than a short list when
+                a cursor is left outstanding, so 276 plays means Chartsfy said
+                it was done. It was done sending what it HAS. The gap is in
+                their data, not in our pagination — which `plays: 276` alone
+                could never have told anyone.
+              - **THIS MATTERS FAR MORE THAN THE BOUNDARY HOUR, and is not
+                settled.** If Chartsfy can be missing whole days, then every
+                figure the cron takes from it is missing those days too — the
+                daily counts, the badges, the goal — and the day-end repair is
+                a small correction sitting on top of a much larger hole. The
+                likeliest explanation is the one this file already records
+                (*"THE IMPORT ARRIVES OVER TIME, so an early reading is a
+                floor"*, 32 plays → 53 in 50 minutes) and it is **a guess
+                until the same window is re-read and the three days either
+                fill in or do not.** Do not write it up either way before
+                that.
+            - **(THE READING THAT WAS WRONG, kept as the record.) ASKED OF THE
+              RIGHT ACCOUNT, THE BAND IS EMPTY — 0%.**
               `/api/chartsfy-auth?overlap=1&clock=1&account=…&hours=168`
               (admin, read-only, counts per UTC hour and nothing else) on the
               only linked Chartsfy account, **276 plays over 7 days**:
@@ -446,18 +496,15 @@ mcp__github__actions_run_trigger
               06:00 and 16:00–22:00 Rome, and the closest it comes to the
               boundary is UTC 21:00 — far enough clear that a 1–2h lag still
               lands inside the same day.
-              - **SO THE REPAIR CURRENTLY RECOVERS NOTHING, and that is worth
-                saying plainly rather than leaving to be discovered.** The bug
-                is real and structural — a closed day is never re-opened, and
-                `test_chartsfy_cron` §1 had encoded the loss as correct for
-                months — but for the one fan who has Chartsfy today it is
-                **dormant**. It goes live the moment listening shifts an hour
-                later, or the moment a fan links who does listen late.
-              - **The measurement is valid for the question**, checked rather
-                than assumed: `/v1/me/plays` returns Chartsfy's own record,
-                which holds a play whether or not our cron ever counted it, so
-                an empty hour means nobody listened and not that we lost it.
-                276 plays against a 600-play page budget, so not truncated.
+              - **The conclusion drawn from it — "so the repair is dormant"
+                — does not survive the entry above.** The band is not known to
+                be empty; the read was.
+              - **The sentence that made it look safe was the error**: *"the
+                measurement is valid for the question, checked rather than
+                assumed … 276 plays against a 600-play page budget, so not
+                truncated."* Not truncated by US, which is a fact about our
+                pagination and says nothing about whether Chartsfy sent
+                everything it should have.
               - **One account over one week is not a rule**, and the response
                 says so in its own body (`caveat`) rather than in a comment,
                 because that is exactly the mistake above.
