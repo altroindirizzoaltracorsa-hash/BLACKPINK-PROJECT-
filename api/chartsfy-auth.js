@@ -368,25 +368,54 @@ export default async function handler(req, res) {
     if (url.searchParams.get('clock')) {
       if (!plays) return res.status(502).json({ ok: false, error: 'chartsfy unread' });
       const byHour = Array(24).fill(0);
-      let dated = 0;
+      const byDay = {};
+      let dated = 0, minMs = Infinity, maxMs = -Infinity;
+      let rawNewest = null, rawOldest = null;
       for (const p of plays) {
-        const ms = Date.parse(p.playedAt);
+        const raw = String(p.playedAt ?? '');
+        const ms = Date.parse(raw);
         if (!Number.isFinite(ms)) continue;
-        byHour[new Date(ms).getUTCHours()]++;
+        const d = new Date(ms);
+        byHour[d.getUTCHours()]++;
+        const k = d.toISOString().slice(0, 10);
+        byDay[k] = (byDay[k] || 0) + 1;
+        if (ms < minMs) { minMs = ms; rawOldest = raw; }
+        if (ms > maxMs) { maxMs = ms; rawNewest = raw; }
         dated++;
       }
       const pct = (n) => dated ? Math.round((n / dated) * 1000) / 10 : null;
+      // THE HOUR HISTOGRAM IS ONLY WORTH READING IF THESE THREE HOLD, and the
+      // first version printed the histogram without any of them. The owner
+      // said flatly that they stream in the hours it reported as empty, which
+      // is evidence about the READ, not about their listening -- so the probe
+      // now has to show whether what came back can bear the question.
+      //
+      // 1. IS `playedAt` EVEN UTC? Chartsfy is a Brazilian service. A naive
+      //    local timestamp with no designator would be read as UTC here and
+      //    the whole histogram would be rotated by hours, which is exactly how
+      //    a busy evening lands in an empty-looking bucket. The raw string is
+      //    printed so the answer is read rather than reasoned.
+      // 2. DOES IT COVER THE WINDOW ASKED FOR? `from`/`to` honouring is
+      //    recorded in CLAUDE.md as unsettled. If the span is far shorter than
+      //    `hours`, the histogram describes a slice and not a week.
+      // 3. ARE WHOLE DAYS MISSING? A per-day count where some days read 0 and
+      //    others read 60 is a partial read wearing a pattern's clothes.
+      const tzOf = (s) => !s ? null
+        : /[Zz]$/.test(s) ? 'Z (UTC)'
+        : /[+-]\d{2}:?\d{2}$/.test(s) ? `offset ${s.slice(-6)}`
+        : 'NONE — naive local time, so these hours may be wrong';
       return res.status(200).json({
         ok: true, account: row.chartsfy_username, hours, plays: dated,
         byUtcHour: byHour,
-        // The band the repair exists for. `null` rather than 0 when there is
-        // nothing to divide by -- a 0% that means "no plays at all" is the
-        // same shape of lie the figure this replaces was telling.
         lastHourPct:  pct(byHour[23]),
         lastTwoHrPct: pct(byHour[22] + byHour[23]),
-        // A window this short is one person's week, not a rule. Said in the
-        // response so it travels with the number instead of living in a
-        // comment the reader of the number never sees.
+        // Can the histogram bear the question at all?
+        rawNewest, rawOldest,
+        timezoneDesignator: tzOf(rawNewest),
+        spanHoursCovered: dated ? Math.round((maxMs - minMs) / 3600_000) : 0,
+        spanHoursRequested: hours,
+        perDay: byDay,
+        daysWithPlays: Object.keys(byDay).length,
         caveat: `one account over ${hours}h — do not generalise this to other fans`,
       });
     }
