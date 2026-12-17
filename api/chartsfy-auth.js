@@ -353,6 +353,44 @@ export default async function handler(req, res) {
       fromISO: new Date(fromMs).toISOString(), toISO: new Date(toMs).toISOString(),
     });
 
+    // `&clock=1` — WHEN, IN THE UTC DAY, DOES THIS ACCOUNT ACTUALLY LISTEN?
+    //
+    // This exists because the figure that justified the day repair was taken
+    // from the WRONG POPULATION. It pooled `extension_scrobbles` -- a
+    // different set of fans, on different accounts -- and reported "7.25% of
+    // plays fall in the last two UTC hours" as though it described Chartsfy.
+    // It also turned out to be 10 accounts with one of them contributing 39%,
+    // so it was a single listener's bedtime wearing a fandom-wide label.
+    //
+    // Chartsfy's plays are not in any table we own, so the only way to ask the
+    // question of the right population is to ask Chartsfy. Counts per hour and
+    // nothing else: never a title, never an artist, never a timestamp.
+    if (url.searchParams.get('clock')) {
+      if (!plays) return res.status(502).json({ ok: false, error: 'chartsfy unread' });
+      const byHour = Array(24).fill(0);
+      let dated = 0;
+      for (const p of plays) {
+        const ms = Date.parse(p.playedAt);
+        if (!Number.isFinite(ms)) continue;
+        byHour[new Date(ms).getUTCHours()]++;
+        dated++;
+      }
+      const pct = (n) => dated ? Math.round((n / dated) * 1000) / 10 : null;
+      return res.status(200).json({
+        ok: true, account: row.chartsfy_username, hours, plays: dated,
+        byUtcHour: byHour,
+        // The band the repair exists for. `null` rather than 0 when there is
+        // nothing to divide by -- a 0% that means "no plays at all" is the
+        // same shape of lie the figure this replaces was telling.
+        lastHourPct:  pct(byHour[23]),
+        lastTwoHrPct: pct(byHour[22] + byHour[23]),
+        // A window this short is one person's week, not a rule. Said in the
+        // response so it travels with the number instead of living in a
+        // comment the reader of the number never sees.
+        caveat: `one account over ${hours}h — do not generalise this to other fans`,
+      });
+    }
+
     // PAGED, AND TRUNCATION IS REPORTED. PostgREST caps a select at 1000 rows,
     // and the first run of this probe returned exactly 1000 extension plays
     // against 32 Chartsfy plays and 0 matches -- which reads as "the sources

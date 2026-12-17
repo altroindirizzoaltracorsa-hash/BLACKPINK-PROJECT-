@@ -432,12 +432,20 @@ async function storeChartsfyBaseline(sb, chartsfyByUser, dayFrom) {
 // Adds (now - baseline) onto yesterday's stored row. Returns what it did, so a
 // run that repairs nothing can be told from one that was never asked to.
 async function repairYesterdayChartsfy(sb, chartsfyByUser, dayFrom) {
-  const out = { considered: 0, repaired: 0, noBaseline: 0, plays: 0 };
+  const out = { considered: 0, repaired: 0, noBaseline: 0, plays: 0, atHours: null };
   if (!sb || !chartsfyByUser.size) return out;
   // Outside the window there is nothing left to catch, and re-reading every
   // fan's row all day would spend Supabase round trips to compute zero.
   const sinceMidnight = Math.floor(Date.now() / 1000) - dayFrom;
   if (sinceMidnight > CFY_REPAIR_WINDOW_S) return out;
+  // HOW LATE THIS RUN IS, reported on every pass that actually recovers
+  // something. This is the answer to "when can we stop looking", and it comes
+  // from our own operation rather than from guessing Chartsfy's schedule: a
+  // week of runs says what the real tail is, because a pass that recovers
+  // plays at +4.5h is direct evidence that stopping at +4 would have lost
+  // them. The 6h window was chosen without data; this is what will justify it
+  // or move it.
+  out.atHours = Math.round((sinceMidnight / 3600) * 10) / 10;
 
   const yKey = dayKey(dayFrom - 86400);
   const ids = [...chartsfyByUser.keys()].filter(id => chartsfyByUser.get(id).yesterday);
