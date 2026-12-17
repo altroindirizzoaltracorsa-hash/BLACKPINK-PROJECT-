@@ -998,9 +998,11 @@ the distinction is gone again.
   - **`test_targets.mjs` §11 NOW CHECKS THE GEOMETRY INSTEAD OF TRUSTING THE
     EYE.** It intercepts every `fillText`, measures the box each string really
     occupies in the font and alignment active at the time, and refuses (a) any
-    two that overlap on a baseline and (b) any two **same-face** neighbours
-    closer than **20px**. **THE RULE IS THE FACE, NOT "IS IT A NUMBER"**, and
-    the first version got that wrong: it held only figures to the gutter,
+    two that overlap on a baseline and (b) any two neighbours closer than
+    **20px**. That second rule has now been wrong twice and is recorded here as
+    it stood — **it said "same-face neighbours", and the entry below is how
+    that failed in turn.** The first version was narrower still: it held only
+    figures to the gutter,
     reasoning that a title and its credit are different kinds of thing the eye
     separates on its own. True of the title (Anton against DM Mono) and **false
     of the credit, which is DM Mono exactly like the figures beside it** — so
@@ -1029,6 +1031,106 @@ the distinction is gone again.
       y)` now. Mutation-tested four ways: years back (1), separator back (3,
       including the 9px gutter), faint headers back (2), portrait credit column
       pushed into the numbers (2).
+  - **THE FACE WAS THE WIDTH BUDGET ALL ALONG, AND I HAD BEEN REPORTING IT AS
+    PHYSICS.** Three rounds of this card were spent moving twenty pixels
+    between five columns, and the last one ended with a measurement dressed up
+    as a ceiling: *"DM Mono's advance is exactly 0.6em, so at 14px the thirteen
+    characters of `2,318,046,991` need 109px of the 130px ALL TIME had — that
+    column's ceiling was 15.1px."* Every number in that sentence is correct and
+    the conclusion does not follow: it is a fact about **DM Mono**, and DM Mono
+    was a choice nobody had revisited. Owner, 2026-12-17: *"if the limit is the
+    font, you can change it"*. **A constraint that comes from a decision is not
+    a constraint, and measuring it precisely is what made it look like one.**
+    - **MEASURED ACROSS THIRTEEN CANDIDATES, and the hard filter is DIGIT
+      SPREAD, not width.** The metric is the width of `2,318,046,991` per em;
+      the filter is the difference between the widest and narrowest digit,
+      which must be **zero**. A column of right-aligned figures whose `1` is
+      narrower than its `8` stops lining up digit-for-digit between rows, which
+      is the whole reason a table of numbers uses tabular figures. That filter
+      is what disqualified every obvious candidate: **Oswald (0.152), Barlow
+      Condensed (0.181) and Anton itself (0.164) are all narrower than Bebas
+      and all proportional.** Picking on width alone would have shipped a
+      ragged table that looks fine in one screenshot.
+
+      | face | 13 chars/em | spread | digit height |
+      |---|---|---|---|
+      | DM Mono (was) | 7.80 | 0 | 0.74 |
+      | Roboto Condensed | 5.67 | 0 | 0.74 |
+      | Archivo Narrow | 5.24 | 0 | 0.72 |
+      | **Bebas Neue** | **4.56** | **0** | 0.72 |
+
+    - **Bebas Neue is 1.71x narrower at the same cap height, and it was already
+      this site's `--display` face** — 220 elements use it, and it already
+      draws the big figures on another share card in this same file. So the
+      choice is the existing design language, not an import, and it costs no
+      new font request. Glyph coverage was **probed, not assumed**, for every
+      character this card draws: the digits, the comma, `+`, U+2212 MINUS,
+      U+00B1 and the em dash.
+    - **The figures went 18 → 28px landscape and 17 → 25px portrait, and the
+      ten-digit total now occupies 127.8px where it took 140.4px at 18px** —
+      bigger type in less room. They had been **smaller than the song title
+      beside them** (24/26px) on a card whose subject is the figures.
+    - **THE COLUMNS ARE MEASURED IN THE FONT THAT WILL ACTUALLY DRAW THEM**,
+      not derived from a per-em constant times a character count. That
+      arithmetic had to be re-reasoned on every change, it silently
+      over-reserved for commas, and it goes stale the moment the face moves.
+      Measuring also makes the layout **self-correcting when the webfont never
+      arrives**: verified by blocking the font hosts, the columns measure the
+      wider fallback and the same shrink spends the room on fewer points of
+      type (28 → 18 landscape) instead of clipping.
+    - **Portrait's 25 is a RESULT, not a tuned constant.** It asks for
+      `rowSize + 4` and comes down until the block clears the credit column.
+      It is credit-bound, not figure-bound — and the shrink loop is
+      load-bearing: removing it puts `BLACKPINK` through the day figure.
+    - **The old worst case did not reserve the PER DAY column at all.** It
+      placed four right edges and let the day figure extend left unbounded; the
+      gutter this file recorded as "25px, measured" was a property of the
+      render, not of the layout. A seven-digit daily — which a release day
+      reaches — would have collided. All five columns are reserved now, which
+      costs ~3px of type in portrait and is the reason to do it.
+  - **§11's "same face" RULE WAS RIGHT FOR EXACTLY AS LONG AS THE FIGURES AND
+    THE CREDIT SHARED A FACE, AND MOVING THE FIGURES SILENTLY EXEMPTED THE ONE
+    PAIR IT EXISTS FOR.** The entry above records the first version holding only
+    *figures* to the gutter and missing `BLACKPINK 397,544` at 15px because the
+    credit is set in the figures' own face; the fix was "same face only". Then
+    the figures became Bebas and the credit stayed DM Mono — different faces,
+    skipped, no failure. **A test whose scope is defined by a property of
+    today's design stops covering the thing it was written for the moment that
+    property moves, and says nothing when it does.** It is now **one 20px floor
+    for every pair on a baseline, with no exemption to be wrong about**;
+    `nameW` reserves 20 rather than 18 so the title/credit pair needs no
+    special case.
+    - **Proved rather than asserted, and it took two tries.** The obvious
+      mutations (relaxing the shrink loop) could not fail, because the real
+      geometry has 49–74px of slack — the binding pair on this card is the
+      *header* row at 22px. The fault that lands in the 0–20px band is a
+      **measure/draw drift**: measure the credit at 12px, draw it at 17. That
+      fails 2 checks naming `"BLACKPINK"(DM Mono)|"1,234,567"(Bebas Neue) 16px`
+      — and **passes** with the same-face exemption put back.
+    - **That mutation only bites because the fixture gained a seven-digit
+      day.** §11 rendered six-digit dailies while the layout reserves nine
+      characters, so it was measuring strings ~40px narrower than the widest
+      the column can hold and reporting the gutter as clear. Same lesson as the
+      `DONE` fixture one entry up: *a fixture that removes the case is worse
+      than no fixture*, and here the case was the worst case.
+  - **THE SIZE CHECK IS READ OFF THE RENDER NOW, because it stopped being a
+    constant.** A source anchor on `const numSize = landscape ? N : M` would
+    have reported "0 matches" — which reads as a broken test rather than as the
+    answer having moved. It asserts the face is Bebas and the size clears a
+    floor well under what ships, i.e. the *promise* (the figures are no smaller
+    than the song title) rather than the arithmetic. It is taken on the
+    fonts-loaded path only: a floor asserted against the blocked-font path
+    would fail for the one reason it must not.
+  - **The Bebas preload is a GUARANTEE, not today's fix, and that is said out
+    loud in the test.** Removing it breaks nothing right now because the page's
+    own CSS loads Bebas — unlike Anton, which appears in no CSS rule and was
+    the whole of the previous round. So the behavioural checks all pass with it
+    deleted, and a **source assertion sits next to them**: the card must not
+    depend on some unrelated element still using `--display`. Mutation-tested
+    by removing the preload *and* the CSS use together (5 failures).
+  - Mutation-tested six ways in all: face reverted to DM Mono (4), preload and
+    `--display` both removed (5), shrink-to-fit removed (2), header width
+    ignored (4), a proportional-figure face (4), credit measure/draw drift (2).
 - **The tiers are a DISPLAY decision and the server does not know about them.**
   `api/streams.js` fetches, caches and canary-gates every track identically, so
   moving a song between tiers changes nothing but the page.

@@ -1031,6 +1031,7 @@ console.log('\n--- 9. the card draws in the font it measured in');
   const before = await p.evaluate(async () => {
     await document.fonts.ready;
     return { anton: document.fonts.check('24px "Anton"'),
+             bebas: document.fonts.check('400 28px "Bebas Neue"'),
              mono:  document.fonts.check('500 14px "DM Mono"') };
   });
   check(before.anton === false,
@@ -1039,6 +1040,16 @@ console.log('\n--- 9. the card draws in the font it measured in');
   check(before.mono === true,
         'while DM Mono is there, because the PAGE uses it and a canvas does not',
         `dm mono=${before.mono}`);
+  // BEBAS IS THE OTHER WAY ROUND, AND THE DIFFERENCE IS WORTH PINNING. It is
+  // this site's --display face, so ~220 elements pull it in and it is loaded
+  // long before the card opens. The preload for it is therefore a GUARANTEE,
+  // not today's fix -- removing it breaks nothing right now, which is exactly
+  // why it needs saying out loud. If this ever reads false, the CSS stopped
+  // using Bebas and the preload became the only thing holding the figures at
+  // the size they were measured for.
+  check(before.bebas === true,
+        'Bebas is already loaded, because the page uses it as --display',
+        `bebas=${before.bebas}`);
 
   // THE SECOND HALF IS THE FIX. Opening the card must leave Anton loaded
   // BEFORE anything is drawn, which is what the explicit fonts.load() does.
@@ -1049,7 +1060,12 @@ console.log('\n--- 9. the card draws in the font it measured in');
     const S = 'TOXIC TILL THE END';
     probe.font = '24px "Anton", sans-serif'; const wAnton = probe.measureText(S).width;
     probe.font = '24px sans-serif';          const wPlain = probe.measureText(S).width;
-    return { check: document.fonts.check('24px "Anton"'), wAnton, wPlain };
+    // The figures' face, corroborated the same way and on the string that
+    // governs the column width.
+    const N = '2,318,046,991';
+    probe.font = '400 28px "Bebas Neue", sans-serif'; const wBebas = probe.measureText(N).width;
+    probe.font = '400 28px sans-serif';     const wPlainNum = probe.measureText(N).width;
+    return { check: document.fonts.check('24px "Anton"'), wAnton, wPlain, wBebas, wPlainNum };
   });
   check(after.check === true, 'and opening the card loads it before drawing',
         `anton after open=${after.check}`);
@@ -1058,6 +1074,18 @@ console.log('\n--- 9. the card draws in the font it measured in');
   check(after.wAnton < after.wPlain * 0.9,
         'and it is really Anton doing the drawing, not a fallback that satisfies check()',
         `"Anton" ${after.wAnton.toFixed(1)}px vs plain sans-serif ${after.wPlain.toFixed(1)}px`);
+  check(after.wBebas < after.wPlainNum * 0.95,
+        'and the figures are really being drawn in Bebas, not in a fallback',
+        `"Bebas" ${after.wBebas.toFixed(1)}px vs plain sans-serif ${after.wPlainNum.toFixed(1)}px`);
+  // THE SOURCE HALF, which the behavioural half above cannot supply. Bebas is
+  // loaded by the page's own CSS today, so every check in this section still
+  // passes with the preload deleted -- the same shape as a mirrored test that
+  // cannot detect the removal of the branch it mirrors. The preload is what
+  // makes the card independent of whether some unrelated element still uses
+  // --display, so its presence is asserted directly.
+  check(/document\.fonts\.load\('400 \d+px "Bebas Neue"'\)/.test(page),
+        'and openTargetsCard preloads it rather than relying on the rest of the page',
+        'fonts.load("Bebas Neue") present in openTargetsCard');
   await p.close();
 }
 
@@ -1213,6 +1241,15 @@ console.log('\n--- 11. no two drawn strings overlap');
       // case is worse than no fixture.
       const keep = window.streamData?.ddududu?.total;
       if (window.streamData?.ddududu) window.streamData.ddududu.total = 2_318_046_991;
+      // AND ONE ROW GETS A SEVEN-DIGIT DAY, for the same reason one row at a
+      // time. The layout reserves nine characters for the day column because a
+      // release-day figure reaches seven digits, but the fixture's dailies are
+      // six — so this section measured strings ~40px narrower than the widest
+      // the column can hold and reported the gutter as clear. The gap that
+      // matters is between the CREDIT and the day figure, which is exactly the
+      // pair that has collided on this card twice.
+      const keepD = window.streamData?.jump?.daily;
+      if (window.streamData?.jump) window.streamData.jump.daily = 1_234_567;
       await openTargetsCard(sc);
       document.getElementById('card-overlay').style.display = 'none';
       const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
@@ -1234,6 +1271,7 @@ console.log('\n--- 11. no two drawn strings overlap');
       };
       drawTargetsCard(cv, sc);
       if (window.streamData?.ddududu && keep != null) window.streamData.ddududu.total = keep;
+      if (window.streamData?.jump && keepD != null) window.streamData.jump.daily = keepD;
       // Same baseline means same visual row. The credit is drawn at y-1 and
       // the numbers at y, so a tolerance of a few pixels is what groups a row
       // rather than splitting it into two that can never collide.
@@ -1251,17 +1289,27 @@ console.log('\n--- 11. no two drawn strings overlap');
           // cleared each other by NINE pixels in portrait and read as one
           // figure.
           //
-          // THE RULE IS THE FACE, NOT "IS IT A NUMBER". The first version held
-          // only FIGURES to this, reasoning that a title and its credit are
-          // different kinds of thing the eye separates on its own. True of the
-          // title (Anton against DM Mono) and false of the credit, which is DM
-          // Mono exactly like the figures beside it — so "BLACKPINK 397,544"
-          // rendered as one run at 15px apart and this check said nothing.
-          // Two strings in the SAME face at the same weight read as one string
-          // whatever they mean, which is the property that actually matters.
-          if (a.face !== b.face) continue;
+          // ONE FLOOR FOR EVERY PAIR, AND BOTH NARROWER RULES WERE WRONG IN
+          // TURN. First this held only FIGURES, reasoning that a title and its
+          // credit are different kinds of thing the eye separates by itself —
+          // and "BLACKPINK 397,544" rendered as one run at 15px because the
+          // credit is set in the figures' own face. So it became "same face
+          // only", which was right for exactly as long as that stayed true:
+          // moving the figures to Bebas Neue made the credit a DIFFERENT face
+          // and silently exempted the one pair this rule exists for. A test
+          // whose scope is defined by a property of today's design stops
+          // covering the thing it was written for the moment that property
+          // moves, and says nothing when it does.
+          //
+          // So: every string on a baseline clears every other by 20px, with no
+          // exemption to be wrong about. The one pair that ships closest is the
+          // Anton title against the DM Mono credit, and `nameW` reserves 20
+          // rather than 18 so that this rule needs no special case for it.
           const gap = a.left < b.left ? b.left - a.right : a.left - b.right;
-          if (gap < 20) tight.push(`"${a.s}"|"${b.s}" ${gap.toFixed(0)}px @y${Math.round(a.y)}`);
+          if (gap < 20) {
+            tight.push(`"${a.s}"(${a.face})|"${b.s}"(${b.face}) ` +
+                       `${gap.toFixed(0)}px @y${Math.round(a.y)}`);
+          }
         }
       }
       return { out, tight };
@@ -1270,7 +1318,7 @@ console.log('\n--- 11. no two drawn strings overlap');
           `${scope} ${w}×${h}: every string clears its neighbours`,
           hits.out.slice(0, 4).join(' | ') || 'no overlaps');
     check(hits.tight.length === 0,
-          `${scope} ${w}×${h}: and same-face neighbours keep a readable gutter`,
+          `${scope} ${w}×${h}: and every neighbour keeps a readable gutter`,
           hits.tight.slice(0, 4).join(' | ') || "all ≥20px apart");
   }
   await p.close();
@@ -1353,6 +1401,40 @@ console.log('\n--- 12. the projections are days');
 // EACH ANCHOR IS ASSERTED UNIQUE. The header check two blocks up matched a
 // different canvas header entirely and reported its sizes as this card's, so
 // a lone `.match()` is not enough to know what was measured.
+// Renders both orientations through the real openTargetsCard (so the fonts are
+// preloaded exactly as they are for a sharer) and reports the font each
+// ALL-TIME figure was actually drawn in. The all-time column is the one picked
+// because it is the widest, i.e. the column that governs the size.
+async function page_fontsLoadedFigureSizes() {
+  const p = await browser.newPage(PAGE_OPTS);
+  await p.goto(base + '/', { waitUntil: 'domcontentloaded' });
+  await p.waitForFunction(() => typeof openTargetsCard === 'function', null, { timeout: 20000 });
+  const got = await p.evaluate(async () => {
+    await openTargetsCard('all');
+    document.getElementById('card-overlay').style.display = 'none';
+    const res = {};
+    for (const [w, h, label] of [[1200, 675, 'landscape'], [1080, 1080, 'portrait']]) {
+      const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+      const ctx = cv.getContext('2d');
+      let hit = null;
+      const realFill = ctx.fillText.bind(ctx);
+      ctx.fillText = (t, x, y) => {
+        // An all-time figure: nine digits or more with separators. The day and
+        // change columns never reach that length, so this cannot pick one up.
+        if (!hit && /^\d{1,3}(,\d{3}){2,}$/.test(String(t))) {
+          hit = { font: ctx.font, size: Number((ctx.font.match(/(\d+)px/) || [, 0])[1]) };
+        }
+        return realFill(t, x, y);
+      };
+      drawTargetsCard(cv, 'all');
+      res[label] = hit;
+    }
+    return res;
+  });
+  await p.close();
+  return got;
+}
+
 {
   const once = (re, what) => {
     const all = page.match(new RegExp(re.source, re.flags + 'g')) || [];
@@ -1360,11 +1442,30 @@ console.log('\n--- 12. the projections are days');
           `${all.length} match(es)`);
     return all.length === 1 ? page.match(re) : null;
   };
-  const sz = once(/const numSize = landscape \? (\d+) : (\d+);/, 'figure size');
-  if (sz) {
-    check(Number(sz[1]) >= 17 && Number(sz[2]) >= 16,
-          'the figures are big enough to be the subject of the card',
-          `landscape ${sz[1]}px / portrait ${sz[2]}px (landscape was 14)`);
+  // THE SIZE IS READ OFF THE RENDER, NOT OFF A CONSTANT. It stopped being one:
+  // the figures are sized against the row and then shrunk until the block
+  // clears the credit, so the shipped number is a RESULT. A source anchor
+  // would have had to be re-guessed on every change to the face, the headers
+  // or the row rhythm — and `once()` would have reported "0 matches", which
+  // reads as a broken test rather than as the answer having moved.
+  //
+  // Measured on the fonts-LOADED path, which is what ships. The webfont can be
+  // missing, and §10 covers that case: there the columns measure a wider
+  // fallback and the same shrink spends the room on fewer points of type, so a
+  // floor asserted here would fail for the one reason it must not.
+  {
+    const got = await page_fontsLoadedFigureSizes();
+    for (const [label, got1] of Object.entries(got)) {
+      check(!!got1 && /Bebas Neue/.test(got1.font),
+            `${label}: the figures are set in the measured narrow face`,
+            got1 ? got1.font : 'no all-time figure drawn');
+      // The floors are a long way under what it renders today (28 / 25) on
+      // purpose: this pins the PROMISE — the figures are no smaller than the
+      // song title beside them — not the arithmetic that produced it.
+      check(!!got1 && got1.size >= (label === 'landscape' ? 24 : 22),
+            `${label}: and big enough to be the subject of the card`,
+            got1 ? `${got1.size}px (was ${label === 'landscape' ? 14 : 17})` : '—');
+    }
   }
   // Full strength, not "nearly". On a near-black ground 0.9 is a visible step
   // down from the titles beside it, which is what the report was about.

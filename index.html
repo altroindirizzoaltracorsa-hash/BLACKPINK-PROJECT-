@@ -26377,6 +26377,70 @@ function drawTargetsCard(canvas, scope) {
   // daily figure, which made each row two lines tall -- and at 1200x675 that
   // fits six of eight rows, so the card summed eight songs and listed six.
   // A breakdown that silently drops rows is worse than no breakdown.
+  // THE ROW METRICS ARE DERIVED BEFORE THE COLUMNS, because the columns are
+  // now derived FROM them: the figures are sized against the song title beside
+  // them and the block has to clear the credit column, so `rowSize` and `artX`
+  // have to exist first. They used to be computed below the header row, which
+  // worked only because nothing above them referred to them.
+  const artX   = PX + (landscape ? 352 : 300);       // artist column, left-aligned
+  // 20, not 18, because §11 holds EVERY neighbouring pair to 20px rather than
+  // carrying an exemption for the one that happens to be two faces apart.
+  // This is the WORST case, not the rendered one: no title on the card today
+  // comes near filling its column, so the gap that actually ships is far
+  // wider and the render would not have shown this either way.
+  const nameW  = artX - PX - (landscape ? 20 : 24);  // the title has this much room
+  // The sleeve column is reserved only if a cover actually arrived for one of
+  // these songs, so a card drawn before they load is not left with a blank
+  // gutter down its left edge.
+  const haveArt = rows.some(r => _targetsArt[r.id]);
+  // The table starts a fixed distance under the title now that nothing sits
+  // between them. Constant whether or not the partial-day line is drawn: the
+  // 16px it would save is not worth a header row that moves between shares of
+  // the same card.
+  const headerY = titleY + (landscape ? 68 : 92);
+  // THE STEP GIVES BEFORE THE LIST DOES. Eight rows at a comfortable step do
+  // not fit the landscape card, so the room available is divided between the
+  // rows it actually has, floored at something still legible.
+  // The legend under the table is part of the bottom furniture, so the rows
+  // have to stop above it rather than being drawn through it.
+  const bottomPad = (landscape ? 106 : 164) + (missing.length ? (landscape ? 22 : 30) : 0);
+  // The rows start one header row below `headerY`. Written out rather than
+  // read off a mutated `y`, which is what tied this to the drawing order.
+  const avail = (H - bottomPad) - (headerY + (landscape ? 24 : 34));
+  // The floor is what a sleeve needs to still read as a cover; below it the
+  // tile is noise and the list is better off without one.
+  // BOTH CEILINGS WENT UP TWICE: once with the headline's room, again when the
+  // progress bar and goal line went too (58 -> 88 -> 104, 34 -> 46 -> 58).
+  // Six rows at 58
+  // left a third of a 1080-tall card empty under the last one, which is the
+  // opposite of "bigger and more visible". The ceiling still matters: without
+  // one, three rows would space themselves across the whole card and read as
+  // three unrelated lines rather than a table.
+  const step = Math.max(landscape ? 26 : 38,
+                        Math.min(landscape ? 58 : 104, Math.floor(avail / Math.max(1, rows.length))));
+  // THE SLEEVE IS CAPPED IN PORTRAIT so the title block can give width to the
+  // number columns. At an 8-row step the cover was 66px square, and this card
+  // is a table of figures with a thumbnail, not a gallery -- 56 reads the same
+  // at a glance and buys the gutter "BLACKPINK 397,544" needed. Landscape has
+  // room and is untouched.
+  const sleeve = haveArt ? (landscape ? step - 7 : Math.min(step - 10, 56)) : 0;
+  const textX  = PX + (sleeve ? sleeve + (landscape ? 12 : 16) : 0);
+  // Bumped 2026-12-16 with the subtitle's room ("make all font bigger and more
+  // visible"). The small branch is untouched: it is what an eight-row card
+  // falls back to, and enlarging that would clip the list instead.
+  // PORTRAIT PAYS FOR THE FIFTH COLUMN AND LANDSCAPE DOES NOT. 1080 wide
+  // cannot carry a full title, a credit and five numbers at 26px -- the
+  // render showed the credit printed through the day figure. Landscape has
+  // 120px more and keeps its bump. Verified by rendering both, not derived.
+  // THREE TIERS IN PORTRAIT, because there are now three cases: a crowded
+  // eight-row card (20), a full one (22), and the roomy five-or-six-row card
+  // the headline's removal created (26). A size chosen for the crowded case and
+  // applied to all of them is what made this card's type small in the first
+  // place.
+  const rowSize = step < (landscape ? 28 : 42) ? (landscape ? 16 : 20)
+                : step >= (landscape ? 36 : 64) ? (landscape ? 24 : 26)
+                : (landscape ? 21 : 22);
+
   // FOUR NUMERIC COLUMNS SINCE 2026-12-16, the fourth being DAYS TO 1B.
   // ALL TIME was carrying 268px for an eleven-character number that needs
   // ~125, so the new column comes out of that slack rather than out of the
@@ -26425,31 +26489,105 @@ function drawTargetsCard(canvas, scope) {
   // today's changes are seven; "2,318,046,991" is thirteen and only the
   // ALL-TARGETS card holds it. Both have already collided on this card by
   // being sized against the fixture rather than against the maximum.
-  const numSize = landscape ? 18 : 17;
-  // 13px is the readable gutter between two right-aligned figures, and it is
-  // the same bound test_targets.mjs §11 enforces against the render — two
-  // numbers nine pixels apart read as one number, which is exactly how the
-  // days column arrived.
-  // EVERY COLUMN IS SIZED BY ITS VALUE **OR** ITS HEADER, whichever is wider,
-  // and the first version of this only measured the value: at 18px "TO +50M"
-  // is 76 tracked pixels against a 44px "351d", so the render came out reading
-  // "TO 1B TO +50M" as one string — the exact fault the five-column layout had
-  // already produced once as "ALL TIME TO 1BNEXT 50M". A header is content.
-  const hAdv = (landscape ? 13 : 15) * 0.6 + (landscape ? 3 : 2); // tracked
+  // THE FACE WAS THE WIDTH BUDGET, AND IT WAS THE ONE THING NOBODY HAD TRIED.
+  // Three rounds of this card were spent moving 20px between five columns and
+  // reporting the ceiling as physics: "DM Mono's advance is exactly 0.6em, so
+  // ALL TIME cannot go past 15.1px". True of DM Mono, and DM Mono was a
+  // choice. Owner, 2026-12-17: "if the limit is the font, you can change it".
+  //
+  // MEASURED ACROSS THIRTEEN CANDIDATES rather than picked by eye. The metric
+  // is the width of "2,318,046,991" per em against the digit height per em --
+  // how much figure a column buys -- and the hard filter is DIGIT SPREAD, the
+  // difference between the widest and narrowest digit. It must be ZERO: a
+  // column of right-aligned figures whose "1" is narrower than its "8" stops
+  // lining up digit-for-digit between rows, which is the whole reason a table
+  // of numbers uses tabular figures. That filter is what disqualified the
+  // obvious candidates -- Oswald (0.152), Barlow Condensed (0.181) and Anton
+  // itself (0.164) are all narrower than Bebas and all proportional.
+  //
+  //   face               13 chars/em   spread   digit height
+  //   DM Mono (was)          7.80        0         0.74
+  //   Roboto Condensed       5.67        0         0.74
+  //   Archivo Narrow         5.24        0         0.72
+  //   Bebas Neue             4.56        0         0.72
+  //
+  // Bebas Neue is 1.71x narrower at the same cap height, and it was ALREADY in
+  // this page's font link, so it costs no new request. Glyph coverage was
+  // probed, not assumed, for every character this card draws: the digits, the
+  // comma, "+", U+2212 MINUS, U+00B1 and the em dash all exist in it.
+  //
+  // THE COLUMNS ARE MEASURED IN THE FONT THAT WILL ACTUALLY DRAW THEM, not
+  // derived from a per-em constant and a character count. That arithmetic is
+  // what had to be re-reasoned on every change, it silently over-reserved for
+  // commas (narrower than digits in every proportional face), and it would go
+  // stale the next time the face moved. Measuring also makes the layout
+  // SELF-CORRECTING when the webfont never arrives: the fallback is wider, the
+  // measurement sees that, and the shrink below buys the room back.
+  const numFace  = '"Bebas Neue", "DM Mono", monospace';
+  // Bebas Neue ships one weight. Asking for 500 gets a synthesized face whose
+  // digits are not the ones that were measured.
+  const numWt    = 400;
+  const hdrFont  = `500 ${landscape ? 13 : 15}px "DM Mono", monospace`;
+  const hdrTrack = landscape ? 3 : 2;
+  const widthIn = (font, s, track) => {
+    const f = ctx.font, ls = ctx.letterSpacing;
+    ctx.font = font;
+    ctx.letterSpacing = `${track || 0}px`;
+    const w = ctx.measureText(s).width;
+    ctx.font = f;
+    ctx.letterSpacing = ls;
+    return w;
+  };
   // 20px BETWEEN FIGURES, 22 BETWEEN HEADERS, both measured rather than
-  // chosen. 13 was tried first and the render refused it twice: at 18px the
-  // thirteen-character all-time figure sat 14px off the change column and read
-  // as one number, and "TO 1B"/"TO +50M" -- which both begin "TO " -- grouped
-  // into one string at anything closer than ~22. §11 enforces the 20 against
-  // the render, so this constant and that bound move together or the test
-  // fails, which is the point.
-  const colW = (valChars, hdrChars) =>
-    Math.ceil(Math.max(valChars * numSize * 0.6 + 20, hdrChars * hAdv + 22));
+  // chosen. 13 was tried first and the render refused it twice: the thirteen-
+  // character all-time figure sat 14px off the change column and read as one
+  // number, and "TO 1B"/"TO +50M" -- which both begin "TO " -- grouped into
+  // one string at anything closer than ~22. §11 enforces the 20 against the
+  // render, so these constants and that bound move together, which is the
+  // point of having them in one place.
+  const GAP_NUM = 20, GAP_HDR = 22;
+  // THE WORST CASE IS NOT TODAY'S DATA, which has already collided on this
+  // card twice: "−123,456" is eight characters where today's changes are
+  // seven, and only the ALL-TARGETS card holds a ten-digit total. Each column
+  // is sized against the widest string it can ever hold, left to right, and
+  // every column is sized by its VALUE **or** its HEADER, whichever is wider
+  // -- sizing by the value alone is what printed "TO 1B TO +50M" as one
+  // string, and before that "ALL TIME TO 1BNEXT 50M". A header is content.
+  const COLS = [
+    ['1,234,567',     day ? day.toUpperCase() : 'PER DAY'],
+    ['−123,456',      'CHANGE'],
+    ['2,318,046,991', 'ALL TIME'],
+    ['99999d',        'TO 1B'],
+    ['9999d',         `TO +${formatMilestone(MILESTONE_STEP)}`],
+  ];
+  const colWidths = (size) => COLS.map(([v, h]) => Math.ceil(Math.max(
+    widthIn(`${numWt} ${size}px ${numFace}`, v) + GAP_NUM,
+    widthIn(hdrFont, h, hdrTrack) + GAP_HDR)));
+  // THE FIGURES ARE NOW AT LEAST AS BIG AS THE SONG TITLE BESIDE THEM. They
+  // were 18px against a 24px title in landscape and 17px against 26px in
+  // portrait -- the subject of the card set smaller than the label on it,
+  // which is what the owner had been reporting for three rounds.
+  //
+  // IT SHRINKS TO FIT RATHER THAN BEING HAND-TUNED PER ORIENTATION. Landscape
+  // takes rowSize + 4 outright; portrait asks for it, does not fit at 1080
+  // wide, and comes down until the block clears the credit column. Both
+  // numbers are therefore a RESULT, re-derived whenever the row size, the
+  // header size or the face changes -- and whenever the webfont is missing,
+  // which is the case three renders in a row failed to cover.
+  const creditFont = `500 ${Math.min(rowSize, landscape ? 21 : 17)}px "DM Mono", monospace`;
+  const creditEnd  = artX + Math.max(0, ...rows.map(r =>
+    widthIn(creditFont, r.artist.toUpperCase())));
+  let numSize = rowSize + 4;
+  let widths  = colWidths(numSize);
+  const blockLeft = (w) => PX + RW - w.reduce((a, b) => a + b, 0);
+  while (numSize > 12 && blockLeft(widths) < creditEnd + GAP_NUM) {
+    widths = colWidths(--numSize);
+  }
   const nextX  = PX + RW;
-  const daysX  = nextX - colW(4,  7);   // "351d"          · "TO +50M"
-  const totX   = daysX - colW(6,  5);   // "12345d"        · "TO 1B"
-  const gainX  = totX  - colW(13, 8);   // "2,318,046,991" · "ALL TIME"
-  const dayX   = gainX - colW(8,  7);   // "−123,456"      · "PER DAY"
+  const daysX  = nextX - widths[4];
+  const totX   = daysX - widths[3];
+  const gainX  = totX  - widths[2];
+  const dayX   = gainX - widths[1];
   // THE TITLE COLUMN RUNS TO THE ARTIST COLUMN, and the artist column had been
   // parked right next to it with a wide empty band between it and the numbers.
   // "TOXIC TILL THE END" did not fit and was drawn clipped -- reported by a fan
@@ -26471,17 +26609,7 @@ function drawTargetsCard(canvas, scope) {
   // It buys the title column 52px, which is what a fallback face needs for
   // "TOXIC TILL THE END" so it does not have to shrink at all. PORTRAIT IS NOT
   // TOUCHED: 1080 wide has no such band, and the shrink above covers it there.
-  const artX   = PX + (landscape ? 352 : 300);       // artist column, left-aligned
-  const nameW  = artX - PX - (landscape ? 18 : 24);  // the title has this much room
-  // The sleeve column is reserved only if a cover actually arrived for one of
-  // these songs, so a card drawn before they load is not left with a blank
-  // gutter down its left edge.
-  const haveArt = rows.some(r => _targetsArt[r.id]);
-  // The table starts a fixed distance under the title now that nothing sits
-  // between them. Constant whether or not the partial-day line is drawn: the
-  // 16px it would save is not worth a header row that moves between shares of
-  // the same card.
-  let y = titleY + (landscape ? 68 : 92);
+  let y = headerY;
 
   // THE HEADERS WERE TOO FAINT TO READ, asked for 2026-12-17 ("the columns
   // names, could you please make it more visible?"). They were 0.32 alpha at
@@ -26518,46 +26646,6 @@ function drawTargetsCard(canvas, scope) {
   ctx.letterSpacing = '0px';
   y += landscape ? 24 : 34;
 
-  // THE STEP GIVES BEFORE THE LIST DOES. Eight rows at a comfortable step do
-  // not fit the landscape card, so the room available is divided between the
-  // rows it actually has, floored at something still legible.
-  // The legend under the table is part of the bottom furniture, so the rows
-  // have to stop above it rather than being drawn through it.
-  const bottomPad = (landscape ? 106 : 164) + (missing.length ? (landscape ? 22 : 30) : 0);
-  const avail = (H - bottomPad) - y;
-  // The floor is what a sleeve needs to still read as a cover; below it the
-  // tile is noise and the list is better off without one.
-  // BOTH CEILINGS WENT UP TWICE: once with the headline's room, again when the
-  // progress bar and goal line went too (58 -> 88 -> 104, 34 -> 46 -> 58).
-  // Six rows at 58
-  // left a third of a 1080-tall card empty under the last one, which is the
-  // opposite of "bigger and more visible". The ceiling still matters: without
-  // one, three rows would space themselves across the whole card and read as
-  // three unrelated lines rather than a table.
-  const step = Math.max(landscape ? 26 : 38,
-                        Math.min(landscape ? 58 : 104, Math.floor(avail / Math.max(1, rows.length))));
-  // THE SLEEVE IS CAPPED IN PORTRAIT so the title block can give width to the
-  // number columns. At an 8-row step the cover was 66px square, and this card
-  // is a table of figures with a thumbnail, not a gallery -- 56 reads the same
-  // at a glance and buys the gutter "BLACKPINK 397,544" needed. Landscape has
-  // room and is untouched.
-  const sleeve = haveArt ? (landscape ? step - 7 : Math.min(step - 10, 56)) : 0;
-  const textX  = PX + (sleeve ? sleeve + (landscape ? 12 : 16) : 0);
-  // Bumped 2026-12-16 with the subtitle's room ("make all font bigger and more
-  // visible"). The small branch is untouched: it is what an eight-row card
-  // falls back to, and enlarging that would clip the list instead.
-  // PORTRAIT PAYS FOR THE FIFTH COLUMN AND LANDSCAPE DOES NOT. 1080 wide
-  // cannot carry a full title, a credit and five numbers at 26px -- the
-  // render showed the credit printed through the day figure. Landscape has
-  // 120px more and keeps its bump. Verified by rendering both, not derived.
-  // THREE TIERS IN PORTRAIT, because there are now three cases: a crowded
-  // eight-row card (20), a full one (22), and the roomy five-or-six-row card
-  // the headline's removal created (26). A size chosen for the crowded case and
-  // applied to all of them is what made this card's type small in the first
-  // place.
-  const rowSize = step < (landscape ? 28 : 42) ? (landscape ? 16 : 20)
-                : step >= (landscape ? 36 : 64) ? (landscape ? 24 : 26)
-                : (landscape ? 21 : 22);
   let shown = 0;
   for (const r of rows) {
     if (y > H - bottomPad) break;
@@ -26617,7 +26705,7 @@ function drawTargetsCard(canvas, scope) {
     // widened to fix. Capped, the credit stays smaller than the song it
     // credits, which is what the rule above actually wanted.
     ctx.fillStyle = 'rgba(245,240,240,0.72)';
-    ctx.font = `500 ${Math.min(rowSize, landscape ? 21 : 17)}px "DM Mono", monospace`;
+    ctx.font = creditFont;
     ctx.fillText(r.artist.toUpperCase(), artX, y - 1);
 
     ctx.textAlign = 'right';
@@ -26631,7 +26719,7 @@ function drawTargetsCard(canvas, scope) {
     // column widths above are derived from. They used to be separate numbers
     // that had to be kept in step by hand, and the change column was a point
     // smaller than its neighbours in landscape for no reason anyone recorded.
-    const numFont = `500 ${numSize}px "DM Mono", monospace`;
+    const numFont = `${numWt} ${numSize}px ${numFace}`;
     // AND THEY ARE DRAWN AT FULL STRENGTH. Every figure on this card was
     // 0.9 alpha or less and the projections were 0.75, which on a near-black
     // ground is a visible step down from the titles beside them — "make all
@@ -26654,7 +26742,7 @@ function drawTargetsCard(canvas, scope) {
       }
     } else {
       ctx.fillStyle = 'rgba(245,240,240,0.3)';
-      ctx.font = `500 ${Math.round(numSize * 0.85)}px "DM Mono", monospace`;
+      ctx.font = `${numWt} ${Math.round(numSize * 0.85)}px ${numFace}`;
       ctx.fillText('no day yet', dayX, y);
     }
 
@@ -26806,15 +26894,23 @@ async function openTargetsCard(scope) {
   // Reproduced by blocking fonts.googleapis/gstatic in the renderer: the card
   // that comes out matches the reported one, headline width included.
   //
-  // DM Mono is loaded alongside it because the number columns are sized off
-  // its advance width. Both sizes are nominal — a face loads once per weight,
-  // not once per size. Failure is swallowed: a blocked device still gets a
-  // card, and the shrink-to-fit in drawTargetsCard is what keeps it readable.
-  // This is the same pattern the Cinzel, Angkor and IBM Plex cards in this
-  // file already use, for the same reason.
+  // BEBAS NEUE IS THE FIGURES AND IS THE SAME TRAP AGAIN. It appears in no CSS
+  // rule either, so without this line the number columns draw in DM Mono — a
+  // face 1.71x wider, which is the whole reason the figures could be enlarged.
+  // The columns measure whatever is active, so a missing Bebas does not clip
+  // anything; it spends the width on fewer points of type instead, silently.
+  // DM Mono is still loaded: the headers, the credit and the legend are set in
+  // it, and it is also the figures' fallback.
+  //
+  // Sizes are nominal — a face loads once per weight, not once per size, and
+  // Bebas ships one weight. Failure is swallowed: a blocked device still gets
+  // a card, and the shrink-to-fit in drawTargetsCard keeps it readable. This
+  // is the same pattern the Cinzel, Angkor and IBM Plex cards in this file
+  // already use, for the same reason.
   try {
     await Promise.all([
       document.fonts.load('24px "Anton"'),
+      document.fonts.load('400 28px "Bebas Neue"'),
       document.fonts.load('500 14px "DM Mono"'),
     ]);
   } catch {}
