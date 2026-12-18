@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-17T15:16:11.743Z",
-  "date": "2026-12-17",
+  "generatedAt": "2026-12-18T15:11:16.820Z",
+  "date": "2026-12-18",
   "totalTracks": 100,
   "tracks": [
     {
@@ -93,17 +93,6 @@
     },
     {
       "position": 9,
-      "name": "VOGUE (feat. Tame Impala & FKA twigs)",
-      "artists": "Don Toliver",
-      "member": null,
-      "releaseDate": "2026-12-03",
-      "url": "https://music.apple.com/us/album/vogue-feat-tame-impala-fka-twigs/6842594048?i=6842594052",
-      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/a3/87/aa/a387aaf2-367f-5445-1196-5ae316b7eba4/075679547279.jpg/100x100bb.jpg",
-      "appleId": "6842594052",
-      "isBlackpink": false
-    },
-    {
-      "position": 10,
       "name": "It's the Most Wonderful Time of the Year",
       "artists": "Andy Williams",
       "member": null,
@@ -114,7 +103,7 @@
       "isBlackpink": false
     },
     {
-      "position": 11,
+      "position": 10,
       "name": "Let It Snow! Let It Snow! Let It Snow!",
       "artists": "Dean Martin",
       "member": null,
@@ -125,14 +114,25 @@
       "isBlackpink": false
     },
     {
-      "position": 12,
-      "name": "Flower In A Hurricane",
-      "artists": "Justice, SZA, King Gizzard & The Lizard Wizard & Tame Impala",
+      "position": 11,
+      "name": "VOGUE (feat. Tame Impala & FKA twigs)",
+      "artists": "Don Toliver",
       "member": null,
-      "releaseDate": "2026-11-20",
-      "url": "https://music.apple.com/us/album/flower-in-a-hurricane/6812476961?i=6812477273",
-      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/5d/d3/1c/5dd31c9c-1e1c-0bbc-104f-4a42e2bb4c59/075679556424.jpg/100x100bb.jpg",
-      "appleId": "6812477273",
+      "releaseDate": "2026-12-03",
+      "url": "https://music.apple.com/us/album/vogue-feat-tame-impala-fka-twigs/6842594048?i=6842594052",
+      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/a3/87/aa/a387aaf2-367f-5445-1196-5ae316b7eba4/075679547279.jpg/100x100bb.jpg",
+      "appleId": "6842594052",
+      "isBlackpink": false
+    },
+    {
+      "position": 12,
+      "name": "Mistletoe",
+      "artists": "Justin Bieber",
+      "member": null,
+      "releaseDate": "2011-10-17",
+      "url": "https://music.apple.com/us/album/mistletoe/1440640693?i=1440640717",
+      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/71/b9/49/71b9493c-57d3-c2dc-0ef0-d38417d7e937/11UMGIM34123.rgb.jpg/100x100bb.jpg",
+      "appleId": "1440640717",
       "isBlackpink": false
     },
     {
@@ -148,39 +148,6 @@
     },
     {
       "position": 14,
-      "name": "BbY WOW",
-      "artists": "KAROL G, Judeline & rusowsky",
-      "member": null,
-      "releaseDate": "2026-08-05",
-      "url": "https://music.apple.com/us/album/bby-wow/6796864741?i=6796864754",
-      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/2b/66/b2/2b66b26c-ab23-faa1-c4ee-06fa2cce8f76/26UM1IM00558.rgb.jpg/100x100bb.jpg",
-      "appleId": "6796864754",
-      "isBlackpink": false
-    },
-    {
-      "position": 15,
-      "name": "Mistletoe",
-      "artists": "Justin Bieber",
-      "member": null,
-      "releaseDate": "2011-10-17",
-      "url": "https://music.apple.com/us/album/mistletoe/1440640693?i=1440640717",
-      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/71/b9/49/71b9493c-57d3-c2dc-0ef0-d38417d7e937/11UMGIM34123.rgb.jpg/100x100bb.jpg",
-      "appleId": "1440640717",
-      "isBlackpink": false
-    },
-    {
-      "position": 16,
-      "name": "Like It's Christmas",
-      "artists": "Jonas Brothers",
-      "member": null,
-      "releaseDate": "2019-11-08",
-      "url": "https://music.apple.com/us/album/like-its-christmas/1485796557?i=1485796558",
-      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music114/v4/27/9d/df/279ddfe1-74db-1929-b48e-8faade18e3a1/19UMGIM98457.rgb.jpg/100x100bb.jpg",
-      "appleId": "1485796558",
-      "isBlackpink": false
-    },
-    {
-      "position": 17,
       "name": "The Christmas Song (Merry Christmas to You)",
       "artists": "Nat \"King\" Cole",
       "member": null,
@@ -191,7 +158,18 @@
       "isBlackpink": false
     },
     {
-      "position": 18,
+      "position": 15,
+      "name": "BbY WOW",
+      "artists": "KAROL G, Judeline & rusowsky",
+      "member": null,
+      "releaseDate": "2026-08-05",
+      "url": "https://music.apple.com/us/album/bby-wow/6796864741?i=6796864754",
+      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/2b/66/b2/2b66b26c-ab23-faa1-c4ee-06fa2cce8f76/26UM1IM00558.rgb.jpg/100x100bb.jpg",
+      "appleId": "6796864754",
+      "isBlackpink": false
+    },
+    {
+      "position": 16,
       "name": "Step into Christmas",
       "artists": "Elton John",
       "member": null,
@@ -202,18 +180,29 @@
       "isBlackpink": false
     },
     {
-      "position": 19,
-      "name": "Housewife",
-      "artists": "Tate McRae",
+      "position": 17,
+      "name": "Flower In A Hurricane",
+      "artists": "Justice, SZA, King Gizzard & The Lizard Wizard & Tame Impala",
       "member": null,
-      "releaseDate": "2026-10-15",
-      "url": "https://music.apple.com/us/album/housewife/6822497770?i=6822497774",
-      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/69/64/e4/6964e483-c02c-e389-14f4-c426e8c65f2c/196874840146.jpg/100x100bb.jpg",
-      "appleId": "6822497774",
+      "releaseDate": "2026-11-20",
+      "url": "https://music.apple.com/us/album/flower-in-a-hurricane/6812476961?i=6812477273",
+      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/5d/d3/1c/5dd31c9c-1e1c-0bbc-104f-4a42e2bb4c59/075679556424.jpg/100x100bb.jpg",
+      "appleId": "6812477273",
       "isBlackpink": false
     },
     {
-      "position": 20,
+      "position": 18,
+      "name": "Like It's Christmas",
+      "artists": "Jonas Brothers",
+      "member": null,
+      "releaseDate": "2019-11-08",
+      "url": "https://music.apple.com/us/album/like-its-christmas/1485796557?i=1485796558",
+      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music114/v4/27/9d/df/279ddfe1-74db-1929-b48e-8faade18e3a1/19UMGIM98457.rgb.jpg/100x100bb.jpg",
+      "appleId": "1485796558",
+      "isBlackpink": false
+    },
+    {
+      "position": 19,
       "name": "Rudolph the Red-Nosed Reindeer",
       "artists": "Gene Autry",
       "member": null,
@@ -224,14 +213,25 @@
       "isBlackpink": false
     },
     {
-      "position": 21,
-      "name": "the cure",
-      "artists": "Olivia Rodrigo",
+      "position": 20,
+      "name": "Housewife",
+      "artists": "Tate McRae",
       "member": null,
-      "releaseDate": "2026-05-22",
-      "url": "https://music.apple.com/us/album/the-cure/1889992111?i=1889992123",
-      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/1d/1b/f9/1d1bf9b1-44c6-9a6c-6ffb-c158488c06ce/26UMGIM39303.rgb.jpg/100x100bb.jpg",
-      "appleId": "1889992123",
+      "releaseDate": "2026-10-15",
+      "url": "https://music.apple.com/us/album/housewife/6822497770?i=6822497774",
+      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/69/64/e4/6964e483-c02c-e389-14f4-c426e8c65f2c/196874840146.jpg/100x100bb.jpg",
+      "appleId": "6822497774",
+      "isBlackpink": false
+    },
+    {
+      "position": 21,
+      "name": "Christmas (Baby Please Come Home)",
+      "artists": "Darlene Love",
+      "member": null,
+      "releaseDate": "1963-11-22",
+      "url": "https://music.apple.com/us/album/christmas-baby-please-come-home/336036941?i=336037344",
+      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/2e/92/5f/2e925fa4-6a4e-a15e-7cfc-bb3f13f053e1/mzi.ermvbetx.jpg/100x100bb.jpg",
+      "appleId": "336037344",
       "isBlackpink": false
     },
     {
@@ -247,13 +247,13 @@
     },
     {
       "position": 23,
-      "name": "Christmas (Baby Please Come Home)",
-      "artists": "Darlene Love",
+      "name": "the cure",
+      "artists": "Olivia Rodrigo",
       "member": null,
-      "releaseDate": "1963-11-22",
-      "url": "https://music.apple.com/us/album/christmas-baby-please-come-home/336036941?i=336037344",
-      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/2e/92/5f/2e925fa4-6a4e-a15e-7cfc-bb3f13f053e1/mzi.ermvbetx.jpg/100x100bb.jpg",
-      "appleId": "336037344",
+      "releaseDate": "2026-05-22",
+      "url": "https://music.apple.com/us/album/the-cure/1889992111?i=1889992123",
+      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/1d/1b/f9/1d1bf9b1-44c6-9a6c-6ffb-c158488c06ce/26UMGIM39303.rgb.jpg/100x100bb.jpg",
+      "appleId": "1889992123",
       "isBlackpink": false
     },
     {
@@ -269,6 +269,17 @@
     },
     {
       "position": 25,
+      "name": "Feliz Navidad",
+      "artists": "José Feliciano",
+      "member": null,
+      "releaseDate": "1970-11-01",
+      "url": "https://music.apple.com/us/album/feliz-navidad/255615877?i=255615879",
+      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/cf/a7/f8/cfa7f807-e9a6-758d-97e0-f1cd843b5a20/mzi.vcbwvmqu.jpg/100x100bb.jpg",
+      "appleId": "255615879",
+      "isBlackpink": false
+    },
+    {
+      "position": 26,
       "name": "stupid song",
       "artists": "Olivia Rodrigo",
       "member": null,
@@ -279,7 +290,7 @@
       "isBlackpink": false
     },
     {
-      "position": 26,
+      "position": 27,
       "name": "Stop The Wedding!",
       "artists": "Ashe",
       "member": null,
@@ -287,17 +298,6 @@
       "url": "https://music.apple.com/us/album/stop-the-wedding/6795697684?i=6795697687",
       "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/b7/55/7a/b7557aef-bb0a-cc57-25bf-979eee194f16/075679571403.jpg/100x100bb.jpg",
       "appleId": "6795697687",
-      "isBlackpink": false
-    },
-    {
-      "position": 27,
-      "name": "Feliz Navidad",
-      "artists": "José Feliciano",
-      "member": null,
-      "releaseDate": "1970-11-01",
-      "url": "https://music.apple.com/us/album/feliz-navidad/255615877?i=255615879",
-      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/cf/a7/f8/cfa7f807-e9a6-758d-97e0-f1cd843b5a20/mzi.vcbwvmqu.jpg/100x100bb.jpg",
-      "appleId": "255615879",
       "isBlackpink": false
     },
     {
@@ -335,13 +335,13 @@
     },
     {
       "position": 31,
-      "name": "Man I Need",
-      "artists": "Olivia Dean",
+      "name": "Merry Christmas",
+      "artists": "Ed Sheeran & Elton John",
       "member": null,
-      "releaseDate": "2025-09-26",
-      "url": "https://music.apple.com/us/album/man-i-need/1817609404?i=1817609509",
-      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/08/e2/21/08e22164-7c0b-1522-818f-e0e74f62dc49/25UMGIM69703.rgb.jpg/100x100bb.jpg",
-      "appleId": "1817609509",
+      "releaseDate": "2021-12-03",
+      "url": "https://music.apple.com/us/album/merry-christmas/1597450880?i=1597450885",
+      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/f4/22/23/f42223bc-9636-239d-83ba-95313f0c3f8a/190296347870.jpg/100x100bb.jpg",
+      "appleId": "1597450885",
       "isBlackpink": false
     },
     {
@@ -357,28 +357,17 @@
     },
     {
       "position": 33,
-      "name": "MSG (feat. SZA)",
-      "artists": "Don Toliver",
+      "name": "Man I Need",
+      "artists": "Olivia Dean",
       "member": null,
-      "releaseDate": "2026-12-03",
-      "url": "https://music.apple.com/us/album/msg-feat-sza/6842594048?i=6842594061",
-      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/a3/87/aa/a387aaf2-367f-5445-1196-5ae316b7eba4/075679547279.jpg/100x100bb.jpg",
-      "appleId": "6842594061",
+      "releaseDate": "2025-09-26",
+      "url": "https://music.apple.com/us/album/man-i-need/1817609404?i=1817609509",
+      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/08/e2/21/08e22164-7c0b-1522-818f-e0e74f62dc49/25UMGIM69703.rgb.jpg/100x100bb.jpg",
+      "appleId": "1817609509",
       "isBlackpink": false
     },
     {
       "position": 34,
-      "name": "Yes! Tokyo (feat. SUPER★DRAGON, Sakurashimeji, ONE N' ONLY, BUDDiiS, ICEx & Lienel)",
-      "artists": "EBiDAN Ebisu Gakuen Boys Club, chotokkyu, M!LK & GNJB",
-      "member": null,
-      "releaseDate": "2026-07-02",
-      "url": "https://music.apple.com/us/album/yes-tokyo-feat-super-dragon-sakurashimeji-one-n-only/6793862982?i=6793862983",
-      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/93/0b/de/930bde30-dac5-d610-024a-623237871a8c/4580789779237.png/100x100bb.jpg",
-      "appleId": "6793862983",
-      "isBlackpink": false
-    },
-    {
-      "position": 35,
       "name": "A Holly Jolly Christmas (Single Version)",
       "artists": "Burl Ives",
       "member": null,
@@ -389,7 +378,7 @@
       "isBlackpink": false
     },
     {
-      "position": 36,
+      "position": 35,
       "name": "Last Christmas",
       "artists": "Wham!",
       "member": null,
@@ -400,51 +389,18 @@
       "isBlackpink": false
     },
     {
+      "position": 36,
+      "name": "Yes! Tokyo (feat. SUPER★DRAGON, Sakurashimeji, ONE N' ONLY, BUDDiiS, ICEx & Lienel)",
+      "artists": "EBiDAN Ebisu Gakuen Boys Club, chotokkyu, M!LK & GNJB",
+      "member": null,
+      "releaseDate": "2026-07-02",
+      "url": "https://music.apple.com/us/album/yes-tokyo-feat-super-dragon-sakurashimeji-one-n-only/6793862982?i=6793862983",
+      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/93/0b/de/930bde30-dac5-d610-024a-623237871a8c/4580789779237.png/100x100bb.jpg",
+      "appleId": "6793862983",
+      "isBlackpink": false
+    },
+    {
       "position": 37,
-      "name": "Merry Christmas",
-      "artists": "Ed Sheeran & Elton John",
-      "member": null,
-      "releaseDate": "2021-12-03",
-      "url": "https://music.apple.com/us/album/merry-christmas/1597450880?i=1597450885",
-      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/f4/22/23/f42223bc-9636-239d-83ba-95313f0c3f8a/190296347870.jpg/100x100bb.jpg",
-      "appleId": "1597450885",
-      "isBlackpink": false
-    },
-    {
-      "position": 38,
-      "name": "Last Thing You Need",
-      "artists": "Morgan Wallen",
-      "member": null,
-      "releaseDate": "2026-09-17",
-      "url": "https://music.apple.com/us/album/last-thing-you-need/6812476961?i=6812477290",
-      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/5d/d3/1c/5dd31c9c-1e1c-0bbc-104f-4a42e2bb4c59/075679556424.jpg/100x100bb.jpg",
-      "appleId": "6812477290",
-      "isBlackpink": false
-    },
-    {
-      "position": 39,
-      "name": "Cozy Little Christmas",
-      "artists": "Katy Perry",
-      "member": null,
-      "releaseDate": "2018-11-15",
-      "url": "https://music.apple.com/us/album/cozy-little-christmas/1484609633?i=1484609636",
-      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music116/v4/7e/bb/cc/7ebbcc2c-0f40-aad8-b598-8d4c5d8b38c9/18UMGIM75340.rgb.jpg/100x100bb.jpg",
-      "appleId": "1484609636",
-      "isBlackpink": false
-    },
-    {
-      "position": 40,
-      "name": "Santa, Can't You Hear Me",
-      "artists": "Kelly Clarkson & Ariana Grande",
-      "member": null,
-      "releaseDate": "2021-10-15",
-      "url": "https://music.apple.com/us/album/santa-cant-you-hear-me/1586039341?i=1586039529",
-      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/31/1c/4e/311c4e60-af75-321d-7323-1a31ffd08eb0/075679773852.jpg/100x100bb.jpg",
-      "appleId": "1586039529",
-      "isBlackpink": false
-    },
-    {
-      "position": 41,
       "name": "Run Rudolph Run",
       "artists": "Chuck Berry",
       "member": null,
@@ -455,18 +411,40 @@
       "isBlackpink": false
     },
     {
-      "position": 42,
-      "name": "Beauty and a Beat (feat. Nicki Minaj)",
-      "artists": "Justin Bieber",
+      "position": 38,
+      "name": "MSG (feat. SZA)",
+      "artists": "Don Toliver",
       "member": null,
-      "releaseDate": "2012-06-15",
-      "url": "https://music.apple.com/us/album/beauty-and-a-beat-feat-nicki-minaj/1440650852?i=1440650961",
-      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/73/08/1a/73081a96-0f7c-b5f8-2757-5c17fb714323/12UMGIM31899.rgb.jpg/100x100bb.jpg",
-      "appleId": "1440650961",
+      "releaseDate": "2026-12-03",
+      "url": "https://music.apple.com/us/album/msg-feat-sza/6842594048?i=6842594061",
+      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/a3/87/aa/a387aaf2-367f-5445-1196-5ae316b7eba4/075679547279.jpg/100x100bb.jpg",
+      "appleId": "6842594061",
       "isBlackpink": false
     },
     {
-      "position": 43,
+      "position": 39,
+      "name": "Last Thing You Need",
+      "artists": "Morgan Wallen",
+      "member": null,
+      "releaseDate": "2026-09-17",
+      "url": "https://music.apple.com/us/album/last-thing-you-need/6812476961?i=6812477290",
+      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/5d/d3/1c/5dd31c9c-1e1c-0bbc-104f-4a42e2bb4c59/075679556424.jpg/100x100bb.jpg",
+      "appleId": "6812477290",
+      "isBlackpink": false
+    },
+    {
+      "position": 40,
+      "name": "Cozy Little Christmas",
+      "artists": "Katy Perry",
+      "member": null,
+      "releaseDate": "2018-11-15",
+      "url": "https://music.apple.com/us/album/cozy-little-christmas/1484609633?i=1484609636",
+      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music116/v4/7e/bb/cc/7ebbcc2c-0f40-aad8-b598-8d4c5d8b38c9/18UMGIM75340.rgb.jpg/100x100bb.jpg",
+      "appleId": "1484609636",
+      "isBlackpink": false
+    },
+    {
+      "position": 41,
       "name": "What Christmas Means To Me",
       "artists": "Stevie Wonder",
       "member": null,
@@ -477,40 +455,29 @@
       "isBlackpink": false
     },
     {
+      "position": 42,
+      "name": "Santa, Can't You Hear Me",
+      "artists": "Kelly Clarkson & Ariana Grande",
+      "member": null,
+      "releaseDate": "2021-10-15",
+      "url": "https://music.apple.com/us/album/santa-cant-you-hear-me/1586039341?i=1586039529",
+      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/31/1c/4e/311c4e60-af75-321d-7323-1a31ffd08eb0/075679773852.jpg/100x100bb.jpg",
+      "appleId": "1586039529",
+      "isBlackpink": false
+    },
+    {
+      "position": 43,
+      "name": "Beauty and a Beat (feat. Nicki Minaj)",
+      "artists": "Justin Bieber",
+      "member": null,
+      "releaseDate": "2012-06-15",
+      "url": "https://music.apple.com/us/album/beauty-and-a-beat-feat-nicki-minaj/1440650852?i=1440650961",
+      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/73/08/1a/73081a96-0f7c-b5f8-2757-5c17fb714323/12UMGIM31899.rgb.jpg/100x100bb.jpg",
+      "appleId": "1440650961",
+      "isBlackpink": false
+    },
+    {
       "position": 44,
-      "name": "deja vu",
-      "artists": "Olivia Rodrigo",
-      "member": null,
-      "releaseDate": "2021-04-01",
-      "url": "https://music.apple.com/us/album/deja-vu/1560735414?i=1560735548",
-      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/33/fd/32/33fd32b1-0e43-9b4a-8ed6-19643f23544e/21UMGIM26092.rgb.jpg/100x100bb.jpg",
-      "appleId": "1560735548",
-      "isBlackpink": false
-    },
-    {
-      "position": 45,
-      "name": "It's Me",
-      "artists": "ILLIT",
-      "member": null,
-      "releaseDate": "2026-04-30",
-      "url": "https://music.apple.com/us/album/its-me/1887194024?i=1887194026",
-      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/db/56/04/db5604ab-c7f4-b982-8c76-98ee766ac294/823375069195_Cover.jpg/100x100bb.jpg",
-      "appleId": "1887194026",
-      "isBlackpink": false
-    },
-    {
-      "position": 46,
-      "name": "So Easy (To Fall In Love)",
-      "artists": "Olivia Dean",
-      "member": null,
-      "releaseDate": "2026-09-26",
-      "url": "https://music.apple.com/us/album/so-easy-to-fall-in-love/1817609404?i=1817609507",
-      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/08/e2/21/08e22164-7c0b-1522-818f-e0e74f62dc49/25UMGIM69703.rgb.jpg/100x100bb.jpg",
-      "appleId": "1817609507",
-      "isBlackpink": false
-    },
-    {
-      "position": 47,
       "name": "Christmas Tree Farm",
       "artists": "Taylor Swift",
       "member": null,
@@ -521,7 +488,18 @@
       "isBlackpink": false
     },
     {
-      "position": 48,
+      "position": 45,
+      "name": "deja vu",
+      "artists": "Olivia Rodrigo",
+      "member": null,
+      "releaseDate": "2021-04-01",
+      "url": "https://music.apple.com/us/album/deja-vu/1560735414?i=1560735548",
+      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/33/fd/32/33fd32b1-0e43-9b4a-8ed6-19643f23544e/21UMGIM26092.rgb.jpg/100x100bb.jpg",
+      "appleId": "1560735548",
+      "isBlackpink": false
+    },
+    {
+      "position": 46,
       "name": "White Christmas",
       "artists": "Bing Crosby",
       "member": null,
@@ -532,40 +510,18 @@
       "isBlackpink": false
     },
     {
-      "position": 49,
-      "name": "Freestyle",
-      "artists": "Lil Baby",
+      "position": 47,
+      "name": "It's Me",
+      "artists": "ILLIT",
       "member": null,
-      "releaseDate": "2017-12-01",
-      "url": "https://music.apple.com/us/album/freestyle/1440928174?i=1440929293",
-      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music122/v4/93/e7/aa/93e7aa59-da8b-15bc-2992-5803f70fe8fa/17UM1IM55478.rgb.jpg/100x100bb.jpg",
-      "appleId": "1440929293",
+      "releaseDate": "2026-04-30",
+      "url": "https://music.apple.com/us/album/its-me/1887194024?i=1887194026",
+      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/db/56/04/db5604ab-c7f4-b982-8c76-98ee766ac294/823375069195_Cover.jpg/100x100bb.jpg",
+      "appleId": "1887194026",
       "isBlackpink": false
     },
     {
-      "position": 50,
-      "name": "hate that i made you love me",
-      "artists": "Ariana Grande",
-      "member": null,
-      "releaseDate": "2026-05-28",
-      "url": "https://music.apple.com/us/album/hate-that-i-made-you-love-me/1895420989?i=6763656876",
-      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/7e/e6/82/7ee682bd-1b17-6adc-be63-b5af1bdff369/26UMGIM51126.rgb.jpg/100x100bb.jpg",
-      "appleId": "6763656876",
-      "isBlackpink": false
-    },
-    {
-      "position": 51,
-      "name": "WAIT FOR U (feat. Drake & Tems)",
-      "artists": "Future",
-      "member": null,
-      "releaseDate": "2022-04-29",
-      "url": "https://music.apple.com/us/album/wait-for-u-feat-drake-tems/1621119097?i=1621119447",
-      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music122/v4/65/f2/06/65f2067b-a8ea-239c-c219-8e0f0282dcea/196589073693.jpg/100x100bb.jpg",
-      "appleId": "1621119447",
-      "isBlackpink": false
-    },
-    {
-      "position": 52,
+      "position": 48,
       "name": "Wicked Games",
       "artists": "The Weeknd",
       "member": null,
@@ -576,29 +532,7 @@
       "isBlackpink": false
     },
     {
-      "position": 53,
-      "name": "Been By Now",
-      "artists": "Morgan Wallen",
-      "member": null,
-      "releaseDate": "2026-07-24",
-      "url": "https://music.apple.com/us/album/been-by-now/6792676858?i=6792676860",
-      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/9f/8d/52/9f8d52a0-b6d9-d038-327b-4fe58bedce67/26UMGIM94572.rgb.jpg/100x100bb.jpg",
-      "appleId": "6792676860",
-      "isBlackpink": false
-    },
-    {
-      "position": 54,
-      "name": "In A Minute",
-      "artists": "Lil Baby",
-      "member": null,
-      "releaseDate": "2022-04-08",
-      "url": "https://music.apple.com/us/album/in-a-minute/1648587138?i=1648587330",
-      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music122/v4/9f/c0/99/9fc09958-180d-e66a-bbf7-9462289435f6/22UM1IM13098.rgb.jpg/100x100bb.jpg",
-      "appleId": "1648587330",
-      "isBlackpink": false
-    },
-    {
-      "position": 55,
+      "position": 49,
       "name": "Santa Claus Is Coming To Town",
       "artists": "Jackson 5",
       "member": null,
@@ -609,7 +543,40 @@
       "isBlackpink": false
     },
     {
-      "position": 56,
+      "position": 50,
+      "name": "WAIT FOR U (feat. Drake & Tems)",
+      "artists": "Future",
+      "member": null,
+      "releaseDate": "2022-04-29",
+      "url": "https://music.apple.com/us/album/wait-for-u-feat-drake-tems/1621119097?i=1621119447",
+      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music122/v4/65/f2/06/65f2067b-a8ea-239c-c219-8e0f0282dcea/196589073693.jpg/100x100bb.jpg",
+      "appleId": "1621119447",
+      "isBlackpink": false
+    },
+    {
+      "position": 51,
+      "name": "Freestyle",
+      "artists": "Lil Baby",
+      "member": null,
+      "releaseDate": "2017-12-01",
+      "url": "https://music.apple.com/us/album/freestyle/1440928174?i=1440929293",
+      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music122/v4/93/e7/aa/93e7aa59-da8b-15bc-2992-5803f70fe8fa/17UM1IM55478.rgb.jpg/100x100bb.jpg",
+      "appleId": "1440929293",
+      "isBlackpink": false
+    },
+    {
+      "position": 52,
+      "name": "So Easy (To Fall In Love)",
+      "artists": "Olivia Dean",
+      "member": null,
+      "releaseDate": "2026-09-26",
+      "url": "https://music.apple.com/us/album/so-easy-to-fall-in-love/1817609404?i=1817609507",
+      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/08/e2/21/08e22164-7c0b-1522-818f-e0e74f62dc49/25UMGIM69703.rgb.jpg/100x100bb.jpg",
+      "appleId": "1817609507",
+      "isBlackpink": false
+    },
+    {
+      "position": 53,
       "name": "Santa Baby",
       "artists": "Eartha Kitt",
       "member": null,
@@ -620,18 +587,29 @@
       "isBlackpink": false
     },
     {
-      "position": 57,
-      "name": "musubi",
-      "artists": "Ayumu Imazu",
+      "position": 54,
+      "name": "hate that i made you love me",
+      "artists": "Ariana Grande",
       "member": null,
-      "releaseDate": "2026-10-02",
-      "url": "https://music.apple.com/us/album/musubi/6817260750?i=6817260751",
-      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/aa/54/c5/aa54c5c6-e8e0-a701-6329-2c3a6fa228c2/26UM1IM20018.rgb.jpg/100x100bb.jpg",
-      "appleId": "6817260751",
+      "releaseDate": "2026-05-28",
+      "url": "https://music.apple.com/us/album/hate-that-i-made-you-love-me/1895420989?i=6763656876",
+      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/7e/e6/82/7ee682bd-1b17-6adc-be63-b5af1bdff369/26UMGIM51126.rgb.jpg/100x100bb.jpg",
+      "appleId": "6763656876",
       "isBlackpink": false
     },
     {
-      "position": 58,
+      "position": 55,
+      "name": "Been By Now",
+      "artists": "Morgan Wallen",
+      "member": null,
+      "releaseDate": "2026-07-24",
+      "url": "https://music.apple.com/us/album/been-by-now/6792676858?i=6792676860",
+      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/9f/8d/52/9f8d52a0-b6d9-d038-327b-4fe58bedce67/26UMGIM94572.rgb.jpg/100x100bb.jpg",
+      "appleId": "6792676860",
+      "isBlackpink": false
+    },
+    {
+      "position": 56,
       "name": "Here Comes Santa Claus (Down Santa Claus Lane)",
       "artists": "Doris Day",
       "member": null,
@@ -642,25 +620,47 @@
       "isBlackpink": false
     },
     {
-      "position": 59,
-      "name": "God's Plan",
-      "artists": "Drake",
+      "position": 57,
+      "name": "In A Minute",
+      "artists": "Lil Baby",
       "member": null,
-      "releaseDate": "2018-01-19",
-      "url": "https://music.apple.com/us/album/gods-plan/1418213110?i=1418213269",
-      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/1f/37/43/1f374304-2e04-2be3-53ea-41dd6f0b6fb8/00602567892410.rgb.jpg/100x100bb.jpg",
-      "appleId": "1418213269",
+      "releaseDate": "2022-04-08",
+      "url": "https://music.apple.com/us/album/in-a-minute/1648587138?i=1648587330",
+      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music122/v4/9f/c0/99/9fc09958-180d-e66a-bbf7-9462289435f6/22UM1IM13098.rgb.jpg/100x100bb.jpg",
+      "appleId": "1648587330",
+      "isBlackpink": false
+    },
+    {
+      "position": 58,
+      "name": "This Christmas",
+      "artists": "Donny Hathaway",
+      "member": null,
+      "releaseDate": "1971-04-02",
+      "url": "https://music.apple.com/us/album/this-christmas/281714087?i=281714391",
+      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/50/f8/64/50f86432-2051-dcb6-c80c-26751db6c88a/mzi.nsvpouqk.jpg/100x100bb.jpg",
+      "appleId": "281714391",
+      "isBlackpink": false
+    },
+    {
+      "position": 59,
+      "name": "take me home (4 christmas)",
+      "artists": "Olivia Rodrigo",
+      "member": null,
+      "releaseDate": "2026-11-05",
+      "url": "https://music.apple.com/us/album/take-me-home-4-christmas/6829976175?i=6829976181",
+      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/4f/a6/39/4fa63976-a53a-0084-ef73-b49bc2d8c29e/26UM1IM40331.rgb.jpg/100x100bb.jpg",
+      "appleId": "6829976181",
       "isBlackpink": false
     },
     {
       "position": 60,
-      "name": "$100,000,000",
-      "artists": "Don Toliver",
+      "name": "Officially Christmas",
+      "artists": "Dan + Shay",
       "member": null,
-      "releaseDate": "2026-12-03",
-      "url": "https://music.apple.com/us/album/%24100-000-000/6842594048?i=6842594054",
-      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/a3/87/aa/a387aaf2-367f-5445-1196-5ae316b7eba4/075679547279.jpg/100x100bb.jpg",
-      "appleId": "6842594054",
+      "releaseDate": "2021-07-16",
+      "url": "https://music.apple.com/us/album/officially-christmas/1591112849?i=1591113017",
+      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/3a/bd/73/3abd7307-f07d-4ac9-0100-d35bf05f061c/054391911902.jpg/100x100bb.jpg",
+      "appleId": "1591113017",
       "isBlackpink": false
     },
     {
@@ -676,72 +676,39 @@
     },
     {
       "position": 62,
-      "name": "take me home (4 christmas)",
-      "artists": "Olivia Rodrigo",
+      "name": "musubi",
+      "artists": "Ayumu Imazu",
       "member": null,
-      "releaseDate": "2026-11-05",
-      "url": "https://music.apple.com/us/album/take-me-home-4-christmas/6829976175?i=6829976181",
-      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/4f/a6/39/4fa63976-a53a-0084-ef73-b49bc2d8c29e/26UM1IM40331.rgb.jpg/100x100bb.jpg",
-      "appleId": "6829976181",
+      "releaseDate": "2026-10-02",
+      "url": "https://music.apple.com/us/album/musubi/6817260750?i=6817260751",
+      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/aa/54/c5/aa54c5c6-e8e0-a701-6329-2c3a6fa228c2/26UM1IM20018.rgb.jpg/100x100bb.jpg",
+      "appleId": "6817260751",
       "isBlackpink": false
     },
     {
       "position": 63,
-      "name": "This Christmas",
-      "artists": "Donny Hathaway",
+      "name": "God's Plan",
+      "artists": "Drake",
       "member": null,
-      "releaseDate": "1971-04-02",
-      "url": "https://music.apple.com/us/album/this-christmas/281714087?i=281714391",
-      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/50/f8/64/50f86432-2051-dcb6-c80c-26751db6c88a/mzi.nsvpouqk.jpg/100x100bb.jpg",
-      "appleId": "281714391",
+      "releaseDate": "2018-01-19",
+      "url": "https://music.apple.com/us/album/gods-plan/1418213110?i=1418213269",
+      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/1f/37/43/1f374304-2e04-2be3-53ea-41dd6f0b6fb8/00602567892410.rgb.jpg/100x100bb.jpg",
+      "appleId": "1418213269",
       "isBlackpink": false
     },
     {
       "position": 64,
-      "name": "Officially Christmas",
-      "artists": "Dan + Shay",
+      "name": "Wonderful Christmastime (Edited Version)",
+      "artists": "Paul McCartney",
       "member": null,
-      "releaseDate": "2021-07-16",
-      "url": "https://music.apple.com/us/album/officially-christmas/1591112849?i=1591113017",
-      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/3a/bd/73/3abd7307-f07d-4ac9-0100-d35bf05f061c/054391911902.jpg/100x100bb.jpg",
-      "appleId": "1591113017",
+      "releaseDate": "1980-05-16",
+      "url": "https://music.apple.com/us/album/wonderful-christmastime-edited-version/1440953750?i=1440953981",
+      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/7c/f9/32/7cf932a7-aa32-2532-6e1b-2ed16d930445/14CMGIM01195.rgb.jpg/100x100bb.jpg",
+      "appleId": "1440953981",
       "isBlackpink": false
     },
     {
       "position": 65,
-      "name": "CENTERSTAGE",
-      "artists": "Don Toliver",
-      "member": null,
-      "releaseDate": "2026-12-03",
-      "url": "https://music.apple.com/us/album/centerstage/6842594048?i=6842594051",
-      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/a3/87/aa/a387aaf2-367f-5445-1196-5ae316b7eba4/075679547279.jpg/100x100bb.jpg",
-      "appleId": "6842594051",
-      "isBlackpink": false
-    },
-    {
-      "position": 66,
-      "name": "Party With The Boys",
-      "artists": "Don Toliver",
-      "member": null,
-      "releaseDate": "2026-10-29",
-      "url": "https://music.apple.com/us/album/party-with-the-boys/6842594048?i=6842594067",
-      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/a3/87/aa/a387aaf2-367f-5445-1196-5ae316b7eba4/075679547279.jpg/100x100bb.jpg",
-      "appleId": "6842594067",
-      "isBlackpink": false
-    },
-    {
-      "position": 67,
-      "name": "My Only Vice",
-      "artists": "Justice & The Weeknd",
-      "member": null,
-      "releaseDate": "2026-12-11",
-      "url": "https://music.apple.com/us/album/my-only-vice/6844984231?i=6844988094",
-      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/26/d4/e7/26d4e790-b43a-8ad9-9e1f-4b392e7a2ae5/5056556193326_cover.jpg/100x100bb.jpg",
-      "appleId": "6844988094",
-      "isBlackpink": false
-    },
-    {
-      "position": 68,
       "name": "Babydoll",
       "artists": "Jamie Miller",
       "member": null,
@@ -752,7 +719,18 @@
       "isBlackpink": false
     },
     {
-      "position": 69,
+      "position": 66,
+      "name": "$100,000,000",
+      "artists": "Don Toliver",
+      "member": null,
+      "releaseDate": "2026-12-03",
+      "url": "https://music.apple.com/us/album/%24100-000-000/6842594048?i=6842594054",
+      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/a3/87/aa/a387aaf2-367f-5445-1196-5ae316b7eba4/075679547279.jpg/100x100bb.jpg",
+      "appleId": "6842594054",
+      "isBlackpink": false
+    },
+    {
+      "position": 67,
       "name": "LIKE ME (feat. 42 Dugg & Lil Baby)",
       "artists": "Future",
       "member": null,
@@ -763,14 +741,36 @@
       "isBlackpink": false
     },
     {
-      "position": 70,
-      "name": "DONCHELLA",
+      "position": 68,
+      "name": "You Make It Feel Like Christmas (feat. Blake Shelton)",
+      "artists": "Gwen Stefani",
+      "member": null,
+      "releaseDate": "2017-09-22",
+      "url": "https://music.apple.com/us/album/you-make-it-feel-like-christmas-feat-blake-shelton/1536494800?i=1536494812",
+      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music114/v4/a1/89/5d/a1895dd5-f61e-e14e-b7b2-c1c4aa434934/20UMGIM91349.rgb.jpg/100x100bb.jpg",
+      "appleId": "1536494812",
+      "isBlackpink": false
+    },
+    {
+      "position": 69,
+      "name": "Party With The Boys",
       "artists": "Don Toliver",
       "member": null,
-      "releaseDate": "2026-12-03",
-      "url": "https://music.apple.com/us/album/donchella/6842594048?i=6842594063",
+      "releaseDate": "2026-10-29",
+      "url": "https://music.apple.com/us/album/party-with-the-boys/6842594048?i=6842594067",
       "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/a3/87/aa/a387aaf2-367f-5445-1196-5ae316b7eba4/075679547279.jpg/100x100bb.jpg",
-      "appleId": "6842594063",
+      "appleId": "6842594067",
+      "isBlackpink": false
+    },
+    {
+      "position": 70,
+      "name": "Yonaguni",
+      "artists": "Bad Bunny",
+      "member": null,
+      "releaseDate": "2021-06-04",
+      "url": "https://music.apple.com/us/album/yonaguni/1570323047?i=1570323056",
+      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/b6/12/da/b612daba-6c68-c2ab-7492-fb2e079074d5/196006829308.jpg/100x100bb.jpg",
+      "appleId": "1570323056",
       "isBlackpink": false
     },
     {
@@ -786,28 +786,6 @@
     },
     {
       "position": 72,
-      "name": "Wonderful Christmastime (Edited Version)",
-      "artists": "Paul McCartney",
-      "member": null,
-      "releaseDate": "1980-05-16",
-      "url": "https://music.apple.com/us/album/wonderful-christmastime-edited-version/1440953750?i=1440953981",
-      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/7c/f9/32/7cf932a7-aa32-2532-6e1b-2ed16d930445/14CMGIM01195.rgb.jpg/100x100bb.jpg",
-      "appleId": "1440953981",
-      "isBlackpink": false
-    },
-    {
-      "position": 73,
-      "name": "Yonaguni",
-      "artists": "Bad Bunny",
-      "member": null,
-      "releaseDate": "2021-06-04",
-      "url": "https://music.apple.com/us/album/yonaguni/1570323047?i=1570323056",
-      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/b6/12/da/b612daba-6c68-c2ab-7492-fb2e079074d5/196006829308.jpg/100x100bb.jpg",
-      "appleId": "1570323056",
-      "isBlackpink": false
-    },
-    {
-      "position": 74,
       "name": "Best I Ever Had",
       "artists": "Drake",
       "member": null,
@@ -818,7 +796,18 @@
       "isBlackpink": false
     },
     {
-      "position": 75,
+      "position": 73,
+      "name": "CENTERSTAGE",
+      "artists": "Don Toliver",
+      "member": null,
+      "releaseDate": "2026-12-03",
+      "url": "https://music.apple.com/us/album/centerstage/6842594048?i=6842594051",
+      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/a3/87/aa/a387aaf2-367f-5445-1196-5ae316b7eba4/075679547279.jpg/100x100bb.jpg",
+      "appleId": "6842594051",
+      "isBlackpink": false
+    },
+    {
+      "position": 74,
       "name": "Lies (feat. Lana Del Rey)",
       "artists": "Zach Bryan & Lana Del Rey",
       "member": null,
@@ -829,18 +818,7 @@
       "isBlackpink": false
     },
     {
-      "position": 76,
-      "name": "You Make It Feel Like Christmas (feat. Blake Shelton)",
-      "artists": "Gwen Stefani",
-      "member": null,
-      "releaseDate": "2017-09-22",
-      "url": "https://music.apple.com/us/album/you-make-it-feel-like-christmas-feat-blake-shelton/1536494800?i=1536494812",
-      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music114/v4/a1/89/5d/a1895dd5-f61e-e14e-b7b2-c1c4aa434934/20UMGIM91349.rgb.jpg/100x100bb.jpg",
-      "appleId": "1536494812",
-      "isBlackpink": false
-    },
-    {
-      "position": 77,
+      "position": 75,
       "name": "Great Expectation",
       "artists": "SIENNA SPIRO",
       "member": null,
@@ -848,6 +826,28 @@
       "url": "https://music.apple.com/us/album/great-expectation/6769552402?i=6769552411",
       "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/f4/e5/61/f4e561f5-3e73-68c7-7ca4-295ac5a063ed/26UMGIM51351.rgb.jpg/100x100bb.jpg",
       "appleId": "6769552411",
+      "isBlackpink": false
+    },
+    {
+      "position": 76,
+      "name": "My Only Vice",
+      "artists": "Justice & The Weeknd",
+      "member": null,
+      "releaseDate": "2026-12-11",
+      "url": "https://music.apple.com/us/album/my-only-vice/6844984231?i=6844988094",
+      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/26/d4/e7/26d4e790-b43a-8ad9-9e1f-4b392e7a2ae5/5056556193326_cover.jpg/100x100bb.jpg",
+      "appleId": "6844988094",
+      "isBlackpink": false
+    },
+    {
+      "position": 77,
+      "name": "Little Saint Nick",
+      "artists": "The Beach Boys",
+      "member": null,
+      "releaseDate": "1964-11-09",
+      "url": "https://music.apple.com/us/album/little-saint-nick/1440855604?i=1440856020",
+      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/65/0a/39/650a39be-5682-77b8-e98d-7a72285b5602/13UABIM51358.rgb.jpg/100x100bb.jpg",
+      "appleId": "1440856020",
       "isBlackpink": false
     },
     {
@@ -863,24 +863,24 @@
     },
     {
       "position": 79,
-      "name": "2 MUCH $ (feat. THE-DREAM)",
+      "name": "DONCHELLA",
       "artists": "Don Toliver",
       "member": null,
       "releaseDate": "2026-12-03",
-      "url": "https://music.apple.com/us/album/2-much-%24-feat-the-dream/6842594048?i=6842594070",
+      "url": "https://music.apple.com/us/album/donchella/6842594048?i=6842594063",
       "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/a3/87/aa/a387aaf2-367f-5445-1196-5ae316b7eba4/075679547279.jpg/100x100bb.jpg",
-      "appleId": "6842594070",
+      "appleId": "6842594063",
       "isBlackpink": false
     },
     {
       "position": 80,
-      "name": "Ain't In LA",
-      "artists": "ADÉLA",
+      "name": "Marvins Room",
+      "artists": "Drake",
       "member": null,
-      "releaseDate": "2026-07-23",
-      "url": "https://music.apple.com/us/album/aint-in-la/6792883860?i=6792884101",
-      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/5d/77/7b/5d777b87-e796-0b3e-cef6-d37d993dd8fe/26UMGIM82371.rgb.jpg/100x100bb.jpg",
-      "appleId": "6792884101",
+      "releaseDate": "2011-06-28",
+      "url": "https://music.apple.com/us/album/marvins-room/1440642493?i=1440642743",
+      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/74/fb/d3/74fbd365-bd52-23b4-604b-7f164407b0a9/00602527899107.rgb.jpg/100x100bb.jpg",
+      "appleId": "1440642743",
       "isBlackpink": false
     },
     {
@@ -896,6 +896,17 @@
     },
     {
       "position": 82,
+      "name": "Ain't In LA",
+      "artists": "ADÉLA",
+      "member": null,
+      "releaseDate": "2026-07-23",
+      "url": "https://music.apple.com/us/album/aint-in-la/6792883860?i=6792884101",
+      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/5d/77/7b/5d777b87-e796-0b3e-cef6-d37d993dd8fe/26UMGIM82371.rgb.jpg/100x100bb.jpg",
+      "appleId": "6792884101",
+      "isBlackpink": false
+    },
+    {
+      "position": 83,
       "name": "Solar Eclipse",
       "artists": "Drake & Don Toliver",
       "member": null,
@@ -906,36 +917,25 @@
       "isBlackpink": false
     },
     {
-      "position": 83,
-      "name": "Little Saint Nick",
-      "artists": "The Beach Boys",
-      "member": null,
-      "releaseDate": "1964-11-09",
-      "url": "https://music.apple.com/us/album/little-saint-nick/1440855604?i=1440856020",
-      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/65/0a/39/650a39be-5682-77b8-e98d-7a72285b5602/13UABIM51358.rgb.jpg/100x100bb.jpg",
-      "appleId": "1440856020",
-      "isBlackpink": false
-    },
-    {
       "position": 84,
-      "name": "Marvins Room",
-      "artists": "Drake",
+      "name": "Under The Mistletoe",
+      "artists": "Kelly Clarkson & Brett Eldredge",
       "member": null,
-      "releaseDate": "2011-06-28",
-      "url": "https://music.apple.com/us/album/marvins-room/1440642493?i=1440642743",
-      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/74/fb/d3/74fbd365-bd52-23b4-604b-7f164407b0a9/00602527899107.rgb.jpg/100x100bb.jpg",
-      "appleId": "1440642743",
+      "releaseDate": "2020-10-28",
+      "url": "https://music.apple.com/us/album/under-the-mistletoe/1537015676?i=1537015680",
+      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/00/b2/91/00b29134-a7c8-2e6b-5b8d-927f433037d8/075679800336.jpg/100x100bb.jpg",
+      "appleId": "1537015680",
       "isBlackpink": false
     },
     {
       "position": 85,
-      "name": "Mr. Brightside",
-      "artists": "The Killers",
+      "name": "2 MUCH $ (feat. THE-DREAM)",
+      "artists": "Don Toliver",
       "member": null,
-      "releaseDate": "2003-09-29",
-      "url": "https://music.apple.com/us/album/mr-brightside/1526194184?i=1526194192",
-      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music116/v4/07/1a/5a/071a5aee-6e42-060c-35b9-6a6e45b9ea59/06UMGIM10441.rgb.jpg/100x100bb.jpg",
-      "appleId": "1526194192",
+      "releaseDate": "2026-12-03",
+      "url": "https://music.apple.com/us/album/2-much-%24-feat-the-dream/6842594048?i=6842594070",
+      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/a3/87/aa/a387aaf2-367f-5445-1196-5ae316b7eba4/075679547279.jpg/100x100bb.jpg",
+      "appleId": "6842594070",
       "isBlackpink": false
     },
     {
@@ -951,6 +951,28 @@
     },
     {
       "position": 87,
+      "name": "Mr. Brightside",
+      "artists": "The Killers",
+      "member": null,
+      "releaseDate": "2003-09-29",
+      "url": "https://music.apple.com/us/album/mr-brightside/1526194184?i=1526194192",
+      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music116/v4/07/1a/5a/071a5aee-6e42-060c-35b9-6a6e45b9ea59/06UMGIM10441.rgb.jpg/100x100bb.jpg",
+      "appleId": "1526194192",
+      "isBlackpink": false
+    },
+    {
+      "position": 88,
+      "name": "Vuelve",
+      "artists": "Anuel AA",
+      "member": null,
+      "releaseDate": "2026-10-09",
+      "url": "https://music.apple.com/us/album/vuelve/6818353344?i=6818353346",
+      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/43/2c/c3/432cc3a0-debd-4cec-67a1-8b3720402308/885288743814.jpg/100x100bb.jpg",
+      "appleId": "6818353346",
+      "isBlackpink": false
+    },
+    {
+      "position": 89,
       "name": "Passionfruit",
       "artists": "Drake",
       "member": null,
@@ -961,18 +983,7 @@
       "isBlackpink": false
     },
     {
-      "position": 88,
-      "name": "Under The Mistletoe",
-      "artists": "Kelly Clarkson & Brett Eldredge",
-      "member": null,
-      "releaseDate": "2020-10-28",
-      "url": "https://music.apple.com/us/album/under-the-mistletoe/1537015676?i=1537015680",
-      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/00/b2/91/00b29134-a7c8-2e6b-5b8d-927f433037d8/075679800336.jpg/100x100bb.jpg",
-      "appleId": "1537015680",
-      "isBlackpink": false
-    },
-    {
-      "position": 89,
+      "position": 90,
       "name": "Baby (feat. Ludacris)",
       "artists": "Justin Bieber",
       "member": null,
@@ -983,18 +994,18 @@
       "isBlackpink": false
     },
     {
-      "position": 90,
-      "name": "Wants and Needs (feat. Lil Baby)",
-      "artists": "Drake",
+      "position": 91,
+      "name": "March Madness",
+      "artists": "Future",
       "member": null,
-      "releaseDate": "2021-03-05",
-      "url": "https://music.apple.com/us/album/wants-and-needs-feat-lil-baby/1556669854?i=1556670532",
-      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/63/2a/34/632a3488-d104-3ff1-dc02-4ed86f58ed05/21UMGIM18577.rgb.jpg/100x100bb.jpg",
-      "appleId": "1556670532",
+      "releaseDate": "2015-03-21",
+      "url": "https://music.apple.com/us/album/march-madness/1506297314?i=1506297772",
+      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music116/v4/f4/5c/bc/f45cbc87-8e29-b069-39d8-71db2fc0d1e3/886448381211.jpg/100x100bb.jpg",
+      "appleId": "1506297772",
       "isBlackpink": false
     },
     {
-      "position": 91,
+      "position": 92,
       "name": "I Can't Love You Anymore",
       "artists": "Ella Langley & Morgan Wallen",
       "member": null,
@@ -1002,17 +1013,6 @@
       "url": "https://music.apple.com/us/album/i-cant-love-you-anymore/1895158676?i=6763091996",
       "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/d9/7a/6e/d97a6e25-ef5c-0c26-64e9-266c18641a57/196874324103.jpg/100x100bb.jpg",
       "appleId": "6763091996",
-      "isBlackpink": false
-    },
-    {
-      "position": 92,
-      "name": "Are You In Love?",
-      "artists": "Don Toliver",
-      "member": null,
-      "releaseDate": "2026-12-03",
-      "url": "https://music.apple.com/us/album/are-you-in-love/6842594048?i=6842594062",
-      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/a3/87/aa/a387aaf2-367f-5445-1196-5ae316b7eba4/075679547279.jpg/100x100bb.jpg",
-      "appleId": "6842594062",
       "isBlackpink": false
     },
     {
@@ -1028,39 +1028,28 @@
     },
     {
       "position": 94,
-      "name": "Ordinary",
-      "artists": "Alex Warren",
+      "name": "Wants and Needs (feat. Lil Baby)",
+      "artists": "Drake",
       "member": null,
-      "releaseDate": "2024-09-26",
-      "url": "https://music.apple.com/us/album/ordinary/1793663382?i=1793663645",
-      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/46/78/fb/4678fb84-d19e-f11b-93ff-4dc17660bff8/075679619075.jpg/100x100bb.jpg",
-      "appleId": "1793663645",
+      "releaseDate": "2021-03-05",
+      "url": "https://music.apple.com/us/album/wants-and-needs-feat-lil-baby/1556669854?i=1556670532",
+      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/63/2a/34/632a3488-d104-3ff1-dc02-4ed86f58ed05/21UMGIM18577.rgb.jpg/100x100bb.jpg",
+      "appleId": "1556670532",
       "isBlackpink": false
     },
     {
       "position": 95,
-      "name": "Vuelve",
-      "artists": "Anuel AA",
+      "name": "I Saw Mommy Kissing Santa Claus",
+      "artists": "Jackson 5",
       "member": null,
-      "releaseDate": "2026-10-09",
-      "url": "https://music.apple.com/us/album/vuelve/6818353344?i=6818353346",
-      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/43/2c/c3/432cc3a0-debd-4cec-67a1-8b3720402308/885288743814.jpg/100x100bb.jpg",
-      "appleId": "6818353346",
+      "releaseDate": "1970-10-01",
+      "url": "https://music.apple.com/us/album/i-saw-mommy-kissing-santa-claus/1452949481?i=1452949759",
+      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music116/v4/89/c0/56/89c05699-ce9c-05f0-bda9-fcb090e27075/19UMGIM10617.rgb.jpg/100x100bb.jpg",
+      "appleId": "1452949759",
       "isBlackpink": false
     },
     {
       "position": 96,
-      "name": "March Madness",
-      "artists": "Future",
-      "member": null,
-      "releaseDate": "2015-03-21",
-      "url": "https://music.apple.com/us/album/march-madness/1506297314?i=1506297772",
-      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music116/v4/f4/5c/bc/f45cbc87-8e29-b069-39d8-71db2fc0d1e3/886448381211.jpg/100x100bb.jpg",
-      "appleId": "1506297772",
-      "isBlackpink": false
-    },
-    {
-      "position": 97,
       "name": "Dead Fresh",
       "artists": "Lil Baby",
       "member": null,
@@ -1071,18 +1060,18 @@
       "isBlackpink": false
     },
     {
-      "position": 98,
-      "name": "drop dead",
-      "artists": "Olivia Rodrigo",
+      "position": 97,
+      "name": "Do They Know It's Christmas? (Original 1984 Version)",
+      "artists": "Band Aid",
       "member": null,
-      "releaseDate": "2026-04-16",
-      "url": "https://music.apple.com/us/album/drop-dead/1889992111?i=1889992113",
-      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/1d/1b/f9/1d1bf9b1-44c6-9a6c-6ffb-c158488c06ce/26UMGIM39303.rgb.jpg/100x100bb.jpg",
-      "appleId": "1889992113",
+      "releaseDate": "1984-12-03",
+      "url": "https://music.apple.com/us/album/do-they-know-its-christmas-original-1984-version/1445001415?i=1445001424",
+      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/99/4f/55/994f5500-c7be-26c5-deff-4e33d9df7ae2/06UMGIM39644.rgb.jpg/100x100bb.jpg",
+      "appleId": "1445001424",
       "isBlackpink": false
     },
     {
-      "position": 99,
+      "position": 98,
       "name": "thank u, next",
       "artists": "Ariana Grande",
       "member": null,
@@ -1090,6 +1079,17 @@
       "url": "https://music.apple.com/us/album/thank-u-next/1450330588?i=1450330686",
       "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/e4/06/d3/e406d3d8-2507-e585-c919-60bc5446985c/19UMGIM03689.rgb.jpg/100x100bb.jpg",
       "appleId": "1450330686",
+      "isBlackpink": false
+    },
+    {
+      "position": 99,
+      "name": "Ordinary",
+      "artists": "Alex Warren",
+      "member": null,
+      "releaseDate": "2024-09-26",
+      "url": "https://music.apple.com/us/album/ordinary/1793663382?i=1793663645",
+      "artworkUrl": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/46/78/fb/4678fb84-d19e-f11b-93ff-4dc17660bff8/075679619075.jpg/100x100bb.jpg",
+      "appleId": "1793663645",
       "isBlackpink": false
     },
     {
