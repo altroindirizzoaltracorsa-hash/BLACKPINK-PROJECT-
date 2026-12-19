@@ -1,12 +1,19 @@
 {
-  "generatedAt": "2026-12-19T11:41:10.417Z",
+  "generatedAt": "2026-12-19T16:44:15.415Z",
   "date": "2026-12-19",
   "regions": {
     "us": {
       "region": "United States",
       "cc": "us",
       "totalEntries": 199,
-      "hits": []
+      "hits": [
+        {
+          "position": 198,
+          "name": "Dracula (with JENNIE)",
+          "artists": "Tame Impala",
+          "member": "JENNIE"
+        }
+      ]
     },
     "jp": {
       "region": "Japan",
@@ -30,13 +37,27 @@
       "region": "Germany",
       "cc": "de",
       "totalEntries": 199,
-      "hits": []
+      "hits": [
+        {
+          "position": 199,
+          "name": "Christmas Came Early",
+          "artists": "LISA",
+          "member": "LISA"
+        }
+      ]
     },
     "fr": {
       "region": "France",
       "cc": "fr",
       "totalEntries": 199,
-      "hits": []
+      "hits": [
+        {
+          "position": 89,
+          "name": "APT.",
+          "artists": "ROSÉ & Bruno Mars",
+          "member": "ROSÉ"
+        }
+      ]
     },
     "it": {
       "region": "Italy",
@@ -48,7 +69,14 @@
       "region": "Spain",
       "cc": "es",
       "totalEntries": 199,
-      "hits": []
+      "hits": [
+        {
+          "position": 151,
+          "name": "Dracula (with JENNIE)",
+          "artists": "Tame Impala",
+          "member": "JENNIE"
+        }
+      ]
     },
     "br": {
       "region": "Brazil",
@@ -66,14 +94,7 @@
       "region": "Taiwan",
       "cc": "tw",
       "totalEntries": 99,
-      "hits": [
-        {
-          "position": 89,
-          "name": "Yeah Yeah Yeah",
-          "artists": "BLACKPINK",
-          "member": "BLACKPINK"
-        }
-      ]
+      "hits": []
     },
     "hk": {
       "region": "Hong Kong",
@@ -81,7 +102,7 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 70,
+          "position": 100,
           "name": "Christmas Came Early",
           "artists": "LISA",
           "member": "LISA"
@@ -100,7 +121,7 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 39,
+          "position": 50,
           "name": "JUMP",
           "artists": "BLACKPINK",
           "member": "BLACKPINK"
@@ -113,64 +134,70 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 2,
-          "name": "Christmas Came Early",
+          "position": 21,
+          "name": "Dream",
           "artists": "LISA",
           "member": "LISA"
         },
         {
-          "position": 32,
+          "position": 49,
           "name": "SaWaDiKa",
           "artists": "LISA",
           "member": "LISA"
         },
         {
-          "position": 56,
-          "name": "Less than a Lover",
-          "artists": "JENNIE",
-          "member": "JENNIE"
-        },
-        {
-          "position": 62,
+          "position": 53,
           "name": "Leave With Me",
           "artists": "LISA",
           "member": "LISA"
         },
         {
-          "position": 87,
-          "name": "Tarantino",
-          "artists": "LISA",
-          "member": "LISA"
-        },
-        {
-          "position": 89,
+          "position": 59,
           "name": "Moonlit Floor",
           "artists": "LISA",
           "member": "LISA"
         },
         {
-          "position": 110,
-          "name": "number one girl",
-          "artists": "ROSÉ",
-          "member": "ROSÉ"
-        },
-        {
-          "position": 121,
-          "name": "Sweat",
-          "artists": "LISA",
-          "member": "LISA"
-        },
-        {
-          "position": 125,
+          "position": 75,
           "name": "Less than a Lover",
           "artists": "JENNIE",
           "member": "JENNIE"
         },
         {
-          "position": 147,
-          "name": "Dream",
+          "position": 91,
+          "name": "MONEY",
           "artists": "LISA",
           "member": "LISA"
+        },
+        {
+          "position": 97,
+          "name": "Chill",
+          "artists": "LISA",
+          "member": "LISA"
+        },
+        {
+          "position": 125,
+          "name": "Tarantino",
+          "artists": "LISA",
+          "member": "LISA"
+        },
+        {
+          "position": 148,
+          "name": "number one girl",
+          "artists": "ROSÉ",
+          "member": "ROSÉ"
+        },
+        {
+          "position": 168,
+          "name": "Sweat",
+          "artists": "LISA",
+          "member": "LISA"
+        },
+        {
+          "position": 197,
+          "name": "Someone to Hold (from the Netflix Film \"Steps\")",
+          "artists": "JENNIE",
+          "member": "JENNIE"
         }
       ]
     },
@@ -180,13 +207,13 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 137,
+          "position": 186,
           "name": "DDU-DU DDU-DU",
           "artists": "BLACKPINK",
           "member": "BLACKPINK"
         },
         {
-          "position": 141,
+          "position": 197,
           "name": "JUMP",
           "artists": "BLACKPINK",
           "member": "BLACKPINK"
@@ -199,19 +226,19 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 9,
+          "position": 19,
           "name": "SaWaDiKa",
           "artists": "LISA",
           "member": "LISA"
         },
         {
-          "position": 48,
+          "position": 84,
           "name": "DDU-DU DDU-DU",
           "artists": "BLACKPINK",
           "member": "BLACKPINK"
         },
         {
-          "position": 64,
+          "position": 105,
           "name": "Gone",
           "artists": "ROSÉ",
           "member": "ROSÉ"
@@ -230,7 +257,7 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 58,
+          "position": 84,
           "name": "Dracula (with JENNIE)",
           "artists": "Tame Impala",
           "member": "JENNIE"
@@ -253,7 +280,14 @@
       "region": "Sweden",
       "cc": "se",
       "totalEntries": 199,
-      "hits": []
+      "hits": [
+        {
+          "position": 20,
+          "name": "APT.",
+          "artists": "ROSÉ & Bruno Mars",
+          "member": "ROSÉ"
+        }
+      ]
     },
     "no": {
       "region": "Norway",
@@ -291,7 +325,7 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 138,
+          "position": 151,
           "name": "JUMP",
           "artists": "BLACKPINK",
           "member": "BLACKPINK"
@@ -310,13 +344,13 @@
       "totalEntries": 99,
       "hits": [
         {
-          "position": 11,
+          "position": 14,
           "name": "SaWaDiKa",
           "artists": "LISA",
           "member": "LISA"
         },
         {
-          "position": 57,
+          "position": 78,
           "name": "EYES CLOSED",
           "artists": "JISOO & ZAYN",
           "member": "JISOO"
@@ -341,7 +375,7 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 61,
+          "position": 136,
           "name": "SaWaDiKa",
           "artists": "LISA",
           "member": "LISA"
@@ -380,7 +414,7 @@
     }
   },
   "summary": {
-    "totalHits": 23,
+    "totalHits": 28,
     "regionsChecked": 38
   }
 }
