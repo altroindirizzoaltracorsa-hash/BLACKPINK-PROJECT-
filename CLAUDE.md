@@ -1482,15 +1482,32 @@ the distinction is gone again.
     the whole picture however many passes get handed out. Sharing both narrow
     cards posts the song twice; nothing is double **counted**, because no card
     has carried a combined total since 2026-12-16.
-  - **IT RENDERS LAST ON THE PRIMARY CARD** (JUMP · SHUT DOWN · FLOWER · SOLO
-    · TOXIC TILL THE END · ROCKSTAR · DDU-DU DDU-DU), because row order is
-    `SPOTIFY_TRACKS` order and the list is grouped by tier. Putting it third,
-    next to the other BLACKPINK songs, means **moving its entry up the array**
-    — which is safe for the page (tier filtering preserves relative order, so
-    the secondary tab still reads DDU-DU DDU-DU then GO) but **fails
-    `test_targets.mjs`'s `dom.paneFor` check**, which compares the DOM's
-    tier-grouped render against `cfg.targets.map(t => t.tier)` in raw array
-    order. Three checks assume array order == tier grouping. Doable, not free.
+  - **IT SITS THIRD, WITH THE OTHER BLACKPINK SONGS** (JUMP · SHUT DOWN ·
+    DDU-DU DDU-DU · FLOWER · SOLO · TOXIC TILL THE END · ROCKSTAR) — asked for
+    the same day, *"put ddududu third, next to the other blackpink songs"*,
+    and done by moving its entry up the array rather than by inventing a
+    per-card order. **There is still exactly one ordering and no second list
+    to keep in step**, which is the property worth protecting here.
+  - **SO `SPOTIFY_TRACKS` IS NOW A DISPLAY ORDER, NOT A TIER GROUPING, and the
+    `── PRIMARY ──` / `── SECONDARY ──` banners had to go with it.** A heading
+    that no longer describes what is under it is worse than none; `tier` is on
+    every entry and is the answer. **The page is unaffected** — the tabs filter
+    by `tier`, so a song moving past one of another tier changes nothing, and
+    the secondary tab still reads DDU-DU DDU-DU then GO.
+  - **I PREDICTED ONE TEST WOULD BREAK AND THREE DID.** This note named
+    `dom.paneFor` and said "three checks assume array order == tier grouping"
+    without listing them. The other two were the **sleeve** check and the
+    **Stream on Spotify link** check — both walking the cards in DOM order and
+    indexing `cfg.targets[i]`, which silently means "the i-th entry of the
+    array". With the array reordered they compared card 3's sleeve against
+    FLOWER's id and failed on correct code.
+    - **The shape is the one this file keeps recording**: a check whose
+      expectation is a *property of today's arrangement* rather than of the
+      behaviour. The DOM renders tier by tier — that is correct and was never
+      in question — so all three now index one shared `domTargets`, built
+      tier-grouped in the same place as the order check that always did it
+      right. **Naming the broken check without enumerating the others is how a
+      "doable, not free" estimate understates by 3×.**
   - **TWO TEST INVARIANTS HAD TO BE REWRITTEN, AND NEITHER COULD BE DELETED.**
     Both read `all === primary + secondary` — once on row count and total,
     once on the day figure — and both **fail on correct code** the moment a

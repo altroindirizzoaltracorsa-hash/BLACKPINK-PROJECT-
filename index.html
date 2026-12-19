@@ -9157,8 +9157,22 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
 // in nine places, which is the lockstep-editing trap this repo has paid for
 // five times. renderTargetCards() builds them from here instead.
 const SPOTIFY_TRACKS = [
-  // ── PRIMARY ────────────────────────────────────────────────────────────
-  // The group's current single plus one per member, all of them chasing 1B.
+  // THIS LIST IS IN DISPLAY ORDER, AND `tier` IS WHAT SORTS IT INTO TABS.
+  // It used to be grouped by tier, with ── PRIMARY ── and ── SECONDARY ──
+  // banners, and those banners became a lie on 2026-12-19 when DDU-DU DDU-DU
+  // was moved up to sit beside the other BLACKPINK songs on the share card
+  // while staying a Secondary Target on the page. A heading that no longer
+  // describes what is under it is worse than none, so both were removed and
+  // the field each entry already carries is the answer instead.
+  //
+  // What the order drives: the ROW ORDER of every share card, and the card
+  // order WITHIN a tier's tab on /streams (the tabs filter by `tier`, so a
+  // song moving past one of another tier changes nothing on the page). There
+  // is still exactly one ordering and no second list to keep in step.
+  //
+  // The primary tier: the group's current single plus one per member, all of
+  // them chasing 1B -- see the Shut Down note below for how that shape has
+  // already shifted once.
   { id: 'jump',     tier: 'primary',   trackId: '5H1sKFMzDeMtXwND3V6hRY', goal: 1_000_000_000,
     title: 'JUMP',               titleHtml: 'JUMP',                 artist: 'BLACKPINK', year: '2025', era: 'DEADLINE' },
   // SHUT DOWN JOINED THIS TIER 2026-12-16, asked for by the team ("should we
@@ -9189,15 +9203,6 @@ const SPOTIFY_TRACKS = [
   // rather than deleted.
   { id: 'shutdown', tier: 'primary',   trackId: '6tCd8bPvYnceDG7W9M1RMk', goal: 1_000_000_000,
     title: 'SHUT DOWN',          titleHtml: 'SHUT<br>DOWN',         artist: 'BLACKPINK', year: '2022', era: 'BORN PINK' },
-  { id: 'flower',   tier: 'primary',   trackId: '69CrOS7vEHIrhC2ILyEi0s', goal: 1_000_000_000,
-    title: 'FLOWER',             titleHtml: 'FLOWER',               artist: 'JISOO',     year: '2023', era: 'ME' },
-  { id: 'solo',     tier: 'primary',   trackId: '2wVDWtLKXunswWecARNILj', goal: 1_000_000_000,
-    title: 'SOLO',               titleHtml: 'SOLO',                 artist: 'JENNIE',    year: '2018', era: 'SOLO' },
-  { id: 'ttte',     tier: 'primary',   trackId: '1z5ebC9238uGoBgzYyvGpQ', goal: 1_000_000_000,
-    title: 'TOXIC TILL THE END', titleHtml: 'TOXIC TILL<br>THE END', artist: 'ROSÉ',      year: '2024', era: 'ROSIE', longTitle: true },
-  { id: 'rockstar', tier: 'primary',   trackId: '65ZihkVQO3KqPj7ZKxmcev', goal: 1_000_000_000,
-    title: 'ROCKSTAR',           titleHtml: 'ROCKSTAR',             artist: 'LISA',      year: '2024', era: 'ALTER EGO', longTitle: true },
-  // ── SECONDARY ──────────────────────────────────────────────────────────
   // `cardScopes` IS A SHARE-CARD GUEST PASS, AND THE ONLY ONE. Asked for
   // 2026-12-19: DDU-DU DDU-DU on the 1 Billion Project card, unchanged on the
   // page. `tier` still decides everything /streams renders -- the tab it sits
@@ -9221,6 +9226,14 @@ const SPOTIFY_TRACKS = [
   { id: 'ddududu',  tier: 'secondary', cardScopes: ['primary'],
     trackId: '69BIczdH6QMnFx7dsSssN8', goal: 1_000_000_000,
     title: 'DDU-DU DDU-DU',      titleHtml: 'DDU-DU<br>DDU-DU',     artist: 'BLACKPINK', year: '2018', era: 'SQUARE UP', longTitle: true },
+  { id: 'flower',   tier: 'primary',   trackId: '69CrOS7vEHIrhC2ILyEi0s', goal: 1_000_000_000,
+    title: 'FLOWER',             titleHtml: 'FLOWER',               artist: 'JISOO',     year: '2023', era: 'ME' },
+  { id: 'solo',     tier: 'primary',   trackId: '2wVDWtLKXunswWecARNILj', goal: 1_000_000_000,
+    title: 'SOLO',               titleHtml: 'SOLO',                 artist: 'JENNIE',    year: '2018', era: 'SOLO' },
+  { id: 'ttte',     tier: 'primary',   trackId: '1z5ebC9238uGoBgzYyvGpQ', goal: 1_000_000_000,
+    title: 'TOXIC TILL THE END', titleHtml: 'TOXIC TILL<br>THE END', artist: 'ROSÉ',      year: '2024', era: 'ROSIE', longTitle: true },
+  { id: 'rockstar', tier: 'primary',   trackId: '65ZihkVQO3KqPj7ZKxmcev', goal: 1_000_000_000,
+    title: 'ROCKSTAR',           titleHtml: 'ROCKSTAR',             artist: 'LISA',      year: '2024', era: 'ALTER EGO', longTitle: true },
   // GO hit its 100M community goal on 28/08/2026 — next target is 200M. reachedGoals
   // marks past community targets so the milestone list can flag them (not just a
   // passing round-number milestone).

@@ -262,8 +262,19 @@ check(dom.grids === cfg.tiers.length, 'both tiers are built, not only the open o
 // to the list's "TOXIC TILL THE END" fails on the line break rather than on
 // the order, which is this check reporting a fault in itself.
 const squash = (x) => (x || '').replace(/\s+/g, '').toUpperCase();
-const want = [...byTier('primary'), ...byTier('secondary')]
-  .map(id => cfg.targets.find(t => t.id === id).title);
+
+// THE DOM RENDERS TIER BY TIER AND THE LIST NO LONGER DOES, so every check
+// that walks the cards in DOM order has to compare against the TIER-GROUPED
+// sequence rather than against the raw array. SPOTIFY_TRACKS became a display
+// order on 2026-12-19, when DDU-DU DDU-DU was moved up beside the other
+// BLACKPINK songs for the share card while staying a Secondary Target: it is
+// now THIRD in the list and SECOND in the secondary pane. Three checks below
+// indexed `cfg.targets[i]` by DOM position and failed on correct code --
+// pane, sleeve and Spotify link. The order they all mean is this one.
+const domTargets = cfg.tiers
+  .flatMap(id => byTier(id))
+  .map(id => cfg.targets.find(t => t.id === id));
+const want = domTargets.map(t => t.title);
 check(JSON.stringify(dom.order.map(squash)) === JSON.stringify(want.map(squash)),
       'in the order the list gives, primary tier first',
       dom.order.join(' · '));
@@ -275,7 +286,7 @@ check(dom.numbers.join(',') === wantNums.join(','),
       'numbered from 01 within each tier', dom.numbers.join(' '));
 // AND EACH CARD IS IN ITS OWN TIER'S PANE. Everything above would pass with
 // every card piled into one pane.
-check(dom.paneFor.join(',') === cfg.targets.map(t => t.tier).join(','),
+check(dom.paneFor.join(',') === domTargets.map(t => t.tier).join(','),
       'each card sits in its own tier\'s pane', dom.paneFor.join(','));
 // TAGGED WITH ITS OWN TIER, read from the tier's label rather than spelled
 // here. The chip used to be a ternary on the id, so renaming the tier left the
@@ -310,9 +321,9 @@ check(dom.missingIds.length === 0,
 check(dom.arts.every(src => src && /spotify_art=/.test(src)),
       'every card carries a cover image',
       dom.arts.filter(a => !a).length ? `${dom.arts.filter(a => !a).length} without one` : 'all eight');
-check(dom.arts.every((src, i) => src && src.includes(cfg.targets[i].trackId)),
+check(dom.arts.every((src, i) => src && src.includes(domTargets[i].trackId)),
       'and it is that song\'s own sleeve, not another target\'s',
-      dom.arts.map((a, i) => (a && a.includes(cfg.targets[i].trackId)) ? null : cfg.targets[i].id)
+      dom.arts.map((a, i) => (a && a.includes(domTargets[i].trackId)) ? null : domTargets[i].id)
               .filter(Boolean).join(', ') || 'all match');
 // SAME-ORIGIN, which is the thing that keeps the share card exportable: a
 // cross-origin image taints the canvas and toBlob() throws.
@@ -320,7 +331,7 @@ check(dom.arts.every(src => src && src.startsWith('/api/')),
       'and is served same-origin, so the canvas stays untainted',
       dom.arts.find(a => a && !a.startsWith('/api/')) || 'all local');
 
-check(dom.links.every((h, i) => h === `https://open.spotify.com/track/${cfg.targets[i].trackId}`),
+check(dom.links.every((h, i) => h === `https://open.spotify.com/track/${domTargets[i].trackId}`),
       'each Stream on Spotify button points at its own track',
       dom.links.map(h => (h || '').slice(-22)).join(', '));
 // LIVE FIGURES REACH THE GENERATED CARDS. The markup being right says nothing
