@@ -1457,6 +1457,60 @@ the distinction is gone again.
       §11 is mutation-tested against (measure the credit at 12px, draw it at
       17), sitting in the file as two literals that have to be edited together.
       Both now read `headRowFont`.
+- **DDU-DU DDU-DU IS ON THE 1 BILLION PROJECT CARD AND STILL A SECONDARY
+  TARGET ON THE PAGE — `cardScopes`, 2026-12-19.** Asked for in those terms:
+  *"in the sharing card can we also add d4? But on the website keep it in the
+  secondary target."* So a card scope and a tier are no longer the same set,
+  and that is the whole of this change.
+  - **IT IS THE CARD-ONLY EXCEPTION THE SHUT DOWN COMMENT REFUSED**, three
+    days after that comment was written, and the argument it made is still
+    correct: **the 1 Billion Project tab shows six songs while its own share
+    button draws seven.** That inconsistency is real and was chosen, not
+    missed. Shut Down was re-tiered to avoid exactly it; DDU-DU DDU-DU was
+    not, because the page is where it belongs and the card is where it is
+    wanted. Both notes are kept in the source rather than one overwriting the
+    other.
+  - **The heading is what makes it honest rather than a fudge.** The card
+    reads **1 BILLION PROJECT** and this song's goal IS 1B — at ~930M it is
+    the closest of all eight to getting there. A card with that title and
+    without that song was the odd arrangement.
+  - **`tier` still decides everything the page renders** — tab, number, chip,
+    pane — so /streams is byte-identical. `cardScopes: ['primary']` is read in
+    exactly one place, the `targetsCardRows` filter.
+  - **It appears on TWO cards (primary and secondary) and on `all` exactly
+    once.** `all` takes no passes, which is what keeps one card trustworthy as
+    the whole picture however many passes get handed out. Sharing both narrow
+    cards posts the song twice; nothing is double **counted**, because no card
+    has carried a combined total since 2026-12-16.
+  - **IT RENDERS LAST ON THE PRIMARY CARD** (JUMP · SHUT DOWN · FLOWER · SOLO
+    · TOXIC TILL THE END · ROCKSTAR · DDU-DU DDU-DU), because row order is
+    `SPOTIFY_TRACKS` order and the list is grouped by tier. Putting it third,
+    next to the other BLACKPINK songs, means **moving its entry up the array**
+    — which is safe for the page (tier filtering preserves relative order, so
+    the secondary tab still reads DDU-DU DDU-DU then GO) but **fails
+    `test_targets.mjs`'s `dom.paneFor` check**, which compares the DOM's
+    tier-grouped render against `cfg.targets.map(t => t.tier)` in raw array
+    order. Three checks assume array order == tier grouping. Doable, not free.
+  - **TWO TEST INVARIANTS HAD TO BE REWRITTEN, AND NEITHER COULD BE DELETED.**
+    Both read `all === primary + secondary` — once on row count and total,
+    once on the day figure — and both **fail on correct code** the moment a
+    card and a tier differ, because the two narrow cards now overlap by one
+    song. The property they were really guarding is about **tiers**, not
+    cards, so each is asked of the tiers on the `all` card instead:
+    - every target sits in exactly one tier (the original "counted twice or
+      dropped" guard, now stated where it is still true);
+    - the combined card lists every target exactly once;
+    - **each narrow card is its tier PLUS exactly the declared passes** — new,
+      and the one that makes a stray pass or a filter that stopped honouring
+      `tier` visible, which the `all` check cannot see because `all` would
+      still be right;
+    - **no pass names a scope that does not exist.** A typo in `cardScopes`
+      matches nothing, the song keeps its tier, and the card looks exactly as
+      it did before anyone edited anything — a free-text key failing
+      invisibly, which this file records more than once.
+  - Rendered in both orientations and both scopes before shipping, per this
+    file's own rule: seven rows clear every gutter at 1200×675 and 1080×1080,
+    and `TOXIC TILL THE END` still fits.
 - **The tiers are a DISPLAY decision and the server does not know about them.**
   `api/streams.js` fetches, caches and canary-gates every track identically, so
   moving a song between tiers changes nothing but the page.

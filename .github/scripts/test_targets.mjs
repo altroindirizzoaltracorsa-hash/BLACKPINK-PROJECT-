@@ -540,18 +540,64 @@ console.log('\n--- 6. the combined cards add up');
   const sums = await p.evaluate(() => {
     const t = (s) => {
       const { rows } = targetsCardRows(s);
-      return { n: rows.length, total: rows.reduce((a, r) => a + r.total, 0) };
+      return { ids: rows.map(r => r.id), total: rows.reduce((a, r) => a + r.total, 0) };
     };
-    return { primary: t('primary'), secondary: t('secondary'), all: t('all') };
+    return { primary: t('primary'), secondary: t('secondary'), all: t('all'),
+             scopeKeys: Object.keys(TARGET_SCOPES),
+             list: SPOTIFY_TRACKS.map(x => ({ id: x.id, tier: x.tier,
+                                              pass: x.cardScopes || [] })) };
   });
-  check(sums.all.n === sums.primary.n + sums.secondary.n,
-        'the combined card covers every target exactly once',
-        `${sums.primary.n} + ${sums.secondary.n} = ${sums.all.n}`);
-  // THE INVARIANT. A song counted in both tiers, or dropped from one, shows
-  // up here and nowhere else on the page.
-  check(sums.all.total === sums.primary.total + sums.secondary.total,
-        'and its total is the two tiers added, with nothing double counted',
-        `${sums.primary.total} + ${sums.secondary.total} = ${sums.all.total}`);
+
+  // THIS CHECK USED TO READ `all.n === primary.n + secondary.n`, AND THAT
+  // STOPPED BEING TRUE ON PURPOSE. A card scope is no longer the same thing
+  // as a tier: DDU-DU DDU-DU carries a `cardScopes` pass onto the primary
+  // card while staying a Secondary Target on the page, so the two narrow
+  // cards now overlap by one song and the old arithmetic fails on correct
+  // code. Deleting it would have thrown away a real guard, so it is split
+  // into the three things that ARE still true.
+  const repeats = (xs) => xs.filter((x, i) => xs.indexOf(x) !== i);
+
+  // 1. THE PAGE'S TIERS STILL PARTITION THE LIST EXACTLY. This is where the
+  //    original invariant lives now -- "a song counted in both tiers, or
+  //    dropped from one" is a fact about `tier`, and `tier` is what /streams
+  //    renders. The guest pass cannot reach it.
+  const tiered = sums.list.filter(x => x.tier === 'primary' || x.tier === 'secondary');
+  check(tiered.length === sums.list.length,
+        'every target sits in exactly one tier',
+        sums.list.map(x => `${x.id}:${x.tier}`).join(' '));
+
+  // 2. THE COMBINED CARD COVERS EVERY TARGET EXACTLY ONCE. `all` takes no
+  //    passes (its tier is null, so the first clause already admits
+  //    everything), which is what keeps one card trustworthy as the whole
+  //    picture however many guest passes are handed out.
+  check(sums.all.ids.length === sums.list.length && repeats(sums.all.ids).length === 0,
+        'and the combined card lists every target exactly once',
+        `${sums.all.ids.length} of ${sums.list.length}` +
+        (repeats(sums.all.ids).length ? ` — repeated: ${repeats(sums.all.ids).join(', ')}` : ''));
+
+  // 3. EVERY OVERLAP IS DECLARED. Without this a stray `cardScopes` -- or a
+  //    filter that quietly stopped honouring `tier` -- would put songs on
+  //    cards nobody chose, and the check above could not see it because `all`
+  //    would still be correct. So each narrow card is compared against its
+  //    tier PLUS exactly the passes written down for it.
+  for (const scope of ['primary', 'secondary']) {
+    const want = sums.list.filter(x => x.tier === scope || x.pass.includes(scope))
+                          .map(x => x.id);
+    check(JSON.stringify(sums[scope].ids) === JSON.stringify(want),
+          `the ${scope} card is its tier plus exactly the declared passes`,
+          `${sums[scope].ids.join(', ')}  [want ${want.join(', ')}]`);
+  }
+
+  // A PASS NAMING A SCOPE THAT DOES NOT EXIST DOES NOTHING, SILENTLY -- the
+  // filter just never matches, the song keeps its tier, and the card looks
+  // exactly as it did before anyone edited anything. A typo in a free-text
+  // key failing invisibly is a fault this repo has paid for more than once.
+  const badPass = sums.list.flatMap(x => x.pass.filter(s => !sums.scopeKeys.includes(s))
+                                              .map(s => `${x.id}→${s}`));
+  check(badPass.length === 0,
+        'and no cardScopes pass names a scope that does not exist',
+        badPass.length ? badPass.join(', ') : sums.scopeKeys.join(', '));
+
   check(sums.all.total > 0, 'and the figures reached the card at all', String(sums.all.total));
 
   // DRAWN, in both formats, for all three scopes.
@@ -678,6 +724,14 @@ console.log('\n--- 6. the combined cards add up');
         withDayFigures: withDay.map(r => r.daily.toLocaleString('en-US')),
         gain: withDay.reduce((a, r) => a + (r.gain || 0), 0),
         total: rows.reduce((a, r) => a + r.total, 0),
+        // DAY TOTALS SPLIT BY THE TRACK'S OWN TIER, not by which card it was
+        // drawn on. Those were the same thing until a `cardScopes` pass let
+        // one song onto a card that is not its tier, and the invariant below
+        // needs the half that did not change.
+        byTier: withDay.reduce((a, r) => {
+          const tier = SPOTIFY_TRACKS.find(x => x.id === r.id)?.tier;
+          a[tier] = (a[tier] || 0) + r.daily; return a;
+        }, {}),
         said,
       };
     };
@@ -701,12 +755,27 @@ console.log('\n--- 6. the combined cards add up');
   check(!day.all.said.includes(fmt(day.all.daily)),
         'the combined day figure is NOT on the card -- the team asked for it to go',
         `found ${fmt(day.all.daily)} at index ${day.all.said.indexOf(fmt(day.all.daily))}`);
-  // THE SAME INVARIANT AS THE TOTAL, one axis over: the tiers have to add up
-  // on the day as well, or a song is being counted twice or not at all in
-  // whichever of the three cards is wrong.
-  check(day.all.daily === day.primary.daily + day.secondary.daily,
+  // THE SAME INVARIANT AS THE TOTAL, one axis over, and REWRITTEN FOR THE
+  // SAME REASON. It used to read `all.daily === primary.daily +
+  // secondary.daily`, which held only while a card and a tier were the same
+  // set. DDU-DU DDU-DU's `cardScopes` pass puts it on the primary card while
+  // its tier stays secondary, so the two cards now overlap by one song and
+  // adding them double counts that song's day -- on correct code.
+  //
+  // Asked of the TIERS instead, on the one card that takes no passes, it is
+  // the original property again: every target's day lands in exactly one
+  // tier, so a song counted twice or dropped still shows up here.
+  check(day.all.daily === (day.all.byTier.primary || 0) + (day.all.byTier.secondary || 0),
         "and the day adds up across the tiers, same as the total does",
-        `${day.primary.daily} + ${day.secondary.daily} = ${day.all.daily}`);
+        `${day.all.byTier.primary || 0} + ${day.all.byTier.secondary || 0} = ${day.all.daily}`);
+  // AND EACH NARROW CARD'S DAY IS ITS OWN ROWS. The check above lives
+  // entirely on the `all` card, so without this one a primary card that drew
+  // the wrong subset would pass everything: `all` would still be right.
+  for (const scope of ['primary', 'secondary']) {
+    check(day[scope].daily > 0 && day[scope].daily <= day.all.daily,
+          `the ${scope} card's day is a real subset of the combined day`,
+          `${day[scope].daily} of ${day.all.daily} over ${day[scope].rows} row(s)`);
+  }
   // NOTHING ON THE CARD SUMS THE ROWS ANY MORE -- not the day, not the
   // cumulative total, not a percentage of a combined goal. Three separate
   // strings to catch, because the combined figure has now come back twice in

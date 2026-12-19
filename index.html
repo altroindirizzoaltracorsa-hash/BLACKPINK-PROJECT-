@@ -9176,9 +9176,17 @@ const SPOTIFY_TRACKS = [
   // IT DOES COST THE TIER ITS SHAPE, which is worth knowing. Primary was
   // BLACKPINK plus exactly one song per member -- a grouping that explained
   // itself. With two BLACKPINK songs it is now "the six chasing a billion",
-  // which is a fair rule too, just a different one. DDU-DU DDU-DU is the
-  // closest of all to 1B and is deliberately NOT here: that was asked and
-  // answered, Shut Down only.
+  // which is a fair rule too, just a different one.
+  //
+  // DDU-DU DDU-DU WAS REFUSED HERE AND IS NOW ON THE CARD ANYWAY, BY A
+  // DIFFERENT MECHANISM -- see `cardScopes` on its entry below. This comment
+  // used to end "deliberately NOT here: that was asked and answered, Shut
+  // Down only", and the owner asked again on 2026-12-19 for the opposite
+  // thing: *"in the sharing card can we also add d4? But on the website keep
+  // it in the secondary target."* So the card-only exception this comment
+  // argued against is exactly what was wanted, and the argument against it
+  // still stands and is simply outweighed -- it is recorded at `cardScopes`
+  // rather than deleted.
   { id: 'shutdown', tier: 'primary',   trackId: '6tCd8bPvYnceDG7W9M1RMk', goal: 1_000_000_000,
     title: 'SHUT DOWN',          titleHtml: 'SHUT<br>DOWN',         artist: 'BLACKPINK', year: '2022', era: 'BORN PINK' },
   { id: 'flower',   tier: 'primary',   trackId: '69CrOS7vEHIrhC2ILyEi0s', goal: 1_000_000_000,
@@ -9190,7 +9198,28 @@ const SPOTIFY_TRACKS = [
   { id: 'rockstar', tier: 'primary',   trackId: '65ZihkVQO3KqPj7ZKxmcev', goal: 1_000_000_000,
     title: 'ROCKSTAR',           titleHtml: 'ROCKSTAR',             artist: 'LISA',      year: '2024', era: 'ALTER EGO', longTitle: true },
   // ── SECONDARY ──────────────────────────────────────────────────────────
-  { id: 'ddududu',  tier: 'secondary', trackId: '69BIczdH6QMnFx7dsSssN8', goal: 1_000_000_000,
+  // `cardScopes` IS A SHARE-CARD GUEST PASS, AND THE ONLY ONE. Asked for
+  // 2026-12-19: DDU-DU DDU-DU on the 1 Billion Project card, unchanged on the
+  // page. `tier` still decides everything /streams renders -- the tab it sits
+  // under, its number, its chip -- so the song stays a Secondary Target
+  // there, on the secondary tab and on the secondary card, exactly as before.
+  //
+  // THE HEADING IS WHY THIS IS HONEST RATHER THAN A FUDGE. The card is titled
+  // 1 BILLION PROJECT and this song's goal IS 1B -- it is the closest of all
+  // eight to reaching it. A card with that heading and without it was the odd
+  // arrangement; the tab is the thing now out of step, which is the cost.
+  //
+  // THE COST, STATED: the 1 Billion Project tab shows six songs and its own
+  // share button draws seven. That is precisely what the Shut Down comment
+  // above refused to do, and it is a real inconsistency, not a tidied one --
+  // whoever changes this next should know it was chosen, not missed.
+  //
+  // IT APPEARS ON TWO CARDS ON PURPOSE (primary and secondary) and on `all`
+  // exactly once, because `all` takes every target and needs no pass. Sharing
+  // both narrow cards posts this song twice; nothing is double COUNTED,
+  // because no card has carried a combined total since 2026-12-16.
+  { id: 'ddududu',  tier: 'secondary', cardScopes: ['primary'],
+    trackId: '69BIczdH6QMnFx7dsSssN8', goal: 1_000_000_000,
     title: 'DDU-DU DDU-DU',      titleHtml: 'DDU-DU<br>DDU-DU',     artist: 'BLACKPINK', year: '2018', era: 'SQUARE UP', longTitle: true },
   // GO hit its 100M community goal on 28/08/2026 — next target is 200M. reachedGoals
   // marks past community targets so the milestone list can flag them (not just a
@@ -26260,7 +26289,13 @@ function targetsCardRows(scope) {
     return { rows: [], missing: [] };
   }
   const rows = SPOTIFY_TRACKS
-    .filter(t => !tier || t.tier === tier)
+    // A target is on a card if the card IS its tier, or if the card is `all`
+    // (tier null), or if it carries an explicit `cardScopes` pass for this
+    // one. The pass is a CARD-ONLY exception and must never be read as a
+    // tier: everything /streams renders keys off `t.tier` and is untouched by
+    // it. DDU-DU DDU-DU is the only holder -- see its entry for why and for
+    // what it costs.
+    .filter(t => !tier || t.tier === tier || t.cardScopes?.includes(scope))
     .map(t => {
       const d = window.streamData?.[t.id] || {};
       return { id: t.id, title: t.title, artist: t.artist, goal: t.goal,
