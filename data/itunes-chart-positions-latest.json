@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-18T21:43:16.615Z",
-  "date": "2026-12-18",
+  "generatedAt": "2026-12-19T04:29:50.738Z",
+  "date": "2026-12-19",
   "regions": {
     "us": {
       "region": "United States",
@@ -20,7 +20,7 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 169,
+          "position": 192,
           "name": "APT.",
           "artists": "ROSÉ & Bruno Mars",
           "member": "ROSÉ"
@@ -45,7 +45,7 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 99,
+          "position": 161,
           "name": "APT.",
           "artists": "ROSÉ & Bruno Mars",
           "member": "ROSÉ"
@@ -82,10 +82,22 @@
       "totalEntries": 99,
       "hits": [
         {
-          "position": 44,
+          "position": 50,
           "name": "ADDICTED",
           "artists": "JISOO",
           "member": "JISOO"
+        },
+        {
+          "position": 52,
+          "name": "toxic till the end",
+          "artists": "ROSÉ",
+          "member": "ROSÉ"
+        },
+        {
+          "position": 57,
+          "name": "APT.",
+          "artists": "ROSÉ & Bruno Mars",
+          "member": "ROSÉ"
         }
       ]
     },
@@ -95,7 +107,7 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 150,
+          "position": 171,
           "name": "Power Trip",
           "artists": "JENNIE",
           "member": "JENNIE"
@@ -108,7 +120,7 @@
       "totalEntries": 99,
       "hits": [
         {
-          "position": 51,
+          "position": 55,
           "name": "APT.",
           "artists": "ROSÉ & Bruno Mars",
           "member": "ROSÉ"
@@ -121,10 +133,16 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 102,
+          "position": 121,
           "name": "Dracula (with JENNIE)",
           "artists": "Tame Impala",
           "member": "JENNIE"
+        },
+        {
+          "position": 150,
+          "name": "SaWaDiKa",
+          "artists": "LISA",
+          "member": "LISA"
         }
       ]
     },
@@ -140,40 +158,28 @@
           "member": "LISA"
         },
         {
-          "position": 29,
+          "position": 32,
           "name": "Leave With Me",
           "artists": "LISA",
           "member": "LISA"
         },
         {
-          "position": 33,
+          "position": 36,
           "name": "Tarantino",
           "artists": "LISA",
           "member": "LISA"
         },
         {
-          "position": 49,
+          "position": 54,
           "name": "SaWaDiKa",
           "artists": "LISA",
           "member": "LISA"
         },
         {
-          "position": 99,
+          "position": 112,
           "name": "Moonlit Floor",
           "artists": "LISA",
           "member": "LISA"
-        },
-        {
-          "position": 176,
-          "name": "Priceless",
-          "artists": "Maroon 5 & LISA",
-          "member": "LISA"
-        },
-        {
-          "position": 184,
-          "name": "number one girl",
-          "artists": "ROSÉ",
-          "member": "ROSÉ"
         }
       ]
     },
@@ -183,7 +189,7 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 170,
+          "position": 198,
           "name": "FALLEN ANGEL",
           "artists": "JENNIE",
           "member": "JENNIE"
@@ -202,7 +208,7 @@
           "member": "LISA"
         },
         {
-          "position": 138,
+          "position": 170,
           "name": "JUMP",
           "artists": "BLACKPINK",
           "member": "BLACKPINK"
@@ -215,16 +221,10 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 164,
+          "position": 200,
           "name": "Born Again (feat. Doja Cat & RAYE)",
           "artists": "LISA",
           "member": "LISA"
-        },
-        {
-          "position": 182,
-          "name": "LET IT BE ~ YOU & I ~ ONLY LOOK AT ME / ROSÉ (BLACKPINK ARENA TOUR 2018 \"SPECIAL FINAL IN KYOCERA DOME OSAKA\")",
-          "artists": "BLACKPINK",
-          "member": "BLACKPINK"
         }
       ]
     },
@@ -232,7 +232,14 @@
       "region": "India",
       "cc": "in",
       "totalEntries": 199,
-      "hits": []
+      "hits": [
+        {
+          "position": 121,
+          "name": "Dracula (with JENNIE)",
+          "artists": "Tame Impala",
+          "member": "JENNIE"
+        }
+      ]
     },
     "nz": {
       "region": "New Zealand",
@@ -246,7 +253,7 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 180,
+          "position": 101,
           "name": "APT.",
           "artists": "ROSÉ & Bruno Mars",
           "member": "ROSÉ"
@@ -269,14 +276,7 @@
       "region": "Poland",
       "cc": "pl",
       "totalEntries": 199,
-      "hits": [
-        {
-          "position": 173,
-          "name": "JUMP",
-          "artists": "BLACKPINK",
-          "member": "BLACKPINK"
-        }
-      ]
+      "hits": []
     },
     "tr": {
       "region": "Turkey",
@@ -284,7 +284,7 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 123,
+          "position": 177,
           "name": "Dracula (with JENNIE)",
           "artists": "Tame Impala",
           "member": "JENNIE"
@@ -297,7 +297,7 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 150,
+          "position": 189,
           "name": "All Eyes On Me",
           "artists": "JISOO",
           "member": "JISOO"
@@ -310,7 +310,7 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 110,
+          "position": 151,
           "name": "New Woman (feat. ROSALÍA)",
           "artists": "LISA",
           "member": "LISA"
@@ -321,7 +321,14 @@
       "region": "Colombia",
       "cc": "co",
       "totalEntries": 199,
-      "hits": []
+      "hits": [
+        {
+          "position": 34,
+          "name": "JUMP",
+          "artists": "BLACKPINK",
+          "member": "BLACKPINK"
+        }
+      ]
     },
     "pe": {
       "region": "Peru",
@@ -333,7 +340,14 @@
       "region": "Saudi Arabia",
       "cc": "sa",
       "totalEntries": 99,
-      "hits": []
+      "hits": [
+        {
+          "position": 25,
+          "name": "EYES CLOSED",
+          "artists": "JISOO & ZAYN",
+          "member": "JISOO"
+        }
+      ]
     },
     "za": {
       "region": "South Africa",
@@ -345,14 +359,7 @@
       "region": "Belgium",
       "cc": "be",
       "totalEntries": 199,
-      "hits": [
-        {
-          "position": 129,
-          "name": "Dracula (with JENNIE)",
-          "artists": "Tame Impala",
-          "member": "JENNIE"
-        }
-      ]
+      "hits": []
     },
     "at": {
       "region": "Austria",
@@ -392,7 +399,7 @@
     }
   },
   "summary": {
-    "totalHits": 24,
+    "totalHits": 25,
     "regionsChecked": 38
   }
 }
