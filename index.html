@@ -65,6 +65,14 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
     --border: rgba(255,0,102,0.18);
     --mono: 'DM Mono', monospace;
     --display: 'Bebas Neue', sans-serif;
+    /* THE PROSE FACE. `body` sets --mono, so every paragraph on this site is
+       monospaced by default — right for figures, labels and the terminal look,
+       and hard work for a run of sentences. IBM Plex Sans was ALREADY being
+       fetched by the <link> at the top of this file (400–700) and already used
+       by the NEW TRICK card and the Wrapped's WR_SANS, so naming it here costs
+       no new font request; those three places predate the token and can adopt
+       it whenever they are next touched. */
+    --sans: 'IBM Plex Sans', system-ui, -apple-system, sans-serif;
     --serif: 'Bodoni Moda', serif;
     --light-serif: 'Cormorant Garamond', serif;
     /* THE STORY SLIDES ONLY. Asked for 2026-12-13: drop the TYPEWRITER face
@@ -19569,8 +19577,15 @@ if (lbInputEl) lbInputEl.addEventListener('keydown', e => { if (e.key === 'Enter
     border-top: 1px solid rgba(255,255,255,.12);
   }
   .sb-sheet h4:first-of-type { margin-top: .25rem; padding-top: 0; border-top: none; }
-  /* 0.82rem at 86% white, against 0.56rem at 20%. That ratio IS the fix. */
-  .sb-sheet p { font-size: .82rem; line-height: 1.65; color: rgba(245,240,240,.86); margin: 0 0 .7rem; }
+  /* 0.82rem at 86% white, against 0.56rem at 20%. That ratio IS the fix.
+     THE FACE IS THE OTHER HALF OF IT. `body` sets --mono, so these paragraphs
+     were monospaced simply by inheriting — which is why a sheet of correct,
+     legible-sized copy still read as hard work. Monospace is for figures and
+     labels, where equal advances line things up; prose in it is slower to
+     read at any size, and five paragraphs of it is a wall. The LABELS here
+     stay mono (h4, the help link) — that contrast is the site's own voice and
+     short uppercase strings are what mono does well. */
+  .sb-sheet p { font-family: var(--sans); font-size: .86rem; line-height: 1.6; color: rgba(245,240,240,.86); margin: 0 0 .75rem; letter-spacing: .005em; }
   .sb-sheet p:last-child { margin-bottom: 0; }
   .sb-sheet strong { color: var(--white); font-weight: 700; }
   .sb-sheet em { color: var(--pink); font-style: normal; }
@@ -19596,7 +19611,7 @@ if (lbInputEl) lbInputEl.addEventListener('keydown', e => { if (e.key === 'Enter
      every word into a popup would trade invisible text for unopened text:
      the two facts a fan can act on wrongly (which route suits them, and
      keeping the accounts apart) have to survive on the card itself. */
-  .sb-lede { font-size: .76rem; line-height: 1.55; color: rgba(245,240,240,.82); margin: 0 0 .55rem; }
+  .sb-lede { font-family: var(--sans); font-size: .8rem; line-height: 1.5; color: rgba(245,240,240,.82); margin: 0 0 .55rem; }
   .sb-lede strong { color: var(--white); }
   .sb-help-link {
     display: inline-block; background: none; border: none; padding: 0;

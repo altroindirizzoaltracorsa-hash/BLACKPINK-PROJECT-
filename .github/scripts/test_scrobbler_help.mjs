@@ -46,13 +46,27 @@ function typeOf(selector) {
   const m = html.match(re);
   if (!m) return null;
   const body = m[1];
+  const family = body.match(/font-family:\s*([^;]+)/);
   const size = body.match(/font-size:\s*([\d.]+)rem/);
   const rgba = body.match(/color:\s*rgba\(\s*[\d.]+\s*,\s*[\d.]+\s*,\s*[\d.]+\s*,\s*([\d.]+)\s*\)/);
   const named = /color:\s*(var\(--white\)|#[0-9a-f]{3,8})/i.test(body);
   return {
+    family: family ? family[1].trim() : null,
     size: size ? parseFloat(size[1]) : null,
     alpha: rgba ? parseFloat(rgba[1]) : (named ? 1 : null),
   };
+}
+
+// Replaces one level of `var(--token)` with the token's own value from `:root`.
+// One level is enough for this file and keeps the failure legible; a token that
+// cannot be found returns null rather than passing through unresolved, because
+// an unresolvable name is exactly the case that must not read as "fine".
+function resolveFamily(decl) {
+  if (!decl) return null;
+  const m = decl.match(/var\(\s*(--[a-z-]+)\s*\)/i);
+  if (!m) return decl;
+  const tok = html.match(new RegExp('\\' + m[1] + ':\\s*([^;]+);'));
+  return tok ? decl.replace(m[0], tok[1].trim()) : null;
 }
 
 const hint = typeOf('.settings-hint');
@@ -80,6 +94,24 @@ for (const [sel, what] of [['.sb-sheet p', 'the sheet body'], ['.sb-lede', "the 
   check(t.alpha >= hint.alpha * 3 && t.alpha >= 0.7,
         `${what} is appreciably brighter than a settings hint`,
         `alpha ${t.alpha} vs ${hint.alpha}`);
+
+  // THE FACE IS THE THIRD AXIS, and it was the last one to be fixed. `body`
+  // sets `--mono`, so a paragraph that declares no family IS monospaced — the
+  // copy was correctly sized and bright and still read as hard work. Prose in
+  // a monospace face is slower at any size, and the failure is silent because
+  // nothing about the markup looks wrong. So the family must be DECLARED (a
+  // missing declaration means it inherited the mono default) and must not be
+  // the mono token.
+  check(!!t.family, `${what} declares its own font-family`,
+        t.family || 'none — so it inherits body\'s var(--mono)');
+  // RESOLVED, not taken at face value. `var(--sans)` would satisfy a bare
+  // "is it mono?" test however that token is defined, so the token is looked
+  // up in `:root` and the check is made against what it actually holds —
+  // otherwise this passes on a promise rather than on a face.
+  const resolved = resolveFamily(t.family);
+  check(!!resolved, `${what}'s font stack resolves`, resolved || 'unresolved token');
+  check(!!resolved && !/monospace|DM Mono/i.test(resolved),
+        `${what} is not set in a monospace face`, resolved || 'inherited');
 }
 
 // The section headers are the sheet's navigation — a fan scanning for "which

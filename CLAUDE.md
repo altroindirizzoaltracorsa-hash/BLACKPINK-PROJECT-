@@ -866,6 +866,42 @@ mcp__github__actions_run_trigger
           `.settings-hint`. Mutation-tested four ways: overlap copy put back on
           the card as a hint (1), sheet body dimmed to 0.56/20% (2), the
           extension card's opener repointed (1), headings back to `--muted` (1).
+        - **AND THE FACE WAS THE THIRD AXIS — *"please change the font"*, the
+          same day, on copy that was now correctly sized and bright.**
+          `body { font-family: var(--mono) }`, so **every paragraph on this
+          site is monospaced unless it says otherwise**, and the sheet was
+          monospaced purely by inheriting. Right for figures, labels and the
+          terminal look of this site; prose in it is slower to read at any
+          size, and five paragraphs of it is a wall. **Nothing about the markup
+          looks wrong, which is why size and contrast were both fixed first
+          while the hardest-to-read property went untouched.**
+        - **`--sans` (IBM Plex Sans) WAS ALREADY BEING FETCHED and nothing in
+          the sheet used it.** The `<link>` at the top of `index.html` has
+          pulled it (400–700) all along for the NEW TRICK card and the
+          Wrapped's `WR_SANS`, so this cost **no new font request** — the face
+          was already paid for and simply never reached the body copy. Named as
+          a token now; those three older sites predate it and can adopt it when
+          next touched.
+        - **The labels stay mono on purpose** (`h4`, the help link): short
+          uppercase strings are what mono does well, and the contrast against
+          sans prose is the site's own voice rather than an inconsistency.
+        - **THE TEST RESOLVES THE TOKEN INSTEAD OF READING THE DECLARATION.**
+          `font-family: var(--sans)` satisfies any bare "is this monospace?"
+          check **however `--sans` is defined**, so the check would pass on a
+          promise rather than on a face. It looks the token up in `:root` and
+          tests what it holds; an unresolvable token fails rather than passing
+          through. It also requires the family to be **declared at all**, since
+          a missing declaration is precisely the original bug. Mutation-tested
+          three ways: declaration removed so it inherits `--mono` (3 failures),
+          **`--sans` redefined to `'DM Mono', monospace` with the declaration
+          untouched** (2 — the one the resolver exists for), the token deleted
+          (4).
+        - **The fallback is `system-ui, -apple-system, sans-serif`**, so a
+          device that never gets the webfont still renders prose in a
+          proportional face. The property being protected is "not monospace",
+          not "this exact face" — which is why no preload was added here and
+          why the Anton lesson does not transfer: HTML re-renders when a font
+          arrives, and only a canvas silently measures the wrong one.
 - **HOW MANY VISITORS A DAY — TWO COUNTERS RUN AT ONCE, ON PURPOSE AND NOT FOR EVER.** Asked 2026-12-03 ("Is there a way to count how many visitors we have daily?"), then **"Let's try to go only with cloudflare"**. Cloudflare is the destination; ours is still here because the one thing that decides whether it can go has not been measured yet (below).
   - **Ours: `bu_visits_v1:<UTC day>` in `api/proxy-image.js`** (`?visit=ping`, public; `?visit=stats`, admin-only via `x-admin-secret`). A **HyperLogLog** — `PFADD`/`PFCOUNT`, a fixed ~12 KB sketch per day at ~0.81% standard error, 400-day TTL. It counts **unique browsers per UTC day**, not people and not page views: one person on a phone and a laptop is two, a shared computer is one, and the client pings **once per browser per day**, which is what keeps the bill at pennies. Alongside it, `bu_visit_pages_v1` / `bu_visit_refs_v1` / `bu_visit_geo_v1` (country from `x-vercel-ip-country`) give the top pages, referrers and countries. Read with `probe-visitors.yml`, or on the site in the admin panel's **👣 VISITORS** tile.
     - **A HyperLogLog cannot un-count**, so the write-path self test's synthetic visitors are permanent. `bu_visit_adjust_v1` holds a per-day offset that the stats read subtracts and reports as `adjustedAway` — the only way to take a known-synthetic visit back off a day.
