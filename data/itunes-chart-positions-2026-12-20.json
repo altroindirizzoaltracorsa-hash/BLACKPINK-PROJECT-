@@ -1,12 +1,19 @@
 {
-  "generatedAt": "2026-12-20T11:49:12.980Z",
+  "generatedAt": "2026-12-20T17:01:14.211Z",
   "date": "2026-12-20",
   "regions": {
     "us": {
       "region": "United States",
       "cc": "us",
       "totalEntries": 199,
-      "hits": []
+      "hits": [
+        {
+          "position": 181,
+          "name": "Dracula (with JENNIE)",
+          "artists": "Tame Impala",
+          "member": "JENNIE"
+        }
+      ]
     },
     "jp": {
       "region": "Japan",
@@ -20,13 +27,7 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 127,
-          "name": "Born Again (feat. Doja Cat & RAYE)",
-          "artists": "LISA",
-          "member": "LISA"
-        },
-        {
-          "position": 192,
+          "position": 105,
           "name": "APT.",
           "artists": "ROSÉ & Bruno Mars",
           "member": "ROSÉ"
@@ -51,7 +52,7 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 93,
+          "position": 176,
           "name": "Dracula (with JENNIE)",
           "artists": "Tame Impala",
           "member": "JENNIE"
@@ -94,13 +95,13 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 114,
+          "position": 157,
           "name": "JUMP",
           "artists": "BLACKPINK",
           "member": "BLACKPINK"
         },
         {
-          "position": 138,
+          "position": 198,
           "name": "Messy",
           "artists": "ROSÉ",
           "member": "ROSÉ"
@@ -111,7 +112,14 @@
       "region": "Singapore",
       "cc": "sg",
       "totalEntries": 99,
-      "hits": []
+      "hits": [
+        {
+          "position": 54,
+          "name": "Christmas Came Early",
+          "artists": "LISA",
+          "member": "LISA"
+        }
+      ]
     },
     "ph": {
       "region": "Philippines",
@@ -119,8 +127,14 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 20,
+          "position": 31,
           "name": "Less than a Lover",
+          "artists": "JENNIE",
+          "member": "JENNIE"
+        },
+        {
+          "position": 151,
+          "name": "Damn Right (Just JENNIE)",
           "artists": "JENNIE",
           "member": "JENNIE"
         }
@@ -133,72 +147,72 @@
       "hits": [
         {
           "position": 37,
-          "name": "Sweat",
-          "artists": "LISA",
-          "member": "LISA"
-        },
-        {
-          "position": 54,
-          "name": "Bad Angel",
-          "artists": "Anyma & LISA",
-          "member": "LISA"
-        },
-        {
-          "position": 58,
-          "name": "SaWaDiKa",
-          "artists": "LISA",
-          "member": "LISA"
-        },
-        {
-          "position": 74,
           "name": "Dream",
           "artists": "LISA",
           "member": "LISA"
         },
         {
-          "position": 80,
-          "name": "Moonlit Floor",
+          "position": 48,
+          "name": "SaWaDiKa",
           "artists": "LISA",
           "member": "LISA"
         },
         {
-          "position": 83,
-          "name": "Less than a Lover",
-          "artists": "JENNIE",
-          "member": "JENNIE"
-        },
-        {
-          "position": 94,
-          "name": "Tarantino",
+          "position": 54,
+          "name": "Sweat",
           "artists": "LISA",
           "member": "LISA"
         },
         {
-          "position": 95,
+          "position": 66,
           "name": "Leave With Me",
           "artists": "LISA",
           "member": "LISA"
         },
         {
-          "position": 108,
+          "position": 68,
+          "name": "Bad Angel",
+          "artists": "Anyma & LISA",
+          "member": "LISA"
+        },
+        {
+          "position": 98,
+          "name": "Moonlit Floor",
+          "artists": "LISA",
+          "member": "LISA"
+        },
+        {
+          "position": 103,
+          "name": "Less than a Lover",
+          "artists": "JENNIE",
+          "member": "JENNIE"
+        },
+        {
+          "position": 115,
+          "name": "Tarantino",
+          "artists": "LISA",
+          "member": "LISA"
+        },
+        {
+          "position": 131,
           "name": "APT.",
           "artists": "ROSÉ & Bruno Mars",
           "member": "ROSÉ"
         },
         {
-          "position": 110,
+          "position": 136,
           "name": "Born Again (feat. Doja Cat & RAYE)",
           "artists": "LISA",
           "member": "LISA"
         },
         {
-          "position": 120,
+          "position": 153,
           "name": "Rockstar",
           "artists": "LISA",
           "member": "LISA"
         },
         {
-          "position": 134,
+          "position": 169,
           "name": "FXCK UP THE WORLD (feat. Future)",
           "artists": "LISA",
           "member": "LISA"
@@ -211,16 +225,22 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 61,
+          "position": 31,
           "name": "DDU-DU DDU-DU",
           "artists": "BLACKPINK",
           "member": "BLACKPINK"
         },
         {
-          "position": 180,
+          "position": 47,
           "name": "Dream",
           "artists": "LISA",
           "member": "LISA"
+        },
+        {
+          "position": 80,
+          "name": "Kill This Love",
+          "artists": "BLACKPINK",
+          "member": "BLACKPINK"
         }
       ]
     },
@@ -230,7 +250,7 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 45,
+          "position": 70,
           "name": "Power Trip",
           "artists": "JENNIE",
           "member": "JENNIE"
@@ -243,16 +263,10 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 90,
+          "position": 118,
           "name": "Kill This Love",
           "artists": "BLACKPINK",
           "member": "BLACKPINK"
-        },
-        {
-          "position": 163,
-          "name": "LIÊN KHÚC 100K LỘN XỘN",
-          "artists": "The Masked Singer, KHỈ XÙ MÌ, NGỰA ROSÉ & Hồng Ngoc",
-          "member": "ROSÉ"
         }
       ]
     },
@@ -266,14 +280,7 @@
       "region": "New Zealand",
       "cc": "nz",
       "totalEntries": 199,
-      "hits": [
-        {
-          "position": 148,
-          "name": "Christmas Came Early",
-          "artists": "LISA",
-          "member": "LISA"
-        }
-      ]
+      "hits": []
     },
     "nl": {
       "region": "Netherlands",
@@ -285,14 +292,7 @@
       "region": "Sweden",
       "cc": "se",
       "totalEntries": 199,
-      "hits": [
-        {
-          "position": 157,
-          "name": "APT.",
-          "artists": "ROSÉ & Bruno Mars",
-          "member": "ROSÉ"
-        }
-      ]
+      "hits": []
     },
     "no": {
       "region": "Norway",
@@ -304,14 +304,7 @@
       "region": "Poland",
       "cc": "pl",
       "totalEntries": 199,
-      "hits": [
-        {
-          "position": 171,
-          "name": "Dracula (with JENNIE)",
-          "artists": "Tame Impala",
-          "member": "JENNIE"
-        }
-      ]
+      "hits": []
     },
     "tr": {
       "region": "Turkey",
@@ -325,7 +318,7 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 57,
+          "position": 62,
           "name": "APT.",
           "artists": "ROSÉ & Bruno Mars",
           "member": "ROSÉ"
@@ -356,7 +349,7 @@
       "totalEntries": 99,
       "hits": [
         {
-          "position": 47,
+          "position": 55,
           "name": "SaWaDiKa",
           "artists": "LISA",
           "member": "LISA"
@@ -381,7 +374,7 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 71,
+          "position": 170,
           "name": "Dracula (with JENNIE)",
           "artists": "Tame Impala",
           "member": "JENNIE"
@@ -420,7 +413,7 @@
     }
   },
   "summary": {
-    "totalHits": 29,
+    "totalHits": 28,
     "regionsChecked": 38
   }
 }
