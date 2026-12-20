@@ -749,6 +749,72 @@ mcp__github__actions_run_trigger
       - Mutation-tested seven ways in `test_source_overlap.mjs` §4–§5: lifetime fallback on an unanswered window, window fetched but unused, `since` never sent, anchor ignored, baseline never applied, baseline from an incomplete run, baseline re-measured every run. **§3's tripwire fired on this change** — it asserted *"no such claim is made for Stats.fm; if this fails somebody has justified the sum, read it"* — which is the tripwire working; it is replaced by tests of the justification rather than an assertion of its absence.
       - **Why a test and not a probe:** `/api/redis-report?account=` returns only timestamps, so getting Last.fm's per-track contribution out of production would mean widening a diagnostic to print fans' play counts into a public log. The behaviour is deterministic, so the module answers it exactly and privately. The probe keeps the half a test cannot know: how many real rows carry both. (Its first run reported every Stats.fm figure as `?` because it asked `?username=` where `api/statsfm.js` reads `?user=` — **a missing figure must never be reported as an inconclusive measurement.**)
     - **Do not go looking for a code fix. There are three real options and two of them are not ours:** hold Pro on the `prettysavageice` account ($4.99/mo, $49.99/yr — **declined**), get an exemption (**email SENT 2026-12-05; no reply yet**), or move fans onto the scrobblers that still work, which the site-wide `lfm-notice.js` banner and the `/extension` page already do. The banner tells fans their streak freezes and **not** to unlink Last.fm.
+    - **THE RECRUITING BANNER WAS TELLING CHARTSFY FANS THEIR PLAYS DID NOT
+      COUNT — FOR EVER, ON EVERY VISIT.** Asked 2026-12-20 how to convince fans
+      to connect their Last.fm to Chartsfy, and the first thing found was the
+      opposite of persuasion: `WORKING_SOURCES` in `lfm-notice.js` was
+      `['statsfm','listenbrainz','musicat','extension']` — **no `chartsfy`** —
+      so the bar's dismissal logic treated a Chartsfy-connected fan as having
+      connected nothing. Chartsfy has counted since 2026-12-16 (measured end to
+      end: `daily_addicted` rose by exactly the 17 plays Chartsfy reported), so
+      these fans had done the thing being asked and were told, every visit,
+      that their plays would not add to the daily goal until they did it.
+      - **A recruiting surface calling the newest recruit's choice a failure is
+        worse than no surface**, and it cannot be reported by anyone: the fan
+        sees a banner, concludes the link is broken, and the most likely
+        response is to **unlink** — the one action that actively costs them
+        time, since `linked_accounts.created_at` is the `since` anchor and
+        re-linking writes a later one.
+      - **It belongs there on exactly the terms the bar states.** Chartsfy
+        fills **today and this week** — the streak and the daily goal — which
+        are the two things that sentence promises to fix. It does **not** feed
+        all-time, and does not need to: the bar already says the all-time
+        numbers are safe, so all-time was never the thing at risk.
+      - **The pitch is "keep the account you have", and it was absent.** Every
+        other option on the bar asks a Last.fm user to **start** something — a
+        new app, a new import, a new habit — when their plays are already being
+        scrobbled perfectly well and are merely unreadable by us. Chartsfy is
+        the only route that asks them to change nothing about how they listen,
+        and the banner named it nowhere. It is now named first, with the
+        extension as the computer answer and the other three as "work on both".
+      - **THE MOBILE/PC SPLIT IS THE OWNER'S, AND IT IS ABOUT CAPS, NOT
+        PLATFORMS.** Chartsfy for phone streamers, the extension for PC: the
+        extension takes **unlimited accounts and unlimited scrobbles** because
+        plays come straight to us and never through Last.fm, while Chartsfy is
+        **one Chartsfy account per one Last.fm account** and Last.fm refuses
+        scrobbles past a daily cap, so a heavy streamer needs several Last.fm
+        accounts and a Chartsfy link for each. Both cards now say this in the
+        **same terms**, because a fan chooses between them and an advantage
+        printed on only one side reads as the other lacking it.
+      - **THE DAILY CAP IS REAL AND ITS NUMBER IS NOT OURS TO QUOTE.** Last.fm
+        documents the refusal — `track.scrobble` error **5**, *"Daily scrobble
+        limit exceeded"*, and Scrobbling 2.0 lists the same code as an ignore
+        filter — but **publishes no figure**. The ~2,800/day repeated in
+        streaming circles traces to a third-party tool's readme, so the copy
+        says "a daily limit of its own" and no number. Printing 2,800 as if we
+        had checked it is the label-asserts-a-cause-nobody-checked fault in its
+        cheapest form.
+      - **"WE ALREADY HAVE A MECHANISM THAT DETECTS DOUBLE STREAMS" IS TRUE AND
+        IS NOT A DEDUP.** `?overlap=1` is an **admin-run, read-only probe that
+        reports a collision afterwards**; `refreshUser` adds every source into
+        one total and nothing subtracts. So the different-accounts rule is
+        **load-bearing, not a nicety** — two routes carrying the same listening
+        really are counted twice, and the fan's own figures go wrong first.
+        Both cards say that nothing removes it automatically, because a rule
+        stated without its reason reads as fussiness and gets ignored.
+      - `test_linked_account_sources.mjs` compares `WORKING_SOURCES` against
+        the account page's own `ACCOUNT_SOURCE_LABELS` minus
+        `CANNOT_COUNT = ['lastfm','librefm']`, so **the next scrobbler added to
+        the account page fails this test until the bar learns about it** — the
+        omission cannot recur silently. Its first version compared against the
+        sources grepped out of the server (`chartsfy` alone) while its label
+        claimed "every countable source": **a check that covers one thing and
+        reports the class**, which is the shape this file keeps losing to.
+        Mutation-tested three ways (drop `chartsfy`: 1 failure naming it; add
+        `lastfm`: 1 on the exclusion check; rename `ACCOUNT_SOURCE_LABELS`: 2).
+        That third mutation is why the coverage check carries
+        `shouldCount.length >= 3` **in its condition** — with the list unread it
+        printed `covering ` and a green tick, passing on nothing.
 - **HOW MANY VISITORS A DAY — TWO COUNTERS RUN AT ONCE, ON PURPOSE AND NOT FOR EVER.** Asked 2026-12-03 ("Is there a way to count how many visitors we have daily?"), then **"Let's try to go only with cloudflare"**. Cloudflare is the destination; ours is still here because the one thing that decides whether it can go has not been measured yet (below).
   - **Ours: `bu_visits_v1:<UTC day>` in `api/proxy-image.js`** (`?visit=ping`, public; `?visit=stats`, admin-only via `x-admin-secret`). A **HyperLogLog** — `PFADD`/`PFCOUNT`, a fixed ~12 KB sketch per day at ~0.81% standard error, 400-day TTL. It counts **unique browsers per UTC day**, not people and not page views: one person on a phone and a laptop is two, a shared computer is one, and the client pings **once per browser per day**, which is what keeps the bill at pennies. Alongside it, `bu_visit_pages_v1` / `bu_visit_refs_v1` / `bu_visit_geo_v1` (country from `x-vercel-ip-country`) give the top pages, referrers and countries. Read with `probe-visitors.yml`, or on the site in the admin panel's **👣 VISITORS** tile.
     - **A HyperLogLog cannot un-count**, so the write-path self test's synthetic visitors are permanent. `bu_visit_adjust_v1` holds a per-day offset that the stats read subtracts and reports as `adjustedAway` — the only way to take a known-synthetic visit back off a day.

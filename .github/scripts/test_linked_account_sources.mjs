@@ -138,5 +138,75 @@ check(unspoken.length === 0,
       'every bounce reason has a message on the page',
       unspoken.length ? `no message for: ${unspoken.join(', ')}` : `${new Set(reasons).size} reasons`);
 
+// ── and the OUTAGE BANNER has to know the same list ─────────────────────────
+//
+// `WORKING_SOURCES` in lfm-notice.js is a third copy of the scrobbler names,
+// in a third file, that nothing else references — the exact shape this test
+// already exists for. It decides whether the site-wide bar stops telling a fan
+// their plays are not counting.
+//
+// CHARTSFY WAS MISSING FROM IT FOR FOUR DAYS AFTER CHARTSFY STARTED COUNTING,
+// and the failure is silent in the worst direction: the fan connects, the
+// plays really do count, and the bar keeps saying every visit that they will
+// not add to the daily goal until a scrobbler is connected. Nothing errors.
+// The one surface built to recruit fans onto working scrobblers was calling
+// the newest one a failure.
+//
+// THE RULE IS EVERY SERVER-WRITTEN SOURCE EXCEPT THE TWO THAT GENUINELY
+// CANNOT COUNT, named here so the exclusions are decisions rather than gaps:
+//   lastfm   — the thing that is down; it is what the bar is about.
+//   librefm  — Cloudflare refuses our datacenter IPs, so the cron can never
+//              read one (settled by probe-librefm.yml: even libre.fm's own
+//              homepage 403s from here).
+// Anything else reaching linked_accounts reaches the board without Last.fm,
+// so a fan who has one is counting and must stop being told otherwise.
+// THE INPUT IS THE PAGE'S OWN LABEL MAP, NOT `wrote`, AND THE FIRST VERSION
+// OF THIS CHECK GOT THAT WRONG. `written` is built by grepping `source: '…'`,
+// which only chartsfy-auth.js writes that way — so the check ran over ONE
+// source while its message claimed every countable one, and would have sat
+// green through the next scrobbler being forgotten. A check that passes on
+// less than it says is the shape this repo keeps paying for.
+//
+// `ACCOUNT_SOURCE_LABELS` is the right authority: it is what the account page
+// shows a fan as linkable, so anything in it is something a fan can connect
+// and then expect to be counted for.
+const CANNOT_COUNT = ['lastfm', 'librefm'];
+const notice = readFileSync(root + 'lfm-notice.js', 'utf8');
+const wsLine = notice.match(/var\s+WORKING_SOURCES\s*=\s*\[([^\]]*)\]/);
+check(!!wsLine, 'lfm-notice.js still declares WORKING_SOURCES',
+      wsLine ? 'found' : 'not found — the banner check below cannot mean anything');
+
+const labelsLine = html.match(/const\s+ACCOUNT_SOURCE_LABELS\s*=\s*\{([^}]*)\}/);
+const linkable = labelsLine ? [...labelsLine[1].matchAll(/([a-z0-9_]+)\s*:/gi)].map(m => m[1]) : [];
+// ASSERT THE ANCHOR MATCHED ENOUGH TO MEAN SOMETHING. An empty parse would
+// make every comparison below trivially true.
+check(linkable.length >= 5,
+      'the account page\'s linkable-source list was read',
+      linkable.length ? linkable.join(', ') : 'ACCOUNT_SOURCE_LABELS not found');
+
+const working = wsLine ? [...wsLine[1].matchAll(/'([a-z0-9_]+)'/gi)].map(m => m[1]) : [];
+const shouldCount = linkable.filter(s => !CANNOT_COUNT.includes(s));
+const unlisted = shouldCount.filter(s => !working.includes(s));
+// `shouldCount.length` is in the condition, not just the message. Without it this
+// check passes when BOTH lists come back empty — a renamed ACCOUNT_SOURCE_LABELS
+// reported `covering ` and `ok`, i.e. a green tick for having compared nothing.
+// The anchor above fails the run either way, so this is belt to its braces; the
+// shape is the one this repo keeps losing to, so it is closed where it lives.
+check(wsLine && shouldCount.length >= 3 && unlisted.length === 0,
+      'the outage banner treats every countable source as counting',
+      unlisted.length
+        ? `connecting these leaves the bar up for ever: ${unlisted.join(', ')}`
+        : shouldCount.length < 3
+          ? `only ${shouldCount.length} countable source(s) found — nothing was really compared`
+          : `${working.length} listed, covering ${shouldCount.join(', ')}`);
+
+// AND THE TWO EXCLUSIONS ARE STILL EXCLUDED. Adding lastfm here would hide the
+// bar from exactly the fans it exists for — the ones whose only scrobbler is
+// the one that cannot be read.
+const wrongly = CANNOT_COUNT.filter(s => working.includes(s));
+check(wrongly.length === 0,
+      'and does not count the sources that cannot reach the board',
+      wrongly.length ? `listed as working: ${wrongly.join(', ')}` : CANNOT_COUNT.join(', ') + ' both absent');
+
 console.log(fails.length ? `\nFAILURES: ${fails.length}` : '\nFAILURES: 0');
 process.exit(fails.length ? 1 : 0);

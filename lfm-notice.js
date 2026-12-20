@@ -52,7 +52,20 @@
   // counting and does not need telling. Last.fm and Libre.fm are absent on
   // purpose: Last.fm is the thing that is down, and Libre.fm has been
   // unreachable from our servers since Cloudflare started refusing them.
-  var WORKING_SOURCES = ['statsfm', 'listenbrainz', 'musicat', 'extension'];
+  // CHARTSFY WAS MISSING HERE UNTIL 2026-12-20, AND THE OMISSION WORKED
+  // AGAINST THE ONE THING THIS BAR IS FOR. It has counted since 2026-12-16
+  // (measured end to end: daily_addicted rose by exactly the 17 plays
+  // Chartsfy reported), so a fan who connects it IS counting again — and the
+  // bar kept telling them, every visit, for ever, that their plays would not
+  // add to the daily goal until they connected a scrobbler. The recruiting
+  // surface was calling the newest recruit's choice a failure.
+  //
+  // It belongs here on exactly the terms the bar states: Chartsfy fills
+  // TODAY and THIS WEEK, which is the streak and the daily goal, and those
+  // are the two things this sentence promises to fix. It does NOT feed
+  // all-time — and it does not need to, because the bar already says the
+  // all-time numbers are safe and were never the thing at risk.
+  var WORKING_SOURCES = ['statsfm', 'listenbrainz', 'musicat', 'extension', 'chartsfy'];
 
   // index.html's embed modes (?embed=ltal / vmaboard / votecard) render ONE
   // card inside an iframe and hide every other child of <body>. The bar would
@@ -229,9 +242,18 @@
       'The paid subscription is needed on <b>our</b> side, to read your plays and count ' +
       'them here. Your all-time numbers are safe and there is no need to unlink Last.fm, but ' +
       '<b>your streak stays frozen</b> and your plays will not add to the daily goal until you ' +
-      'connect another scrobbler. Link <a href="/badges">Stats.fm, Musicat or ListenBrainz</a> ' +
-      '— they work on a phone and on a computer — or, on a computer, get the ' +
-      '<a href="/extension">Blinks Scrobbler extension</a>, which sends plays straight to us.' +
+      'connect another scrobbler. ' +
+      // CHARTSFY IS NAMED FIRST AND SOLD ON THE ONE THING NOTHING ELSE
+      // OFFERS: it reads the Last.fm account the fan already has. Every
+      // other option on this bar asks them to START a scrobbler — a new
+      // app, a new import, a new habit — which is a far bigger ask of
+      // someone whose plays are already being scrobbled perfectly well and
+      // are simply unreadable by us. "Keep the account you have" is the
+      // whole pitch, and it was missing from this sentence entirely.
+      '<b>Keeping your Last.fm? Connect it to <a href="/account">Chartsfy</a></b> — we read ' +
+      'your plays through them, and nothing about how you listen changes. ' +
+      'On a computer the <a href="/extension">Blinks Scrobbler extension</a> counts the most; ' +
+      '<a href="/badges">Stats.fm, Musicat and ListenBrainz</a> work on both.' +
     '</p>' +
     '<button class="x" type="button" aria-label="Hide this for now" title="Hide for now \u2014 it will be back next visit, until another scrobbler is connected">×</button>' +
     '</div>';
