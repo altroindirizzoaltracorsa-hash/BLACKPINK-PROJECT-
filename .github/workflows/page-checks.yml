@@ -256,6 +256,14 @@ jobs:
         if: always()
         run: node .github/scripts/test_linked_account_sources.mjs
 
+      # The scrobbler explanation shipped once as five `.settings-hint`
+      # paragraphs -- 0.56rem at 20% opacity -- and was reported from a phone
+      # as "barely visible". Every word was present, so nothing caught it.
+      # This checks the copy is LEGIBLE and reachable, not that it exists.
+      - name: The scrobbler help is readable and reachable from both cards
+        if: always()
+        run: node .github/scripts/test_scrobbler_help.mjs
+
       # The matcher behind ?overlap=1 decides whether CHARTSFY_ENABLED can ever
       # be turned on. Too eager and it keeps a working source off for ever; too
       # strict and it licenses a double count. Both produce plausible numbers.

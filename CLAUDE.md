@@ -815,6 +815,57 @@ mcp__github__actions_run_trigger
         That third mutation is why the coverage check carries
         `shouldCount.length >= 3` **in its condition** — with the list unread it
         printed `covering ` and a green tick, passing on nothing.
+      - **AND THEN THE COPY SHIPPED IN A CLASS THAT IS 0.56rem AT 20% OPACITY.**
+        Reported from a phone the same day: *"this is barely visible. Make it a
+        pop up."* Five paragraphs of load-bearing explanation — which route
+        suits you, why All Time will not move, the overlap rule — all set in
+        `.settings-hint`, which is `font-size:0.56rem;color:rgba(245,240,240,0.2)`.
+        **Not small print, invisible print.** Moved into `.sb-*`, a bottom
+        sheet opened from either card (`openScrobblerHelp`), at **0.82rem /
+        86%**. The words did not change; only the place they are read.
+        - **THE CLASS WAS RIGHT FOR WHAT IT WAS BUILT FOR AND WRONG FOR THIS.**
+          `.settings-hint` carries one line under a field (*"no username, no
+          token to copy"*), where 20% is a deliberate whisper. Five paragraphs
+          of instruction in it is the same mistake as a caption carrying a
+          figure: the treatment was chosen for the old content and inherited by
+          the new.
+        - **THE CARD KEEPS ONE READABLE LINE, AND WHICH ONE IS THE DESIGN.**
+          Moving every word into a popup trades invisible text for unopened
+          text. What stays on the card is only what a fan can get **wrong** by
+          not reading it — which route suits them, and keeping the accounts
+          apart; the rest is theirs to open.
+        - **BOTH CARDS OPEN THE SAME SHEET**, scrolled to that route's section.
+          A fan reading either card is choosing **between** the two, so a sheet
+          describing only the one they tapped answers half the question.
+        - **THE FIX REPRODUCED THE FAULT ONE LEVEL DOWN, inside itself.** The
+          first version set `.sb-sheet h4` in `var(--muted)` (45%) at 0.62rem —
+          dimmer and smaller than every word beneath it, and those headings are
+          the sheet's whole navigation. Caught by rendering it, not by reading
+          it. **Render the thing whose complaint was visual.**
+        - **`--text` IS DEFINED NOWHERE IN `index.html`**, and `.breakdown-*`
+          (the sheet this one mirrors) sets `color: var(--text)` with no
+          fallback, so those colours silently inherit. 4 bare uses, 3 with a
+          fallback. Not fixed — noted so the next sheet does not copy it.
+          `.sb-*` uses `--white`.
+        - **`offsetTop` IS MEASURED FROM THE offsetParent, NOT THE SHEET.**
+          Nothing in `.sb-sheet` is positioned, so the deep-link scroll landed
+          short by however far the sheet sits down the page. Rect differences
+          are the only form that is right whatever the offsetParent is.
+          `scrollIntoView()` is wrong for a different reason: on mobile Safari
+          it scrolls the page **behind** the overlay too, so closing the sheet
+          leaves the account page somewhere the fan never scrolled to.
+        - **`test_scrobbler_help.mjs` PINS LEGIBILITY, NOT PRESENCE, because
+          presence is exactly what was true the whole time.** Every word was in
+          the file; any check asking "is this copy there?" was green while a
+          fan could not read it. It reads `font-size` and the alpha out of the
+          CSS for `.sb-sheet p`, `.sb-lede` **and `.settings-hint`**, and
+          requires ratios (**1.25× the size, 3× the opacity**) rather than
+          absolute numbers — so the two cannot quietly converge from either
+          direction. Plus: the headings are not `--muted`, both cards open the
+          sheet, and no load-bearing sentence is back inside a
+          `.settings-hint`. Mutation-tested four ways: overlap copy put back on
+          the card as a hint (1), sheet body dimmed to 0.56/20% (2), the
+          extension card's opener repointed (1), headings back to `--muted` (1).
 - **HOW MANY VISITORS A DAY — TWO COUNTERS RUN AT ONCE, ON PURPOSE AND NOT FOR EVER.** Asked 2026-12-03 ("Is there a way to count how many visitors we have daily?"), then **"Let's try to go only with cloudflare"**. Cloudflare is the destination; ours is still here because the one thing that decides whether it can go has not been measured yet (below).
   - **Ours: `bu_visits_v1:<UTC day>` in `api/proxy-image.js`** (`?visit=ping`, public; `?visit=stats`, admin-only via `x-admin-secret`). A **HyperLogLog** — `PFADD`/`PFCOUNT`, a fixed ~12 KB sketch per day at ~0.81% standard error, 400-day TTL. It counts **unique browsers per UTC day**, not people and not page views: one person on a phone and a laptop is two, a shared computer is one, and the client pings **once per browser per day**, which is what keeps the bill at pennies. Alongside it, `bu_visit_pages_v1` / `bu_visit_refs_v1` / `bu_visit_geo_v1` (country from `x-vercel-ip-country`) give the top pages, referrers and countries. Read with `probe-visitors.yml`, or on the site in the admin panel's **👣 VISITORS** tile.
     - **A HyperLogLog cannot un-count**, so the write-path self test's synthetic visitors are permanent. `bu_visit_adjust_v1` holds a per-day offset that the stats read subtracts and reports as `adjustedAway` — the only way to take a known-synthetic visit back off a day.

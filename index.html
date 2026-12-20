@@ -7555,64 +7555,20 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
                  habit — when their plays are already being scrobbled
                  perfectly well and are merely unreadable by us since the Pro
                  gate. Chartsfy is the one route that needs them to change
-                 nothing about how they listen. -->
-            <p class="settings-hint" style="margin-bottom:0.5rem;">
-              <strong>On a phone, this is the one to use.</strong> Your plays reach us through
-              the Last.fm account you already have, so nothing about how you listen changes.
-              On a computer, the browser extension below counts more per account.
+                 nothing about how they listen. It is the first line on the
+                 card for that reason: it is the whole reason to choose this.
+                 THE REST OF THE EXPLANATION IS IN THE SHEET (openScrobblerHelp).
+                 What stays here is only what a fan can get WRONG by not
+                 reading it — which route suits them, and keeping the accounts
+                 apart. The rest is theirs to open. -->
+            <p class="sb-lede">
+              <strong>📱 Best on a phone.</strong> Your plays reach us through the Last.fm
+              account you already have, so nothing about how you listen changes.
             </p>
-            <!-- THE THREE THINGS A FAN GIVES UP ON CHARTSFY FOR, in the order
-                 they hit. All-time is first because the owner themselves hit
-                 it within hours of turning counting on ("right now it's not
-                 adding up") -- an All Time column that never moves reads as
-                 the link being broken, and a fan who concludes that unlinks,
-                 which is the one action that actively costs them time. -->
-            <p class="settings-hint" style="margin-bottom:0.5rem;">
-              <strong>Your All Time total will not move, and that is not a fault.</strong>
-              Chartsfy fills today and this week — your streak and the daily goal. Your
-              all-time figures were already counted from Last.fm and are kept exactly as they
-              were. Plays take up to about <strong>two hours</strong> to show: Chartsfy
-              re-checks Last.fm every hour and we read Chartsfy every hour.
-              <strong>Do not unlink and re-link to hurry it</strong> — that only restarts the
-              clock, and it never recovers anything.
-            </p>
-            <!-- THE OVERLAP RULE IS LOAD-BEARING, NOT A NICETY, and the copy
-                 has to say why or it reads as fussiness. There is no
-                 automatic de-duplication between sources: refreshUser adds
-                 every source into one total, and `?overlap=1` is an
-                 admin-run probe that REPORTS a collision afterwards. So two
-                 routes carrying the same listening really are counted twice,
-                 and the fan's own numbers are the ones that go wrong first. -->
-            <p class="settings-hint" style="margin-bottom:0.5rem;">
-              <strong>Use a different streaming account here than on the extension.</strong>
-              If the same listening reaches us by both routes it is counted twice — we can
-              spot that afterwards, but nothing removes it automatically. One account per
-              route keeps your numbers and the community total honest.
-            </p>
-            <!-- THE DAILY CAP IS REAL AND THE NUMBER IS NOT OURS TO QUOTE.
-                 Last.fm documents the refusal (track.scrobble error 5, "Daily
-                 scrobble limit exceeded"; Scrobbling 2.0 lists the same code
-                 as an ignore filter) but publishes no figure. The ~2,800/day
-                 widely repeated in streaming circles traces to a third-party
-                 tool's readme, so it is deliberately left out rather than
-                 printed as if we had checked it. -->
-            <p class="settings-hint" style="margin-bottom:0.5rem;">
-              Last.fm refuses scrobbles past a daily limit of its own, so if you stream a lot
-              you will need more than one Last.fm account — and one Chartsfy account for each.
-              The extension has no such cap.
-            </p>
-            <!-- ONE CHARTSFY ACCOUNT CARRIES ONE LAST.FM (OR APPLE) ACCOUNT, so a
-                 fan with two handles needs two links, and the copy has to say
-                 the second ADDS rather than replaces. Nothing on screen would
-                 otherwise distinguish "linked again" from "swapped over", and a
-                 fan who believed the second had replaced the first would stop
-                 expecting plays we are in fact still counting. -->
-            <p class="settings-hint" style="margin-bottom:0.5rem;">
-              Each Chartsfy account covers the one Last.fm or Apple Music account it was
-              set up with, so you can connect more than one — a new link is added
-              alongside the others, never in place of them. They appear in your linked
-              accounts above, each removable on its own.
-            </p>
+            <button type="button" class="sb-help-link" onclick="openScrobblerHelp('chartsfy')">
+              How Chartsfy counts, and the one rule →
+            </button>
+            <br>
             <button class="btn-primary" id="chartsfy-connect-btn" onclick="connectChartsfy()">Connect Chartsfy</button>
             <p class="settings-hint" id="chartsfy-status" style="margin-top:0.35rem;"></p>
           </div>
@@ -7625,17 +7581,19 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
                  appears on only one side reads as the other lacking it. The
                  extension's real advantage is that it is bounded by nothing:
                  no per-account cap and no one-to-one pairing, since plays go
-                 straight to us and never through Last.fm. The mirror of the
-                 Chartsfy card's overlap rule sits here for the same reason --
-                 whichever card a fan reads first has to carry it. -->
-            <p class="settings-hint" style="margin-bottom:0.5rem;">
-              <strong>On a computer, this counts the most.</strong> Plays come straight to us,
-              so there is no daily limit and no one-account-per-link — connect as many Spotify
-              accounts as you run, and every qualifying play is registered.
-              <strong>Keep these accounts separate from the ones on Chartsfy:</strong> the same
-              listening arriving by both routes is counted twice, and nothing removes it
-              automatically.
+                 straight to us and never through Last.fm.
+                 BOTH CARDS OPEN THE SAME SHEET, on the same section, for the
+                 same reason: a fan reading one of them is deciding between
+                 the two, so sending them to a page that only describes the
+                 one they happen to be looking at answers half the question. -->
+            <p class="sb-lede">
+              <strong>💻 Best on a computer.</strong> Plays come straight to us — no daily
+              limit and no one-account-per-link, so connect as many Spotify accounts as you run.
             </p>
+            <button type="button" class="sb-help-link" onclick="openScrobblerHelp('extension')">
+              How the extension counts, and the one rule →
+            </button>
+            <br>
             <button class="btn-primary" onclick="connectExtension('settings-ext-status')">🎧 Connect browser extension</button>
             <p class="settings-hint" id="settings-ext-status" style="margin-top:0.35rem;"></p>
           </div>
@@ -19561,6 +19519,93 @@ if (lbInputEl) lbInputEl.addEventListener('keydown', e => { if (e.key === 'Enter
     letter-spacing: .1em; font-size: .8rem; cursor: pointer;
   }
   .breakdown-close-btn:hover { border-color: var(--pink); }
+
+  /* THE SCROBBLER HELP SHEET — because `.settings-hint` is 0.56rem at 20%
+     OPACITY, and five stacked paragraphs of it is not small print, it is
+     invisible print. That class is right for one line under a field ("no
+     username, no token to copy") and hopeless for the load-bearing
+     explanation of how a route counts. Reported 2026-12-20 off a phone:
+     "this is barely visible. Make it a pop up."
+     Mirrors `.breakdown-*` deliberately (same bottom sheet, same handle,
+     same radius) so the account page has ONE modal idiom rather than two.
+     It does NOT reuse those class names: the breakdown sheet is a rows-and-
+     totals readout whose styles move with that feature.
+     NOTE the one thing not copied: `.breakdown-*` sets `color: var(--text)`
+     and **`--text` is defined nowhere in this file**, so that color silently
+     inherits. Everything here uses `--white`. */
+  .sb-overlay {
+    position: fixed; inset: 0; z-index: 9999;
+    display: flex; align-items: flex-end; justify-content: center;
+    background: rgba(0,0,0,.78);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+  }
+  .sb-sheet {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 1.25rem 1.25rem 0 0;
+    /* The bottom padding clears a phone's home indicator; without the inset
+       the close button sits under it on exactly the devices this was
+       reported from. */
+    padding: 1.5rem 1.4rem calc(1.75rem + env(safe-area-inset-bottom, 0px));
+    width: 100%; max-width: 480px;
+    max-height: 85vh; overflow-y: auto;
+  }
+  .sb-handle { width: 2.5rem; height: 3px; background: rgba(255,255,255,.2); border-radius: 2px; margin: 0 auto 1.1rem; }
+  .sb-sheet h3 {
+    font-family: var(--display); font-size: 1.25rem; letter-spacing: .08em;
+    color: var(--pink); text-transform: uppercase; margin: 0 0 1rem;
+  }
+  /* THE HEADERS ARE NOT `--muted`, AND THE FIRST VERSION OF THIS SHEET MADE
+     THEM SO -- 0.62rem at 45%, i.e. dimmer and smaller than every word they
+     introduce, which is the fault this whole sheet exists to fix, reproduced
+     one level down. They are the sheet's navigation: a fan scanning for
+     "which one do I use" reads these and nothing else. Full white, and the
+     rule above them does the separating that dimness was doing. */
+  .sb-sheet h4 {
+    font-family: var(--mono); font-size: .72rem; letter-spacing: .1em;
+    text-transform: uppercase; color: var(--white); font-weight: 700;
+    margin: 1.5rem 0 .6rem; padding-top: 1rem;
+    border-top: 1px solid rgba(255,255,255,.12);
+  }
+  .sb-sheet h4:first-of-type { margin-top: .25rem; padding-top: 0; border-top: none; }
+  /* 0.82rem at 86% white, against 0.56rem at 20%. That ratio IS the fix. */
+  .sb-sheet p { font-size: .82rem; line-height: 1.65; color: rgba(245,240,240,.86); margin: 0 0 .7rem; }
+  .sb-sheet p:last-child { margin-bottom: 0; }
+  .sb-sheet strong { color: var(--white); font-weight: 700; }
+  .sb-sheet em { color: var(--pink); font-style: normal; }
+  /* The overlap rule gets a box because it is the one instruction here that
+     a fan can get WRONG rather than merely not know -- and getting it wrong
+     inflates their own numbers, which nothing removes automatically. */
+  .sb-rule {
+    border-left: 3px solid var(--pink);
+    background: rgba(255,0,102,.07);
+    padding: .8rem .9rem; margin: .9rem 0;
+    border-radius: 0 .4rem .4rem 0;
+  }
+  .sb-rule p { margin: 0; }
+  .sb-close {
+    display: block; width: 100%; margin-top: 1.4rem;
+    padding: .8rem; background: none;
+    border: 1px solid var(--border); border-radius: .5rem;
+    color: var(--white); font-family: var(--display);
+    letter-spacing: .1em; font-size: .85rem; cursor: pointer;
+  }
+  .sb-close:hover { border-color: var(--pink); }
+  /* THE CARD KEEPS ONE READABLE LINE AND THE SHEET HOLDS THE REST. Moving
+     every word into a popup would trade invisible text for unopened text:
+     the two facts a fan can act on wrongly (which route suits them, and
+     keeping the accounts apart) have to survive on the card itself. */
+  .sb-lede { font-size: .76rem; line-height: 1.55; color: rgba(245,240,240,.82); margin: 0 0 .55rem; }
+  .sb-lede strong { color: var(--white); }
+  .sb-help-link {
+    display: inline-block; background: none; border: none; padding: 0;
+    margin: 0 0 .7rem; cursor: pointer;
+    font-family: var(--mono); font-size: .64rem; letter-spacing: .12em;
+    text-transform: uppercase; color: var(--pink);
+    border-bottom: 1px solid rgba(255,0,102,.45);
+  }
+  .sb-help-link:hover { border-bottom-color: var(--pink); }
 </style>
 <div id="js-cursor"></div>
 <script>
@@ -35990,6 +36035,97 @@ window.addEventListener('appinstalled', () => {
     <button class="breakdown-close-btn" onclick="closeBreakdown()">× Close</button>
   </div>
 </div>
+
+<!-- HOW SCROBBLING COUNTS — the explanation that used to sit on the account
+     page as five `.settings-hint` paragraphs, i.e. 0.56rem at 20% opacity.
+     Reported 2026-12-20 from a phone: "this is barely visible. Make it a
+     pop up." The words did not change; only the place they are read.
+     ONE SHEET FOR BOTH ROUTES, opened from either card and scrolled to the
+     right section. A fan looking at either card is choosing BETWEEN them, so
+     two separate sheets would each answer half the question. -->
+<div id="sb-help-overlay" class="sb-overlay" style="display:none" onclick="if(event.target===this)closeScrobblerHelp()">
+  <div class="sb-sheet" role="dialog" aria-modal="true" aria-labelledby="sb-help-title">
+    <div class="sb-handle"></div>
+    <h3 id="sb-help-title">How your plays count</h3>
+
+    <p>Last.fm put the part we read behind a paid plan, so we can no longer count
+    your plays straight from Last.fm. These two routes still work — pick by
+    <strong>what you stream on</strong>.</p>
+
+    <h4 id="sb-help-chartsfy">📱 Chartsfy — best on a phone</h4>
+    <p>Chartsfy reads the <strong>Last.fm account you already have</strong>, and we read
+    Chartsfy. You keep scrobbling exactly as you do now; nothing about how you listen
+    changes. That is the whole reason to pick it.</p>
+    <p><strong>Your All Time total will not move, and that is not a fault.</strong>
+    Chartsfy fills <em>today</em> and <em>this week</em> — your streak and the daily goal.
+    Your all-time figures were already counted from Last.fm and are kept exactly as they
+    were.</p>
+    <p>Plays take up to about <strong>two hours</strong> to appear: Chartsfy re-checks
+    Last.fm every hour, and we read Chartsfy every hour.
+    <strong>Do not unlink and re-link to hurry it along</strong> — that only restarts the
+    clock, and it never recovers anything.</p>
+    <p>Each Chartsfy account covers the one Last.fm or Apple Music account it was set up
+    with, so you can connect <strong>more than one</strong>: a new link is added alongside
+    the others, never in place of them. Each appears in your linked accounts and can be
+    removed on its own.</p>
+    <p>Last.fm also refuses scrobbles past a daily limit of its own, so if you stream a
+    lot you will want several Last.fm accounts — and one Chartsfy account for each.</p>
+
+    <h4 id="sb-help-extension">💻 Extension — best on a computer</h4>
+    <p>Plays come <strong>straight to us</strong> and never travel through Last.fm, so
+    there is <strong>no daily limit and no one-account-per-link</strong>. Connect as many
+    Spotify accounts as you run and every qualifying play is registered.</p>
+    <p>It scrobbles every Spotify tab in your browser, through SessionBox Multi-Account
+    Scrobbler — no username to type and no token to copy.</p>
+
+    <h4>⚠️ One rule, whichever you use</h4>
+    <div class="sb-rule">
+      <p><strong>Use different streaming accounts on Chartsfy and on the extension.</strong>
+      If the same listening reaches us by both routes it is counted twice. We can spot that
+      afterwards, but <strong>nothing removes it automatically</strong> — so it inflates your
+      own numbers first, and the community total with them. One account per route keeps
+      both honest.</p>
+    </div>
+
+    <button class="sb-close" onclick="closeScrobblerHelp()">× Close</button>
+  </div>
+</div>
+<script>
+// Opened from either scrobbler card. `which` scrolls to that route's section
+// so the card a fan tapped is what they land on -- but the sheet always holds
+// BOTH, because tapping one card is how a fan asks which route to use.
+function openScrobblerHelp(which) {
+  var o = document.getElementById('sb-help-overlay');
+  if (!o) return;
+  o.style.display = 'flex';
+  document.body.style.overflow = 'hidden';
+  var sheet = o.querySelector('.sb-sheet');
+  if (sheet) sheet.scrollTop = 0;
+  if (which === 'extension') {
+    // Not scrollIntoView(): that scrolls the PAGE behind the overlay as well
+    // on mobile Safari, so closing the sheet leaves the account page somewhere
+    // the fan never scrolled to.
+    // Not offsetTop either -- that is measured from the offsetParent, which is
+    // NOT the sheet (nothing here is positioned), so it lands short by however
+    // far the sheet sits down the page. Rects are relative to the viewport and
+    // their difference is the real distance whatever the offsetParent is.
+    var h = document.getElementById('sb-help-extension');
+    if (h && sheet) {
+      sheet.scrollTop += (h.getBoundingClientRect().top - sheet.getBoundingClientRect().top) - 14;
+    }
+  }
+}
+function closeScrobblerHelp() {
+  var o = document.getElementById('sb-help-overlay');
+  if (o) o.style.display = 'none';
+  document.body.style.overflow = '';
+}
+document.addEventListener('keydown', function (e) {
+  if (e.key !== 'Escape') return;
+  var o = document.getElementById('sb-help-overlay');
+  if (o && o.style.display !== 'none') closeScrobblerHelp();
+});
+</script>
 
 <script>
 // Embed mode: isolate the Less Than a Lover card (+ its expand panel) as the only
