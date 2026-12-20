@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-19T21:00:02.361Z",
-  "date": "2026-12-19",
+  "generatedAt": "2026-12-20T04:14:47.343Z",
+  "date": "2026-12-20",
   "regions": {
     "us": {
       "region": "United States",
@@ -38,13 +38,7 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 147,
-          "name": "APT.",
-          "artists": "ROSÉ & Bruno Mars",
-          "member": "ROSÉ"
-        },
-        {
-          "position": 190,
+          "position": 168,
           "name": "Dracula (with JENNIE)",
           "artists": "Tame Impala",
           "member": "JENNIE"
@@ -87,7 +81,7 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 121,
+          "position": 156,
           "name": "Christmas Came Early",
           "artists": "LISA",
           "member": "LISA"
@@ -106,7 +100,7 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 71,
+          "position": 95,
           "name": "JUMP",
           "artists": "BLACKPINK",
           "member": "BLACKPINK"
@@ -119,50 +113,50 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 23,
+          "position": 30,
           "name": "Dream",
           "artists": "LISA",
           "member": "LISA"
         },
         {
-          "position": 45,
+          "position": 39,
           "name": "Leave With Me",
           "artists": "LISA",
           "member": "LISA"
         },
         {
-          "position": 59,
+          "position": 69,
+          "name": "Sweat",
+          "artists": "LISA",
+          "member": "LISA"
+        },
+        {
+          "position": 72,
           "name": "SaWaDiKa",
           "artists": "LISA",
           "member": "LISA"
         },
         {
-          "position": 70,
+          "position": 91,
           "name": "Moonlit Floor",
           "artists": "LISA",
           "member": "LISA"
         },
         {
-          "position": 91,
+          "position": 113,
           "name": "Less than a Lover",
           "artists": "JENNIE",
           "member": "JENNIE"
         },
         {
-          "position": 120,
+          "position": 151,
           "name": "MONEY",
           "artists": "LISA",
           "member": "LISA"
         },
         {
-          "position": 130,
+          "position": 162,
           "name": "Chill",
-          "artists": "LISA",
-          "member": "LISA"
-        },
-        {
-          "position": 173,
-          "name": "Tarantino",
           "artists": "LISA",
           "member": "LISA"
         }
@@ -172,7 +166,14 @@
       "region": "Indonesia",
       "cc": "id",
       "totalEntries": 199,
-      "hits": []
+      "hits": [
+        {
+          "position": 144,
+          "name": "APT.",
+          "artists": "ROSÉ & Bruno Mars",
+          "member": "ROSÉ"
+        }
+      ]
     },
     "my": {
       "region": "Malaysia",
@@ -180,19 +181,19 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 32,
+          "position": 39,
           "name": "SaWaDiKa",
           "artists": "LISA",
           "member": "LISA"
         },
         {
-          "position": 119,
+          "position": 164,
           "name": "DDU-DU DDU-DU",
           "artists": "BLACKPINK",
           "member": "BLACKPINK"
         },
         {
-          "position": 144,
+          "position": 192,
           "name": "Gone",
           "artists": "ROSÉ",
           "member": "ROSÉ"
@@ -205,10 +206,10 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 169,
-          "name": "Messy",
-          "artists": "ROSÉ",
-          "member": "ROSÉ"
+          "position": 179,
+          "name": "Mantra",
+          "artists": "JENNIE",
+          "member": "JENNIE"
         }
       ]
     },
@@ -218,7 +219,7 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 120,
+          "position": 68,
           "name": "Dracula (with JENNIE)",
           "artists": "Tame Impala",
           "member": "JENNIE"
@@ -243,7 +244,7 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 52,
+          "position": 82,
           "name": "APT.",
           "artists": "ROSÉ & Bruno Mars",
           "member": "ROSÉ"
@@ -262,10 +263,16 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 75,
+          "position": 148,
           "name": "SaWaDiKa",
           "artists": "LISA",
           "member": "LISA"
+        },
+        {
+          "position": 192,
+          "name": "Dracula (with JENNIE)",
+          "artists": "Tame Impala",
+          "member": "JENNIE"
         }
       ]
     },
@@ -279,7 +286,14 @@
       "region": "Argentina",
       "cc": "ar",
       "totalEntries": 199,
-      "hits": []
+      "hits": [
+        {
+          "position": 34,
+          "name": "APT.",
+          "artists": "ROSÉ & Bruno Mars",
+          "member": "ROSÉ"
+        }
+      ]
     },
     "cl": {
       "region": "Chile",
@@ -291,14 +305,7 @@
       "region": "Colombia",
       "cc": "co",
       "totalEntries": 199,
-      "hits": [
-        {
-          "position": 191,
-          "name": "JUMP",
-          "artists": "BLACKPINK",
-          "member": "BLACKPINK"
-        }
-      ]
+      "hits": []
     },
     "pe": {
       "region": "Peru",
@@ -312,16 +319,10 @@
       "totalEntries": 99,
       "hits": [
         {
-          "position": 17,
+          "position": 31,
           "name": "SaWaDiKa",
           "artists": "LISA",
           "member": "LISA"
-        },
-        {
-          "position": 90,
-          "name": "EYES CLOSED",
-          "artists": "JISOO & ZAYN",
-          "member": "JISOO"
         }
       ]
     },
@@ -343,7 +344,7 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 87,
+          "position": 156,
           "name": "APT.",
           "artists": "ROSÉ & Bruno Mars",
           "member": "ROSÉ"
@@ -360,7 +361,14 @@
       "region": "Portugal",
       "cc": "pt",
       "totalEntries": 99,
-      "hits": []
+      "hits": [
+        {
+          "position": 75,
+          "name": "Te Sigo Extrañando",
+          "artists": "SP Polanco & Karlos Rosé",
+          "member": "ROSÉ"
+        }
+      ]
     },
     "fi": {
       "region": "Finland",
@@ -382,7 +390,7 @@
     }
   },
   "summary": {
-    "totalHits": 23,
+    "totalHits": 24,
     "regionsChecked": 38
   }
 }
