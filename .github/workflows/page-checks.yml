@@ -256,6 +256,13 @@ jobs:
         if: always()
         run: node .github/scripts/test_linked_account_sources.mjs
 
+      # Last.fm's API is Pro-only, so a handle linked today can never be read:
+      # the row looks connected and counts nothing, for ever. It used to be
+      # the DEFAULT option in both link forms.
+      - name: A new Last.fm link is refused, and points the fan at Chartsfy
+        if: always()
+        run: node .github/scripts/test_lastfm_link_blocked.mjs
+
       # The scrobbler explanation shipped once as five `.settings-hint`
       # paragraphs -- 0.56rem at 20% opacity -- and was reported from a phone
       # as "barely visible". Every word was present, so nothing caught it.

@@ -902,6 +902,65 @@ mcp__github__actions_run_trigger
           not "this exact face" — which is why no preload was added here and
           why the Anton lesson does not transfer: HTML re-renders when a font
           arrives, and only a canvas silently measures the wrong one.
+    - **NEW LAST.FM LINKS ARE REFUSED SINCE 2026-12-20, AND LAST.FM HAD BEEN
+      THE DEFAULT OPTION IN BOTH LINK FORMS.** Asked for as *"if people try to
+      connect a lastfm account, give them an error… Use chartsfy or the BU
+      extension"*. A handle linked today can never be read — the cron gets
+      error 33 and `api/lastfm.js`, the per-visitor **browser** proxy, uses the
+      same key, so the client path is refused too — and the row looks connected
+      while counting nothing, for ever, with nothing reporting it.
+      - **The worse half was not asked about and was found on the way: `lastfm`
+        was the FIRST `<option>` in both selects**, so a fan who never opened
+        the dropdown linked the one source that cannot work. It is last now,
+        labelled `Last.fm (n/a)`, and `statsfm` is the default.
+      - **The label is short because the select is 140px.** `Last.fm —
+        unavailable` measures 137px against **90.4px** of room and rendered as
+        `Last.fm — unav`; `Last.fm (n/a)` is 84.8px and fits. Measured in the
+        page, not guessed — and only the render showed the clip.
+      - **IT IS KEPT IN THE LIST RATHER THAN REMOVED OR `disabled`.** An option
+        nobody can select can never explain itself, and the explanation is the
+        valuable part: **Chartsfy reads the very account the fan was about to
+        type.** A refusal that does not say so sends away the fan holding
+        exactly what the campaign needs — so the message names Chartsfy, names
+        the extension, and says existing Last.fm links still count.
+      - **LIBRE.FM IS DELIBERATELY NOT BLOCKED, and making the two symmetrical
+        is the regression.** Last.fm is refused on **every** path. Libre.fm is
+        refused only from **datacenter IPs** (Cloudflare blocks Vercel and
+        every machine a session runs on) while the fan's own browser reads it
+        through `librefmFetch` — so those plays do reach the board when they
+        open the site. Partly working is not dead.
+      - **EXISTING ROWS ARE UNTOUCHED: the gate is on the INSERT only.** Their
+        all-time figures are frozen into the board from before the Pro gate and
+        still count, and the outage banner tells fans in as many words not to
+        unlink.
+      - **The settings form's status element was `.settings-hint`** — 0.56rem
+        at 20% — so the new refusal would have been unreadable in the one panel
+        that matters, the same fault as the scrobbler sheet, three days later
+        and in a different element. It is `error-msg` now, and the handler
+        picks the class per message because *"Checking your Stats.fm
+        username…"* is progress, not a failure, and in a red box reads as one.
+      - **CLIENT-SIDE ONLY, and that is proportionate rather than ideal.** Both
+        forms insert straight into Supabase under RLS, so devtools can still
+        write a `lastfm` row. It would count nothing, which is the status quo.
+        A database CHECK is **not** the obvious upgrade: existing rows already
+        carry `source='lastfm'` and would violate it on any later update.
+      - **`test_lastfm_link_blocked.mjs` DRIVES THE HANDLERS IN A BROWSER
+        rather than reading the source.** A source-shape check passes on a
+        guard placed *after* the insert, on a guard present in only one of the
+        two forms, and on a guard whose message is empty. Mutation-tested six
+        ways: gate removed from both (8 failures), **gate in one form only (4)
+        — the half-wired case**, Libre.fm blocked too (2), the message stripped
+        of Chartsfy and the extension (6), `lastfm` restored as the default
+        option (4), the refusal back in `.settings-hint` (1).
+      - **A FIXED SLEEP FAILED THE TEST AGAINST CORRECT CODE.** The page's
+        third-party scripts are unreachable from a sandboxed session and each
+        must **time out through the proxy** before the inline scripts below
+        them run, so 2.5s was not enough and the right number is
+        machine-dependent. It waits on `waitForFunction` now. Its first version
+        also added `page.route('**')` to abort third parties — which silently
+        aborted the **main document** too, leaving a 67-byte body on which
+        every check but the precondition would have passed. The other browser
+        tests here use no route filter; that is why.
 - **HOW MANY VISITORS A DAY — TWO COUNTERS RUN AT ONCE, ON PURPOSE AND NOT FOR EVER.** Asked 2026-12-03 ("Is there a way to count how many visitors we have daily?"), then **"Let's try to go only with cloudflare"**. Cloudflare is the destination; ours is still here because the one thing that decides whether it can go has not been measured yet (below).
   - **Ours: `bu_visits_v1:<UTC day>` in `api/proxy-image.js`** (`?visit=ping`, public; `?visit=stats`, admin-only via `x-admin-secret`). A **HyperLogLog** — `PFADD`/`PFCOUNT`, a fixed ~12 KB sketch per day at ~0.81% standard error, 400-day TTL. It counts **unique browsers per UTC day**, not people and not page views: one person on a phone and a laptop is two, a shared computer is one, and the client pings **once per browser per day**, which is what keeps the bill at pennies. Alongside it, `bu_visit_pages_v1` / `bu_visit_refs_v1` / `bu_visit_geo_v1` (country from `x-vercel-ip-country`) give the top pages, referrers and countries. Read with `probe-visitors.yml`, or on the site in the admin panel's **👣 VISITORS** tile.
     - **A HyperLogLog cannot un-count**, so the write-path self test's synthetic visitors are permanent. `bu_visit_adjust_v1` holds a per-day offset that the stats read subtracts and reports as `adjustedAway` — the only way to take a known-synthetic visit back off a day.

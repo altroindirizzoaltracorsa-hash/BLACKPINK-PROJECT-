@@ -7404,15 +7404,17 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
       <div id="badges-auth-link" style="display:none">
         <div class="login-card">
           <p class="login-label">Link your scrobbling accounts</p>
-          <p class="login-desc">Add your Last.fm, ListenBrainz, Libre.fm, Musicat, and/or Stats.fm usernames — all your streams count toward one leaderboard row.</p>
+          <p class="login-desc">Add your Stats.fm, ListenBrainz, Libre.fm and/or Musicat usernames — all your streams count toward one leaderboard row.</p>
           <div id="linked-accounts-list-inline"></div>
           <div class="input-row" style="margin-top:1rem;">
+            <!-- Order and labelling mirror the settings select above; see the
+                 comment there for why Last.fm is last rather than removed. -->
             <select id="linked-source-select" class="username-input" style="flex:0 0 140px;" onchange="updateLbHint('linked-source-select','lb-hint-inline')">
-              <option value="lastfm">Last.fm</option>
+              <option value="statsfm">Stats.fm</option>
               <option value="listenbrainz">ListenBrainz</option>
               <option value="librefm">Libre.fm</option>
               <option value="musicat">Musicat</option>
-              <option value="statsfm">Stats.fm</option>
+              <option value="lastfm">Last.fm (n/a)</option>
             </select>
             <input class="username-input" id="linked-username-input" type="text" placeholder="Username" />
             <button class="btn-primary" onclick="addLinkedAccount()">+ Link</button>
@@ -7524,15 +7526,22 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
 
           <div style="margin-top:1rem;">
             <label class="settings-label">Linked Accounts</label>
-            <p class="settings-hint" style="margin-bottom:0.5rem;">Last.fm, ListenBrainz, Libre.fm, Musicat, and/or Stats.fm usernames — all streams count toward one leaderboard row.</p>
+            <p class="settings-hint" style="margin-bottom:0.5rem;">Stats.fm, ListenBrainz, Libre.fm and/or Musicat usernames — all streams count toward one leaderboard row.</p>
             <div id="linked-accounts-list-settings" style="margin-bottom:0.75rem;"></div>
             <div class="input-row" style="gap:0.5rem;">
+              <!-- LAST.FM IS LAST AND LABELLED, NOT FIRST AND SILENT. It used
+                   to be the first option, i.e. the DEFAULT — so a fan who
+                   never opened the dropdown linked the one source that cannot
+                   be read at all. It is kept in the list rather than removed
+                   or `disabled` because an option nobody can select can never
+                   explain itself: picking it is how a fan finds out that
+                   Chartsfy reads this very account. -->
               <select id="linked-source-select-settings" class="settings-input" style="flex:0 0 140px;" onchange="updateLbHint('linked-source-select-settings','lb-hint-settings')">
-                <option value="lastfm">Last.fm</option>
+                <option value="statsfm">Stats.fm</option>
                 <option value="listenbrainz">ListenBrainz</option>
                 <option value="librefm">Libre.fm</option>
                 <option value="musicat">Musicat</option>
-                <option value="statsfm">Stats.fm</option>
+                <option value="lastfm">Last.fm (n/a)</option>
               </select>
               <input class="settings-input" id="linked-username-input-settings" type="text" placeholder="Username" style="flex:1;" />
               <button class="btn-primary" onclick="addLinkedAccountSettings()">+ Link</button>
@@ -7541,7 +7550,12 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
               📱 Mobile: <a href="https://play.google.com/store/apps/details?id=com.arn.scrobble" target="_blank" rel="noopener">Pano Scrobbler</a>
               &nbsp;·&nbsp; 💻 PC: <a href="https://web-scrobbler.com/" target="_blank" rel="noopener">Web Scrobbler</a> or <a href="https://app.owline.io/" target="_blank" rel="noopener">Owline Scrobbler</a>
             </p>
-            <p class="settings-hint" id="settings-linked-status" style="margin-top:0.35rem;"></p>
+            <!-- `error-msg`, NOT `settings-hint`. This is the only place the
+                 settings panel reports why a link was refused, and
+                 `.settings-hint` is 0.56rem at 20% opacity — the same class
+                 that made the scrobbler explanation unreadable. An error
+                 nobody can read is the fan concluding the button is broken. -->
+            <p class="error-msg" id="settings-linked-status" style="display:none;margin-top:0.5rem;"></p>
           </div>
 
           <!-- CHARTSFY IS NOT IN THE DROPDOWN ABOVE, DELIBERATELY. That box
@@ -12637,28 +12651,70 @@ function sanitizeScrobblerUsername(source, raw) {
   return u.replace(/[’'`].*$/, '').trim();
 }
 
+// NEW LAST.FM LINKS ARE REFUSED, AND THE MESSAGE HAS TO OFFER THE WAY ROUND
+// IT OR IT IS A DEAD END. Last.fm's API went Pro-only on 2026-12-01 (error 33,
+// a fact about OUR KEY, not about the account), so a Last.fm handle linked
+// today can never be read: the cron gets 33, and `api/lastfm.js` — the
+// per-visitor browser proxy — uses the same key, so the client path is refused
+// too. A fan would link it, see nothing count, and conclude the site is broken.
+//
+// SO IT MUST NAME CHARTSFY, NOT JUST SAY NO. Chartsfy reads the fan's own
+// Last.fm for us, so "the Last.fm account you were about to type still works,
+// through this" is the actual answer — a refusal that doesn't say that sends
+// away the fan who is holding exactly what we need.
+//
+// LIBRE.FM IS DELIBERATELY NOT BLOCKED, and the difference is real rather than
+// an oversight. Last.fm is refused on EVERY path. Libre.fm is refused only from
+// datacenter IPs (Cloudflare blocks Vercel and every machine a session runs
+// on), while the fan's own browser reads it through `librefmFetch` — so those
+// plays do still reach the board when they open the site. Partly working is not
+// the same as dead, and blocking it would delete a working path.
+//
+// EXISTING LINKS ARE UNTOUCHED. This gates the INSERT only. Their all-time
+// figures are frozen into the board from before the gate and are still counted,
+// and the outage banner tells fans in as many words not to unlink Last.fm.
+const SOURCE_UNAVAILABLE = {
+  lastfm: 'Last.fm is not available — their API now needs a paid plan, so we cannot read your plays. '
+        + 'Use Chartsfy instead and it reads this same Last.fm account for you, or get the BU extension on a computer. '
+        + 'Any Last.fm account you already linked still counts.',
+};
+function scrobblerSourceBlocked(source) { return SOURCE_UNAVAILABLE[source] || null; }
+
 async function addLinkedAccountSettings() {
   const sourceSelect  = document.getElementById('linked-source-select-settings');
   const usernameInput = document.getElementById('linked-username-input-settings');
   const status        = document.getElementById('settings-linked-status');
   const source        = sourceSelect.value;
   const username      = usernameInput.value.trim();
+  // The element carries `error-msg` (red, boxed) so a refusal is readable —
+  // but "Checking your Stats.fm username…" is progress, not a failure, and in
+  // a red box it reads as one. So the treatment follows the message rather
+  // than the element.
+  const say = (text, isError) => {
+    status.className = isError ? 'error-msg' : 'settings-hint';
+    status.textContent = text;
+    status.style.display = 'block';
+  };
   status.style.display = 'none';
-  if (!username) { status.textContent = 'Enter a username first.'; status.style.display = 'block'; return; }
+  // Before the username check: the handle is irrelevant if the service cannot
+  // be read at all, and "enter a username first" on a dead source is a worse
+  // first message than the real reason.
+  const blocked = scrobblerSourceBlocked(source);
+  if (blocked) { say(blocked, true); return; }
+  if (!username) { say('Enter a username first.', true); return; }
   const { data: { session } } = await sb.auth.getSession();
   if (!session) return;
   if (source === 'musicat' || source === 'statsfm') {
-    status.textContent = `Checking your ${source === 'musicat' ? 'Musicat' : 'Stats.fm'} username…`;
-    status.style.display = 'block';
+    say(`Checking your ${source === 'musicat' ? 'Musicat' : 'Stats.fm'} username…`, false);
     const invalid = await validateScrobblerUsername(source, username);
-    if (invalid) { status.textContent = invalid; status.style.display = 'block'; return; }
+    if (invalid) { say(invalid, true); return; }
   }
   const { error } = await sb.from('linked_accounts').insert({ app_user_id: session.user.id, source, source_username: sanitizeScrobblerUsername(source, username) });
   if (error) {
-    status.textContent = error.code === '23505' ? "That account is already linked to a profile." : error.message;
-    status.style.display = 'block';
+    say(error.code === '23505' ? "That account is already linked to a profile." : error.message, true);
     return;
   }
+  status.style.display = 'none';
   usernameInput.value = '';
   await loadLinkedAccounts();
   // Refresh badges data with new account
@@ -12695,6 +12751,14 @@ async function addLinkedAccount() {
   const username = usernameInput.value.trim();
 
   status.style.display = 'none';
+  // Same order as addLinkedAccountSettings: the service first, the handle
+  // after. See scrobblerSourceBlocked for why Last.fm and not Libre.fm.
+  const blocked = scrobblerSourceBlocked(source);
+  if (blocked) {
+    status.textContent = blocked;
+    status.style.display = 'block';
+    return;
+  }
   if (!username) {
     status.textContent = 'Enter a username first.';
     status.style.display = 'block';
