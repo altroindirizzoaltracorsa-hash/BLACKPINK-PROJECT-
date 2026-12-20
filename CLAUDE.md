@@ -1929,6 +1929,62 @@ loudly (the BABYMONSTER re-scope); this is the rising one.
 
 ---
 
+## The /girl share cards — THE CARD IS THE BOARD THE READER SELECTED
+
+Reported 2026-12-20 as *"Share board should share the selected board"*, from the
+Road to 1B board in **Total days** order. Fixed in `girlgroups.html`
+(`_b1BFigures` + `share1BCard`).
+
+- **IT HONOURED THE GROUP FILTER AND THE SORT *ORDER* ALL ALONG, which is what
+  made it survive every check.** `share1BCard` filtered by `_bGroup` and sorted
+  by `SORTS[_bSort]`, so the right tracks came out in the right sequence — under
+  a headline number **hardcoded to days-left**. A board put in "Total days" order
+  posted as a days-left ranking that was not in days-left order; "Per day" posted
+  the same thing again. The rows were not wrong and the order was not wrong, so
+  nothing looked broken.
+  - **The page already had the rule and the card did not follow it.** `_bStats`'s
+    own comment: *"Each tab is a different question, so each tab leads with its
+    own answer. Sorting by one figure and then printing a different one first
+    makes the reader hunt for the number the order is based on."* The card is now
+    value = the sorted figure, note = the board's second figure.
+  - **"Per day" leads with the AVERAGE, not the page's last-observed day, and
+    that is deliberate.** `SORTS.daily` ranks on `t.rate` (the span average);
+    the page leads with the previous day's delta as an editorial choice. Heading
+    a ranking with a figure it was not ranked on is the same fault from the
+    other side, so the card takes the average and the caption carries the rest.
+- **THE BOARD'S STREAMING DAY IS NOT THE RACE'S, AND THE CARD WAS STAMPED WITH
+  THE WRONG ONE.** `_race.asOf` is **kworb's** day (`api/girlgroups.js` line
+  ~497, the last day in the group history); `_b.asOf` (~379) is computed from the
+  per-track series and *"the per-track board does not come from kworb at all"* —
+  this file's own words, in the stale-banner note. The two differ routinely, and
+  with the race fetch failed the board card carried no date at all. Now `_b.asOf`.
+- **Eight rows headed ROAD TO 1B read as the whole board.** It says `top 8 of 14`
+  when there is more behind it; silent when there is not, because a caveat that
+  is always there says nothing.
+- **A CANVAS CANNOT BE READ AS TEXT, so the test intercepts `fillText`** and
+  keeps the strings by ROLE — the value column is the right-aligned 38px run, the
+  note the 21px one, the subtitle the centred 24px lines. Indexing into the draw
+  order would break on any change to the frame and say nothing about what moved.
+  - **A caption-only check would have passed against the broken card.** The
+    picture and the caption are built from the same figures by **different code**
+    (`figs[0].s` vs `figs.map(f => f.l)`), so each needs its own assertion, and
+    the caption's expected text is spelled out in the test rather than derived
+    from the card's.
+  - **The fixture leads with a DIFFERENT track under each sort.** With one leader
+    for all three, a card that ignores the sort entirely still draws the expected
+    name and passes.
+  - **The font filter had to match on SIZE ALONE.** The canvas re-serialises
+    `font`, so the `400`/`700` written into it read back as `normal` (dropped)
+    and `bold`; a filter spelled the way the source spells it matched nothing,
+    and an empty selection failed every check under it for the wrong reason —
+    5 red checks that said nothing about the code.
+  - Mutation-tested six ways, every anchor asserted applied exactly once: value
+    hardcoded (3 failures), note hardcoded (3), race day restored (3), truncation
+    notice dropped (3), caption reverted (3), the sort ignored inside the helper
+    (4). `test_girlgroup_cards.mjs` is wired into `page-checks.yml`.
+
+---
+
 ## How far back the per-fan history goes (for a Wrapped, or anything dated)
 
 Measured 2026-12-05 with `probe-wrapped-coverage.yml` (read-only; aggregates
