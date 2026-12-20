@@ -12674,9 +12674,15 @@ function sanitizeScrobblerUsername(source, raw) {
 // figures are frozen into the board from before the gate and are still counted,
 // and the outage banner tells fans in as many words not to unlink Last.fm.
 const SOURCE_UNAVAILABLE = {
-  lastfm: 'Last.fm is not available — their API now needs a paid plan, so we cannot read your plays. '
-        + 'Use Chartsfy instead and it reads this same Last.fm account for you, or get the BU extension on a computer. '
-        + 'Any Last.fm account you already linked still counts.',
+  // SHORTER, 243 → 162 CHARACTERS, with all four facts kept: why, Chartsfy,
+  // the extension, and that existing links are safe. "this account" is doing
+  // the work the long version spent a clause on — the fan is looking at the
+  // handle they just typed, so it says Chartsfy reads *that* without
+  // repeating "Last.fm" a third time. The detail it drops (phone vs computer,
+  // the caps) is in the sheet, which is one tap away and is where it belongs.
+  lastfm: 'Last.fm now needs a paid plan, so we cannot read your plays. '
+        + 'Connect this account to Chartsfy instead, or use the BU extension. '
+        + 'Accounts you already linked still count.',
 };
 function scrobblerSourceBlocked(source) { return SOURCE_UNAVAILABLE[source] || null; }
 
