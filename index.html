@@ -11844,6 +11844,12 @@ function showPage(page, { replace = false } = {}) {
   // day inside countVisitOnce, so a reader moving back and forth costs
   // nothing after the first visit to each section.
   try { countVisitOnce(path); } catch (e) {}
+  // The scrobbler help sheet, on the three pages it is wanted. Hooked here
+  // for the same reason the visit count is: showPage is the one choke point
+  // every navigation goes through. It is NOT sufficient on its own — see
+  // routeInitial, where a cold load of the homepage never calls showPage at
+  // all, which is the commonest arrival on the site.
+  try { maybeAutoOpenScrobblerHelp(page); } catch (e) {}
 }
 
 // Browser back/forward — switch pages without re-pushing history
@@ -11870,7 +11876,12 @@ function routeInitial() {
     return;
   }
   if (page !== 'home') showPage(page, { replace: true });
-  else history.replaceState({ page: 'home' }, '', '/');
+  // A COLD LOAD OF `/` NEVER CALLS showPage, so the hook inside it does not
+  // fire on the single commonest arrival on this site. Called explicitly
+  // here instead. (The takeover above returns before this line, which is
+  // right: that page is a full-screen teaser and a sheet over it is exactly
+  // what the `sbOtherOverlayOpen` guard exists to prevent.)
+  else { history.replaceState({ page: 'home' }, '', '/'); try { maybeAutoOpenScrobblerHelp('home'); } catch (e) {} }
   // Same reason as the takeover above, for somebody who opened /soon directly
   // from a shared link: the teaser is the whole page, and a modal over it is
   // the first thing they would see. Everywhere else the tour runs as before.
@@ -36204,6 +36215,73 @@ function closeScrobblerHelp() {
   var o = document.getElementById('sb-help-overlay');
   if (o) o.style.display = 'none';
   document.body.style.overflow = '';
+}
+
+// IT OPENS BY ITSELF ON HOME, LEADERBOARD AND BADGES — asked for 2026-12-20.
+// Three rules keep an auto-modal from becoming an obstacle, and each one is
+// the difference between telling fans something and nagging them.
+var SB_HELP_PAGES = ['home', 'leaderboard', 'badges'];
+var SB_HELP_SESSION_KEY = 'bu_sb_help_seen_session';
+
+// 1. NOT OVER ANOTHER MODAL. The tutorial and the guided tour both own the
+//    screen on a first visit, and the Recap takeover is the whole page — a
+//    second sheet on top of any of them is two dialogs deep with no way to
+//    read either.
+//
+//    THE NAME IS THE CANDIDATE, THE GEOMETRY IS THE ANSWER. A first version
+//    treated anything matching `[class*="overlay"]` as a modal and was wrong
+//    on the home page, which carries a DECORATIVE `card-overlay` that is
+//    permanently visible — so the sheet silently never opened on the one page
+//    most fans land on, with nothing anywhere reporting it. "Owns the screen"
+//    is a measurement, not a word in a class name: fixed or absolute, really
+//    visible, and covering at least half the viewport. The class pattern is
+//    kept only to keep the scan cheap on a 2MB document, and it is why a new
+//    overlay needs no edit here — unlike a hand-kept list of ids.
+function sbOtherOverlayOpen() {
+  var els = document.querySelectorAll('[class*="overlay"],[class*="modal"],[class*="popup"],dialog[open]');
+  var area = (window.innerWidth || 0) * (window.innerHeight || 0);
+  if (!area) return false;
+  for (var i = 0; i < els.length; i++) {
+    var el = els[i];
+    if (el.id === 'sb-help-overlay') continue;            // or it blocks itself
+    var cs = window.getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0') continue;
+    if (cs.position !== 'fixed' && cs.position !== 'absolute') continue;
+    var r = el.getBoundingClientRect();
+    if (r.width * r.height >= area * 0.5) return true;
+  }
+  return false;
+}
+
+function maybeAutoOpenScrobblerHelp(page) {
+  if (SB_HELP_PAGES.indexOf(page) < 0) return;
+  // 2. ONLY FANS WHO STILL NEED TELLING, and `lfmNoticeNeeded()` is the one
+  //    definition of that — the same one the outage banner uses, so the two
+  //    surfaces cannot disagree. A fan already on Chartsfy or the extension
+  //    IS counting, and opening a sheet that explains how to start counting
+  //    tells them their choice failed. That exact fault shipped in the banner
+  //    four hours ago; in a modal it would be far louder.
+  //    REQUIRED, not optional: if the script did not load we cannot tell who
+  //    needs it, and an unwanted modal is worse than a missed one.
+  if (typeof window.lfmNoticeNeeded !== 'function' || !window.lfmNoticeNeeded()) return;
+  // 3. ONCE PER BROWSING SESSION. Home → leaderboard → badges is one ordinary
+  //    visit and must not be three interruptions. Session-scoped rather than
+  //    permanent for the reason lfm-notice.js gives at length: closing it is
+  //    "I have read this", not "my plays are counting" — the permanent end
+  //    condition is connecting something that works, which clears it for good
+  //    through lfmNoticeNeeded.
+  try { if (sessionStorage.getItem(SB_HELP_SESSION_KEY) === '1') return; } catch (e) {}
+  // Let the page paint first; a sheet that appears with the content feels
+  // like part of the page failing to load.
+  setTimeout(function () {
+    if (sbOtherOverlayOpen()) return;   // try again on the next page instead
+    var o = document.getElementById('sb-help-overlay');
+    if (!o || o.style.display !== 'none') return;
+    // Stamped only when it really opens, so a visit that was blocked by the
+    // tutorial still gets told on the page after it.
+    try { sessionStorage.setItem(SB_HELP_SESSION_KEY, '1'); } catch (e) {}
+    openScrobblerHelp('chartsfy');
+  }, 1200);
 }
 document.addEventListener('keydown', function (e) {
   if (e.key !== 'Escape') return;

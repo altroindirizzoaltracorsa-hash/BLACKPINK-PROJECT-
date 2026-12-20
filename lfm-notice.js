@@ -117,6 +117,24 @@
     return covered;
   };
 
+  /* DOES THIS FAN STILL NEED TELLING? One definition, two surfaces.
+   *
+   * index.html auto-opens the scrobbler help sheet on home / leaderboard /
+   * badges, and it must open for EXACTLY the population this bar is for.
+   * Re-deriving that over there would be a second rule that drifts from this
+   * one — and the drift has already happened once in the other direction:
+   * WORKING_SOURCES was missing `chartsfy`, so the bar told its newest
+   * recruits their plays did not count. A modal saying that is the same
+   * mistake with the volume turned up.
+   *
+   * DEFINED HERE, ABOVE THE EARLY RETURN, for the reason lfmNoticeCovered is
+   * — once COVERED_KEY is set this script returns before the bar is built, so
+   * a hook defined later would not exist for the fans it must answer for.
+   */
+  window.lfmNoticeNeeded = function () {
+    return !suppressed() && !onQuietRoute();
+  };
+
   // NOT ON THE RECAP. Asked for by the owner 2026-12-13.
   //
   // The Recap is a celebration a fan opens to see their own year, and this bar

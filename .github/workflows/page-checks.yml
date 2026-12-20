@@ -263,6 +263,13 @@ jobs:
         if: always()
         run: node .github/scripts/test_lastfm_link_blocked.mjs
 
+      # An auto-opening modal is the most intrusive thing a page can do. It
+      # must stay on its three pages, skip fans who are already counting,
+      # fire once a session, and never stack on the tutorial or the takeover.
+      - name: The scrobbler help sheet auto-opens on exactly three pages
+        if: always()
+        run: node .github/scripts/test_scrobbler_help_autoopen.mjs
+
       # The scrobbler explanation shipped once as five `.settings-hint`
       # paragraphs -- 0.56rem at 20% opacity -- and was reported from a phone
       # as "barely visible". Every word was present, so nothing caught it.

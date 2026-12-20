@@ -961,6 +961,63 @@ mcp__github__actions_run_trigger
         aborted the **main document** too, leaving a 67-byte body on which
         every check but the precondition would have passed. The other browser
         tests here use no route filter; that is why.
+    - **THE HELP SHEET OPENS BY ITSELF ON HOME, LEADERBOARD AND BADGES —
+      2026-12-20, asked for in those words.** Four rules keep an auto-modal
+      from becoming a nag, and each fails silently in its own direction.
+      - **ONLY FANS WHO STILL NEED TELLING, and `window.lfmNoticeNeeded()` in
+        `lfm-notice.js` is the ONE definition of that** — the same one the
+        outage banner uses, so the two surfaces cannot disagree. A fan already
+        on Chartsfy or the extension IS counting, and a sheet explaining how
+        to start counting tells them their choice failed. **That exact fault
+        shipped in the banner four hours earlier**; in a modal it is far
+        louder. It is **required**, not optional: if the script did not load we
+        cannot tell who needs it, and an unwanted modal beats a missed one.
+      - **ONCE PER BROWSING SESSION.** Home → leaderboard → badges is one
+        ordinary visit, not three interruptions. Session-scoped rather than
+        permanent for `lfm-notice.js`'s own reason: closing it means "I have
+        read this", never "my plays are counting" — the permanent end
+        condition is connecting something that works, which clears it through
+        `lfmNoticeNeeded`.
+      - **NEVER ON TOP OF ANOTHER MODAL.** The tutorial, the guided tour and
+        the Recap takeover each own the screen on their own terms. The stamp
+        is written **only when the sheet really opens**, so a visit blocked by
+        the tutorial still gets told on the page after it.
+      - **A COLD LOAD OF `/` NEVER CALLS `showPage`**, so a hook only inside
+        it misses the commonest arrival on the site. `routeInitial` calls it
+        explicitly for home. (It returns before that line while the Recap
+        takeover is live — until **31 Dec 2026** a bare `/` renders the
+        teaser, so "on home" currently means *once a fan continues past it*.)
+      - **THE OVERLAY GUARD WAS WRONG BY A NAME AND ONLY THE BROWSER SHOWED
+        IT.** The first version treated anything matching `[class*="overlay"]`
+        as a modal — and the **home page carries a decorative `card-overlay`
+        that is permanently visible**, so the sheet silently never opened on
+        the one page most fans land on, with nothing reporting it. *"Owns the
+        screen" is a measurement, not a word in a class name*: fixed or
+        absolute, really visible, **≥50% of the viewport**. The class pattern
+        is kept only to keep the scan cheap on a 2MB document, and it is why a
+        new overlay needs no edit here.
+      - **`test_scrobbler_help_autoopen.mjs` drives all of it in a browser**,
+        because none of it is visible in the source: a grep for the page list
+        passes while the hook is never called, while it is called before the
+        overlay guard, and while the stamp is written whether or not the sheet
+        opened. Mutation-tested six ways: the needed-check removed (1), no
+        session guard (1), no overlay guard (1), **the name-only overlay test
+        restored — which reproduces the home-page bug exactly (1)**, the stamp
+        written when blocked (1), the page list widened (4).
+      - **TWO OF THOSE SIX FIRST REPORTED `FAILURES: 0` AGAINST BROKEN CODE,
+        AND THE CAUSE WAS MY OWN `perl` DELIMITER.** The batch used
+        `s|…|…|` on a pattern containing `||`, so the substitution never
+        applied and an unmutated file reported green — this file's own rule,
+        *assert the anchor matched before believing a mutation*, ignored while
+        writing the test that enforces four other rules. Re-run with `{}`
+        delimiters and a `before → after` count asserted, both fail properly.
+      - Two test-harness notes worth keeping: the **badges and leaderboard
+        cold loads navigate** shortly after load (an auth re-sync), which
+        destroys the evaluation context mid-check, so the overlay section is
+        driven from `/streams` — a page that never auto-opens, hence no stamp
+        to interfere. And the **tutorial legitimately blocks the sheet on a
+        genuinely first visit**, so every other section marks it seen or it
+        measures the tutorial instead of this feature.
 - **HOW MANY VISITORS A DAY — TWO COUNTERS RUN AT ONCE, ON PURPOSE AND NOT FOR EVER.** Asked 2026-12-03 ("Is there a way to count how many visitors we have daily?"), then **"Let's try to go only with cloudflare"**. Cloudflare is the destination; ours is still here because the one thing that decides whether it can go has not been measured yet (below).
   - **Ours: `bu_visits_v1:<UTC day>` in `api/proxy-image.js`** (`?visit=ping`, public; `?visit=stats`, admin-only via `x-admin-secret`). A **HyperLogLog** — `PFADD`/`PFCOUNT`, a fixed ~12 KB sketch per day at ~0.81% standard error, 400-day TTL. It counts **unique browsers per UTC day**, not people and not page views: one person on a phone and a laptop is two, a shared computer is one, and the client pings **once per browser per day**, which is what keeps the bill at pennies. Alongside it, `bu_visit_pages_v1` / `bu_visit_refs_v1` / `bu_visit_geo_v1` (country from `x-vercel-ip-country`) give the top pages, referrers and countries. Read with `probe-visitors.yml`, or on the site in the admin panel's **👣 VISITORS** tile.
     - **A HyperLogLog cannot un-count**, so the write-path self test's synthetic visitors are permanent. `bu_visit_adjust_v1` holds a per-day offset that the stats read subtracts and reports as `adjustedAway` — the only way to take a known-synthetic visit back off a day.
