@@ -1,6 +1,6 @@
 // The scrobbler help sheet opens by itself on home / leaderboard / badges —
-// and only there, for every fan once a session, never on top of another
-// modal, and never consumed by a reload that happens before anyone reads it.
+// and only there, for every fan once per page per session, never on top of
+// another modal, and never consumed by a reload nobody has read yet.
 //
 // Run: node .github/scripts/test_scrobbler_help_autoopen.mjs
 //
@@ -10,8 +10,9 @@
 // silently in its own direction:
 //
 //   wrong pages      a sheet about scrobbling over /streams or /vote
-//   every page       home → leaderboard → badges is ONE visit, not three
-//                    interruptions
+//   never again      one showing per SESSION meant whichever listed page a
+//                    fan landed on first was the only one that delivered;
+//                    one per PAGE is the ask, and the cap is three
 //   stacked modals   the tutorial, the guided tour and the Recap takeover
 //                    each own the screen on their own terms; a second sheet
 //                    on top is two dialogs deep with no way to read either
@@ -161,18 +162,44 @@ for (const [path, label] of [['/streams', 'streams'], ['/vote', 'vote']]) {
   await ctx.close();
 }
 
-// ── §5 once per browsing session ────────────────────────────────────────────
+// ── §5 once per PAGE per browsing session: three at most, then quiet ────────
+// This section asserted the opposite until 2026-12-21 — one showing per
+// session, whichever listed page a fan happened to land on first. The owner
+// hit exactly that and reported it: *"i only saw it on the homepage, but not
+// on my badges and on the leaderboard"*. Three pages were named when the
+// feature was asked for, and only one of them ever delivered.
+//
+// BOTH HALVES MATTER AND ONLY TOGETHER. "It reopens on the next page" alone
+// passes on a sheet with no stamp at all, which is a modal on every single
+// navigation; "it stops eventually" alone passes on the old behaviour. So:
+// each of the three gets its own showing, and a page already dismissed does
+// not come back.
 {
   const { ctx, page, ok } = await visit('/badges');
   if (ok) {
-    check(await waitOpen(page), 'session: it opened the first time');
+    check(await waitOpen(page), 'page 1 of 3: it opened on badges');
     await page.evaluate(() => closeScrobblerHelp());
-    // Two more listed pages in the same session.
-    for (const p of ['leaderboard', 'home']) {
+
+    await page.evaluate(() => showPage('leaderboard'));
+    check(await waitOpen(page), 'page 2 of 3: and again on the leaderboard, having been dismissed on badges');
+    await page.evaluate(() => closeScrobblerHelp());
+
+    await page.evaluate(() => showPage('home'));
+    check(await waitOpen(page), 'page 3 of 3: and again on home');
+    await page.evaluate(() => closeScrobblerHelp());
+
+    // THE CAP. Back round the same three, all dismissed: nothing reopens.
+    let reopened = null;
+    for (const p of ['badges', 'leaderboard', 'home']) {
       await page.evaluate((x) => showPage(x), p);
       await settle(page);
+      if (await isOpen(page)) { reopened = p; break; }
     }
-    check(!(await isOpen(page)), 'session: and does NOT reopen on the next two listed pages');
+    check(reopened === null, 'and that is the cap — no fourth showing in the same visit',
+          reopened ? `reopened on ${reopened}` : 'three, then quiet');
+    check((await page.evaluate(() => { try { return sessionStorage.getItem('bu_sb_help_seen_pages_v1'); } catch (e) { return null; } }) || '')
+            .split(',').filter(Boolean).sort().join(',') === 'badges,home,leaderboard',
+          'and all three pages are recorded, not one flag for the session');
   }
   await ctx.close();
 }
@@ -214,13 +241,13 @@ for (const [path, label] of [['/streams', 'streams'], ['/vote', 'vote']]) {
     check(await waitOpen(page), 'reload: it opened before the reload');
     await page.reload({ waitUntil: 'domcontentloaded' });
     check(await waitOpen(page), 'reload: and opens again in the new document, having never been read');
-    check(await page.evaluate(() => { try { return sessionStorage.getItem('bu_sb_help_seen_session'); } catch (e) { return 'err'; } }) === null,
+    check(await page.evaluate(() => { try { return sessionStorage.getItem('bu_sb_help_seen_pages_v1'); } catch (e) { return 'err'; } }) === null,
           'reload: nothing was stamped, because nobody dismissed it');
     // And the stamp still works when a fan really does dismiss it, or this
     // becomes a sheet on every page of every visit.
     await page.evaluate(() => closeScrobblerHelp());
-    check(await page.evaluate(() => { try { return sessionStorage.getItem('bu_sb_help_seen_session'); } catch (e) { return null; } }) === '1',
-          'reload: dismissing it IS what stamps the session');
+    check(await page.evaluate(() => { try { return sessionStorage.getItem('bu_sb_help_seen_pages_v1'); } catch (e) { return null; } }) === 'badges',
+          'reload: dismissing it stamps THAT PAGE, named, not a session flag');
   }
   await ctx.close();
 }

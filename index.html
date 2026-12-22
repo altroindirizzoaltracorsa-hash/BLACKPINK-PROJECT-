@@ -36228,20 +36228,57 @@ function openScrobblerHelp(which) {
 // of them. Nothing else needs to stamp: an auto-open the fan leaves alone
 // stays on screen across SPA navigation, and the open guard in
 // maybeAutoOpenScrobblerHelp already refuses to re-open a sheet that is up.
-// Closing it from the account-page cards counts too — that is a fan who has
-// read it, which is exactly what the stamp means.
+//
+// IT STAMPS THE PAGE THE SHEET AUTO-OPENED FOR, NOT THE WHOLE SESSION. A
+// manual open from the account-page cards sets no page, so closing that one
+// stamps nothing — deliberate while this is a campaign push, because it errs
+// toward one more showing rather than one fewer.
 function closeScrobblerHelp() {
   var o = document.getElementById('sb-help-overlay');
   if (o) o.style.display = 'none';
   document.body.style.overflow = '';
-  try { sessionStorage.setItem(SB_HELP_SESSION_KEY, '1'); } catch (e) {}
+  sbHelpMarkSeen(sbHelpOpenedFor);
+  sbHelpOpenedFor = null;
 }
 
 // IT OPENS BY ITSELF ON HOME, LEADERBOARD AND BADGES — asked for 2026-12-20.
 // Three rules keep an auto-modal from becoming an obstacle, and each one is
 // the difference between telling fans something and nagging them.
 var SB_HELP_PAGES = ['home', 'leaderboard', 'badges'];
-var SB_HELP_SESSION_KEY = 'bu_sb_help_seen_session';
+// ONE SHOWING PER PAGE PER BROWSING SESSION — so at most three in a visit,
+// then quiet until the next one. Owner's call, 2026-12-21, after seeing it on
+// home and then not on the other two: *"i only saw it on the homepage, but not
+// on my badges and on the leaderboard"*.
+//
+// It was one showing per SESSION, which is a different promise from the one
+// the feature was asked for: *"the pop up should already appear when you go on
+// home, leaderboard and my badge pages"* — three pages named, and whichever a
+// fan landed on first was the only one that ever delivered.
+//
+// The list holds the pages already dismissed rather than a single flag, which
+// is what caps it at three however many times a fan goes back and forth. A
+// NEW KEY NAME on purpose: the old one stored `'1'`, which parses as a page
+// list of ["1"] and matches nothing, so the two could not be told apart by a
+// reader of the data — and anyone mid-session simply gets one more showing,
+// which is the direction this change is going in anyway.
+var SB_HELP_SEEN_KEY = 'bu_sb_help_seen_pages_v1';
+// Which page's auto-open put the sheet up. Read by closeScrobblerHelp, which
+// cannot otherwise know: the fan may have carried an open sheet across two
+// SPA navigations before dismissing it, and the page it was OPENED for is the
+// one that has now had its showing.
+var sbHelpOpenedFor = null;
+
+function sbHelpSeen() {
+  try { return (sessionStorage.getItem(SB_HELP_SEEN_KEY) || '').split(',').filter(Boolean); }
+  catch (e) { return []; }   // private window: it reappears, which is the safe way to fail
+}
+function sbHelpMarkSeen(page) {
+  if (!page) return;
+  var seen = sbHelpSeen();
+  if (seen.indexOf(page) >= 0) return;
+  seen.push(page);
+  try { sessionStorage.setItem(SB_HELP_SEEN_KEY, seen.join(',')); } catch (e) {}
+}
 
 // 1. NOT OVER ANOTHER MODAL. The tutorial and the guided tour both own the
 //    screen on a first visit, and the Recap takeover is the whole page — a
@@ -36295,17 +36332,20 @@ function sbOtherOverlayOpen() {
 //    gate, whichever the owner asks for.
 function maybeAutoOpenScrobblerHelp(page) {
   if (SB_HELP_PAGES.indexOf(page) < 0) return;
-  // 3. ONCE PER BROWSING SESSION. Home → leaderboard → badges is one ordinary
-  //    visit and must not be three interruptions. Session-scoped rather than
-  //    permanent for the reason lfm-notice.js gives at length: closing it is
-  //    "I have read this", never "my plays are counting".
-  try { if (sessionStorage.getItem(SB_HELP_SESSION_KEY) === '1') return; } catch (e) {}
+  // 3. ONCE PER PAGE PER BROWSING SESSION, so three at most in a visit. Scoped
+  //    to the session rather than kept for ever for the reason lfm-notice.js
+  //    gives at length: closing it is "I have read this", never "my plays are
+  //    counting".
+  if (sbHelpSeen().indexOf(page) >= 0) return;
   // Let the page paint first; a sheet that appears with the content feels
   // like part of the page failing to load.
   setTimeout(function () {
     if (sbOtherOverlayOpen()) return;   // try again on the next page instead
     var o = document.getElementById('sb-help-overlay');
+    // Already up — the fan carried it here from the page before, so this page
+    // is not stamped and gets its own showing the next time they arrive.
     if (!o || o.style.display !== 'none') return;
+    sbHelpOpenedFor = page;
     openScrobblerHelp('chartsfy');
   }, 1200);
 }
