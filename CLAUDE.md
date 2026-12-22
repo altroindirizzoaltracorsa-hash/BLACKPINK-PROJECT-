@@ -1079,6 +1079,51 @@ mcp__github__actions_run_trigger
           still reports that fan as needing no telling. Without the second
           half the check passes if `lfmNoticeNeeded` quietly starts returning
           true for an unrelated reason, which proves nothing about the gate.
+      - **ONCE PER PAGE, NOT ONCE PER SESSION — 2026-12-21, and the old rule
+        was answering a different question from the one that was asked.**
+        Reported the moment the gate came off: *"i only saw it on the homepage,
+        but not on my badges and on the leaderboard"*. Nothing was broken. One
+        showing per **session** means whichever of the three listed pages a fan
+        reaches first is the only one that ever delivers — while the feature
+        was asked for as *"the pop up should already appear when you go on
+        home, leaderboard and my badge pages"*, which names three.
+        - **A rule that is defensible on its own terms can still be the wrong
+          rule.** "Home → leaderboard → badges is one visit, not three
+          interruptions" is true and was never the ask. The owner's decision:
+          once per page, **three at most in a visit**, then quiet until the
+          next one.
+        - **The stamp holds the LIST of pages dismissed** (`SB_HELP_SEEN_KEY`,
+          `bu_sb_help_seen_pages_v1`), which is what caps it at three however
+          many times a fan goes back and forth — a counter or a flag cannot do
+          both halves.
+        - **`sbHelpOpenedFor` exists because `closeScrobblerHelp` cannot
+          otherwise know which page to stamp.** An open sheet rides across SPA
+          navigation, so a fan can carry it from home to badges to the
+          leaderboard before dismissing it; the page it **opened for** is the
+          one that has had its showing, and the two it merely travelled
+          through get their own later.
+        - **Still written on dismissal only**, so the service-worker reload
+          still cannot consume a showing nobody read. That is the one property
+          this change had to not break, and the mutation that moves the stamp
+          back to open time fails §7 exactly as before.
+        - **A manual open from the account cards stamps nothing**, because it
+          sets no page. Deliberate while this is a campaign push: it errs
+          toward one more showing rather than one fewer.
+        - **New key name on purpose.** The old one stored `'1'`, which parses
+          as a page list of `["1"]` and matches nothing — so the two cannot be
+          confused by anything reading the data, and a fan mid-session gets one
+          extra showing, which is the direction this change goes in anyway.
+        - **§5 asserts BOTH halves and either alone is worthless**: *"it
+          reopens on the next page"* passes on a sheet with no stamp at all,
+          i.e. a modal on every navigation; *"it stops eventually"* passes on
+          the behaviour being replaced. Mutation-tested seven ways — one flag
+          for the session (4 failures), nothing stamped (3), the opened-for
+          page not recorded (3), stamped at open time (2), close marks every
+          page (3), page list widened (3), overlay guard removed (1).
+        - **The first live probe failed because the deploy had not landed**,
+          one minute after the push. The page was 2,107,796 bytes then and
+          2,109,799 after — **the byte count is what told the two apart**, and
+          a probe run too early reads exactly like a broken change.
 - **HOW MANY VISITORS A DAY — TWO COUNTERS RUN AT ONCE, ON PURPOSE AND NOT FOR EVER.** Asked 2026-12-03 ("Is there a way to count how many visitors we have daily?"), then **"Let's try to go only with cloudflare"**. Cloudflare is the destination; ours is still here because the one thing that decides whether it can go has not been measured yet (below).
   - **Ours: `bu_visits_v1:<UTC day>` in `api/proxy-image.js`** (`?visit=ping`, public; `?visit=stats`, admin-only via `x-admin-secret`). A **HyperLogLog** — `PFADD`/`PFCOUNT`, a fixed ~12 KB sketch per day at ~0.81% standard error, 400-day TTL. It counts **unique browsers per UTC day**, not people and not page views: one person on a phone and a laptop is two, a shared computer is one, and the client pings **once per browser per day**, which is what keeps the bill at pennies. Alongside it, `bu_visit_pages_v1` / `bu_visit_refs_v1` / `bu_visit_geo_v1` (country from `x-vercel-ip-country`) give the top pages, referrers and countries. Read with `probe-visitors.yml`, or on the site in the admin panel's **👣 VISITORS** tile.
     - **A HyperLogLog cannot un-count**, so the write-path self test's synthetic visitors are permanent. `bu_visit_adjust_v1` holds a per-day offset that the stats read subtracts and reports as `adjustedAway` — the only way to take a known-synthetic visit back off a day.
