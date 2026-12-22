@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-20T18:00:37.343Z",
-  "date": "2026-12-20",
+  "generatedAt": "2026-12-22T12:11:54.536Z",
+  "date": "2026-12-22",
   "source": "https://xn--o39an51b2re.com",
   "charts": [
     {
@@ -21,9 +21,26 @@
       "kr": "실시간 차트",
       "label": "Melon · Realtime",
       "url": "https://xn--o39an51b2re.com/chart/melon/realtime",
-      "available": false,
-      "totalRows": 0,
-      "entries": []
+      "available": true,
+      "totalRows": 100,
+      "entries": [
+        {
+          "rank": 62,
+          "previous": 66,
+          "song": "toxic till the end",
+          "artists": "로제 (ROSÉ)",
+          "member": "ROSÉ",
+          "link": "https://www.melon.com/song/detail.htm?songId=38300904"
+        },
+        {
+          "rank": 92,
+          "previous": 86,
+          "song": "뛰어(JUMP)",
+          "artists": "BLACKPINK",
+          "member": "BLACKPINK",
+          "link": "https://www.melon.com/song/detail.htm?songId=39298775"
+        }
+      ]
     },
     {
       "key": "melon-realtime-5-min",
@@ -33,7 +50,7 @@
       "label": "Melon · Realtime 5-min",
       "url": "https://xn--o39an51b2re.com/chart/melon/realtime-five",
       "available": true,
-      "totalRows": 6,
+      "totalRows": 5,
       "entries": []
     },
     {
@@ -48,7 +65,7 @@
       "entries": [
         {
           "rank": 52,
-          "previous": 52,
+          "previous": 53,
           "song": "toxic till the end",
           "artists": "로제 (ROSÉ)",
           "member": "ROSÉ",
@@ -56,78 +73,78 @@
         },
         {
           "rank": 73,
-          "previous": 71,
+          "previous": 76,
           "song": "뛰어(JUMP)",
           "artists": "BLACKPINK",
           "member": "BLACKPINK",
           "link": "https://www.melon.com/song/detail.htm?songId=39298775"
         },
         {
-          "rank": 85,
-          "previous": 83,
-          "song": "APT.",
-          "artists": "로제 (ROSÉ), Bruno Mars",
-          "member": "ROSÉ",
-          "link": "https://www.melon.com/song/detail.htm?songId=38120327"
-        },
-        {
-          "rank": 89,
-          "previous": 85,
+          "rank": 87,
+          "previous": 90,
           "song": "like JENNIE",
           "artists": "제니 (JENNIE)",
           "member": "JENNIE",
           "link": "https://www.melon.com/song/detail.htm?songId=38629386"
         },
         {
-          "rank": 276,
-          "previous": 261,
+          "rank": 88,
+          "previous": 88,
+          "song": "APT.",
+          "artists": "로제 (ROSÉ), Bruno Mars",
+          "member": "ROSÉ",
+          "link": "https://www.melon.com/song/detail.htm?songId=38120327"
+        },
+        {
+          "rank": 274,
+          "previous": 276,
           "song": "Less than a Lover",
           "artists": "제니 (JENNIE)",
           "member": "JENNIE",
           "link": "https://www.melon.com/song/detail.htm?songId=602584682"
         },
         {
-          "rank": 288,
-          "previous": 285,
+          "rank": 295,
+          "previous": 290,
           "song": "마지막처럼",
           "artists": "BLACKPINK",
           "member": "BLACKPINK",
           "link": "https://www.melon.com/song/detail.htm?songId=30481578"
         },
         {
-          "rank": 360,
-          "previous": 332,
+          "rank": 378,
+          "previous": 373,
           "song": "ADDICTED",
           "artists": "지수 (JISOO)",
           "member": "JISOO",
           "link": "https://www.melon.com/song/detail.htm?songId=603761119"
         },
         {
-          "rank": 502,
-          "previous": 457,
-          "song": "SPOT! (feat. JENNIE)",
-          "artists": "지코 (ZICO)",
-          "member": "JENNIE",
-          "link": "https://www.melon.com/song/detail.htm?songId=37460832"
-        },
-        {
-          "rank": 523,
-          "previous": 480,
+          "rank": 455,
+          "previous": 505,
           "song": "Mantra",
           "artists": "제니 (JENNIE)",
           "member": "JENNIE",
           "link": "https://www.melon.com/song/detail.htm?songId=38087937"
         },
         {
-          "rank": 596,
-          "previous": 626,
+          "rank": 480,
+          "previous": 483,
+          "song": "SPOT! (feat. JENNIE)",
+          "artists": "지코 (ZICO)",
+          "member": "JENNIE",
+          "link": "https://www.melon.com/song/detail.htm?songId=37460832"
+        },
+        {
+          "rank": 592,
+          "previous": 593,
           "song": "불장난",
           "artists": "BLACKPINK",
           "member": "BLACKPINK",
           "link": "https://www.melon.com/song/detail.htm?songId=30069773"
         },
         {
-          "rank": 656,
+          "rank": 664,
           "previous": 652,
           "song": "number one girl",
           "artists": "로제 (ROSÉ)",
@@ -135,32 +152,40 @@
           "link": "https://www.melon.com/song/detail.htm?songId=38244575"
         },
         {
-          "rank": 705,
-          "previous": 655,
+          "rank": 721,
+          "previous": 691,
           "song": "Lovesick Girls",
           "artists": "BLACKPINK",
           "member": "BLACKPINK",
           "link": "https://www.melon.com/song/detail.htm?songId=32961718"
         },
         {
-          "rank": 729,
-          "previous": 697,
+          "rank": 764,
+          "previous": 718,
           "song": "FALLEN ANGEL",
           "artists": "제니 (JENNIE)",
           "member": "JENNIE",
           "link": "https://www.melon.com/song/detail.htm?songId=602930028"
         },
         {
-          "rank": 844,
-          "previous": 800,
+          "rank": 809,
+          "previous": 845,
           "song": "You & Me",
           "artists": "제니 (JENNIE)",
           "member": "JENNIE",
           "link": "https://www.melon.com/song/detail.htm?songId=36852553"
         },
         {
-          "rank": 955,
-          "previous": 973,
+          "rank": 850,
+          "previous": 909,
+          "song": "Pink Venom",
+          "artists": "BLACKPINK",
+          "member": "BLACKPINK",
+          "link": "https://www.melon.com/song/detail.htm?songId=35542908"
+        },
+        {
+          "rank": 961,
+          "previous": 940,
           "song": "Forever Young",
           "artists": "BLACKPINK",
           "member": "BLACKPINK",
@@ -179,32 +204,32 @@
       "totalRows": 100,
       "entries": [
         {
-          "rank": 51,
-          "previous": 50,
+          "rank": 52,
+          "previous": 51,
           "song": "toxic till the end",
           "artists": "로제 (ROSÉ)",
           "member": "ROSÉ",
           "link": "https://www.melon.com/song/detail.htm?songId=38300904"
         },
         {
-          "rank": 70,
-          "previous": 67,
+          "rank": 72,
+          "previous": 70,
           "song": "뛰어(JUMP)",
           "artists": "BLACKPINK",
           "member": "BLACKPINK",
           "link": "https://www.melon.com/song/detail.htm?songId=39298775"
         },
         {
-          "rank": 83,
-          "previous": 80,
+          "rank": 84,
+          "previous": 83,
           "song": "like JENNIE",
           "artists": "제니 (JENNIE)",
           "member": "JENNIE",
           "link": "https://www.melon.com/song/detail.htm?songId=38629386"
         },
         {
-          "rank": 86,
-          "previous": 87,
+          "rank": 85,
+          "previous": 86,
           "song": "APT.",
           "artists": "로제 (ROSÉ), Bruno Mars",
           "member": "ROSÉ",
@@ -327,36 +352,36 @@
       "totalRows": 100,
       "entries": [
         {
-          "rank": 52,
-          "previous": 52,
+          "rank": 51,
+          "previous": 56,
           "song": "toxic till the end",
           "artists": "로제 (ROSÉ)",
           "member": "ROSÉ",
           "link": "https://www.melon.com/song/detail.htm?songId=38300904"
         },
         {
-          "rank": 76,
-          "previous": 76,
+          "rank": 81,
+          "previous": 80,
           "song": "뛰어(JUMP)",
           "artists": "BLACKPINK",
           "member": "BLACKPINK",
           "link": "https://www.melon.com/song/detail.htm?songId=39298775"
         },
         {
-          "rank": 87,
-          "previous": 87,
-          "song": "APT.",
-          "artists": "로제 (ROSÉ), Bruno Mars",
-          "member": "ROSÉ",
-          "link": "https://www.melon.com/song/detail.htm?songId=38120327"
-        },
-        {
-          "rank": 91,
-          "previous": 91,
+          "rank": 94,
+          "previous": 97,
           "song": "like JENNIE",
           "artists": "제니 (JENNIE)",
           "member": "JENNIE",
           "link": "https://www.melon.com/song/detail.htm?songId=38629386"
+        },
+        {
+          "rank": 98,
+          "previous": 96,
+          "song": "APT.",
+          "artists": "로제 (ROSÉ), Bruno Mars",
+          "member": "ROSÉ",
+          "link": "https://www.melon.com/song/detail.htm?songId=38120327"
         }
       ]
     },
@@ -380,7 +405,16 @@
       "url": "https://xn--o39an51b2re.com/chart/melon/hot100-d100",
       "available": true,
       "totalRows": 100,
-      "entries": []
+      "entries": [
+        {
+          "rank": 63,
+          "previous": 62,
+          "song": "ADDICTED",
+          "artists": "지수 (JISOO)",
+          "member": "JISOO",
+          "link": "https://www.melon.com/song/detail.htm?songId=603761119"
+        }
+      ]
     },
     {
       "key": "melon-hot100-5-min",
@@ -390,7 +424,7 @@
       "label": "Melon · HOT100 5-min",
       "url": "https://xn--o39an51b2re.com/chart/melon/hot100-five",
       "available": true,
-      "totalRows": 12,
+      "totalRows": 9,
       "entries": []
     },
     {
@@ -459,7 +493,7 @@
       "label": "Melon · Newest (1w)",
       "url": "https://xn--o39an51b2re.com/chart/melon/newest-w1",
       "available": true,
-      "totalRows": 46,
+      "totalRows": 55,
       "entries": []
     },
     {
@@ -492,7 +526,7 @@
           "link": "https://www.melon.com/song/detail.htm?songId=38120327"
         },
         {
-          "rank": 56,
+          "rank": 55,
           "previous": null,
           "song": "toxic till the end",
           "artists": "로제 (ROSÉ)",
@@ -508,7 +542,7 @@
           "link": "https://www.melon.com/song/detail.htm?songId=38629386"
         },
         {
-          "rank": 116,
+          "rank": 113,
           "previous": null,
           "song": "뛰어(JUMP)",
           "artists": "BLACKPINK",
@@ -596,7 +630,7 @@
           "link": "https://www.melon.com/song/detail.htm?songId=36852553"
         },
         {
-          "rank": 381,
+          "rank": 383,
           "previous": null,
           "song": "꽃",
           "artists": "지수 (JISOO)",
@@ -604,7 +638,7 @@
           "link": "https://www.melon.com/song/detail.htm?songId=36331121"
         },
         {
-          "rank": 452,
+          "rank": 453,
           "previous": null,
           "song": "휘파람",
           "artists": "BLACKPINK",
@@ -636,7 +670,7 @@
           "link": "https://www.melon.com/song/detail.htm?songId=38244575"
         },
         {
-          "rank": 666,
+          "rank": 667,
           "previous": null,
           "song": "Forever Young",
           "artists": "BLACKPINK",
@@ -644,7 +678,7 @@
           "link": "https://www.melon.com/song/detail.htm?songId=31131274"
         },
         {
-          "rank": 666,
+          "rank": 667,
           "previous": null,
           "song": "Kill This Love",
           "artists": "BLACKPINK",
@@ -660,7 +694,7 @@
           "link": "https://www.melon.com/song/detail.htm?songId=8304595"
         },
         {
-          "rank": 1197,
+          "rank": 1198,
           "previous": null,
           "song": "Ice Cream (with Selena Gomez)",
           "artists": "BLACKPINK",
@@ -676,9 +710,42 @@
       "kr": "실시간 차트",
       "label": "Genie · Realtime",
       "url": "https://xn--o39an51b2re.com/chart/genie/realtime",
-      "available": false,
-      "totalRows": 0,
-      "entries": []
+      "available": true,
+      "totalRows": 250,
+      "entries": [
+        {
+          "rank": 66,
+          "previous": 58,
+          "song": "뛰어(JUMP)",
+          "artists": "BLACKPINK",
+          "member": "BLACKPINK",
+          "link": "https://www.genie.co.kr/detail/songInfo?xgnm=110931419"
+        },
+        {
+          "rank": 80,
+          "previous": 69,
+          "song": "toxic till the end",
+          "artists": "로제 (ROSÉ)",
+          "member": "ROSÉ",
+          "link": "https://www.genie.co.kr/detail/songInfo?xgnm=108575614"
+        },
+        {
+          "rank": 112,
+          "previous": 113,
+          "song": "like JENNIE",
+          "artists": "제니 (JENNIE)",
+          "member": "JENNIE",
+          "link": "https://www.genie.co.kr/detail/songInfo?xgnm=109342665"
+        },
+        {
+          "rank": 115,
+          "previous": 120,
+          "song": "APT.",
+          "artists": "로제 (ROSÉ), 로제 (ROSÉ) & Bruno Mars, Bruno Mars",
+          "member": "ROSÉ",
+          "link": "https://www.genie.co.kr/detail/songInfo?xgnm=108107291"
+        }
+      ]
     },
     {
       "key": "genie-daily",
@@ -692,7 +759,7 @@
       "entries": [
         {
           "rank": 49,
-          "previous": 48,
+          "previous": 49,
           "song": "뛰어(JUMP)",
           "artists": "BLACKPINK",
           "member": "BLACKPINK",
@@ -707,20 +774,20 @@
           "link": "https://www.genie.co.kr/detail/songInfo?xgnm=108575614"
         },
         {
-          "rank": 93,
-          "previous": 92,
-          "song": "APT.",
-          "artists": "로제 (ROSÉ), 로제 (ROSÉ) & Bruno Mars, Bruno Mars",
-          "member": "ROSÉ",
-          "link": "https://www.genie.co.kr/detail/songInfo?xgnm=108107291"
-        },
-        {
-          "rank": 97,
-          "previous": 93,
+          "rank": 96,
+          "previous": 97,
           "song": "like JENNIE",
           "artists": "제니 (JENNIE)",
           "member": "JENNIE",
           "link": "https://www.genie.co.kr/detail/songInfo?xgnm=109342665"
+        },
+        {
+          "rank": 98,
+          "previous": 95,
+          "song": "APT.",
+          "artists": "로제 (ROSÉ), 로제 (ROSÉ) & Bruno Mars, Bruno Mars",
+          "member": "ROSÉ",
+          "link": "https://www.genie.co.kr/detail/songInfo?xgnm=108107291"
         }
       ]
     },
@@ -735,40 +802,40 @@
       "totalRows": 100,
       "entries": [
         {
-          "rank": 38,
-          "previous": 40,
+          "rank": 29,
+          "previous": 63,
           "song": "toxic till the end",
           "artists": "로제(ROSÉ)",
           "member": "ROSÉ",
           "link": "https://music.bugs.co.kr/track/6274999"
         },
         {
-          "rank": 56,
-          "previous": 64,
-          "song": "뛰어(JUMP)",
-          "artists": "BLACKPINK",
-          "member": "BLACKPINK",
-          "link": "https://music.bugs.co.kr/track/6323217"
-        },
-        {
-          "rank": 72,
-          "previous": 79,
-          "song": "Less than a Lover",
-          "artists": "제니 (JENNIE)",
-          "member": "JENNIE",
-          "link": "https://music.bugs.co.kr/track/6495171"
-        },
-        {
-          "rank": 90,
-          "previous": 47,
+          "rank": 30,
+          "previous": 50,
           "song": "like JENNIE",
           "artists": "제니 (JENNIE)",
           "member": "JENNIE",
           "link": "https://music.bugs.co.kr/track/6292518"
         },
         {
-          "rank": 96,
-          "previous": 98,
+          "rank": 55,
+          "previous": 65,
+          "song": "뛰어(JUMP)",
+          "artists": "BLACKPINK",
+          "member": "BLACKPINK",
+          "link": "https://music.bugs.co.kr/track/6323217"
+        },
+        {
+          "rank": 78,
+          "previous": 62,
+          "song": "Less than a Lover",
+          "artists": "제니 (JENNIE)",
+          "member": "JENNIE",
+          "link": "https://music.bugs.co.kr/track/6495171"
+        },
+        {
+          "rank": 85,
+          "previous": 75,
           "song": "APT.",
           "artists": "로제(ROSÉ), Bruno Mars(브루노 마스)",
           "member": "ROSÉ",
@@ -787,8 +854,8 @@
       "totalRows": 100,
       "entries": [
         {
-          "rank": 47,
-          "previous": 41,
+          "rank": 38,
+          "previous": 47,
           "song": "toxic till the end",
           "artists": "로제(ROSÉ)",
           "member": "ROSÉ",
@@ -796,31 +863,31 @@
         },
         {
           "rank": 62,
-          "previous": 55,
-          "song": "뛰어(JUMP)",
-          "artists": "BLACKPINK",
-          "member": "BLACKPINK",
-          "link": "https://music.bugs.co.kr/track/6323217"
-        },
-        {
-          "rank": 67,
-          "previous": 68,
+          "previous": 70,
           "song": "like JENNIE",
           "artists": "제니 (JENNIE)",
           "member": "JENNIE",
           "link": "https://music.bugs.co.kr/track/6292518"
         },
         {
-          "rank": 84,
-          "previous": 87,
+          "rank": 66,
+          "previous": 61,
+          "song": "뛰어(JUMP)",
+          "artists": "BLACKPINK",
+          "member": "BLACKPINK",
+          "link": "https://music.bugs.co.kr/track/6323217"
+        },
+        {
+          "rank": 85,
+          "previous": 84,
           "song": "Less than a Lover",
           "artists": "제니 (JENNIE)",
           "member": "JENNIE",
           "link": "https://music.bugs.co.kr/track/6495171"
         },
         {
-          "rank": 91,
-          "previous": 89,
+          "rank": 93,
+          "previous": 92,
           "song": "APT.",
           "artists": "로제(ROSÉ), Bruno Mars(브루노 마스)",
           "member": "ROSÉ",
@@ -839,20 +906,20 @@
       "totalRows": 100,
       "entries": [
         {
-          "rank": 93,
-          "previous": 93,
-          "song": "toxic till the end",
-          "artists": "로제 (ROSÉ)",
-          "member": "ROSÉ",
-          "link": "https://www.music-flo.com/detail/track/522311944/details"
-        },
-        {
-          "rank": 98,
-          "previous": 99,
+          "rank": 96,
+          "previous": 96,
           "song": "like JENNIE",
           "artists": "제니 (JENNIE)",
           "member": "JENNIE",
           "link": "https://www.music-flo.com/detail/track/531884639/details"
+        },
+        {
+          "rank": 98,
+          "previous": 98,
+          "song": "toxic till the end",
+          "artists": "로제 (ROSÉ)",
+          "member": "ROSÉ",
+          "link": "https://www.music-flo.com/detail/track/522311944/details"
         }
       ]
     },
@@ -867,40 +934,40 @@
       "totalRows": 300,
       "entries": [
         {
-          "rank": 53,
-          "previous": 51,
+          "rank": 56,
+          "previous": 53,
           "song": "뛰어(JUMP)",
           "artists": "BLACKPINK",
           "member": "BLACKPINK",
           "link": "https://vibe.naver.com/track/95226788"
         },
         {
-          "rank": 79,
-          "previous": 82,
-          "song": "APT.",
-          "artists": "로제 (ROSÉ), Bruno Mars",
-          "member": "ROSÉ",
-          "link": "https://vibe.naver.com/track/87518567"
-        },
-        {
-          "rank": 82,
-          "previous": 85,
+          "rank": 80,
+          "previous": 83,
           "song": "like JENNIE",
           "artists": "제니 (JENNIE)",
           "member": "JENNIE",
           "link": "https://vibe.naver.com/track/90527708"
         },
         {
-          "rank": 100,
-          "previous": 97,
+          "rank": 83,
+          "previous": 79,
+          "song": "APT.",
+          "artists": "로제 (ROSÉ), Bruno Mars",
+          "member": "ROSÉ",
+          "link": "https://vibe.naver.com/track/87518567"
+        },
+        {
+          "rank": 94,
+          "previous": 91,
           "song": "toxic till the end",
           "artists": "로제 (ROSÉ)",
           "member": "ROSÉ",
           "link": "https://vibe.naver.com/track/88110662"
         },
         {
-          "rank": 289,
-          "previous": 289,
+          "rank": 278,
+          "previous": 292,
           "song": "Less than a Lover",
           "artists": "제니 (JENNIE)",
           "member": "JENNIE",
@@ -995,7 +1062,7 @@
   ],
   "summary": {
     "chartsChecked": 26,
-    "chartsAvailable": 23,
-    "totalEntries": 86
+    "chartsAvailable": 25,
+    "totalEntries": 94
   }
 }
