@@ -144,5 +144,41 @@ check(/\.order\('listened_at'/.test(src) && /\.range\(off/.test(src),
 check(/extTruncated[\s\S]{0,120}NO VERDICT/.test(src),
       'and hitting the read cap refuses the verdict rather than reporting a miss');
 
+// ── 9. one Spotify account, or a match means nothing ───────────────────────
+// THE CASE THIS EXISTS FOR IS WHAT CAMPAIGN STREAMING *IS*: the same playlist
+// running on several accounts at once. Their plays land within seconds of each
+// other by design, so a pooled extension read puts account A's Chartsfy plays
+// next to account B's extension rows and reports a duplicate that is really
+// two accounts' honest separate listening. The owner has three.
+//
+// Source assertions, like §8: the endpoint cannot be driven without a Supabase
+// and a Chartsfy. Each anchor is counted, not merely tested — a regex that
+// matches nothing passes `!` checks and reads as a green tick on an absent
+// rule, which is this repo's most-repeated way of testing nothing.
+const once = (re, what) => {
+  const n = (src.match(re) || []).length;
+  check(n === 1, what, n === 1 ? 'anchored' : `anchor matched ${n}×, not 1`);
+  return n === 1;
+};
+once(/if \(extAccount\) q = q\.eq\('spotify_account', extAccount\);/,
+     'the extension read is scoped to one Spotify account when ext_account is given');
+once(/const extAccount = \(url\.searchParams\.get\('ext_account'\) \|\| ''\)\.trim\(\);/,
+     'and ext_account is what scopes it');
+// THE REFUSAL IS ASYMMETRIC ON PURPOSE, and that is the part worth pinning.
+// Pooling can only ever MANUFACTURE matches, never hide them — so a high rate
+// across pooled accounts proves nothing and is refused, while a low rate is
+// still safe to report. Making both directions refuse would throw away the
+// one verdict a pooled read can still legitimately give.
+check(/!extAccount && extAccountsInWindow > 1 && m\.matchedPct > 15/.test(src),
+      'a high match across pooled accounts is refused, a low one still reported',
+      /extAccountsInWindow/.test(src) ? 'asymmetric' : 'MISSING');
+check(/NO VERDICT[^`]*Spotify accounts pooled/.test(src),
+      'and the refusal says how many accounts were pooled, so it can be acted on');
+// The breakdown is how a fan finds the string to pass. An account LABEL is not
+// listening history — unlike a title, an artist or a timestamp, which §8
+// forbids — so counts per account are inside the aggregates-only rule.
+check(/extensionAccounts: extByAccount/.test(src),
+      'the response carries the per-account counts, so the pooling is visible');
+
 console.log(fails.length ? `\nFAILURES: ${fails.length}` : '\nFAILURES: 0');
 process.exit(fails.length ? 1 : 0);

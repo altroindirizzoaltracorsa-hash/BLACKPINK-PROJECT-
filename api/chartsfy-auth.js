@@ -445,12 +445,26 @@ export default async function handler(req, res) {
     const EXT_CAP = 20000, PAGE = 1000;
     const ext = [];
     let extTruncated = false;
+    // ONE SPOTIFY ACCOUNT, OR THE MATCH MEANS NOTHING. `&ext_account=` scopes
+    // the extension side; without it every account the fan runs is pooled.
+    //
+    // That pooling is not merely noisy, it is FATAL FOR THIS QUESTION, and the
+    // reason is what campaign streamers do: the same playlist on several
+    // accounts at once. So account A's Chartsfy plays sit within seconds of
+    // account B's extension rows BY DESIGN, and a pooled read reports a
+    // duplicate that is really two people's — or rather two accounts' — honest
+    // separate listening. The column has been written since the extension
+    // shipped (`spotify_account`, part of the ingest dedup key); nothing was
+    // reading it here.
+    const extAccount = (url.searchParams.get('ext_account') || '').trim();
     for (let off = 0; off < EXT_CAP; off += PAGE) {
-      const { data: page } = await sb.from('extension_scrobbles')
-        .select('listened_at')
+      let q = sb.from('extension_scrobbles')
+        .select('listened_at, spotify_account')
         .eq('app_user_id', row.app_user_id)
         .gte('listened_at', new Date(fromMs).toISOString())
-        .lt('listened_at', new Date(toMs).toISOString())
+        .lt('listened_at', new Date(toMs).toISOString());
+      if (extAccount) q = q.eq('spotify_account', extAccount);
+      const { data: page } = await q
         .order('listened_at', { ascending: true })
         .range(off, off + PAGE - 1);
       if (!page || !page.length) break;
@@ -458,6 +472,15 @@ export default async function handler(req, res) {
       if (page.length < PAGE) break;
       if (off + PAGE >= EXT_CAP) extTruncated = true;
     }
+    // Which accounts are in there, as counts — never a title or a timestamp.
+    // This is how a fan finds the string to pass to `ext_account`, and it is
+    // also the evidence for the warning below: "I pooled 3 accounts" is a fact
+    // the reader needs in order to discount the figure.
+    const extByAccount = ext.reduce((m, r) => {
+      const k = r.spotify_account || '(none recorded)';
+      m[k] = (m[k] || 0) + 1; return m;
+    }, {});
+    const extAccountsInWindow = Object.keys(extByAccount).length;
 
     // ── WHAT SHAPE IS A PLAY? (`&shape=1`) ───────────────────────────────
     // `countCfyByTrack` in the cron reads `p.track` and `p.artist`. NOBODY HAS
@@ -526,6 +549,8 @@ export default async function handler(req, res) {
       chartsfyRead: cfyTimes !== null,
       extensionPlays: extTimes.length,
       extensionTruncated: extTruncated,
+      extensionAccount: extAccount || null,
+      extensionAccounts: extByAccount,
       ...(m || {}),
       verdict:
         cfyTimes === null ? 'CHARTSFY UNREAD — says nothing either way'
@@ -533,6 +558,17 @@ export default async function handler(req, res) {
           ? 'NO VERDICT — the extension side hit the read cap, so a miss may just be an unread row'
         : !cfyTimes.length || !extTimes.length
           ? 'NO VERDICT — one side is empty in this window, so there was nothing to compare'
+        // A MATCH ACROSS POOLED ACCOUNTS IS NOT EVIDENCE OF A DUPLICATE.
+        // Scoped, a hit means one play reached us twice. Unscoped with several
+        // accounts in the window it may be two accounts playing the same
+        // playlist in step, which is what campaign streaming IS. Only the
+        // duplicate direction is refused: a LOW match rate is still safe to
+        // report, because pooling can only ever manufacture matches, never
+        // hide them.
+        : (!extAccount && extAccountsInWindow > 1 && m.matchedPct > 15)
+          ? `NO VERDICT — ${extAccountsInWindow} Spotify accounts pooled on the extension side, `
+            + `so this ${m.matchedPct}% may be two accounts streaming the same playlist in step. `
+            + `Re-run with &ext_account=<the one bound to this Chartsfy account>.`
         : m.matchedPct >= 70 ? 'OVERLAPPING — the same plays reach us twice; enabling counting would double count this fan'
         : m.matchedPct <= 15 ? 'LARGELY DISJOINT in this window — but one fan and one window is not the board'
         : 'PARTIAL — read the numbers, do not take a side from one figure',
