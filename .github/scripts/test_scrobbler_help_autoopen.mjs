@@ -1,6 +1,6 @@
 // The scrobbler help sheet opens by itself on home / leaderboard / badges —
-// and only there, only for fans who need it, only once a session, and never
-// on top of another modal.
+// and only there, for every fan once a session, never on top of another
+// modal, and never consumed by a reload that happens before anyone reads it.
 //
 // Run: node .github/scripts/test_scrobbler_help_autoopen.mjs
 //
@@ -10,15 +10,16 @@
 // silently in its own direction:
 //
 //   wrong pages      a sheet about scrobbling over /streams or /vote
-//   wrong fans       a fan already on Chartsfy IS counting, and a sheet
-//                    explaining how to start counting tells them their
-//                    choice failed — the exact fault the outage banner
-//                    shipped with, and far louder in a modal
 //   every page       home → leaderboard → badges is ONE visit, not three
 //                    interruptions
 //   stacked modals   the tutorial, the guided tour and the Recap takeover
 //                    each own the screen on their own terms; a second sheet
 //                    on top is two dialogs deep with no way to read either
+//   eaten by a       the page reloads itself on a service-worker
+//   reload           controllerchange, one to two seconds after load. A
+//                    session stamp written at OPEN time outlives the document
+//                    and marks the fan as told; they then see nothing, all
+//                    session, on all three pages. §7.
 //
 // IT IS DRIVEN IN A BROWSER, because none of that is visible in the source.
 // A check that greps for the page list passes while the hook is never called,
@@ -81,12 +82,23 @@ const isOpen = (page) => page.evaluate(() => {
   const o = document.getElementById('sb-help-overlay');
   return !!o && o.style.display !== 'none';
 });
+// WAIT FOR IT TO OPEN, NEVER SLEEP AND LOOK — and `/` is why. The service
+// worker takes control a second or two after load and reloads the document,
+// so the timer that opens the sheet is the SECOND document's: on home it
+// lands past any fixed sleep tuned to the first. A `settle(); isOpen()` there
+// reported the sheet broken while the product was correct, which is the
+// mirror image of the bug §7 covers and costs exactly as much to chase.
+// waitForFunction also survives the navigation, which page.evaluate does not.
+const waitOpen = (page, ms = 12000) => page.waitForFunction(() => {
+  const o = document.getElementById('sb-help-overlay');
+  return !!o && o.style.display !== 'none';
+}, null, { timeout: ms }).then(() => true, () => false);
 
 // ── §1 it opens on each of the three pages, cold ────────────────────────────
 for (const [path, label] of [['/', 'home'], ['/leaderboard', 'leaderboard'], ['/badges', 'badges']]) {
   const { ctx, page, ok } = await visit(path);
   check(ok, `${label}: the page loaded and the hook exists`);
-  if (ok) { await settle(page); check(await isOpen(page), `${label}: the sheet opened by itself`); }
+  if (ok) check(await waitOpen(page), `${label}: the sheet opened by itself`);
   await ctx.close();
 }
 
@@ -97,15 +109,25 @@ for (const [path, label] of [['/streams', 'streams'], ['/vote', 'vote']]) {
   await ctx.close();
 }
 
-// ── §3 not for a fan who is already counting ────────────────────────────────
-// This is the one that matters most: it is the banner's own bug in a modal.
+// ── §3 a fan who is ALREADY counting is shown it too ────────────────────────
+// This section used to assert the opposite, and the inversion is the point.
+// It was gated on `lfmNoticeNeeded()` — the outage banner's own "does this
+// fan still need telling", false the moment any working scrobbler is linked.
+// The owner dropped that on 2026-12-21: the sheet is not only "connect
+// something", it is Chartsfy vs the extension and the don't-double-count
+// rule, so a fan with one of the two is exactly who still needs the other
+// half. It comes off when the fandom is migrated, not before.
+//
+// THE PAIR IS WHAT MAKES THIS WORTH ANYTHING. "A covered fan sees it" alone
+// passes if lfmNoticeNeeded has quietly started returning true for some
+// unrelated reason. Asserting that it still says FALSE while the sheet opens
+// anyway is what proves the gate is not consulted.
 {
   const { ctx, page, ok } = await visit('/badges', { covered: true });
   if (ok) {
-    await settle(page);
-    check(!(await isOpen(page)), 'a fan with a working scrobbler is not shown it at all');
+    check(await waitOpen(page), 'a fan who already has a working scrobbler is shown it as well');
     check(await page.evaluate(() => window.lfmNoticeNeeded() === false),
-          'and lfmNoticeNeeded() is what said so — one rule, shared with the banner');
+          'and the banner still says that fan needs no telling — so the gate really is gone');
   }
   await ctx.close();
 }
@@ -134,8 +156,7 @@ for (const [path, label] of [['/streams', 'streams'], ['/vote', 'vote']]) {
     // fan is never told at all because the tutorial happened to be first.
     await page.evaluate(() => document.querySelector('.test-overlay').remove());
     await page.evaluate(() => maybeAutoOpenScrobblerHelp('badges'));
-    await settle(page);
-    check(await isOpen(page), 'and opens on the next page once that modal has gone');
+    check(await waitOpen(page), 'and opens on the next page once that modal has gone');
   }
   await ctx.close();
 }
@@ -144,8 +165,7 @@ for (const [path, label] of [['/streams', 'streams'], ['/vote', 'vote']]) {
 {
   const { ctx, page, ok } = await visit('/badges');
   if (ok) {
-    await settle(page);
-    check(await isOpen(page), 'session: it opened the first time');
+    check(await waitOpen(page), 'session: it opened the first time');
     await page.evaluate(() => closeScrobblerHelp());
     // Two more listed pages in the same session.
     for (const p of ['leaderboard', 'home']) {
@@ -163,11 +183,44 @@ for (const [path, label] of [['/streams', 'streams'], ['/vote', 'vote']]) {
 {
   const { ctx, page, ok } = await visit('/badges');
   if (ok) {
-    await settle(page);
+    await waitOpen(page);
     await page.evaluate(() => closeScrobblerHelp());
     check(!(await isOpen(page)), 'it closes');
     check(await page.evaluate(() => document.body.style.overflow !== 'hidden'),
           'and the page scrolls again afterwards');
+  }
+  await ctx.close();
+}
+
+// ── §7 a reload while it is up must not consume the session ────────────────
+// THE BUG THIS FILE WAS GREEN THROUGH, reported as "I don't see the pop up".
+//
+// index.html reloads itself when a new service worker takes control
+// (`controllerchange`), which on a fresh build lands one to two seconds after
+// load — the same window the auto-open waits out. Measured on home: the sheet
+// opened at ~1800ms and the document was torn down at ~2200ms. The session
+// stamp used to be written just BEFORE opening, so it survived in
+// sessionStorage while the sheet did not: the fan was marked as told and then
+// never told, for the rest of the session, on all three pages.
+//
+// It is a RACE, so §1 passed on one run and failed on the next — which is the
+// worst way for this to be wrong, because the report arrives against a green
+// test. page.reload() stands in for the service worker deliberately: same
+// class of event, and deterministic, where waiting for a real controllerchange
+// would reintroduce the timing that hid it.
+{
+  const { ctx, page, ok } = await visit('/badges');
+  if (ok) {
+    check(await waitOpen(page), 'reload: it opened before the reload');
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    check(await waitOpen(page), 'reload: and opens again in the new document, having never been read');
+    check(await page.evaluate(() => { try { return sessionStorage.getItem('bu_sb_help_seen_session'); } catch (e) { return 'err'; } }) === null,
+          'reload: nothing was stamped, because nobody dismissed it');
+    // And the stamp still works when a fan really does dismiss it, or this
+    // becomes a sheet on every page of every visit.
+    await page.evaluate(() => closeScrobblerHelp());
+    check(await page.evaluate(() => { try { return sessionStorage.getItem('bu_sb_help_seen_session'); } catch (e) { return null; } }) === '1',
+          'reload: dismissing it IS what stamps the session');
   }
   await ctx.close();
 }

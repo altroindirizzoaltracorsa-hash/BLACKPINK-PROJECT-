@@ -36211,10 +36211,30 @@ function openScrobblerHelp(which) {
     }
   }
 }
+// THE SESSION STAMP IS WRITTEN HERE, ON DISMISSAL — NOT WHERE THE SHEET IS
+// OPENED, WHICH IS WHERE IT WAS AND WHICH LOST IT TO A RELOAD.
+//
+// index.html reloads itself when a new service worker takes control
+// (`controllerchange`, further down this file), which on a fresh build lands
+// one to two seconds after load — the same window the auto-open waits out.
+// Measured: the sheet opened at ~1800ms and the document was torn down at
+// ~2200ms. A stamp written at open-time is in sessionStorage, so it SURVIVES
+// the reload while the sheet does not: the fan is marked as told and then
+// never told, for the rest of the session, on all three pages. That is a race,
+// so it worked on one run and not the next, which is the worst way for it to
+// be wrong — "I don't see the popup" against a green test.
+//
+// Dismissal is the only moment we know a fan actually had the thing in front
+// of them. Nothing else needs to stamp: an auto-open the fan leaves alone
+// stays on screen across SPA navigation, and the open guard in
+// maybeAutoOpenScrobblerHelp already refuses to re-open a sheet that is up.
+// Closing it from the account-page cards counts too — that is a fan who has
+// read it, which is exactly what the stamp means.
 function closeScrobblerHelp() {
   var o = document.getElementById('sb-help-overlay');
   if (o) o.style.display = 'none';
   document.body.style.overflow = '';
+  try { sessionStorage.setItem(SB_HELP_SESSION_KEY, '1'); } catch (e) {}
 }
 
 // IT OPENS BY ITSELF ON HOME, LEADERBOARD AND BADGES — asked for 2026-12-20.
@@ -36253,23 +36273,32 @@ function sbOtherOverlayOpen() {
   return false;
 }
 
+// 2. EVERY FAN, EVERY SESSION — NOT ONLY THE ONES WHO ARE UNCOUNTED.
+//    It used to be gated on `lfmNoticeNeeded()`, the outage banner's own
+//    "does this fan still need telling", which is false the moment any
+//    working scrobbler is linked. The reasoning was that a sheet explaining
+//    how to start counting tells a fan who IS counting that their choice
+//    failed — the fault the banner shipped with hours earlier.
+//
+//    The owner removed the gate on 2026-12-21: "show it for everyone, every
+//    time they log in until we get everyone on at least one of the two
+//    options". Two things that reasoning had missed. The sheet is not only
+//    "connect something" — it is CHARTSFY vs THE EXTENSION and the rule about
+//    keeping the accounts apart, so a fan with only the extension is
+//    "covered" while being exactly who still needs the phone-streaming half.
+//    And the gate made the feature unobservable to the people running the
+//    campaign, who all have a scrobbler linked.
+//
+//    SO THIS IS A CAMPAIGN PUSH WITH AN END CONDITION, not permanent site
+//    behaviour: it comes off once the fandom is on Chartsfy or the extension.
+//    Until then, delete nothing here — narrow SB_HELP_PAGES or restore the
+//    gate, whichever the owner asks for.
 function maybeAutoOpenScrobblerHelp(page) {
   if (SB_HELP_PAGES.indexOf(page) < 0) return;
-  // 2. ONLY FANS WHO STILL NEED TELLING, and `lfmNoticeNeeded()` is the one
-  //    definition of that — the same one the outage banner uses, so the two
-  //    surfaces cannot disagree. A fan already on Chartsfy or the extension
-  //    IS counting, and opening a sheet that explains how to start counting
-  //    tells them their choice failed. That exact fault shipped in the banner
-  //    four hours ago; in a modal it would be far louder.
-  //    REQUIRED, not optional: if the script did not load we cannot tell who
-  //    needs it, and an unwanted modal is worse than a missed one.
-  if (typeof window.lfmNoticeNeeded !== 'function' || !window.lfmNoticeNeeded()) return;
   // 3. ONCE PER BROWSING SESSION. Home → leaderboard → badges is one ordinary
   //    visit and must not be three interruptions. Session-scoped rather than
   //    permanent for the reason lfm-notice.js gives at length: closing it is
-  //    "I have read this", not "my plays are counting" — the permanent end
-  //    condition is connecting something that works, which clears it for good
-  //    through lfmNoticeNeeded.
+  //    "I have read this", never "my plays are counting".
   try { if (sessionStorage.getItem(SB_HELP_SESSION_KEY) === '1') return; } catch (e) {}
   // Let the page paint first; a sheet that appears with the content feels
   // like part of the page failing to load.
@@ -36277,9 +36306,6 @@ function maybeAutoOpenScrobblerHelp(page) {
     if (sbOtherOverlayOpen()) return;   // try again on the next page instead
     var o = document.getElementById('sb-help-overlay');
     if (!o || o.style.display !== 'none') return;
-    // Stamped only when it really opens, so a visit that was blocked by the
-    // tutorial still gets told on the page after it.
-    try { sessionStorage.setItem(SB_HELP_SESSION_KEY, '1'); } catch (e) {}
     openScrobblerHelp('chartsfy');
   }, 1200);
 }

@@ -117,15 +117,22 @@
     return covered;
   };
 
-  /* DOES THIS FAN STILL NEED TELLING? One definition, two surfaces.
+  /* DOES THIS FAN STILL NEED TELLING? The bar's own rule, exported.
    *
-   * index.html auto-opens the scrobbler help sheet on home / leaderboard /
-   * badges, and it must open for EXACTLY the population this bar is for.
-   * Re-deriving that over there would be a second rule that drifts from this
-   * one — and the drift has already happened once in the other direction:
-   * WORKING_SOURCES was missing `chartsfy`, so the bar told its newest
-   * recruits their plays did not count. A modal saying that is the same
-   * mistake with the volume turned up.
+   * NOTHING CALLS THIS TODAY, AND THAT IS DELIBERATE RATHER THAN ROT. It was
+   * written on 2026-12-20 so index.html's auto-opening scrobbler sheet would
+   * open for EXACTLY the population this bar is for, instead of re-deriving
+   * that and drifting from it. The owner dropped the gate a day later —
+   * "show it for everyone, every time they log in until we get everyone on at
+   * least one of the two options" — because the sheet is not only "connect
+   * something": it is Chartsfy vs the extension and the don't-double-count
+   * rule, which a fan with one of the two still needs.
+   *
+   * So it is kept for the end of that campaign, when the sheet is narrowed
+   * again or removed. Restoring the gate is one `if` in
+   * maybeAutoOpenScrobblerHelp. If this comment ever stops matching what
+   * index.html does, THIS is the half that is wrong — the fault this file
+   * keeps recording is an annotation outliving the behaviour it describes.
    *
    * DEFINED HERE, ABOVE THE EARLY RETURN, for the reason lfmNoticeCovered is
    * — once COVERED_KEY is set this script returns before the bar is built, so
