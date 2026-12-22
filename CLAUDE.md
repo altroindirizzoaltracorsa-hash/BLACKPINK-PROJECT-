@@ -1018,6 +1018,67 @@ mcp__github__actions_run_trigger
         to interfere. And the **tutorial legitimately blocks the sheet on a
         genuinely first visit**, so every other section marks it seen or it
         measures the tutorial instead of this feature.
+      - **THAT "NAVIGATES SHORTLY AFTER LOAD" IS THE SERVICE WORKER
+        RELOADING THE PAGE, AND IT WAS EATING THE SHEET.** Written up above
+        as a harness quirk to work around; it is a product event, on every
+        page, for every fan. `index.html` reloads itself on the service
+        worker's `controllerchange` (skipWaiting + clients.claim in `sw.js`),
+        which on a **fresh build** lands one to two seconds after load — the
+        same window the auto-open's 1200ms timer waits out. Measured on home
+        with `framenavigated`: two real `load` events, the sheet opening at
+        **~1800ms** and the document torn down at **~2200ms**.
+        - **The stamp was written just BEFORE opening, so it outlived the
+          sheet.** `sessionStorage` survives a reload; the overlay does not.
+          The fan was marked as told and then never told — **for the rest of
+          the session, on all three pages**. Reported as *"i don't see the
+          pop up on the pages i told you"*.
+        - **IT IS A RACE, WHICH IS THE WORST SHAPE.** Two identical runs:
+          one opened and stayed, one did not. So the report arrives against a
+          green test, and the obvious next move — re-running the test — says
+          the code is fine. It is also worst exactly **after a deploy**,
+          which is when anyone checks a new feature.
+        - **Dismissal is the only moment we know a fan had it in front of
+          them**, so the stamp moved into `closeScrobblerHelp`. Nothing else
+          needs to stamp: a sheet left alone stays up across SPA navigation,
+          and the open guard already refuses to re-open one that is showing.
+          A reload before anyone reads it now costs nothing — the next
+          document opens it again.
+        - **A HALF FIX PASSES EVERY BEHAVIOURAL CHECK BUT ONE.** Stamping at
+          open *and* on close still loses the sheet to the reload; the test
+          catches it only because §7 asserts the stamp is **absent** after a
+          reload nobody dismissed, not merely that the sheet reopened.
+        - **MY OWN FIXED SLEEP THEN REPORTED HOME BROKEN AGAINST CORRECT
+          CODE.** `settle(2200ms)` was tuned to the first document, and the
+          open that counts on `/` is the **second** one's, ~3.1s in. The
+          repo's own rule — wait on the condition, never sleep — written into
+          this very test file and then broken two sections below it.
+          `waitOpen()` also survives the navigation, which `page.evaluate`
+          does not.
+        - Mutation-tested six ways: gate restored (1 failure), stamp back at
+          open (2), stamp at both ends (2), nothing stamps ever (2), page
+          list widened (2), overlay guard removed (1).
+      - **THE COVERAGE GATE IS GONE — EVERY FAN, EVERY SESSION, 2026-12-21.**
+        Asked for as *"show it for everyone, every time they log in until we
+        get everyone on at least one of the two options"*. `lfmNoticeNeeded()`
+        is false the moment any working scrobbler is linked, so the sheet was
+        invisible to everyone running the campaign, which is how a shipped
+        feature went a day without anyone being able to look at it.
+        - **The reasoning the gate was built on was too narrow, not wrong.**
+          "A fan already counting does not need telling" holds for the outage
+          *banner*, whose whole message is "connect something". The sheet also
+          carries **Chartsfy vs the extension** and the **don't-double-count**
+          rule — so a fan with only the extension is "covered" while being
+          exactly who still needs the phone-streaming half.
+        - **It is a campaign push with an end condition**, not permanent site
+          behaviour: it comes off when the fandom is on one of the two.
+          `window.lfmNoticeNeeded` is **kept, uncalled**, with a comment
+          saying so — restoring the gate is one `if`. If that comment ever
+          stops matching `index.html`, the comment is the half that is wrong.
+        - **The test section was INVERTED rather than deleted, and it asserts
+          both halves**: a covered fan is shown the sheet, **and** the banner
+          still reports that fan as needing no telling. Without the second
+          half the check passes if `lfmNoticeNeeded` quietly starts returning
+          true for an unrelated reason, which proves nothing about the gate.
 - **HOW MANY VISITORS A DAY — TWO COUNTERS RUN AT ONCE, ON PURPOSE AND NOT FOR EVER.** Asked 2026-12-03 ("Is there a way to count how many visitors we have daily?"), then **"Let's try to go only with cloudflare"**. Cloudflare is the destination; ours is still here because the one thing that decides whether it can go has not been measured yet (below).
   - **Ours: `bu_visits_v1:<UTC day>` in `api/proxy-image.js`** (`?visit=ping`, public; `?visit=stats`, admin-only via `x-admin-secret`). A **HyperLogLog** — `PFADD`/`PFCOUNT`, a fixed ~12 KB sketch per day at ~0.81% standard error, 400-day TTL. It counts **unique browsers per UTC day**, not people and not page views: one person on a phone and a laptop is two, a shared computer is one, and the client pings **once per browser per day**, which is what keeps the bill at pennies. Alongside it, `bu_visit_pages_v1` / `bu_visit_refs_v1` / `bu_visit_geo_v1` (country from `x-vercel-ip-country`) give the top pages, referrers and countries. Read with `probe-visitors.yml`, or on the site in the admin panel's **👣 VISITORS** tile.
     - **A HyperLogLog cannot un-count**, so the write-path self test's synthetic visitors are permanent. `bu_visit_adjust_v1` holds a per-day offset that the stats read subtracts and reports as `adjustedAway` — the only way to take a known-synthetic visit back off a day.
