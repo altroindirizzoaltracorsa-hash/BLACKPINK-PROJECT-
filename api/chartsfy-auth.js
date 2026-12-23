@@ -345,9 +345,74 @@ export default async function handler(req, res) {
       }),
     });
 
+    const redisForDepth = Redis.fromEnv();
+
+    // ── HOW FAR BACK DOES THEIR IMPORT REACH? (`&depth=1&from=&to=`) ───────
+    //
+    //   ?overlap=1&depth=1&account=X&from=2026-06-01&to=2026-07-01&key=…
+    //
+    // THE 600-PLAY CEILING IS OURS, NOT THEIRS. `fetchChartsfyPlays` walks 12
+    // pages of 50 and returns null past that, deliberately, so a partial year
+    // can never be mistaken for a complete one. That safety makes the reader
+    // useless for asking "do you hold June?", because a deep history and an
+    // empty one both come back null. So this walks further and reports what it
+    // saw, including whether it ran out of pages.
+    //
+    // Their endpoint takes from/to, and Chartsfy said connecting pulls "all
+    // their last.fm data" — but that was their answer to a different question
+    // and has never been checked. This is the check.
+    //
+    // DATES, NEVER TIMES. The rest of this probe prints no timestamp of an
+    // individual play; a DATE is the entire answer here and a time is not, so
+    // it reports the oldest and newest day and a count per month.
+    if (url.searchParams.get('depth')) {
+      const fromISO = new Date(url.searchParams.get('from') || '2026-01-01').toISOString();
+      const toISO = new Date(url.searchParams.get('to') || Date.now()).toISOString();
+      if (!Number.isFinite(Date.parse(fromISO)) || !Number.isFinite(Date.parse(toISO))) {
+        return res.status(400).json({ ok: false, error: 'from/to must be dates' });
+      }
+      const pages = Math.min(200, Math.max(1, Number(url.searchParams.get('pages')) || 120));
+      const r = await fetchChartsfyPlays({
+        sb, redis: redisForDepth, appUserId: row.app_user_id,
+        chartsfyUsername: row.chartsfy_username,
+        fromISO, toISO, maxPages: pages, allowPartial: true,
+      });
+      if (!r) return res.status(502).json({
+        ok: false, account: row.chartsfy_username,
+        error: 'could not read this account (token, or Chartsfy refused)',
+      });
+      const days = r.items.map(p => String(p?.playedAt || '').slice(0, 10)).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
+      const byMonth = days.reduce((m, d) => { const k = d.slice(0, 7); m[k] = (m[k] || 0) + 1; return m; }, {});
+      res.setHeader('cache-control', 'no-store');
+      return res.status(200).json({
+        ok: true, account: row.chartsfy_username,
+        from: fromISO.slice(0, 10), to: toISO.slice(0, 10),
+        plays: r.items.length,
+        oldestDay: days[0] || null,
+        newestDay: days[days.length - 1] || null,
+        byMonth,
+        pagesAllowed: pages,
+        complete: r.complete,
+        // A FIGURE THAT CANNOT SURVIVE BEING QUOTED WITHOUT ITS HEDGE CARRIES
+        // THE HEDGE. This repo has three separate records of a measurement
+        // taken on the wrong account and then quoted flat — including on this
+        // very endpoint, where an idle test account's empty hours were written
+        // up as "nobody streams then".
+        caveat: !r.complete
+          ? `INCOMPLETE — ran out of ${pages} pages with more to come, so these counts are a floor `
+            + `and oldestDay is NOT the oldest play Chartsfy holds. Narrow the window or raise &pages=.`
+          : days.length
+            ? `Complete for this window. An absence before ${days[0]} means EITHER Chartsfy holds no `
+              + `history that far back OR this account was not streaming then — this cannot tell them `
+              + `apart. Ask it of an account that was definitely streaming in the month you care about.`
+            : `No plays in this window at all. That is not evidence about Chartsfy's history depth `
+              + `unless this account was definitely streaming then.`,
+      });
+    }
+
     const toMs = Date.now();
     const fromMs = toMs - hours * 3600_000;
-    const redis = Redis.fromEnv();
+    const redis = redisForDepth;
     const plays = await fetchChartsfyPlays({
       sb, redis, appUserId: row.app_user_id, chartsfyUsername: row.chartsfy_username,
       fromISO: new Date(fromMs).toISOString(), toISO: new Date(toMs).toISOString(),
@@ -833,8 +898,17 @@ export function matchTimestamps(a, b, tolSec) {
 // filter by timestamp rather than trusting order. Returns null -- NOT [] --
 // when the fan could not be read, because an empty array is a real answer
 // ("played nothing") and a failure must never be counted as one.
+//
+// `allowPartial` is for the depth probe ONLY and changes the return shape to
+// `{ items, complete }`. The cron must keep the null: "we have some of this
+// fan's week" and "this fan played nothing" are different facts and only one
+// of them may be counted. But "we ran out of pages" is precisely what the
+// depth question needs to see, and collapsing it into null would make a deep
+// history indistinguishable from an empty one — the same conflation, one
+// level up.
 export async function fetchChartsfyPlays({ sb, redis, appUserId, chartsfyUsername,
-                                           fromISO, toISO, maxPages = 12 }) {
+                                           fromISO, toISO, maxPages = 12,
+                                           allowPartial = false }) {
   const clientId = process.env.CHARTSFY_CLIENT_ID;
   const secret   = process.env.CHARTSFY_CLIENT_SECRET;
   if (!clientId || !secret) return null;
@@ -874,10 +948,10 @@ export async function fetchChartsfyPlays({ sb, redis, appUserId, chartsfyUsernam
     if (!body || !Array.isArray(body.items)) return null;
     items.push(...body.items);
     cursor = body.nextCursor || null;
-    if (!cursor) return items;
+    if (!cursor) return allowPartial ? { items, complete: true } : items;
   }
   // Ran out of pages with a cursor still outstanding: we have SOME of this
   // fan's week, which would under-count them. Null, so the caller treats it as
   // unread rather than as a short week.
-  return null;
+  return allowPartial ? { items, complete: false } : null;
 }

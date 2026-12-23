@@ -730,6 +730,58 @@ console.log('\n--- 8c. a page that fails');
   // an under-count as though it were measured -- the same rule the Stats.fm
   // and ListenBrainz branches already follow with sourcesComplete.
   check(out === null, 'the fan reads as UNREAD, not as a short week', String(out));
+
+  // ── THE SAFETY ABOVE IS NOW OPTIONAL, SO BOTH SIDES OF THE SWITCH ARE
+  // PINNED. `allowPartial` was added for the depth probe, which has to tell a
+  // deep history from an empty one — and null collapses those two into one
+  // answer. The hazard it creates is the cron picking it up: `plays` would
+  // become an OBJECT where every caller expects an array, so `.filter` and
+  // `.length` would quietly read undefined and the fan would count zero while
+  // the run reported itself complete.
+  //
+  // RAN OUT OF PAGES ≠ A PAGE FAILED, and allowPartial only speaks for the
+  // first. §8c above drives an HTTP 500 and still gets null WITH the flag set,
+  // which is correct: a refused request says nothing about how much history
+  // exists. Only an outstanding cursor does. Getting this fixture wrong is how
+  // the check would have "passed" on the failure path and never exercised the
+  // one it exists for.
+  // AND THE FAILED PAGE STAYS NULL *WITH* THE FLAG SET. Found by mutation,
+  // not by reasoning: making `if (!r.ok)` return a partial passed every other
+  // check in this file, and it would have had the depth probe report a refused
+  // request as "incomplete — here is a floor", i.e. an outage read as evidence
+  // about how much history Chartsfy holds. Same conflation the flag exists to
+  // undo, one level up.
+  const outFlagged = await mod.fetchChartsfyPlays({ sb, redis, appUserId: 'uid-1',
+    chartsfyUsername: 'blinkfan', fromISO: '2026-12-08T00:00:00Z', toISO: '2026-12-11T00:00:00Z',
+    allowPartial: true });
+  check(outFlagged === null,
+        'a page that FAILED is unread even with allowPartial — only an outstanding cursor is a partial',
+        JSON.stringify(outFlagged));
+
+  const w2 = makeWorld();
+  w2.fetch = async () => ({ ok: true, status: 200, json: async () => ({
+    items: [{ track: 'JUMP', artist: 'BLACKPINK', playedAt: '2026-06-14T10:00:00Z' }],
+    nextCursor: 'always-more',
+  }) });
+  const mod2 = await loadHandler(w2);
+  const partial = await mod2.fetchChartsfyPlays({ sb: sbFor(row), redis, appUserId: 'uid-1',
+    chartsfyUsername: 'blinkfan', fromISO: '2026-06-01T00:00:00Z', toISO: '2026-07-01T00:00:00Z',
+    maxPages: 3, allowPartial: true });
+  check(partial && Array.isArray(partial.items) && partial.items.length === 3 && partial.complete === false,
+        'allowPartial reports the overflow instead of hiding it, so depth is measurable',
+        JSON.stringify(partial && { n: partial.items?.length, complete: partial.complete }));
+  const partialNoFlag = await mod2.fetchChartsfyPlays({ sb: sbFor(row), redis, appUserId: 'uid-1',
+    chartsfyUsername: 'blinkfan', fromISO: '2026-06-01T00:00:00Z', toISO: '2026-07-01T00:00:00Z',
+    maxPages: 3 });
+  check(partialNoFlag === null,
+        'and the same overflow without the flag is still null, which is what the cron sees',
+        String(partialNoFlag));
+  // And the cron must never ask for it. A source assertion rather than a
+  // behavioural one: the cron's call site is the thing that must not change,
+  // and no fixture can notice a flag that is simply absent today.
+  const cronSrc = await readFile(new URL('../../api/cron-scrobbles.js', import.meta.url), 'utf8');
+  check(!/fetchChartsfyPlays\(\{[\s\S]{0,900}allowPartial/.test(cronSrc),
+        'and the cron never passes it — a partial week must still read as unread there');
 }
 
 console.log(`\nFAILURES: ${fails}`);
