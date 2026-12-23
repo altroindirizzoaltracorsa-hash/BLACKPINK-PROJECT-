@@ -642,6 +642,47 @@ mcp__github__actions_run_trigger
               yesterday play in the week and in no day — and nothing asked
               where the other play had gone.
           - **UNLINKING AND RE-LINKING CAN ONLY LOSE TIME.** The `linked_accounts` row's `created_at` is the `since` anchor, preserved on a re-authorization precisely so re-linking does not discard what has been counted. **Unlinking deletes the row**, so the next link writes a *later* anchor. There is no state a re-link repairs that a wait does not.
+          - **HOW DEEP IS THE IMPORT? FIRST MEASUREMENT, 2026-12-23: NO
+            HISTORY BEYOND A FEW DAYS ON THE ONE ACCOUNT WE CAN ASK.** The
+            owner put it as *"it IS useless cause we can't trace back to june
+            or august"*, which was not established either way, so it was
+            asked rather than argued. `?overlap=1&depth=1` over the **whole
+            of 2026** on `Lovesickblink16`, 120 pages allowed (6,000 plays):
+
+            | | |
+            |---|---|
+            | plays returned | **650** |
+            | oldest day | **2026-12-11** |
+            | newest day | 2026-12-19 |
+            | by month | `{2026-12: 650}` — nothing else, all year |
+            | ran out of pages? | **no — `complete: true`** |
+
+            - **THE 600-PLAY CEILING WAS NOT THE LIMIT, which was my own
+              story and it is now dead.** `fetchChartsfyPlays` caps at 12
+              pages and returns null past that, and I had offered that as the
+              reason a year could not be pulled. At 120 pages the read
+              finished with a cursor spent: **what came back is everything
+              Chartsfy holds for this account in 2026.** Raising our cap
+              recovers nothing.
+            - **The link was made ~2026-12-16 and the oldest play is
+              2026-12-11**, i.e. about five days of back-history against a
+              reply that said connecting pulls *"all their last.fm data"*.
+              That reply is still the only basis for the deep-import claim
+              and it now has a measurement against it.
+            - **IT DOES NOT SETTLE IT, AND THE REASON IS THE ONE THIS FILE
+              KEEPS RECORDING.** This is the **test account** — the same one
+              whose idle hours were once written up as "nobody streams then".
+              "No plays before 11 Dec" means EITHER Chartsfy holds nothing
+              that far back OR that Last.fm account has nothing that far
+              back, and nothing here tells them apart. The probe says so in
+              its own response body rather than in a comment.
+            - **The decisive check is the fan's own Last.fm profile**, which
+              is a page not an API call and so is not Pro-gated: if June and
+              August plays are visible there while Chartsfy still returns
+              December only, the import is shallow and the Wrapped cannot be
+              backfilled through Chartsfy. If that profile is also empty
+              before December, this measurement says nothing about Chartsfy
+              at all.
           - **THE IMPORT ARRIVES OVER TIME, so an early reading is a floor.** Same account, same endpoint, 50 minutes apart: **32 plays → 53**. Chartsfy's own reply (recorded above) says connecting pulls *"all their last.fm data"* and that `nowplaying` tracks are dropped and re-checked **hourly** — and our cron is hourly too, so a play can be ~2h behind before anything is wrong. **Do not read a low figure in the first hours as a broken link.**
             - **At that reading, 24h and 72h BOTH returned 53, which is not evidence the window filter is ignored** — the fan had been listening that evening, so every play Chartsfy held legitimately fell inside both. Two explanations fit and nothing here distinguishes them. The endpoint only takes "the last N hours", so settling it needs a window that EXCLUDES the recent plays. **If the filter ever is ignored, `weekCounts` would absorb the whole import** (the week figure sums `plays` as given, while `todayCounts` re-filters by timestamp), so this is worth settling before a fan's import goes deeper than seven days.
           - **THE ALLOWLIST WAS INVERTED, NOT DROPPED.** It used to read "anything unrecognised is OFF", so a typo in Vercel's free-text box could only fail safe. **Safe changed direction**: the decision is that Chartsfy counts, so the recognised words are now the ones that turn it **off** (`0` / `false` / `off` / `no`) and a typo fails to the decided state instead of silently reverting it. Unset means ON, which is correct now and was not before.
