@@ -829,12 +829,31 @@ function bounce(res, reason) {
 // fans back to back is already over it. This pacer is process-wide and
 // deliberately a little slower than their stated ceiling: a 429 costs a whole
 // retry, so paying 100ms is cheaper than being right at the line.
-// MEASURED 2026-12-25: Chartsfy publishes NO rate-limit headers -- zero found
-// across a successful 8-request walk, and zero 429s at this pace. So "their
-// stated ceiling" above cannot be corroborated from their side, and the only
-// remaining way to learn the real limit is to ask them or to step the pace down
-// and watch for 429s. `paceMs` exists for the latter, for the depth probe only;
-// the default is unchanged, so nothing in the cron goes faster by itself.
+// THE SOURCE FOR THAT CEILING, MEASURED 2026-12-25 -- it had none before, and
+// an unsourced number in a comment is the fault this repo keeps paying for.
+// Their 429 carries `retry-after: 1`, i.e. the server stating one request per
+// second itself. It appears ONLY on a refusal: a successful response publishes
+// no rate-limit header at all (0 found across an 8-request walk), and no public
+// Chartsfy documentation exists, so this could not be learned by asking nicely.
+//
+//   pace     429s   header            8 pages cost
+//   1100ms     0    (none)            ~8.8s
+//    550ms     2    retry-after: 1    ~6.8s
+//    300ms     5    retry-after: 1    ~8.4s
+//
+// SO DO NOT LOWER THIS. Going faster is not faster: each 429 costs a full
+// 1200ms back-off plus the retry, which at 300ms cancels the entire saving and
+// spends five refusals of somebody else's service to do it. The 100ms of margin
+// is doing exactly the job the line above claims.
+//
+// `paceMs` stays threaded through for the depth probe (floored at 200ms) so the
+// measurement is repeatable if they ever change it; the default is untouched,
+// so no caller -- the cron included -- goes faster by itself.
+//
+// THE SCOPE MATTERS MORE THAN THE PACE. One budget per client_id means ~200
+// linked fans cost ~200 SEQUENTIAL pages at 1.1s each, which no pace fixes. A
+// watermark read (only what is new since last run, ~1 page per fan) is the
+// fix; pace only sets the headroom above it.
 const PACE_MS = 1100;
 let _lastCall = 0;
 async function paced(fn, paceMs = PACE_MS) {
