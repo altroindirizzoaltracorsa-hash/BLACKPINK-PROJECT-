@@ -59,7 +59,8 @@ const Redis = { fromEnv: () => ({
 const createClient = () => { throw new Error('supabase must not be constructed in this test'); };
 `;
 built = prelude + built + `
-export { refreshUser, TRACKS, repairYesterdayChartsfy, storeChartsfyBaseline, CFY_REPAIR_WINDOW_S };
+export { refreshUser, TRACKS, repairYesterdayChartsfy, storeChartsfyBaseline, CFY_REPAIR_WINDOW_S,
+         chartsfyWindowCounts, CFY_MAX_LOOKBACK_H, CFY_WINDOW_KEY };
 `;
 const dir = mkdtempSync(join(tmpdir(), 'bu-cfy-'));
 const modPath = join(dir, 'cron-scrobbles.mjs');
@@ -80,6 +81,14 @@ let cfyCalls = [];
 const entry = (plays) => {
   globalThis.__cfyGate = true;
   cfyCalls = [];
+  // THE WATERMARK MADE refreshUser STATEFUL ACROSS CALLS and this harness was
+  // not built for that: one STORE is shared by every section, so §4's empty read
+  // ("played nothing") was answered out of §1's day buckets and failed against
+  // correct code. Only the watermark's own keys are cleared -- the repair
+  // sections keep whatever they set up.
+  for (const k of [...globalThis.__store.keys()]) {
+    if (String(k).startsWith('bu_cfy_window_v1')) globalThis.__store.delete(k);
+  }
   globalThis.__cfy = async (args) => { cfyCalls.push(args); return plays; };
   return { username: 'cfyfan', displayName: 'cfyfan', appUserId: 'uid-1',
            linkedAccounts: [{ type: 'chartsfy', username: 'blinkfan' }], scores: {} };
@@ -95,6 +104,15 @@ const yesterday2300 = new Date(Date.UTC(
   now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 1, 23, 0, 0)).toISOString();
 
 const play = (track, at, artist = 'BLACKPINK') => ({ track, artist, playedAt: at });
+
+// The same store the module's own Redis stub is backed by, so a section can
+// seed or read the watermark cache directly. Deep-copied on both sides exactly
+// as the stub does -- a shared object reference would let a test mutate the
+// module's cache after the fact and prove nothing.
+const redisStub = {
+  get: async k => (globalThis.__store.has(k) ? JSON.parse(JSON.stringify(globalThis.__store.get(k))) : null),
+  set: async (k, v) => { globalThis.__store.set(k, JSON.parse(JSON.stringify(v))); return 'OK'; },
+};
 
 console.log('\n--- 1. plays land in the day and the week');
 {
@@ -364,28 +382,66 @@ console.log('\n--- 14. the fetch reaches yesterday EVEN ON A MONDAY');
   // `weekFrom` is MONDAY 00:00 UTC, so a window starting there excludes Sunday
   // and the repair would silently do nothing one day in seven.
   //
-  // THE BEHAVIOURAL CHECK BELOW CANNOT CARRY THIS ON ITS OWN, and that was
-  // found by mutation rather than by reasoning: reverting the widening fails
-  // NOTHING from Tuesday to Sunday, because on those days `weekFrom` is
-  // already further back than yesterday. A check that only bites on a Monday
-  // is the same shape as the bug -- fine except on the day it matters -- so
-  // the source assertion is what actually holds this, every day of the week.
-  check(/fromISO: new Date\(Math\.min\(weekFrom, dayFrom - 86400\) \* 1000\)/.test(src),
-        'the fetch start is min(weekFrom, yesterday) in source',
-        'Math.min(weekFrom, dayFrom - 86400)');
+  // THE MECHANISM CHANGED AND THE GUARANTEE DID NOT. This used to assert the
+  // implementation verbatim -- `fromISO: min(weekFrom, dayFrom - 86400)` -- and
+  // that read is gone: it is the whole-window request that overflowed Chartsfy's
+  // 50-per-page walk and counted heavy fans zero. What still has to hold is the
+  // PROPERTY it protected: yesterday is covered on any day of the week, and a
+  // pre-week day never leaks into the week figure.
+  //
+  // The lookback is what carries the first half now, and 48 is not a taste
+  // call: at 23:59 today, yesterday 00:00 is exactly 48 hours back, so a
+  // smaller ceiling leaves a cold start holding a partial yesterday depending
+  // on the hour it happened to run -- wrong only sometimes, which is the
+  // hardest kind to notice. Asserted as an inequality rather than pinned to 50,
+  // so the number can be raised without editing a test.
+  check(Number(mod.CFY_MAX_LOOKBACK_H) >= 48,
+        'the read can always reach back over yesterday',
+        `CFY_MAX_LOOKBACK_H=${mod.CFY_MAX_LOOKBACK_H}`);
   const e = entry([play('JUMP', now.toISOString())]);
   await mod.refreshUser(e, null, null, null, {}, 'example.test');
   const from = Date.parse(cfyCalls[0]?.fromISO);
   const d = new Date();
   const dayStart = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
   check(from <= dayStart - 86400000,
-        'and the window really does reach back that far today',
+        'and a cold read really does reach back that far today',
         `fromISO=${cfyCalls[0]?.fromISO}`);
-  // The other half of widening it: the WEEK bucket must still be filtered to
-  // the week, or the extra day is added to the week figure -- a repair turning
-  // into an over-count, the one direction nobody reports.
-  check(/countCfyByTrack\(plays\.filter\(pl => inWindow\(pl, weekFrom, dayTo\)\)\)/.test(src),
-        'and the week bucket is filtered rather than counting the whole fetch');
+
+  // The over-count half, now driven directly instead of by a source regex. A
+  // seeded cache holds a bucket for a day BEFORE this week; the week figure must
+  // not contain it. A regex could only say the filter is spelled a certain way;
+  // this says the arithmetic is right, which is the thing that mattered.
+  {
+    const mondayUTC = (() => {
+      const t = new Date();
+      const base = Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate()) / 1000;
+      const dow = new Date(base * 1000).getUTCDay();
+      return base - (dow === 0 ? 6 : dow - 1) * 86400;
+    })();
+    const dayFrom = Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(),
+                             new Date().getUTCDate()) / 1000;
+    const dk = s => {
+      const x = new Date(s * 1000);
+      return `${x.getUTCFullYear()}-${String(x.getUTCMonth()+1).padStart(2,'0')}-${String(x.getUTCDate()).padStart(2,'0')}`;
+    };
+    globalThis.__store.set(`${mod.CFY_WINDOW_KEY}:uid-1:blinkfan`, {
+      v: 1, upTo: Date.now(), newest: null, seen: {},
+      days: {
+        [dk(dayFrom)]:          { [JUMP]: 5 },   // today
+        [dk(mondayUTC - 86400)]: { [JUMP]: 99 }, // the Sunday BEFORE this week
+      },
+    });
+    globalThis.__cfy = async () => [];
+    const w = await mod.chartsfyWindowCounts({
+      sb: null, redis: redisStub, appUserId: 'uid-1', chartsfyUsername: 'blinkfan',
+      dayFrom, weekFrom: mondayUTC,
+    });
+    check(w?.week?.[JUMP] === 5,
+          'a day before this week stays out of the week figure',
+          `week=${w?.week?.[JUMP]} (99 would mean the pre-week bucket leaked in)`);
+    check(w?.today?.[JUMP] === 5, 'while today still reads from its own bucket',
+          `today=${w?.today?.[JUMP]}`);
+  }
 }
 
 console.log('\n--- 15. the other scrobblers\' finished work is carried through');
@@ -424,6 +480,173 @@ console.log('\n--- 16. the share is kept in the row, not in a second store');
         'bu_cfy_day_v1 absent');
   check(/chartsfy_counts/.test(cron) && /select\(\[\x27app_user_id\x27, \.\.\.cols, \x27chartsfy_counts\x27\]/.test(cron),
         'the repair reads the share from the day row it is about to rewrite');
+}
+
+// ── THE WATERMARK ITSELF ────────────────────────────────────────
+//
+// Everything above drives ONE read. The watermark only exists across calls, so
+// none of it can see the behaviour that replaced the whole-window request --
+// which is also why the original 600-play ceiling survived: every test here
+// passed while heavy accounts counted zero on every run of the real thing.
+// A FIXED INSTANT, NOT Date.now(). These sections step time forward an hour to
+// reach the second run, and with a real clock that crosses UTC midnight for
+// anyone running the suite after 23:00 -- "today" becomes a different bucket and
+// two checks fail against correct code. It happened: the first version failed at
+// 23:33 UTC with today=0 while `skipped` proved the dedup had worked perfectly.
+// Noon, so nothing an hour either side of it can roll the day.
+const WM_T0 = Date.UTC(2026, 11, 24, 12, 0, 0);
+const CKEY = () => `${mod.CFY_WINDOW_KEY}:uid-1:blinkfan`;
+const runWm = async (plays, nowMs = Date.now()) => {
+  cfyCalls = [];
+  globalThis.__cfy = async (args) => {
+    cfyCalls.push(args);
+    const list = typeof plays === 'function' ? plays(args) : plays;
+    if (list === null) return null;
+    // THE STUB HONOURS from/to, and it has to. The first version returned the
+    // scripted list whatever was asked for, so the mutation that DELETES THE
+    // OVERLAP -- reading from the watermark exactly, which loses every late
+    // arrival -- passed all of §18: the play came back regardless, got deduped,
+    // and `skipped` looked healthy. A stub that ignores the window cannot test
+    // window behaviour, it can only appear to.
+    const lo = Date.parse(args.fromISO), hi = Date.parse(args.toISO);
+    return list.filter(p => {
+      const ms = Date.parse(p.playedAt);
+      return !Number.isFinite(ms) || (ms >= lo && ms <= hi);
+    });
+  };
+  const d = new Date(nowMs);
+  const dayFrom = Math.floor(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) / 1000);
+  const dow = new Date(dayFrom * 1000).getUTCDay();
+  const weekFrom = dayFrom - (dow === 0 ? 6 : dow - 1) * 86400;
+  return mod.chartsfyWindowCounts({
+    sb: null, redis: redisStub, appUserId: 'uid-1', chartsfyUsername: 'blinkfan',
+    dayFrom, weekFrom, nowMs,
+  });
+};
+
+console.log('\n--- 17. the second run asks only for what is new');
+{
+  globalThis.__store.delete(CKEY());
+  const t0 = WM_T0;
+  await runWm([play('JUMP', new Date(t0 - 3600_000).toISOString())], t0);
+  const coldFrom = Date.parse(cfyCalls[0].fromISO);
+  check(t0 - coldFrom > 40 * 3600_000,
+        'a cold start reaches back over yesterday',
+        `${Math.round((t0 - coldFrom) / 3600_000)}h`);
+
+  const t1 = t0 + 3600_000;
+  await runWm([], t1);
+  const warmFrom = Date.parse(cfyCalls[0].fromISO);
+  // THE WHOLE POINT: the second request is a few hours wide, not a week. At
+  // ~400 plays a day that is the difference between one page and fifty-six,
+  // which is the difference between counting and counting zero.
+  check(t1 - warmFrom < 6 * 3600_000,
+        'the next run asks for hours, not days',
+        `${Math.round((t1 - warmFrom) / 3600_000)}h`);
+  check(warmFrom > coldFrom, 'and the watermark moved forward');
+}
+
+console.log('\n--- 18. re-reading the overlap does not double count');
+{
+  globalThis.__store.delete(CKEY());
+  const t0 = WM_T0;
+  const p = [play('JUMP', new Date(t0 - 600_000).toISOString())];
+  const a = await runWm(p, t0);
+  // The same play comes back again an hour later because the read deliberately
+  // starts BEHIND the watermark to catch late arrivals. Without the dedup this
+  // is where it would be counted twice -- the inflating direction, which this
+  // repo is explicit nobody ever reports.
+  const b = await runWm(p, t0 + 3600_000);
+  check(a?.today?.[JUMP] === 1, 'counted once on the first run', `today=${a?.today?.[JUMP]}`);
+  check(b?.today?.[JUMP] === 1, 'and still once after the overlap re-read',
+        `today=${b?.today?.[JUMP]}`);
+  check(b?.skipped >= 1, 'the dedup is what did it, not an empty read',
+        `skipped=${b?.skipped}`);
+
+  // A THIRD RUN, because the INFLATING failure takes two hops to show up: a
+  // dedup window pruned tighter than the read window still holds the key on the
+  // first re-read and has dropped it by the second. Without this the only thing
+  // between us and a silent double count is a regex in §22 -- and a source
+  // pattern can be satisfied while the arithmetic is wrong, which is the trap
+  // this repo keeps paying for from the other direction.
+  const c = await runWm(p, WM_T0 + 7200_000);
+  check(c?.today?.[JUMP] === 1, 'and still once two runs later',
+        `today=${c?.today?.[JUMP]}`);
+}
+
+console.log('\n--- 19. two real plays on the same second BOTH count');
+{
+  // The first dedup keyed on existence (`if (seen[k]) skip`), which threw away
+  // a genuine play whenever two shared a timestamp and a track. §7 caught it;
+  // this pins it directly, because §7 would also pass on a dedup that was
+  // merely generous.
+  globalThis.__store.delete(CKEY());
+  const t0 = WM_T0;
+  const at = new Date(t0 - 600_000).toISOString();
+  const r = await runWm([play('JUMP', at), play('JUMP', at)], t0);
+  check(r?.today?.[JUMP] === 2, 'both are counted', `today=${r?.today?.[JUMP]}`);
+
+  // And a re-read of that same pair still totals two, not four: the dedup has
+  // to hold a COUNT, so "I have seen two of these" is expressible at all.
+  const again = await runWm([play('JUMP', at), play('JUMP', at)], t0 + 3600_000);
+  check(again?.today?.[JUMP] === 2, 'and re-reading the pair keeps it at two',
+        `today=${again?.today?.[JUMP]}`);
+}
+
+console.log('\n--- 20. an unread run leaves the watermark alone');
+{
+  globalThis.__store.delete(CKEY());
+  const t0 = WM_T0;
+  await runWm([play('JUMP', new Date(t0 - 600_000).toISOString())], t0);
+  const before = globalThis.__store.get(CKEY())?.upTo;
+
+  globalThis.__cfy = async () => null;
+  const r = await mod.chartsfyWindowCounts({
+    sb: null, redis: redisStub, appUserId: 'uid-1', chartsfyUsername: 'blinkfan',
+    dayFrom: Math.floor(t0 / 1000), weekFrom: Math.floor(t0 / 1000), nowMs: t0 + 7200_000,
+  });
+  const after = globalThis.__store.get(CKEY())?.upTo;
+  check(r === null, 'the caller is told it was unread, not given zeros');
+  // ADVANCING PAST A SPAN WE FAILED TO READ WOULD SKIP IT FOR EVER, and the
+  // cache would look healthy while being permanently short.
+  check(after === before, 'and the watermark did not move past the failed span',
+        `before=${before} after=${after}`);
+}
+
+console.log('\n--- 21. a cold start that overflows still initialises');
+{
+  // The bug being replaced, in miniature: an account heavy enough to overflow
+  // the budget read null every run and counted zero PERMANENTLY. If the cold
+  // read is the only attempt, that is still true for heavy enough fans -- so it
+  // falls back to the smallest useful window rather than giving up.
+  globalThis.__store.delete(CKEY());
+  const t0 = WM_T0;
+  const r = await runWm(
+    args => (args.maxPages > 12 ? null : [play('JUMP', new Date(t0 - 600_000).toISOString())]),
+    t0);
+  check(r !== null, 'it does not give up when the wide read overflows');
+  check(r?.coldTruncated === true, 'and it says so rather than looking like a normal start',
+        `coldTruncated=${r?.coldTruncated}`);
+  check(r?.today?.[JUMP] === 1, 'and the fan starts counting from this run',
+        `today=${r?.today?.[JUMP]}`);
+  check(cfyCalls.length === 2, 'two attempts, the second one narrow',
+        `calls=${cfyCalls.length}, maxPages=${cfyCalls.map(c => c.maxPages).join('/')}`);
+}
+
+console.log('\n--- 22. the read can never outrun the dedup window');
+{
+  // The one failure mode here that INFLATES. If a read may return a play whose
+  // dedup key has already been pruned, the next overlap counts it again. Both
+  // the read floor and the prune use CFY_MAX_LOOKBACK_H for exactly that
+  // reason, and widening one alone is a silent double count -- so this asserts
+  // they are still the same constant, which behaviour cannot show.
+  const cron = readFileSync(root + 'api/cron-scrobbles.js', 'utf8');
+  const floorUses = (cron.match(/floorMs\s*=\s*nowMs\s*-\s*CFY_MAX_LOOKBACK_H/g) || []).length;
+  check(floorUses === 1, 'the read floor is derived from the lookback',
+        `matched ${floorUses}x`);
+  const pruneUses = (cron.match(/if \(!Number\.isFinite\(t\) \|\| t < floorMs\) delete seen\[k\]/g) || []).length;
+  check(pruneUses === 1, 'and the dedup prunes against that same floor',
+        `matched ${pruneUses}x`);
 }
 
 console.log(fails ? `\nFAILURES: ${fails}` : '\nAll correct.');

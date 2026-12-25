@@ -1119,16 +1119,241 @@ function countLbByTrack(listens) {
 // `DDU-DU DDU-DU (Remix)` toward the campaign track for a month while Last.fm
 // fans did not -- the same number meaning two different things depending on
 // how a fan listened. Nothing new to keep in step is the whole point.
+// WHICH tracked song is this play, or none. Split out of countCfyByTrack
+// rather than copied beside it: the watermark below needs a play's track id to
+// key its dedup entry, and a second copy of the matching rule is exactly the
+// drift the comment above is about. countCfyByTrack now calls this, so there is
+// still one Chartsfy matcher and it is still trackMatches.
+function cfyTrackIdFor(p) {
+  const name   = (p?.track  || '').toLowerCase().trim();
+  const artist = (p?.artist || '').toLowerCase();
+  for (const t of TRACKS) {
+    if (trackMatches(name, artist, t)) return t.id;
+  }
+  return null;
+}
+
 function countCfyByTrack(plays) {
   const counts = {}; for (const t of TRACKS) counts[t.id] = 0;
   for (const p of plays) {
-    const name   = (p.track  || '').toLowerCase().trim();
-    const artist = (p.artist || '').toLowerCase();
-    for (const t of TRACKS) {
-      if (trackMatches(name, artist, t)) { counts[t.id]++; break; }
-    }
+    const id = cfyTrackIdFor(p);
+    if (id) counts[id]++;
   }
   return counts;
+}
+
+// ── THE CHARTSFY WATERMARK ──────────────────────────────────────
+//
+// WHY THE WHOLE-WINDOW READ HAD TO GO. This branch used to ask Chartsfy for
+// min(weekFrom, yesterday) -> now on EVERY hourly run: 2 days on a Monday, 7 by
+// Sunday. Measured 2026-12-24/25 against a real account at ~395 plays/day, that
+// is ~2,800 plays by Sunday; Chartsfy pages at 50 and CAPS there whatever we
+// ask (asked 200, got 50); and every page costs PACE_MS = 1100 because their
+// 429 carries `retry-after: 1`. So a Sunday read is 56 pages = 62 SECONDS for
+// ONE account, against SCROBBLE_RUN_BUDGET_MS = 240s for the whole 213-row
+// board -- and fetchChartsfyPlays rightly returns null rather than a short
+// week, so the fan counted ZERO. Every run, every day, reported by nothing but
+// one console.warn.
+//
+// IT FAILED IN THE WORST DIRECTION: a light account fits under the cap and a
+// heavy one never does, so Chartsfy "worked" for a 650-plays-a-YEAR test
+// account and was dead for exactly the fans a streaming campaign runs on.
+//
+// Raising the cap cannot fix it and neither can going faster -- both measured,
+// both written up in api/chartsfy-auth.js. The budget is per client_id, shared
+// across every fan, so ~200 linked accounts cost ~200 SEQUENTIAL pages at any
+// pace. Only asking for less fixes it.
+//
+// SO: READ ONLY WHAT IS NEW. Runs are an hour apart and only the last hour is
+// ever new -- one page. Same lever that took Last.fm from ~32 calls a fan to
+// ~4, and the same hazard it carried: a figure that ACCUMULATES can drift,
+// where one re-derived from scratch every run is self-correcting. Three things
+// bound that here, and none is optional:
+//
+//  1. PER-DAY BUCKETS, NOT A RUNNING TOTAL. Every window the callers want
+//     (today, yesterday, this week) is day-aligned, because getDayBounds and
+//     dayKey are both UTC midnight. So the cache stores a count per UTC day and
+//     each figure is SUMMED from those buckets on every run. A wrong bucket can
+//     only ever be wrong for its own day; it cannot leak into the others, and
+//     nothing is carried forward as an opaque total.
+//
+//  2. DEDUP BY PLAY, so a re-read is free. Chartsfy re-checks Last.fm hourly
+//     and drops `nowplaying` tracks, so a play can ARRIVE LATE carrying an
+//     earlier timestamp -- after our watermark has already passed it. The read
+//     therefore starts CFY_OVERLAP_MS before the watermark and every counted
+//     play is keyed `<playedAt>|<trackId>`; a key we already hold is skipped.
+//     Without the overlap those late plays are lost; without the dedup the
+//     overlap counts them twice.
+//
+//  3. THE READ CAN NEVER OUTRUN THE DEDUP WINDOW. Both the read floor and the
+//     `seen` pruning use CFY_MAX_LOOKBACK_H, so every play a read can possibly
+//     return is one whose key is still held. Widen one without the other and a
+//     re-read silently double counts -- which is the one failure mode here that
+//     INFLATES, and this repo is explicit that inflation is the worse kind
+//     because it flatters and nobody reports it.
+//
+// A gap longer than the lookback loses whatever fell in it, for good. That is
+// recorded (`gapAt`) rather than smoothed over, so a short week reads as a
+// known hole instead of a quiet wrong number.
+const CFY_WINDOW_KEY     = 'bu_cfy_window_v1';
+const CFY_OVERLAP_MS     = 3 * 3600_000;   // re-read this far behind the watermark
+// 50, NOT A ROUND NUMBER PICKED FOR FEEL: the repair below needs YESTERDAY, and
+// at 23:59 today yesterday 00:00 is 48 hours behind. Anything under 48 leaves a
+// cold start holding a partial yesterday depending on the hour it ran, which is
+// a figure that is wrong only sometimes -- the hardest kind to notice. 50 is 48
+// plus slack. The first version was 30 and §7 caught it.
+const CFY_MAX_LOOKBACK_H = 50;             // the hard ceiling on any one read
+const CFY_COLD_PAGES     = 30;            // only ever spent on a cold/stale start
+const CFY_KEEP_DAYS      = 10;             // the week plus yesterday, with slack
+const CFY_TTL_S          = 60 * 60 * 24 * 40;
+
+async function chartsfyWindowCounts({ sb, redis, appUserId, chartsfyUsername,
+                                      dayFrom, weekFrom, nowMs = Date.now() }) {
+  const key = `${CFY_WINDOW_KEY}:${appUserId}:${String(chartsfyUsername || '').toLowerCase()}`;
+  let cache = null;
+  try { cache = await redis.get(key); } catch { cache = null; }
+  // A cache we cannot read the shape of is treated as absent, not patched up:
+  // a half-understood watermark is how plays get skipped.
+  if (!cache || cache.v !== 1 || typeof cache.days !== 'object' || !cache.days
+      || !Number.isFinite(cache.upTo)) {
+    cache = null;
+  }
+
+  const floorMs = nowMs - CFY_MAX_LOOKBACK_H * 3600_000;
+  // Cold is "we have no usable watermark, or it is older than we can safely
+  // re-read". Both take the same bounded window -- asking for the real gap
+  // would be the overflowing read this whole function exists to retire.
+  const cold = !cache || cache.upTo < floorMs;
+  let fromMs = cold ? floorMs : Math.max(floorMs, cache.upTo - CFY_OVERLAP_MS);
+
+  let plays = await fetchChartsfyPlays({
+    sb, redis, appUserId, chartsfyUsername,
+    fromISO: new Date(fromMs).toISOString(),
+    toISO:   new Date(nowMs).toISOString(),
+    maxPages: cold ? CFY_COLD_PAGES : 12,
+  });
+
+  // A COLD START MUST NOT BE ABLE TO FAIL FOR EVER, which is the trap the old
+  // code fell into: an account heavy enough to overflow the budget counted zero
+  // on every run, permanently. 50 hours at ~400 plays/day is ~17 pages and fits
+  // CFY_COLD_PAGES, but a heavier fan overflows even that -- and if the cold
+  // read is the only attempt, they are back to the original bug.
+  //
+  // So fall back to the smallest useful window: start the watermark at roughly
+  // now and accumulate forward from there. The fan counts from this run on,
+  // which is the thing that matters; the price is that their earlier plays
+  // today, and yesterday, are never back-filled. That is recorded in
+  // `coverageFrom`, not left to be discovered as a quiet shortfall.
+  let coldTruncated = false;
+  if (!plays && cold) {
+    coldTruncated = true;
+    fromMs = nowMs - CFY_OVERLAP_MS;
+    plays = await fetchChartsfyPlays({
+      sb, redis, appUserId, chartsfyUsername,
+      fromISO: new Date(fromMs).toISOString(),
+      toISO:   new Date(nowMs).toISOString(),
+      maxPages: 12,
+    });
+  }
+
+  // UNREAD LEAVES THE CACHE UNTOUCHED. Advancing the watermark past a span we
+  // failed to read would skip it for ever, and the cache would look healthy
+  // while being permanently short.
+  if (!plays) return null;
+
+  const days = { ...(cache?.days || {}) };
+  const seen = { ...(cache?.seen || {}) };
+  let newest = cache?.newest || null;
+  let counted = 0, skipped = 0;
+
+  // TALLY THE READ FIRST, THEN DIFF IT AGAINST WHAT IS RECORDED. The first
+  // version deduped on EXISTENCE -- `if (seen[k]) skip` -- which silently threw
+  // away a real play whenever two shared a timestamp and a track. Not
+  // hypothetical: Last.fm stamps are second-granular, an import or a re-scrobble
+  // can put two on the same second, and the §7 fixture feeds exactly that. A
+  // dedup that loses real plays is the same class of fault as one that doubles
+  // them, just quieter. So `seen` holds a COUNT and only the plays beyond the
+  // count already recorded are new.
+  const batch = new Map();
+  for (const p of plays) {
+    const ms = Date.parse(p?.playedAt);
+    if (!Number.isFinite(ms)) continue;
+    const iso = new Date(ms).toISOString();
+    // Tracked or not, a play proves the fan is active, so `newest` is taken
+    // from all of them -- the same reason the ListenBrainz branch feeds
+    // lastScrobbleAt. Only tracked plays need a bucket or a dedup key.
+    if (!newest || iso > newest) newest = iso;
+
+    const id = cfyTrackIdFor(p);
+    if (!id) continue;
+    const k = `${iso}|${id}`;
+    const cur = batch.get(k);
+    if (cur) cur.n++; else batch.set(k, { id, ms, n: 1 });
+  }
+
+  for (const [k, b] of batch) {
+    const had = Number(seen[k]) || 0;
+    // ONLY EVER ADDS. A read covering less of the span than an earlier one
+    // returns a smaller tally for an older key, and treating that as a
+    // correction would subtract plays that really happened -- the same rule the
+    // day repair follows for a lower re-read.
+    const add = b.n - had;
+    if (add <= 0) { skipped += b.n; continue; }
+    seen[k] = b.n;
+    const dk = dayKey(Math.floor(b.ms / 1000));
+    if (!days[dk]) days[dk] = {};
+    days[dk][b.id] = (days[dk][b.id] || 0) + add;
+    counted += add;
+  }
+
+  // Pruned against the SAME floor the read is clamped to (point 3 above). The
+  // timestamp comes out of the key itself, so the value stays a bare number:
+  // this repo bills Upstash by the command and the byte, and a cache that grows
+  // without bound is how the 10 GB went.
+  for (const k of Object.keys(seen)) {
+    const t = Date.parse(k.slice(0, k.indexOf('|')));
+    if (!Number.isFinite(t) || t < floorMs) delete seen[k];
+  }
+  const keepBefore = dayKey(Math.floor(nowMs / 1000) - CFY_KEEP_DAYS * 86400);
+  for (const k of Object.keys(days)) {
+    if (k < keepBefore) delete days[k];
+  }
+
+  const next = {
+    v: 1, upTo: nowMs, days, seen, newest,
+    coverageFrom: Math.min(cache?.coverageFrom ?? fromMs, fromMs),
+    gapAt: (cold && cache) ? cache.upTo : (cache?.gapAt ?? null),
+  };
+  // A FAILED WRITE IS SAFE HERE, and that is a property of the design rather
+  // than luck: `days` is rebuilt from the cache every run, never from the
+  // figure we published, so if this write is lost the next run starts from the
+  // old buckets and the overlap re-adds the same plays to them. Correct, not
+  // doubled.
+  let stored = true;
+  try { await redis.set(key, next, { ex: CFY_TTL_S }); }
+  catch { stored = false; }
+
+  const today = zeroCounts(), yesterday = zeroCounts(), week = zeroCounts();
+  const todayKey = dayKey(dayFrom);
+  const yestKey  = dayKey(dayFrom - 86400);
+  for (const t of TRACKS) {
+    today[t.id]     = (days[todayKey] || {})[t.id] || 0;
+    yesterday[t.id] = (days[yestKey]  || {})[t.id] || 0;
+  }
+  // weekFrom and dayFrom are both UTC midnights, so stepping a day at a time
+  // lands exactly on bucket keys and the last step is today.
+  for (let s = weekFrom; s <= dayFrom; s += 86400) {
+    const b = days[dayKey(s)] || {};
+    for (const t of TRACKS) week[t.id] += b[t.id] || 0;
+  }
+
+  return {
+    today, yesterday, week, newest,
+    cold, coldTruncated, counted, skipped, stored,
+    playsRead: plays.length,
+    coverageFrom: next.coverageFrom,
+    gapAt: next.gapAt,
+  };
 }
 
 // ── Extension (blinksunited-direct) plays ─────────────────────
@@ -1373,6 +1598,12 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
   let chartsfySeen = false;
   const chartsfyToday     = zeroCounts();
   const chartsfyYesterday = zeroCounts();
+  // One entry per Chartsfy account read, so the watermark's state is visible in
+  // the run report instead of only in a console.warn. The 600-play ceiling it
+  // replaces was live for days and the ONLY thing that mentioned it was a warn
+  // line nobody opens -- this file's own rule is that a report which can only
+  // be read by counting log lines is not a report.
+  const chartsfyWindows = [];
   const srcZero = () => ({ jump: 0, shutdown: 0, ddududu: 0, ltal: 0, go: 0 });
   // Stats.fm handles this run actually fetched and counted server-side, with
   // the payload kept so the providerScores block at the bottom can roll them
@@ -1844,68 +2075,73 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
         // but we cannot read them, so the run must not bank a baseline on it.
         sourcesComplete = false;
       } else {
-        const plays = await fetchChartsfyPlays({
+        // THE WHOLE WINDOW IS NO LONGER ASKED FOR. See chartsfyWindowCounts:
+        // this used to request min(weekFrom, yesterday) -> now every hourly
+        // run, which grows to seven days by Sunday, overflows Chartsfy's 50-per
+        // -page walk, comes back null and counted the fan ZERO. The three
+        // windows below are now summed from per-day buckets the watermark
+        // maintains, so the request is one page of whatever is new.
+        //
+        // WHICH account, not just which fan: a Chartsfy account carries one
+        // Last.fm (or Apple) account, so a fan with two handles links two, and
+        // omitting it would read one account's plays under the other's name --
+        // silently, since both answer. The cache key carries it for the same
+        // reason, or a fan's second account would inherit the first's
+        // watermark and skip everything before it.
+        const w = await chartsfyWindowCounts({
           sb, redis, appUserId,
-          // WHICH account, not just which fan. A Chartsfy account carries one
-          // Last.fm (or Apple) account, so a fan with two handles links two,
-          // and omitting this would read one account's plays under the other's
-          // name -- silently, since both answer.
           chartsfyUsername: acct.username,
-          // WIDENED TO COVER YESTERDAY, because on a MONDAY yesterday is not in
-          // this week. `weekFrom` is Monday 00:00 UTC, so a window starting
-          // there excludes Sunday entirely and the repair below would silently
-          // do nothing one day in seven -- the exact shape of silent gap this
-          // file keeps recording. The fetch is already paged, so one extra day
-          // costs at most another page.
-          fromISO: new Date(Math.min(weekFrom, dayFrom - 86400) * 1000).toISOString(),
-          toISO:   new Date(dayTo * 1000).toISOString(),
+          dayFrom, weekFrom,
         });
-        // null means UNREAD -- an expired link, a failed page, a partial
-        // walk. An empty array is a real answer ("played nothing this week")
-        // and the two must not be confused: one is a measurement and the
-        // other is its absence.
-        if (!plays) {
+        // null still means UNREAD -- an expired link, a failed page, a walk
+        // that outran its pages. An empty read is a real answer ("played
+        // nothing") and the two must not be confused: one is a measurement and
+        // the other is its absence.
+        if (!w) {
           sourcesComplete = false;
           console.warn(`Chartsfy unread for ${acct.username || appUserId}`);
         } else {
-          // EVERY window is filtered by timestamp now, the week included.
-          // It used to count whatever the fetch returned, which was right only
-          // while the fetch asked for exactly the week -- widening it by a day
-          // above would otherwise have folded a pre-week Sunday into the week
-          // figure, turning a repair into an over-count.
-          const inWindow = (pl, from, to) => {
-            const ms = Date.parse(pl.playedAt);
-            return Number.isFinite(ms) && ms >= from * 1000 && ms < to * 1000;
-          };
-          const cfyWeek = countCfyByTrack(plays.filter(pl => inWindow(pl, weekFrom, dayTo)));
-          for (const t of TRACKS) weekCounts[t.id] += cfyWeek[t.id] || 0;
-
-          const cfyToday = countCfyByTrack(plays.filter(pl => inWindow(pl, dayFrom, dayTo)));
-          for (const t of TRACKS) todayCounts[t.id] += cfyToday[t.id] || 0;
+          for (const t of TRACKS) {
+            weekCounts[t.id]  += w.week[t.id]  || 0;
+            todayCounts[t.id] += w.today[t.id] || 0;
+          }
 
           // Yesterday, for the post-midnight repair. Summed ACROSS accounts: a
           // fan with two Chartsfy links has two of these branches, and the
           // baseline the repair diffs against has to describe all of them or
           // the second account's plays read as a delta every single run.
           chartsfySeen = true;
-          const cfyYest = countCfyByTrack(plays.filter(pl => inWindow(pl, dayFrom - 86400, dayFrom)));
           for (const t of TRACKS) {
-            chartsfyToday[t.id]     += cfyToday[t.id] || 0;
-            chartsfyYesterday[t.id] += cfyYest[t.id]  || 0;
+            chartsfyToday[t.id]     += w.today[t.id]     || 0;
+            chartsfyYesterday[t.id] += w.yesterday[t.id] || 0;
           }
           todayBySource[`Chartsfy · ${acct.username || ''}`.trim()] = {
-            jump: cfyToday.jump || 0, shutdown: cfyToday.shutdown || 0,
-            ddududu: cfyToday.ddududu || 0, ltal: cfyToday.ltal || 0, go: cfyToday.go || 0,
+            jump: w.today.jump || 0, shutdown: w.today.shutdown || 0,
+            ddududu: w.today.ddududu || 0, ltal: w.today.ltal || 0, go: w.today.go || 0,
           };
 
           // Keeps a Chartsfy-only fan from drifting toward a false "inactive"
           // label, the same reason the ListenBrainz branch above feeds this.
-          for (const pl of plays) {
-            const ms = Date.parse(pl.playedAt);
-            if (!Number.isFinite(ms)) continue;
-            const ts = new Date(ms).toISOString();
-            if (!lastScrobbleAt || ts > lastScrobbleAt) lastScrobbleAt = ts;
+          // Taken from the watermark's own `newest`, which is kept across runs:
+          // a delta read that returns nothing new must not read as "this fan
+          // has never scrobbled", which is what taking it from THIS run's
+          // plays alone would now mean.
+          if (w.newest && (!lastScrobbleAt || w.newest > lastScrobbleAt)) {
+            lastScrobbleAt = w.newest;
           }
+
+          // Reported so a short week is legible as a known hole rather than a
+          // quiet wrong number: `cold` is a bounded start, `gapAt` is a stretch
+          // longer than the lookback that nothing can recover, `skipped` is the
+          // dedup doing its job on the overlap.
+          chartsfyWindows.push({
+            account: acct.username || null,
+            cold: w.cold, coldTruncated: w.coldTruncated,
+            counted: w.counted, skipped: w.skipped,
+            stored: w.stored, playsRead: w.playsRead,
+            coverageFrom: w.coverageFrom ? new Date(w.coverageFrom).toISOString() : null,
+            gapAt: w.gapAt ? new Date(w.gapAt).toISOString() : null,
+          });
         }
       }
     } else if (acct.type === 'statsfm') {
@@ -2247,6 +2483,7 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
     // baseline would make the next run's delta the fan's whole day.
     chartsfyToday:     chartsfySeen ? chartsfyToday     : null,
     chartsfyYesterday: chartsfySeen ? chartsfyYesterday : null,
+    chartsfyWindows:   chartsfyWindows.length ? chartsfyWindows : null,
     scores: {
       overall_all:      campaignTotal,
       // DERIVED, not written out -- see zeroCounts(). Three lists of ~24
