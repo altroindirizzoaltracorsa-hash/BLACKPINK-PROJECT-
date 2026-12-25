@@ -409,6 +409,16 @@ export default async function handler(req, res) {
         biggestPage: r.biggestPage,
         pageLimitHonoured: r.biggestPage >= Math.min(pageLimit, r.items.length),
         estimatedSecondsForCron: Math.round(r.pagesUsed * 1.1),
+        // CAN WE GO FASTER? Chartsfy's own answer, not ours. An EMPTY object is
+        // itself a finding -- it means they publish no limit, so the 1 req/sec
+        // in PACE_MS's comment has no source we can point at and must not be
+        // quoted as "their stated ceiling". rateLimitHits > 0 at the current
+        // pace would mean we are already over, which would settle it the other
+        // way without anyone having to speed up and find out.
+        rateLimitHeaders: r.rateLimitHeaders,
+        rateLimitHeadersFound: Object.keys(r.rateLimitHeaders || {}).length,
+        rateLimitHits: r.rateLimitHits,
+        paceMsInUse: PACE_MS,
         // A FIGURE THAT CANNOT SURVIVE BEING QUOTED WITHOUT ITS HEDGE CARRIES
         // THE HEDGE. This repo has three separate records of a measurement
         // taken on the wrong account and then quoted flat — including on this
@@ -967,6 +977,16 @@ export async function fetchChartsfyPlays({ sb, redis, appUserId, chartsfyUsernam
   // does not inflate the cost figure the budget decision is made from.
   let pagesUsed = 0;
   let biggestPage = 0;
+  // WHAT DOES THE SERVER SAY ITS OWN LIMIT IS? PACE_MS is documented as "a
+  // little slower than their stated ceiling", but nothing in this repo records
+  // where that ceiling was stated -- and an unsourced number in a comment is
+  // the fault this file keeps paying for. Rate-limit headers are Chartsfy's own
+  // answer and cost nothing to read, so they are COLLECTED rather than the
+  // limit being probed by going faster and seeing what breaks. Matched on shape
+  // because the header names vary by framework, and merged across pages so a
+  // 429's headers -- the most specific ones there are -- always survive.
+  const rateLimitHeaders = {};
+  let rateLimitHits = 0;
   for (let page = 0; page < maxPages; page++) {
     const q = new URLSearchParams({ from: fromISO, to: toISO, limit: String(pageLimit) });
     if (cursor) q.set('cursor', cursor);
@@ -976,7 +996,12 @@ export async function fetchChartsfyPlays({ sb, redis, appUserId, chartsfyUsernam
     // 429 is their documented back-off and asks for one second. Anything else
     // that is not ok is a failure for this fan, and a partial list must not be
     // returned as if it were complete.
-    if (r.status === 429) { await new Promise(x => setTimeout(x, 1200)); page--; continue; }
+    try {
+      r.headers.forEach((v, k) => {
+        if (/ratelimit|retry-after|x-rate/i.test(k)) rateLimitHeaders[k] = v;
+      });
+    } catch { /* a header iteration must never cost a fan their plays */ }
+    if (r.status === 429) { rateLimitHits++; await new Promise(x => setTimeout(x, 1200)); page--; continue; }
     if (!r.ok) return null;
     const body = await r.json().catch(() => null);
     if (!body || !Array.isArray(body.items)) return null;
@@ -984,10 +1009,10 @@ export async function fetchChartsfyPlays({ sb, redis, appUserId, chartsfyUsernam
     pagesUsed++;
     if (body.items.length > biggestPage) biggestPage = body.items.length;
     cursor = body.nextCursor || null;
-    if (!cursor) return allowPartial ? { items, complete: true, pagesUsed, biggestPage } : items;
+    if (!cursor) return allowPartial ? { items, complete: true, pagesUsed, biggestPage, rateLimitHeaders, rateLimitHits } : items;
   }
   // Ran out of pages with a cursor still outstanding: we have SOME of this
   // fan's week, which would under-count them. Null, so the caller treats it as
   // unread rather than as a short week.
-  return allowPartial ? { items, complete: false, pagesUsed, biggestPage } : null;
+  return allowPartial ? { items, complete: false, pagesUsed, biggestPage, rateLimitHeaders, rateLimitHits } : null;
 }
