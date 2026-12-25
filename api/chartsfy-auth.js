@@ -379,10 +379,19 @@ export default async function handler(req, res) {
       // a silently capped page returns the same plays, the same days and the
       // same `complete` as a respected one. So ask, then read `biggestPage`.
       const pageLimit = Math.min(1000, Math.max(1, Number(url.searchParams.get('limit')) || 50));
+      // `&pace=` — THE ONLY REMAINING WAY TO LEARN THEIR LIMIT, since they
+      // publish no headers (measured: 0 found) and no public documentation
+      // exists. FLOORED AT 200ms deliberately: this is a diagnostic against
+      // somebody else's small service, and a probe that can be handed an
+      // arbitrarily small number is a probe that can get our client_id blocked
+      // -- which has already happened once here, via their Cloudflare rules.
+      // Step down gradually and read `rateLimitHits`; a non-zero count is the
+      // answer, and the existing 1200ms back-off keeps finding it harmless.
+      const paceMs = Math.min(5000, Math.max(200, Number(url.searchParams.get('pace')) || PACE_MS));
       const r = await fetchChartsfyPlays({
         sb, redis: redisForDepth, appUserId: row.app_user_id,
         chartsfyUsername: row.chartsfy_username,
-        fromISO, toISO, maxPages: pages, pageLimit, allowPartial: true,
+        fromISO, toISO, maxPages: pages, pageLimit, paceMs, allowPartial: true,
       });
       if (!r) return res.status(502).json({
         ok: false, account: row.chartsfy_username,
@@ -418,7 +427,8 @@ export default async function handler(req, res) {
         rateLimitHeaders: r.rateLimitHeaders,
         rateLimitHeadersFound: Object.keys(r.rateLimitHeaders || {}).length,
         rateLimitHits: r.rateLimitHits,
-        paceMsInUse: PACE_MS,
+        paceMsInUse: paceMs,
+        paceMsDefault: PACE_MS,
         // A FIGURE THAT CANNOT SURVIVE BEING QUOTED WITHOUT ITS HEDGE CARRIES
         // THE HEDGE. This repo has three separate records of a measurement
         // taken on the wrong account and then quoted flat — including on this
@@ -819,10 +829,16 @@ function bounce(res, reason) {
 // fans back to back is already over it. This pacer is process-wide and
 // deliberately a little slower than their stated ceiling: a 429 costs a whole
 // retry, so paying 100ms is cheaper than being right at the line.
+// MEASURED 2026-12-25: Chartsfy publishes NO rate-limit headers -- zero found
+// across a successful 8-request walk, and zero 429s at this pace. So "their
+// stated ceiling" above cannot be corroborated from their side, and the only
+// remaining way to learn the real limit is to ask them or to step the pace down
+// and watch for 429s. `paceMs` exists for the latter, for the depth probe only;
+// the default is unchanged, so nothing in the cron goes faster by itself.
 const PACE_MS = 1100;
 let _lastCall = 0;
-async function paced(fn) {
-  const wait = _lastCall + PACE_MS - Date.now();
+async function paced(fn, paceMs = PACE_MS) {
+  const wait = _lastCall + paceMs - Date.now();
   if (wait > 0) await new Promise(r => setTimeout(r, wait));
   _lastCall = Date.now();
   return fn();
@@ -948,6 +964,11 @@ export async function fetchChartsfyPlays({ sb, redis, appUserId, chartsfyUsernam
                                            // looks identical to a respected one in every field
                                            // except `biggestPage`, which is why that is reported.
                                            pageLimit = 50,
+                                           // FOR THE DEPTH PROBE ONLY, so the real limit can be
+                                           // measured rather than inherited from an unsourced
+                                           // comment. Defaults to PACE_MS, so no caller that omits
+                                           // it -- the cron included -- changes behaviour.
+                                           paceMs = PACE_MS,
                                            allowPartial = false }) {
   const clientId = process.env.CHARTSFY_CLIENT_ID;
   const secret   = process.env.CHARTSFY_CLIENT_SECRET;
@@ -992,7 +1013,7 @@ export async function fetchChartsfyPlays({ sb, redis, appUserId, chartsfyUsernam
     if (cursor) q.set('cursor', cursor);
     const r = await paced(() => fetch(`${API_BASE}/v1/me/plays?${q}`, {
       headers: { Authorization: `Bearer ${access}`, Accept: 'application/json' },
-    }));
+    }), paceMs);
     // 429 is their documented back-off and asks for one second. Anything else
     // that is not ok is a failure for this fan, and a partial list must not be
     // returned as if it were complete.
