@@ -372,10 +372,17 @@ export default async function handler(req, res) {
         return res.status(400).json({ ok: false, error: 'from/to must be dates' });
       }
       const pages = Math.min(200, Math.max(1, Number(url.searchParams.get('pages')) || 120));
+      // `&limit=` EXISTS TO SETTLE WHAT THE CRON'S PAGE SIZE SHOULD BE. Asking
+      // for a bigger page is the only way to make a week-wide window fit the
+      // run budget (see fetchChartsfyPlays), and whether Chartsfy honours it is
+      // THEIR decision, undocumented, and not inferable from any other field --
+      // a silently capped page returns the same plays, the same days and the
+      // same `complete` as a respected one. So ask, then read `biggestPage`.
+      const pageLimit = Math.min(1000, Math.max(1, Number(url.searchParams.get('limit')) || 50));
       const r = await fetchChartsfyPlays({
         sb, redis: redisForDepth, appUserId: row.app_user_id,
         chartsfyUsername: row.chartsfy_username,
-        fromISO, toISO, maxPages: pages, allowPartial: true,
+        fromISO, toISO, maxPages: pages, pageLimit, allowPartial: true,
       });
       if (!r) return res.status(502).json({
         ok: false, account: row.chartsfy_username,
@@ -393,6 +400,15 @@ export default async function handler(req, res) {
         byMonth,
         pagesAllowed: pages,
         complete: r.complete,
+        // THE COST FIGURES. `pagesUsed` x 1.1s is what this read would cost the
+        // cron; `biggestPage` says whether the page size asked for was actually
+        // given. biggestPage < pageLimit means Chartsfy capped us and the cron
+        // cannot buy its way out of the 600-play ceiling with page size alone.
+        pageLimit,
+        pagesUsed: r.pagesUsed,
+        biggestPage: r.biggestPage,
+        pageLimitHonoured: r.biggestPage >= Math.min(pageLimit, r.items.length),
+        estimatedSecondsForCron: Math.round(r.pagesUsed * 1.1),
         // A FIGURE THAT CANNOT SURVIVE BEING QUOTED WITHOUT ITS HEDGE CARRIES
         // THE HEDGE. This repo has three separate records of a measurement
         // taken on the wrong account and then quoted flat — including on this
@@ -908,6 +924,20 @@ export function matchTimestamps(a, b, tolSec) {
 // level up.
 export async function fetchChartsfyPlays({ sb, redis, appUserId, chartsfyUsername,
                                            fromISO, toISO, maxPages = 12,
+                                           // PAGE SIZE IS THE ONLY LEVER THAT MAKES A BIG WINDOW
+                                           // AFFORDABLE, because every page costs PACE_MS (1.1s)
+                                           // and the real budget is therefore REQUESTS, not plays.
+                                           // A 7-day window (what a Sunday run asks for) at ~400
+                                           // plays/day is ~2,800 plays = 56 pages = 62 SECONDS for
+                                           // ONE account, against SCROBBLE_RUN_BUDGET_MS = 240s for
+                                           // the whole 213-row board. So raising `maxPages` on its
+                                           // own trades a silent under-read for a worse failure --
+                                           // starving every other fan, which is precisely the clock
+                                           // exhaustion of 2026-11-19. Stays at 50 until a larger
+                                           // size is MEASURED to be honoured: an ignored `limit`
+                                           // looks identical to a respected one in every field
+                                           // except `biggestPage`, which is why that is reported.
+                                           pageLimit = 50,
                                            allowPartial = false }) {
   const clientId = process.env.CHARTSFY_CLIENT_ID;
   const secret   = process.env.CHARTSFY_CLIENT_SECRET;
@@ -933,8 +963,12 @@ export async function fetchChartsfyPlays({ sb, redis, appUserId, chartsfyUsernam
 
   const items = [];
   let cursor = null;
+  // Counted on SUCCESSFUL pages only, so a 429 retry (which rewinds `page`)
+  // does not inflate the cost figure the budget decision is made from.
+  let pagesUsed = 0;
+  let biggestPage = 0;
   for (let page = 0; page < maxPages; page++) {
-    const q = new URLSearchParams({ from: fromISO, to: toISO, limit: '50' });
+    const q = new URLSearchParams({ from: fromISO, to: toISO, limit: String(pageLimit) });
     if (cursor) q.set('cursor', cursor);
     const r = await paced(() => fetch(`${API_BASE}/v1/me/plays?${q}`, {
       headers: { Authorization: `Bearer ${access}`, Accept: 'application/json' },
@@ -947,11 +981,13 @@ export async function fetchChartsfyPlays({ sb, redis, appUserId, chartsfyUsernam
     const body = await r.json().catch(() => null);
     if (!body || !Array.isArray(body.items)) return null;
     items.push(...body.items);
+    pagesUsed++;
+    if (body.items.length > biggestPage) biggestPage = body.items.length;
     cursor = body.nextCursor || null;
-    if (!cursor) return allowPartial ? { items, complete: true } : items;
+    if (!cursor) return allowPartial ? { items, complete: true, pagesUsed, biggestPage } : items;
   }
   // Ran out of pages with a cursor still outstanding: we have SOME of this
   // fan's week, which would under-count them. Null, so the caller treats it as
   // unread rather than as a short week.
-  return allowPartial ? { items, complete: false } : null;
+  return allowPartial ? { items, complete: false, pagesUsed, biggestPage } : null;
 }
