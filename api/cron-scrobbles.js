@@ -660,6 +660,13 @@ let deadAccounts = [];
 // heading so a reader is never invited to go and "fix" a handle that is fine.
 let proAccounts = [];
 
+// One line per Chartsfy account the watermark read this run. Module-level and
+// surfaced in the response, following deadAccounts/proAccounts, because a value
+// returned only from refreshUser never reaches the run log -- and the 600-play
+// ceiling this replaced was live for days with nothing but a console.warn to
+// say so. A diagnostic nobody can read is the fault this file keeps recording.
+let chartsfyWindowLog = [];
+
 // WHY THERE IS A RATE GATE HERE AT ALL — the scrobble outage of early November
 // 2026, reported as "no están contando mis reproducciones desde hace días".
 //
@@ -1598,12 +1605,6 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
   let chartsfySeen = false;
   const chartsfyToday     = zeroCounts();
   const chartsfyYesterday = zeroCounts();
-  // One entry per Chartsfy account read, so the watermark's state is visible in
-  // the run report instead of only in a console.warn. The 600-play ceiling it
-  // replaces was live for days and the ONLY thing that mentioned it was a warn
-  // line nobody opens -- this file's own rule is that a report which can only
-  // be read by counting log lines is not a report.
-  const chartsfyWindows = [];
   const srcZero = () => ({ jump: 0, shutdown: 0, ddududu: 0, ltal: 0, go: 0 });
   // Stats.fm handles this run actually fetched and counted server-side, with
   // the payload kept so the providerScores block at the bottom can roll them
@@ -2134,7 +2135,8 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
           // quiet wrong number: `cold` is a bounded start, `gapAt` is a stretch
           // longer than the lookback that nothing can recover, `skipped` is the
           // dedup doing its job on the overlap.
-          chartsfyWindows.push({
+          chartsfyWindowLog.push({
+            fan: entry.username || null,
             account: acct.username || null,
             cold: w.cold, coldTruncated: w.coldTruncated,
             counted: w.counted, skipped: w.skipped,
@@ -2483,7 +2485,6 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
     // baseline would make the next run's delta the fan's whole day.
     chartsfyToday:     chartsfySeen ? chartsfyToday     : null,
     chartsfyYesterday: chartsfySeen ? chartsfyYesterday : null,
-    chartsfyWindows:   chartsfyWindows.length ? chartsfyWindows : null,
     scores: {
       overall_all:      campaignTotal,
       // DERIVED, not written out -- see zeroCounts(). Three lists of ~24
@@ -2874,6 +2875,7 @@ export default async function handler(req, res) {
   duplicateAccounts = [];
   deadAccounts = [];
   proAccounts = [];
+  chartsfyWindowLog = [];
   // Reset EVERY run, so the key is re-probed once per run and recovery is
   // automatic. Do not move this, and do not persist it anywhere.
   lfmKeyRefused = false;
@@ -3566,6 +3568,13 @@ export default async function handler(req, res) {
     // nonexistent username gets error 33 too. Nothing here is a handle to go
     // and correct, and the list empties by itself the moment the key works.
     proRequiredAccounts: proAccounts,
+    // What the Chartsfy watermark did, per account. `cold` is a bounded first
+    // or stale start; `coldTruncated` is one that had to fall back to a narrow
+    // window; `counted` is plays newly bucketed and `skipped` is the overlap
+    // dedup working; `gapAt` is a stretch longer than the lookback whose plays
+    // nothing can recover. Null when no fan on this run had Chartsfy linked --
+    // which is different from a run where it was read and had nothing.
+    chartsfyWindows: chartsfyWindowLog.length ? chartsfyWindowLog : null,
     // Titles Last.fm answered "Track not found" for. Expected and transient on
     // a release day; a title still listed here a day later is OUR spelling
     // being wrong, and its all-time figure is reading 0 for everybody.

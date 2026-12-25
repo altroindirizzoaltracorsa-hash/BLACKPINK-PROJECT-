@@ -82,6 +82,12 @@ jobs:
           # quiet day -- and it is the switch that stands between the board and
           # the extension/Last.fm double count.
           jq -r '"chartsfy counting: \(if .chartsfyCounting == true then "ON" elif .chartsfyCounting == false then "off" else "?" end) · accounts skipped by the gate: \(.chartsfyGated // "?")"' response.json || true
+          # The Chartsfy watermark, per account. This exists because the read it
+          # replaced overflowed Chartsfy's page cap and counted heavy fans ZERO
+          # on every run, reported by nothing but a console.warn nobody opens.
+          # `counted` is the number to watch; `cold`/`coldTruncated` mean a
+          # bounded start, and a `gapAt` is plays that nothing can recover.
+          jq -r '.chartsfyWindows[]? | "  CHARTSFY WINDOW: \(.account) — counted \(.counted), skipped(dedup) \(.skipped), read \(.playsRead)\(if .cold then ", COLD START from \(.coverageFrom)" else "" end)\(if .coldTruncated then " (wide read overflowed, started narrow)" else "" end)\(if .gapAt then ", GAP since \(.gapAt) — those plays are unrecoverable" else "" end)\(if .stored == false then ", CACHE WRITE FAILED (next run re-reads the same span, no double count)" else "" end)"' response.json || true
           jq -r '.failed[]? | "  FAILED: \(.username) — \(.error)"' response.json || true
           jq -r '.merged[]? | "  MERGED (dropped stale duplicate): \(.)"' response.json || true
           # Printed every run on purpose. A skip list that nobody ever reads is
