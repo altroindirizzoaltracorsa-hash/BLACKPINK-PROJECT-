@@ -331,6 +331,14 @@ export default async function handler(req, res) {
       asOf, capturedAt, step: STEP,
       kinds: keepAll ? 'all' : kinds,
       sortedBy, hasRates,
+      // HOW MUCH HISTORY THIS CALL ACTUALLY SAW. The crossings list came back
+      // empty while the same transition computed in SQL found seven, and the
+      // first suspect is PostgREST capping the rows below the limit asked for
+      // -- a cap this repo has already been bitten by twice (1,000 on a select,
+      // 20,000 on an extension listing), both times reading as a real answer.
+      // A row count and a day span cost nothing and tell the two apart.
+      statRows: stats.length,
+      statDays: new Set(stats.map(r => r.date)).size,
       counts: { total: all.length, shown: list.length, droppedStale: dropped },
       blackpink: list.filter(x => x.artist === 'BLACKPINK'),
       members: list.filter(x => x.artist !== 'BLACKPINK'),
