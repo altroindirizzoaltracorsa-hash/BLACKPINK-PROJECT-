@@ -46,6 +46,11 @@ const PORT = server.address().port;
 let fails = 0;
 const check = (ok, what, got) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${ok ? '' : `  -> ${got}`}`); if (!ok) fails++; };
 
+// A 32x18 PNG, inline so the test needs no asset on disk.
+const THUMB_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAACAAAAASCAIAAAC1qksFAAAAH0lEQVR4nGM4oZFHU8QwasGoBaMW' +
+  'jFowasGoBfSwAADuNBOuKRhmXAAAAABJRU5ErkJggg==', 'base64');
+
 const browser = await chromium.launch();
 // SERVICE WORKERS BLOCKED. index.html reloads itself on the worker's
 // `controllerchange` -- CLAUDE.md records this as a real product event, not a
@@ -54,6 +59,19 @@ const browser = await chromium.launch();
 // worker is the only way to hold one context for a whole run.
 const ctx = await browser.newContext({ serviceWorkers: 'block' });
 const page = await ctx.newPage();
+
+// Stand in for the thumbnail proxy, and record every image host asked for.
+// Scoped to that one path: a broad page.route('**') in this repo once aborted
+// the MAIN DOCUMENT and left a 67-byte body that passed every check but the
+// precondition.
+const imgHosts = [];
+await page.route('**/api/proxy-image*', async route => {
+  const u = route.request().url();
+  if (!u.includes('yt_thumb=')) return route.continue();
+  imgHosts.push(new URL(u).pathname);
+  await route.fulfill({ status: 200, contentType: 'image/png', body: THUMB_PNG });
+});
+page.on('request', r => { if (r.resourceType() === 'image' && /ytimg\.com/.test(r.url())) imgHosts.push('i.ytimg.com'); });
 const errs = [];
 page.on('pageerror', e => { const m = String(e); if (!/replaceState|History/.test(m)) errs.push(m); });
 await page.goto(`http://127.0.0.1:${PORT}/index.html`, { waitUntil: 'domcontentloaded' });
@@ -127,6 +145,74 @@ await page.waitForFunction(() => document.getElementById('card-canvas').width ==
 s = await inked();
 check(s.w === 1080 && s.h === 1080, 'square toggle resizes', `${s.w}x${s.h}`);
 check(s.lit > 50, 'and redraws the crossing card rather than blanking it', `lit=${s.lit}`);
+
+// THE ONE THAT MATTERS: a cross-origin image taints the canvas and toBlob()
+// throws, so a card drawn with a thumbnail straight from i.ytimg.com looks
+// perfect on screen and fails the instant the reader presses Share -- the one
+// moment nobody has a console open. Proving the canvas still exports is the
+// only check that covers it.
+const exportable = await page.evaluate(() => new Promise(res => {
+  try { document.getElementById('card-canvas').toBlob(b => res(b ? b.size : 0), 'image/jpeg', 0.9); }
+  catch (e) { res(`THREW: ${e.name}`); }
+}));
+check(typeof exportable === 'number' && exportable > 1000,
+      'the card with a thumbnail still exports (canvas is not tainted)', exportable);
+// THE BOARD'S OWN <img> THUMBNAILS COME FROM i.ytimg.com AND THAT IS CORRECT:
+// a DOM image has no canvas to taint. The rule is about the CARD path only, so
+// this asserts the card asked the proxy -- the export check above is what
+// actually proves nothing cross-origin reached the canvas. An earlier version
+// demanded that no ytimg request happen anywhere on the page and failed
+// against correct code for exactly this reason.
+check(imgHosts.filter(h => h === '/api/proxy-image').length > 0,
+      'the card fetches its thumbnails through the same-origin proxy',
+      [...new Set(imgHosts)].join(','));
+
+// A missing thumbnail must fall back to the text-only card, not leave a hole
+// or throw: not every video has a maxres, and a reader can be offline.
+await page.evaluate(() => { closeCard && closeCard(); });
+const noThumb = await page.evaluate(async () => {
+  for (const k of Object.keys(_ytThumbs)) _ytThumbs[k] = null;   // as a failed load leaves it
+  const cv = document.createElement('canvas'); cv.width = 1200; cv.height = 675;
+  drawYtCrossingCard(cv, ytFindRow('aaa1'));
+  const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
+  let lit = 0;
+  for (let i = 0; i < d.length; i += 4 * 97) if (d[i] > 60 || d[i + 1] > 60 || d[i + 2] > 60) lit++;
+  return lit;
+});
+check(noThumb > 50, 'a card whose thumbnail failed still draws the text', noThumb);
+
+// AND THE BOARD MUST NOT RESERVE THE COLUMN IT IS NOT USING. With no picture
+// loaded the titles have to start at the left margin; reserving the width
+// unconditionally narrows every title on a card that then draws nothing
+// there, which no pixel check can see because the result is simply a shorter
+// title. The x of the first title is the measurement.
+const titleX = await page.evaluate(async () => {
+  // The fallback check above nulled every entry, and loadYtThumbs skips an id
+  // it already holds -- so without clearing the keys the "with thumbnails"
+  // half measures nulls and silently compares a case against itself.
+  for (const k of Object.keys(_ytThumbs)) delete _ytThumbs[k];
+  const all = [...(_ytvRows.blackpink || []), ...(_ytvRows.members || [])];
+  await loadYtThumbs(all.map(r => r.videoId));
+  const draw = withThumbs => {
+    const cv = document.createElement('canvas'); cv.width = 1200; cv.height = 675;
+    const ctx = cv.getContext('2d');
+    const seen = [];
+    const real = ctx.fillText.bind(ctx);
+    ctx.fillText = (t, x, y) => { seen.push({ t: String(t), x }); return real(t, x, y); };
+    cv.getContext = () => ctx;                 // the drawer asks for its own context
+    for (const k of Object.keys(_ytThumbs)) _ytThumbs[k] = withThumbs ? _thumbKeep[k] : null;
+    drawYtMilestoneCard(cv, 'all');
+    const row = seen.find(s => /HOW YOU LIKE THAT/.test(s.t));
+    return row ? Math.round(row.x) : -1;
+  };
+  window._thumbKeep = { ..._ytThumbs };
+  const without = draw(false);
+  const with_ = draw(true);
+  return { without, with_ };
+});
+check(titleX.without === 66, 'with no thumbnail the title starts at the margin', titleX.without);
+check(titleX.with_ > titleX.without + 40, 'and is pushed right when there is one',
+      `${titleX.with_} vs ${titleX.without}`);
 
 check(errs.length === 0, 'no page errors', errs.slice(0, 2).join(' | '));
 console.log(fails ? `\nFAILURES: ${fails}` : '\nAll correct.');

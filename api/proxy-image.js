@@ -2096,6 +2096,46 @@ export default async function handler(req, res) {
     }
   }
 
+  // ── YouTube thumbnail proxy (?yt_thumb=<videoId>) ───────────────────────
+  // SAME-ORIGIN IS THE WHOLE POINT. A canvas that draws a cross-origin image
+  // is tainted, and `toBlob()` then throws -- so a share card fetching
+  // i.ytimg.com directly renders perfectly on screen and fails at the moment
+  // the reader presses Share or Download, which is the one moment nobody is
+  // watching a console. The same reason the Spotify artwork above is proxied.
+  //
+  // A MODE OF ITS OWN RATHER THAN THE GENERIC ?url= BELOW, for two reasons
+  // that are both about the caller not having to know them: `maxresdefault`
+  // is NOT generated for every video while `hqdefault` always is, so the
+  // fallback has to happen somewhere, and doing it here costs one round trip
+  // instead of a failed one plus a retry; and the id is validated, so this
+  // path cannot be pointed at an arbitrary host the way ?url= can.
+  const ytThumb = req.query.yt_thumb;
+  if (ytThumb) {
+    if (!/^[A-Za-z0-9_-]{6,20}$/.test(ytThumb)) {
+      return res.status(400).json({ error: 'Invalid video id' });
+    }
+    // maxres first: it is 16:9 and sharp. hqdefault is the guaranteed one but
+    // is 4:3 with letterbox bars top and bottom, which the caller has to crop
+    // back off -- `quality` says which arrived so it can.
+    for (const [name, q] of [['maxresdefault', 'max'], ['hqdefault', 'hq']]) {
+      try {
+        const r = await fetch(`https://i.ytimg.com/vi/${ytThumb}/${name}.jpg`,
+                              { headers: { 'User-Agent': 'Mozilla/5.0' } });
+        if (!r.ok) continue;
+        const buf = await r.arrayBuffer();
+        // A placeholder "video unavailable" greyscale image comes back as a
+        // small 120x90 JPEG rather than as a 404, so a tiny body is treated
+        // as a miss instead of drawn onto a card as a grey rectangle.
+        if (buf.byteLength < 2000) continue;
+        res.setHeader('Cache-Control', 'public, max-age=604800');
+        res.setHeader('Content-Type', r.headers.get('content-type') || 'image/jpeg');
+        res.setHeader('X-Thumb-Quality', q);
+        return res.end(Buffer.from(buf));
+      } catch { /* try the next size */ }
+    }
+    return res.status(404).json({ error: 'No thumbnail' });
+  }
+
   // ── Image proxy ─────────────────────────────────────────────────────────
   const { url } = req.query;
   if (!url || !/^https?:\/\//.test(url)) return res.status(400).json({ error: 'Invalid URL' });

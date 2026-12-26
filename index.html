@@ -37003,6 +37003,58 @@ function ytMilestoneWords(n) {
 // `_ytvRows` alone would find null on the homepage and draw a card stamped
 // with an em-dash. Both are consulted, /youtube first because it is the whole
 // board rather than the top twelve.
+// ── thumbnails ─────────────────────────────────────────────────────────────
+// Fetched through /api/proxy-image?yt_thumb=, never from i.ytimg.com directly:
+// a cross-origin image taints the canvas and toBlob() then throws, so the card
+// would look right on screen and fail at the moment the reader presses Share.
+//
+// A NULL IS A FIRST-CLASS OUTCOME, not an error to swallow. Both drawers lay
+// out with the thumbnail only when one really arrived, so a video with no
+// maxres, a blocked image host or an offline reader gets the text-only card
+// that shipped before this -- rather than a hole where a picture should be.
+const _ytThumbs = {};
+async function loadYtThumbs(ids) {
+  await Promise.all([...new Set(ids)].map(async id => {
+    if (id in _ytThumbs) return;
+    try { _ytThumbs[id] = await loadImg(`/api/proxy-image?yt_thumb=${encodeURIComponent(id)}`); }
+    catch { _ytThumbs[id] = null; }
+  }));
+}
+
+// Cover-crop, which also fixes the letterbox for free. `hqdefault` is 4:3 with
+// black bars above and below a 16:9 frame; cropping 480x360 to 16:9 takes the
+// middle 480x270, i.e. exactly the picture and none of the bars. So the same
+// code handles both sizes and nothing has to know which one arrived.
+function drawYtThumb(ctx, img, x, y, w, h, r = 10) {
+  // DEFENSIVE, NOT LOAD-BEARING, and a mutation says so rather than this being
+  // asserted: making this line throw on a null fails nothing, because both
+  // call sites already decide whether a picture exists before laying the card
+  // out and neither calls in without one. It stays because a third caller
+  // would otherwise get a silent exception mid-draw, leaving a half-rendered
+  // card -- but do not read it as covered.
+  if (!img) return false;
+  const ar = w / h, iar = img.width / img.height;
+  let sx = 0, sy = 0, sw = img.width, sh = img.height;
+  if (iar > ar) { sw = img.height * ar; sx = (img.width - sw) / 2; }
+  else          { sh = img.width / ar;  sy = (img.height - sh) / 2; }
+  ctx.save();
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(x, y, w, h, r); else ctx.rect(x, y, w, h);
+  ctx.clip();
+  ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h);
+  ctx.restore();
+  // A hairline edge, because a photograph laid straight onto the card's own
+  // near-black reads as a hole rather than as an inset picture.
+  ctx.save();
+  ctx.strokeStyle = 'rgba(245,240,240,0.14)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(x + 0.5, y + 0.5, w - 1, h - 1, r); else ctx.rect(x + 0.5, y + 0.5, w - 1, h - 1);
+  ctx.stroke();
+  ctx.restore();
+  return true;
+}
+
 function ytBoardData() { return _ytvRows || _ytmRows || null; }
 function ytAsOf() { const d = ytBoardData(); return (d && d.asOf) || null; }
 function ytFindRow(videoId) {
@@ -37178,15 +37230,31 @@ function drawYtMilestoneCard(canvas, artist) {
   ctx.textAlign = 'left';
   ctx.fillText('VIDEO', PX, tableY);
 
+  // THE THUMBNAIL COLUMN IS SIZED BY THE ROW, not by a constant, so it tracks
+  // whatever the spread and shrink above settled on. Claimed only if at least
+  // one thumbnail actually loaded: reserving the width unconditionally would
+  // narrow every title on a card that then draws no pictures at all.
+  const anyThumb = shown.some(r => _ytThumbs[r.videoId]);
+  const thH = anyThumb ? Math.round(Math.min(rowStep * 0.78, rowSize * 1.9)) : 0;
+  const thW = Math.round(thH * 16 / 9);
+  const textX = PX + (anyThumb ? thW + 14 : 0);
+  const nameWt = nameW - (anyThumb ? thW + 14 : 0);
+
   shown.forEach((r, i) => {
     const y = tableY + headGap + i * rowStep;
+    // Sits on the row's own baseline: the picture is centred on the cap
+    // height of the title beside it rather than on the baseline itself, or it
+    // appears to float above a row it belongs to.
+    if (anyThumb) {
+      drawYtThumb(ctx, _ytThumbs[r.videoId], PX, Math.round(y - thH * 0.78), thW, thH, 7);
+    }
     ctx.textAlign = 'left';
     ctx.fillStyle = '#F5F0F0';
     ctx.font = `${rowSize}px "Anton", sans-serif`;
     // The credit is stripped: the board already groups by artist and the card
     // is titled with it, so "BLACKPINK - " on every row is width spent twice.
     const bare = String(r.title || '').split(/\s[-–—]\s/).slice(1).join(' - ') || String(r.title || '');
-    ctx.fillText(wrapNone(ctx, bare.toUpperCase(), nameW), PX, y);
+    ctx.fillText(wrapNone(ctx, bare.toUpperCase(), nameWt), textX, y);
     ctx.textAlign = 'right';
     cols.forEach((c, ci) => {
       // The column the board is ORDERED by is drawn at full strength and the
@@ -37256,12 +37324,36 @@ function drawYtCrossingCard(canvas, row) {
   // drawn, so it is computed and then centred in the band between the eyebrow
   // and the foot -- which makes the card's proportions follow its shape
   // instead of a constant tuned against one of them.
+  // THE THUMBNAIL TAKES THE EMPTY SPACE, and which space that is depends on
+  // the shape: landscape has width to spare beside the text and no height, so
+  // the picture sits to the right and the text column narrows; square has a
+  // deep band under the headline and no spare width, so it runs full width
+  // there. Laid out only if one really loaded -- otherwise every measurement
+  // below falls back to the full width and the text-only card is unchanged.
+  const thumb = _ytThumbs[r.videoId] || null;
+  let thX = 0, thY = 0, thW = 0, thH = 0;
+  if (thumb && landscape) {
+    thW = Math.round(RW * 0.40); thH = Math.round(thW * 9 / 16);
+    thX = W - PX - thW;
+  } else if (thumb) {
+    // SIZED BY THE HEIGHT IT CAN HAVE, not by the width available. Running it
+    // full width at 16:9 makes it 520px tall on a 1080 card, which left 18px
+    // between its bottom edge and the foot -- "NOW ON ..." printed along the
+    // picture's border. The width is the dependent measurement here.
+    thH = Math.round(H * 0.36); thW = Math.round(thH * 16 / 9);
+    if (thW > RW) { thW = RW; thH = Math.round(thW * 9 / 16); }
+    thX = PX;
+  }
+  // The text column: narrowed in landscape so the headline cannot run under
+  // the picture, full width in square where the picture is below it.
+  const TW = (thumb && landscape) ? RW - thW - 48 : RW;
+
   const bigText = `${ytMilestoneWords(passed)} VIEWS`;
   const bigFam = '"Bebas Neue", "DM Mono", monospace';
   const bigMax = landscape ? 150 : 170;
   ctx.font = `${bigMax}px ${bigFam}`;
   const bigW = ctx.measureText(bigText).width;
-  const bigSize = bigW > RW ? Math.floor(bigMax * RW / bigW) : bigMax;
+  const bigSize = bigW > TW ? Math.floor(bigMax * TW / bigW) : bigMax;
   ctx.font = `${bigSize}px ${bigFam}`;
   const bigM = ctx.measureText(bigText);
   const bigAsc = bigM.actualBoundingBoxAscent || bigSize * 0.72;
@@ -37282,7 +37374,11 @@ function drawYtCrossingCard(canvas, row) {
   const dBig   = dTitle + dKick + Math.round(kickDesc + bigAsc + 18);
   const footY  = H - (landscape ? 58 : 78);
   const bandTop = landscape ? 96 : 140;            // under the eyebrow
-  const bandBot = footY - (landscape ? 34 : 54);   // above the foot block
+  // In square the picture is stacked below the text, so the band the block is
+  // centred in has to end where the picture starts -- otherwise the headline
+  // is centred through the space the picture is about to occupy and lands on
+  // top of it.
+  const bandBot = footY - (landscape ? 34 : 54) - (thumb && !landscape ? thH + 34 : 0);
   const blockH  = dBig + bigDesc;
   const artistY = Math.round(bandTop + Math.max(0, (bandBot - bandTop - blockH) / 2));
 
@@ -37291,7 +37387,7 @@ function drawYtCrossingCard(canvas, row) {
   ctx.fillText(String(r.artist || '').toUpperCase(), PX, artistY);
 
   ctx.fillStyle = '#F5F0F0';
-  fillTextFit(ctx, bare.toUpperCase(), PX, artistY + dTitle, landscape ? 56 : 68, RW, '"Anton", sans-serif');
+  fillTextFit(ctx, bare.toUpperCase(), PX, artistY + dTitle, landscape ? 56 : 68, TW, '"Anton", sans-serif');
 
   ctx.fillStyle = '#FF0066';
   ctx.font = `500 ${landscape ? 14 : 17}px "DM Mono", monospace`;
@@ -37302,6 +37398,21 @@ function drawYtCrossingCard(canvas, row) {
   ctx.fillStyle = '#FFFFFF';
   ctx.font = `${bigSize}px ${bigFam}`;
   ctx.fillText(bigText, PX, artistY + dBig);
+
+  if (thumb) {
+    // Landscape: optically centred on the text block beside it. Square:
+    // directly under it, in the band reserved above.
+    // Centred on the text block's REAL extent. Offsetting by the headline's
+    // ascent put the picture 54px high, because the block does not start at
+    // the headline -- it starts a little above the artist line, which is set
+    // in 15px type. Top and bottom are taken from what is actually drawn.
+    const blockTop = artistY - (landscape ? 14 : 17);
+    const blockBot = artistY + dBig + bigDesc;
+    thY = landscape
+      ? Math.round(blockTop + (blockBot - blockTop - thH) / 2)
+      : Math.round(blockBot + 34);
+    drawYtThumb(ctx, thumb, thX, thY, thW, thH, 12);
+  }
 
   // WHAT IT IS ON NOW SITS AT THE FOOT, not under the headline, so the card
   // has a head and a foot rather than a top-heavy stack. `gap` and `days` come
@@ -37378,6 +37489,12 @@ async function ytOpenOverlay(type, label) {
 async function openYtBoardCard() {
   _ytCardArtist = (typeof _ytvArtist === 'string' ? _ytvArtist : 'all');
   const { canvas, lbl } = await ytOpenOverlay('ytboard');
+  // Awaited, not fired off: the drawer lays the row out differently depending
+  // on whether a picture is there, so starting the fetch and drawing anyway
+  // produces a text-only card and then never redraws it. The square toggle
+  // re-enters the dispatcher synchronously, which is safe because by then
+  // they are all in _ytThumbs.
+  await loadYtThumbs(ytCardRows(_ytCardArtist, 12).rows.map(r => r.videoId));
   drawYtMilestoneCard(canvas, _ytCardArtist);
   const who = (!_ytCardArtist || _ytCardArtist === 'all') ? 'ALL ARTISTS' : _ytCardArtist.toUpperCase();
   lbl.textContent = `YOUTUBE MILESTONES — ${who}`;
@@ -37388,6 +37505,7 @@ async function openYtCrossCard(videoId, btn) {
   if (!row) return;
   _ytCrossVid = videoId;
   const { canvas, lbl } = await ytOpenOverlay('ytcross');
+  await loadYtThumbs([videoId]);
   drawYtCrossingCard(canvas, row);
   // The title is the fan's own words for the video, so the label uses it
   // rather than a generic one.
