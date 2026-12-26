@@ -37509,7 +37509,16 @@ async function ytCardFonts() {
 // fourteen days before the previous one. So this fires roughly monthly, not
 // daily -- if that ever changes, this is the note to re-read.
 const MS_POP_KEY = 'bu_ms_pop_seen_v1';
-const MS_POP_WITHIN_DAYS = 14;
+// 30 RATHER THAN 14, and the reasoning is the once-per-crossing rule rather
+// than a taste for stale news. Crossings land about monthly, so a fortnight's
+// window is dark roughly half the time -- APT. passed 2.8B on 2026-12-12 and
+// fell out of a 14-day window on the 26th, with the next one unknown weeks
+// away. Widening it cannot nag anybody, because a fan is shown a given
+// crossing exactly once however long it stays eligible; all it does is let
+// someone who has not visited for a few weeks still hear about it. The popup
+// prints the date it was passed, so it never pretends to be fresher than it
+// is.
+const MS_POP_WITHIN_DAYS = 30;
 
 // REMEMBERED PER CROSSING, AND IN localStorage RATHER THAN sessionStorage.
 // A crossing is a one-off event, not a message: once a fan has seen "APT.
