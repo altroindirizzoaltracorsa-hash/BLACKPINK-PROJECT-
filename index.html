@@ -11922,7 +11922,13 @@ function routeInitial() {
   // THE TAKEOVER. Only from the bare `/`: a deep link is somebody who asked
   // for a particular page, and redirecting those would break every shared
   // link on the site for a fortnight.
-  if (page === 'home' && Date.now() < WR_RECAP_LAUNCH && !recapSoonSkipped()) {
+  // THE MILESTONE PREVIEW GOES STRAIGHT PAST THE TAKEOVER. Its whole job is to
+  // make the popup viewable, and the popup is home-only -- so while the teaser
+  // owns `/` the preview link shows a teaser and nothing else, which is what
+  // it did on the day it shipped. Guarded with typeof because this runs on
+  // DOMContentLoaded and the constant is declared in a later script block.
+  const msPreview = (typeof MS_POP_PREVIEW !== 'undefined' && MS_POP_PREVIEW);
+  if (page === 'home' && !msPreview && Date.now() < WR_RECAP_LAUNCH && !recapSoonSkipped()) {
     showPage('recapsoon', { replace: true });
     // NO TUTORIAL HERE, deliberately. A first-time visitor is exactly who the
     // takeover is for, and `maybeShowTutorial()` fires on exactly that visit
@@ -36296,11 +36302,15 @@ function openScrobblerHelp(which) {
 // manual open from the account-page cards sets no page, so closing that one
 // stamps nothing — deliberate while this is a campaign push, because it errs
 // toward one more showing rather than one fewer.
-function closeScrobblerHelp() {
+// markSeen false closes it WITHOUT spending this page's showing -- used when
+// the milestone popup supersedes it, so the fan still meets the sheet on the
+// next page rather than losing it to an announcement they did not ask for.
+// Every other caller is a real dismissal and passes nothing.
+function closeScrobblerHelp(markSeen) {
   var o = document.getElementById('sb-help-overlay');
   if (o) o.style.display = 'none';
   document.body.style.overflow = '';
-  sbHelpMarkSeen(sbHelpOpenedFor);
+  if (markSeen !== false) sbHelpMarkSeen(sbHelpOpenedFor);
   sbHelpOpenedFor = null;
 }
 
@@ -36362,7 +36372,9 @@ function sbHelpMarkSeen(page) {
 // decorative `card-overlay` trap below is exactly the kind of thing only one
 // of them would learn about.
 function sbOtherOverlayOpen(exceptId) {
-  var skip = exceptId || 'sb-help-overlay';
+  // Takes one id or several: the milestone popup has to exempt both itself and
+  // the scrobbler sheet, which it supersedes rather than waits for.
+  var skip = exceptId ? (Array.isArray(exceptId) ? exceptId : [exceptId]) : ['sb-help-overlay'];
   // IDS AS WELL AS CLASSES. The home page's own splash is `#intro-overlay`
   // with NO class at all, so a class-only scan walked straight past the one
   // full-screen layer every cold load puts up -- and the popup opened
@@ -36374,7 +36386,7 @@ function sbOtherOverlayOpen(exceptId) {
   if (!area) return false;
   for (var i = 0; i < els.length; i++) {
     var el = els[i];
-    if (el.id === skip) continue;                         // or it blocks itself
+    if (skip.indexOf(el.id) >= 0) continue;               // or it blocks itself
     var cs = window.getComputedStyle(el);
     if (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0') continue;
     if (cs.position !== 'fixed' && cs.position !== 'absolute') continue;
@@ -37671,6 +37683,20 @@ function showMilestonePop(c) {
         <a class="ms-pop-btn" href="/youtube" onclick="closeMilestonePop(); showPage('ytviews'); return false;">See the board</a>
       </div>
     </div>`;
+  // A PENDING MILESTONE OUTRANKS THE SCROBBLER SHEET, and this is a decision
+  // rather than a race. Both auto-open on home: the sheet at a fixed 1200ms,
+  // this after a fetch that may land either side of it. The sheet's own guard
+  // stands it down when something is already up, so one order resolves itself
+  // and the other does not -- closing it here makes both deterministic.
+  //
+  // Precedence goes this way because a crossing is rare (four in 84 days) and
+  // expires in 24 hours, while the sheet is an evergreen campaign push that
+  // shows again on the leaderboard and the badges page in the same session.
+  // Closed WITHOUT stamping, so the fan has not spent that showing.
+  try {
+    var sb = document.getElementById('sb-help-overlay');
+    if (sb && sb.style.display !== 'none' && typeof closeScrobblerHelp === 'function') closeScrobblerHelp(false);
+  } catch (e) {}
   document.body.appendChild(el);
   // Clicking the backdrop dismisses, as every other sheet on this site does.
   el.addEventListener('click', e => { if (e.target === el) closeMilestonePop(); });
@@ -37694,7 +37720,11 @@ function msPopScreenClear(maxMs) {
   return new Promise(resolve => {
     const t0 = Date.now();
     (function poll() {
-      if (typeof sbOtherOverlayOpen !== 'function' || !sbOtherOverlayOpen('ms-pop')) return resolve(true);
+      // The scrobbler sheet is NOT waited for -- see showMilestonePop, which
+      // closes it. Waiting would mean never appearing: the sheet auto-opens on
+      // home for every fan every session, so it is up on the one page this
+      // popup lives on, practically always.
+      if (typeof sbOtherOverlayOpen !== 'function' || !sbOtherOverlayOpen(['ms-pop', 'sb-help-overlay'])) return resolve(true);
       if (Date.now() - t0 >= maxMs) return resolve(false);
       setTimeout(poll, 200);
     })();

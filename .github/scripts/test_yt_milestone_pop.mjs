@@ -32,7 +32,14 @@ const BOARD = { asOf: '2026-12-26', sortedBy: 'soonest', hasRates: true,
 const ROOT = path.resolve(process.cwd());
 const server = http.createServer((req, res) => {
   const f = path.join(ROOT, decodeURIComponent(req.url.split('?')[0]));
-  if (!f.startsWith(ROOT) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); return res.end(); }
+  // Serve index.html at any unknown path, like the real SPA. `/index.html` is
+  // NOT 'home' to pathToPage, so a test that loads the file directly never
+  // runs the real route -- which is how the Recap takeover swallowing the
+  // popup went unnoticed through a green suite.
+  if (!f.startsWith(ROOT) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) {
+    res.writeHead(200, { 'content-type': 'text/html' });
+    return fs.createReadStream(path.join(ROOT, 'index.html')).pipe(res);
+  }
   const ext = path.extname(f);
   res.writeHead(200, { 'content-type': ext === '.html' ? 'text/html' : ext === '.js' ? 'text/javascript' : 'text/plain' });
   fs.createReadStream(f).pipe(res);
@@ -44,6 +51,14 @@ const browser = await chromium.launch();
 // Service workers blocked: index.html reloads itself on controllerchange,
 // which destroys the context and any stub installed in it.
 const ctx = await browser.newContext({ serviceWorkers: 'block' });
+// A RETURNING VISITOR, in every section but the ones that say otherwise. A
+// fresh profile is a FIRST visit, so the tutorial opens and owns the screen --
+// and the popup then correctly waits it out, which measures the tutorial
+// rather than this feature. These sections passed without it only because the
+// Recap takeover used to return before `maybeShowTutorial()` ever ran; letting
+// the preview past the takeover exposed that, and two checks began failing on
+// correct code.
+await ctx.addInitScript(() => { try { localStorage.setItem('bu_tutorial_seen', '1'); } catch (e) {} });
 
 async function freshPage(crossings = [CROSSING], query = '') {
   const page = await ctx.newPage();
@@ -258,6 +273,89 @@ const onTop = await page10.evaluate(() => {
 });
 check(onTop === 'clear', 'and nothing is painted over it', onTop);
 await page10.close();
+
+// 12. A PENDING MILESTONE SUPERSEDES THE SCROBBLER SHEET. Both auto-open on
+// home -- the sheet on a fixed 1200ms timer, this one after a fetch -- so in
+// a test with a stubbed endpoint the popup always wins the race and the
+// precedence path never runs. The sheet is opened by hand here for that
+// reason: without it, both mutations (wait for the sheet; close it but spend
+// its showing) passed against broken code.
+const page12 = await freshPage();
+await page12.evaluate(() => {
+  try { localStorage.removeItem('bu_ms_pop_seen_v1'); sessionStorage.removeItem('bu_sb_help_seen_pages_v1'); } catch (e) {}
+  sbHelpOpenedFor = 'home';              // what maybeAutoOpenScrobblerHelp sets
+  openScrobblerHelp('chartsfy');
+});
+const sheetUp = await page12.evaluate(() => {
+  const o = document.getElementById('sb-help-overlay');
+  return !!o && o.style.display !== 'none';
+});
+check(sheetUp, 'precondition: the scrobbler sheet is open');
+await page12.evaluate(() => maybeShowMilestonePop('home'));
+check(await popUp(page12), 'a pending milestone supersedes the scrobbler sheet');
+const after12 = await page12.evaluate(() => ({
+  sheet: (() => { const o = document.getElementById('sb-help-overlay'); return !!o && o.style.display !== 'none'; })(),
+  seen: sessionStorage.getItem('bu_sb_help_seen_pages_v1') || '',
+}));
+check(!after12.sheet, 'the sheet gives way');
+// WITHOUT SPENDING ITS SHOWING. The fan did not dismiss it and did not ask for
+// the announcement, so they should still meet the sheet on the next page.
+check(!/home/.test(after12.seen), 'and keeps its showing for the next page', JSON.stringify(after12.seen));
+await page12.close();
+
+// 11. THE REAL ARRIVAL PATH, through routeInitial rather than by calling the
+// hook by hand. Every check above loads `/index.html`, which pathToPage does
+// not resolve to 'home', so none of them run the route a fan actually takes --
+// and the route has its own gate: while the Recap takeover is live (to 31 Dec)
+// a bare `/` renders the teaser and RETURNS BEFORE the popup hook. Reported as
+// "I don't see it" against a suite that was entirely green.
+const ctxR = await browser.newContext({ serviceWorkers: 'block' });
+// A returning visitor: a fresh profile is a first visit, so the tutorial owns
+// the screen and the popup correctly waits it out -- which measures the
+// tutorial, not this feature.
+await ctxR.addInitScript(() => { try { localStorage.setItem('bu_tutorial_seen', '1'); } catch (e) {} });
+async function coldHome(q = '') {
+  const pg = await ctxR.newPage();
+  await pg.route('**/api/youtube-milestones*', r => r.fulfill({ status: 200, contentType: 'application/json',
+    body: JSON.stringify({ ...BOARD, crossings: [CROSSING] }) }));
+  await pg.route('**/api/proxy-image*', r => r.fulfill({ status: 200, contentType: 'image/png',
+    body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64') }));
+  await pg.goto(`http://127.0.0.1:${PORT}/${q}`, { waitUntil: 'domcontentloaded' });
+  await pg.waitForFunction(() => typeof maybeShowMilestonePop === 'function', { timeout: 60000 });
+  return pg;
+}
+const takeoverLive = await (async () => {
+  const t = await coldHome();
+  const live = await t.evaluate(() => typeof WR_RECAP_LAUNCH !== 'undefined' && Date.now() < WR_RECAP_LAUNCH);
+  await t.close();
+  return live;
+})();
+
+// 11a. The preview must reach home even while the teaser owns `/`, or the link
+// is unusable for as long as the takeover runs -- which is exactly what was
+// reported.
+const pageR = await coldHome('?ms_pop_preview=1');
+check(await popUp(pageR), 'a cold load of / with the preview param shows the popup');
+await pageR.close();
+
+// 11b. Without the param, during the takeover, it arrives when the fan
+// continues past the teaser. Skipped once the takeover has expired, when
+// there is no teaser to continue past and the cold load delivers it directly.
+if (takeoverLive) {
+  const pageT = await coldHome();
+  const onTeaser = await pageT.evaluate(() => [...document.querySelectorAll('.page')]
+    .filter(e => getComputedStyle(e).display !== 'none').map(e => e.id).join(','));
+  check(onTeaser === 'page-recapsoon', 'a bare / shows the teaser while the takeover is live', onTeaser);
+  check(!(await pageT.$('#ms-pop')), 'and the popup does not open over the teaser');
+  await pageT.evaluate(() => leaveRecapSoon());
+  check(await popUp(pageT), 'and arrives once the fan continues to the site');
+  await pageT.close();
+} else {
+  const pageD = await coldHome();
+  check(await popUp(pageD), 'a bare / delivers the popup (takeover expired)');
+  await pageD.close();
+}
+await ctxR.close();
 
 await page.close();
 await browser.close();
