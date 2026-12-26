@@ -23,6 +23,33 @@ const DEFAULT_KINDS = ['mv', 'performance'];
 // partial today" and "this video is no longer being read".
 const STALE_DAYS = 7;
 
+// POSTGREST CAPS A SELECT AND SAYS NOTHING. `limit: '20000'` came back as
+// exactly 1,000 rows -- the server's own max-rows -- so this endpoint was
+// reading 8 days of an 83-day history and had no way to know. A round number
+// is the only tell, and this repo has now been bitten three times: 1,000 on
+// the Chartsfy overlap select, 20,000 on an extension listing, and here.
+//
+// THIS WAS NOT ONLY THE CROSSINGS. `gainsPerVideo` walks the same rows to find
+// the oldest reading inside a 7-day window, so the board's "7-day avg" column
+// has been computed over whatever fraction of a week survived the cap, for as
+// long as there have been more than 1,000 rows to truncate.
+//
+// Paged rather than asked for more: raising the number just moves the cliff,
+// and the next person to add a video would walk off it with no error anywhere.
+const PAGE = 1000;
+const sbRestPaged = async (path, params, hardCap = 60000) => {
+  const out = [];
+  for (let offset = 0; offset < hardCap; offset += PAGE) {
+    const page = await sbRest(path, { ...params, limit: String(PAGE), offset: String(offset) });
+    out.push(...page);
+    // A short page is the last page. Equal to PAGE means there may be more,
+    // and the loop stops at hardCap rather than running forever on a table
+    // that keeps growing.
+    if (page.length < PAGE) break;
+  }
+  return out;
+};
+
 const sbRest = async (path, params) => {
   const url = `${process.env.SUPABASE_URL}/rest/v1${path}?${new URLSearchParams(params)}`;
   const r = await fetch(url, {
@@ -216,6 +243,11 @@ export default async function handler(req, res) {
   const kinds = kindsParam && !keepAll
     ? kindsParam.split(',').map(s => s.trim()).filter(Boolean)
     : DEFAULT_KINDS;
+  const crossWithin = req.query.crossed_within ? Number(req.query.crossed_within) : 30;
+  // A couple of days of slack: a crossing is a transition, so the reading
+  // BEFORE it has to be inside the window too.
+  const histDays = Math.min(400, Math.max(RECENT_DAYS + 2, crossWithin + 3));
+  const histFrom = new Date(Date.now() - histDays * 86400000).toISOString().slice(0, 10);
   const near = req.query.near ? Number(req.query.near) : null;
   const limit = req.query.limit ? Math.max(1, parseInt(req.query.limit, 10)) : null;
 
@@ -225,13 +257,17 @@ export default async function handler(req, res) {
         select: 'id,video_id,title,channel,kind',
         limit: '2000',
       }),
-      sbRest('/youtube_video_daily_stats', {
+      sbRestPaged('/youtube_video_daily_stats', {
         // daily_delta and hours_since come along for the DAILY GAIN. They are
         // already on every row this query returns, so the gain costs no extra
         // request — it was being fetched and thrown away.
         select: 'video_ref,date,views,captured_at,daily_delta,hours_since',
         order: 'captured_at.desc',
-        limit: '20000',
+        // BOUNDED BY DATE, so paging does not mean pulling the whole table on
+        // every visitor request as the history grows. The window is whatever
+        // the widest consumer needs: the 7-day gain, or the crossings window
+        // if that is wider.
+        date: `gte.${histFrom}`,
       }),
       sbRest('/youtube_video_rates', {
         select: 'video_ref,views_per_day,readings,span_days',
@@ -322,7 +358,6 @@ export default async function handler(req, res) {
     // Milestones recently PASSED, as opposed to the ones ahead. Computed off
     // the rows already fetched, filtered to the same kinds the board shows so
     // the homepage cannot announce something /youtube does not list.
-    const crossWithin = req.query.crossed_within ? Number(req.query.crossed_within) : 30;
     const videoById = new Map(videos.map(v => [v.id, v]));
     const crossings = recentCrossings(stats, videoById, crossWithin)
       .filter(c => keepAll || kinds.includes(c.kind));
