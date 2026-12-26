@@ -5449,6 +5449,18 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
     background:transparent; cursor:pointer; }
   .ytv-chip:hover { color:var(--v-text); }
   .ytv-chip.on { border-color:var(--v-pink); color:var(--v-pink); background:rgba(255,46,119,0.08); }
+  /* IT SITS WITH THE CHIPS BUT IS NOT ONE. The chips are a filter -- one of
+     them is always `on` -- and this is an action that never lights up, so
+     without a treatment of its own it reads as a sixth artist nobody has
+     selected. Pushed to the far end and given the pink border the chips only
+     take when active, so it is clearly the thing you press rather than the
+     thing you choose. `margin-left:auto` wraps gracefully: on a narrow screen
+     it simply starts the next line. */
+  .ytv-share { margin-left:auto; border-color:var(--v-pink); color:var(--v-pink); }
+  .ytv-share:hover { background:rgba(255,46,119,0.12); color:var(--v-pink); }
+  /* Never lit by the artist filter: `ytvSetArtist` toggles `.on` across every
+     `.ytv-chip` in the row, this one included. */
+  .ytv-share.on { background:transparent; }
   .ytv-basis { font-size:11px; color:var(--v-dim); line-height:1.7; margin-bottom:1.2rem; }
   .ytm-empty { font-size:0.6rem; color:var(--muted); padding:2rem 0; text-align:center; line-height:2; }
 </style>
@@ -26479,6 +26491,13 @@ function setCardFormat(fmt, btn) {
   else if (_cardType === 'newtrick' && _newtrickCardData) { drawNewTrickCard(canvas, _newtrickCardData); _markCardReady(canvas); }
   else if (_cardType === 'wrapped' && _wrCardData) { drawWrappedCard(canvas, _wrCardData, _cardLogo); _markCardReady(canvas); }
   else if (_cardType === 'targets') drawTargetsCard(canvas, _targetsCardScope);
+  // The YouTube pair re-enter here on every ▭/□ tap, which is why the artist
+  // and the video id live on module scope rather than in the openers' closures.
+  else if (_cardType === 'ytboard') drawYtMilestoneCard(canvas, _ytCardArtist);
+  else if (_cardType === 'ytcross' && _ytCrossVid) {
+    const row = ytFindRow(_ytCrossVid);
+    if (row) drawYtCrossingCard(canvas, row);
+  }
   else if (_cardTrackId) renderSongCard(_cardTrackId, _cardArt, _cardLogo);
 }
 
@@ -36509,6 +36528,7 @@ document.addEventListener('keydown', function (e) {
 // the list already split into BLACKPINK and Members and already sorted, so
 // nothing here decides what order things go in.
 let _ytmLoaded = false;
+let _ytmRows = null;        // the homepage panel's copy of the board
 
 // Per-viewer convenience only, so localStorage — wrapped, because it throws in
 // a private window with site data blocked.
@@ -36601,6 +36621,8 @@ function ytmCard(v) {
            target="_blank" rel="noopener">Watch on YouTube ↗</a>
         <button class="ytm-watch ytm-hist-btn" type="button"
                 onclick="ytmHistory(this)">📈 History</button>
+        ${Number(v.views) >= 1e8 ? `<button class="ytm-watch ytm-share-btn" type="button"
+                onclick="openYtCrossCard('${id}', this)">↑ Share</button>` : ''}
         <button class="ytm-watch ytm-stop" type="button"
                 onclick="ytmStop(this.closest('.ytm-card'))">✕ Stop</button>
       </div>
@@ -36852,6 +36874,7 @@ async function loadYtMilestones() {
     basis.textContent = d.sortedBy === 'soonest'
       ? `Soonest first · views as of ${d.asOf}`
       : `Nearest first — daily rates are still building, so there are no dates yet · views as of ${d.asOf}`;
+    _ytmRows = d;        // so a share button on this surface can find its row
     host.innerHTML = ytmSection('BLACKPINK', d.blackpink || [])
                    + ytmSection('Members',   d.members || []);
     _ytmLoaded = true;
@@ -36974,8 +36997,25 @@ function ytMilestoneWords(n) {
     : `${Math.round(v / 1e6)} MILLION`;
 }
 
+// THE CARD TEMPLATE IS SHARED WITH THE HOMEPAGE PANEL, which loads the same
+// endpoint into its own variable and with `limit=12`. So a per-video button
+// rendered by `ytmCard` can be pressed on either surface, and anything reading
+// `_ytvRows` alone would find null on the homepage and draw a card stamped
+// with an em-dash. Both are consulted, /youtube first because it is the whole
+// board rather than the top twelve.
+function ytBoardData() { return _ytvRows || _ytmRows || null; }
+function ytAsOf() { const d = ytBoardData(); return (d && d.asOf) || null; }
+function ytFindRow(videoId) {
+  for (const d of [_ytvRows, _ytmRows]) {
+    if (!d) continue;
+    const hit = [...(d.blackpink || []), ...(d.members || [])].find(r => r.videoId === videoId);
+    if (hit) return hit;
+  }
+  return null;
+}
+
 function ytCardRows(artist, cap) {
-  const d = _ytvRows || {};
+  const d = ytBoardData() || {};
   const keep = x => !artist || artist === 'all' || x.artist === artist;
   const all = [...(d.blackpink || []), ...(d.members || [])].filter(keep);
   return {
@@ -37040,7 +37080,7 @@ function drawYtMilestoneCard(canvas, artist) {
   const titleY = landscape ? 128 : 176;
   fillTextFit(ctx, scope, PX, titleY, landscape ? 62 : 82, RW, '"Anton", sans-serif');
 
-  const cols = ytCardCols(_ytvRows && _ytvRows.sortedBy);
+  const cols = ytCardCols((ytBoardData() || {}).sortedBy);
   // Eight rows at 1200x675 is what the targets card settled on for the same
   // frame, so the room is known rather than guessed.
   const CAP = landscape ? 8 : 10;
@@ -37285,7 +37325,7 @@ function drawYtCrossingCard(canvas, row) {
   // were read.
   ctx.fillStyle = 'rgba(245,240,240,0.42)';
   ctx.font = `500 ${landscape ? 12 : 14}px "DM Mono", monospace`;
-  ctx.fillText(`VIEWS AS OF ${(_ytvRows && _ytvRows.asOf) || '—'}`, PX, H - (landscape ? 14 : 20));
+  ctx.fillText(`VIEWS AS OF ${ytAsOf() || '—'}`, PX, H - (landscape ? 14 : 20));
 
   _markCardReady(canvas);
 }
@@ -37304,6 +37344,55 @@ async function ytCardFonts() {
       document.fonts.load('500 14px "DM Mono"'),
     ]);
   } catch {}
+}
+
+// ── opening them ───────────────────────────────────────────────────────────
+// Both go through the page's one card overlay, so the format toggle, the
+// download button and the share sheet all work without a line of their own.
+// `_cardType` is what the redraw dispatcher switches on when the reader taps
+// ▭/□, so the state each drawer needs has to survive on module scope -- the
+// toggle re-enters through drawCardForFormat, never through these openers.
+let _ytCardArtist = 'all';
+let _ytCrossVid = null;
+
+async function ytOpenOverlay(type, label) {
+  const overlay = document.getElementById('card-overlay');
+  const lbl = document.getElementById('card-box-label');
+  overlay.style.display = 'flex';
+  lbl.textContent = 'GENERATING…';
+  const rangeToggle = document.getElementById('lb-card-range-toggle');
+  const picker = document.getElementById('release-pic-picker');
+  if (rangeToggle) rangeToggle.style.display = 'none';
+  if (picker) picker.style.display = 'none';
+  _cardType = type;
+  _cardTrackId = null;
+  _cardFormat = 'landscape';
+  document.getElementById('fmt-landscape')?.classList.add('active');
+  document.getElementById('fmt-square')?.classList.remove('active');
+  const canvas = document.getElementById('card-canvas');
+  canvas.width = 1200; canvas.height = 675;
+  await ytCardFonts();
+  return { canvas, lbl };
+}
+
+async function openYtBoardCard() {
+  _ytCardArtist = (typeof _ytvArtist === 'string' ? _ytvArtist : 'all');
+  const { canvas, lbl } = await ytOpenOverlay('ytboard');
+  drawYtMilestoneCard(canvas, _ytCardArtist);
+  const who = (!_ytCardArtist || _ytCardArtist === 'all') ? 'ALL ARTISTS' : _ytCardArtist.toUpperCase();
+  lbl.textContent = `YOUTUBE MILESTONES — ${who}`;
+}
+
+async function openYtCrossCard(videoId, btn) {
+  const row = ytFindRow(videoId);
+  if (!row) return;
+  _ytCrossVid = videoId;
+  const { canvas, lbl } = await ytOpenOverlay('ytcross');
+  drawYtCrossingCard(canvas, row);
+  // The title is the fan's own words for the video, so the label uses it
+  // rather than a generic one.
+  const bare = String(row.title || '').split(/\s[-–—]\s/).slice(1).join(' - ') || String(row.title || '');
+  lbl.textContent = bare.toUpperCase();
 }
 
 async function loadYtViews() {
@@ -37326,7 +37415,11 @@ async function loadYtViews() {
     if (filters) {
       filters.innerHTML = '<span class="ytv-tools-label">Artist</span>'
         + `<button class="ytv-chip on" type="button" onclick="ytvSetArtist('all', this)">All ${d.counts ? d.counts.total : ''}</button>`
-        + order.map(a => `<button class="ytv-chip" type="button" onclick="ytvSetArtist('${a}', this)">${escapeHtml(a)}</button>`).join('');
+        + order.map(a => `<button class="ytv-chip" type="button" onclick="ytvSetArtist('${a}', this)">${escapeHtml(a)}</button>`).join('')
+        // Sits with the chips because it shares the card is THE BOARD THE
+        // CHIPS MADE -- putting it anywhere else invites the reader to think
+        // it posts the whole board whichever artist is selected.
+        + '<button class="ytv-chip ytv-share" type="button" onclick="openYtBoardCard()">↑ Share board</button>';
     }
     ytvRender();
   } catch (e) {

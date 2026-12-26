@@ -199,6 +199,19 @@ jobs:
         if: always()
         run: node .github/scripts/test_vote_mma.mjs
 
+      # The YouTube cards are checked by DRIVING the page, not by grepping it:
+      # a Share button wired to nothing renders identically to a working one,
+      # and the square toggle re-enters through the redraw dispatcher rather
+      # than through the opener, so a missing branch there blanks the canvas
+      # with every piece of markup still present. It reads pixels off the
+      # canvas for that reason. The per-video button must also be ABSENT on a
+      # video still short of its first 100M -- prevMilestone floors to 0 there,
+      # and the first version of this card announced "HAS PASSED 0 MILLION
+      # VIEWS" on the one video a fan would most want to post.
+      - name: The YouTube milestone cards draw, and follow the artist filter
+        if: always()
+        run: node .github/scripts/test_yt_cards.mjs
+
       - name: The front door
         if: always()
         run: node .github/scripts/test_awards_page.mjs
