@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-26T12:39:46.015Z",
+  "generatedAt": "2026-12-26T21:32:12.485Z",
   "date": "2026-12-26",
   "regions": {
     "us": {
@@ -20,7 +20,7 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 58,
+          "position": 43,
           "name": "APT.",
           "artists": "ROSÉ & Bruno Mars",
           "member": "ROSÉ"
@@ -33,7 +33,7 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 174,
+          "position": 157,
           "name": "APT.",
           "artists": "ROSÉ & Bruno Mars",
           "member": "ROSÉ"
@@ -52,7 +52,7 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 94,
+          "position": 117,
           "name": "Dracula (with JENNIE)",
           "artists": "Tame Impala",
           "member": "JENNIE"
@@ -69,14 +69,7 @@
       "region": "Spain",
       "cc": "es",
       "totalEntries": 199,
-      "hits": [
-        {
-          "position": 79,
-          "name": "like JENNIE",
-          "artists": "JENNIE",
-          "member": "JENNIE"
-        }
-      ]
+      "hits": []
     },
     "br": {
       "region": "Brazil",
@@ -96,10 +89,16 @@
       "totalEntries": 99,
       "hits": [
         {
-          "position": 26,
+          "position": 36,
           "name": "ADDICTED",
           "artists": "JISOO",
           "member": "JISOO"
+        },
+        {
+          "position": 74,
+          "name": "Christmas Came Early",
+          "artists": "LISA",
+          "member": "LISA"
         }
       ]
     },
@@ -121,16 +120,16 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 43,
+          "position": 78,
+          "name": "Less than a Lover",
+          "artists": "JENNIE",
+          "member": "JENNIE"
+        },
+        {
+          "position": 90,
           "name": "APT.",
           "artists": "ROSÉ & Bruno Mars",
           "member": "ROSÉ"
-        },
-        {
-          "position": 196,
-          "name": "JUMP",
-          "artists": "BLACKPINK",
-          "member": "BLACKPINK"
         }
       ]
     },
@@ -140,44 +139,50 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 14,
+          "position": 18,
           "name": "Leave With Me",
           "artists": "LISA",
           "member": "LISA"
         },
         {
           "position": 35,
-          "name": "SaWaDiKa",
-          "artists": "LISA",
-          "member": "LISA"
-        },
-        {
-          "position": 58,
           "name": "Dream",
           "artists": "LISA",
           "member": "LISA"
         },
         {
-          "position": 65,
+          "position": 80,
           "name": "ADDICTED",
           "artists": "JISOO",
           "member": "JISOO"
         },
         {
-          "position": 91,
-          "name": "Born Again (feat. Doja Cat & RAYE)",
+          "position": 81,
+          "name": "SaWaDiKa",
           "artists": "LISA",
           "member": "LISA"
         },
         {
-          "position": 167,
+          "position": 122,
           "name": "New Woman (feat. ROSALÍA)",
           "artists": "LISA",
           "member": "LISA"
         },
         {
-          "position": 169,
-          "name": "MONEY",
+          "position": 155,
+          "name": "Born Again (feat. Doja Cat & RAYE)",
+          "artists": "LISA",
+          "member": "LISA"
+        },
+        {
+          "position": 163,
+          "name": "Mantra",
+          "artists": "JENNIE",
+          "member": "JENNIE"
+        },
+        {
+          "position": 176,
+          "name": "Tarantino",
           "artists": "LISA",
           "member": "LISA"
         }
@@ -189,7 +194,7 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 78,
+          "position": 139,
           "name": "Less than a Lover",
           "artists": "JENNIE",
           "member": "JENNIE"
@@ -200,7 +205,26 @@
       "region": "Malaysia",
       "cc": "my",
       "totalEntries": 199,
-      "hits": []
+      "hits": [
+        {
+          "position": 104,
+          "name": "new trick",
+          "artists": "ROSÉ",
+          "member": "ROSÉ"
+        },
+        {
+          "position": 145,
+          "name": "JUMP",
+          "artists": "BLACKPINK",
+          "member": "BLACKPINK"
+        },
+        {
+          "position": 174,
+          "name": "Moonlit Floor (Kiss Me)",
+          "artists": "LISA",
+          "member": "LISA"
+        }
+      ]
     },
     "vn": {
       "region": "Vietnam",
@@ -208,7 +232,7 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 43,
+          "position": 78,
           "name": "LIÊN KHÚC 100K LỘN XỘN",
           "artists": "The Masked Singer, KHỈ XÙ MÌ, NGỰA ROSÉ & Hồng Ngoc",
           "member": "ROSÉ"
@@ -221,7 +245,7 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 34,
+          "position": 64,
           "name": "Dracula (with JENNIE)",
           "artists": "Tame Impala",
           "member": "JENNIE"
@@ -250,19 +274,46 @@
       "region": "Norway",
       "cc": "no",
       "totalEntries": 199,
-      "hits": []
+      "hits": [
+        {
+          "position": 8,
+          "name": "APT.",
+          "artists": "ROSÉ & Bruno Mars",
+          "member": "ROSÉ"
+        },
+        {
+          "position": 149,
+          "name": "Dracula (with JENNIE)",
+          "artists": "Tame Impala",
+          "member": "JENNIE"
+        }
+      ]
     },
     "pl": {
       "region": "Poland",
       "cc": "pl",
       "totalEntries": 199,
-      "hits": []
+      "hits": [
+        {
+          "position": 131,
+          "name": "JUMP",
+          "artists": "BLACKPINK",
+          "member": "BLACKPINK"
+        }
+      ]
     },
     "tr": {
       "region": "Turkey",
       "cc": "tr",
       "totalEntries": 199,
-      "hits": []
+      "hits": [
+        {
+          "position": 52,
+          "name": "Dracula (with JENNIE)",
+          "artists": "Tame Impala",
+          "member": "JENNIE"
+        }
+      ]
     },
     "ar": {
       "region": "Argentina",
@@ -316,7 +367,14 @@
       "region": "Switzerland",
       "cc": "ch",
       "totalEntries": 199,
-      "hits": []
+      "hits": [
+        {
+          "position": 119,
+          "name": "APT.",
+          "artists": "ROSÉ & Bruno Mars",
+          "member": "ROSÉ"
+        }
+      ]
     },
     "pt": {
       "region": "Portugal",
@@ -330,16 +388,10 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 128,
-          "name": "like JENNIE",
-          "artists": "JENNIE",
-          "member": "JENNIE"
-        },
-        {
-          "position": 163,
-          "name": "SaWaDiKa",
-          "artists": "LISA",
-          "member": "LISA"
+          "position": 105,
+          "name": "ADDICTED",
+          "artists": "JISOO",
+          "member": "JISOO"
         }
       ]
     },
@@ -349,7 +401,7 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 3,
+          "position": 11,
           "name": "Dracula (with JENNIE)",
           "artists": "Tame Impala",
           "member": "JENNIE"
@@ -362,7 +414,7 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 169,
+          "position": 37,
           "name": "APT.",
           "artists": "ROSÉ & Bruno Mars",
           "member": "ROSÉ"
@@ -371,7 +423,7 @@
     }
   },
   "summary": {
-    "totalHits": 21,
+    "totalHits": 29,
     "regionsChecked": 38
   }
 }
