@@ -212,6 +212,27 @@ jobs:
         if: always()
         run: node .github/scripts/test_yt_cards.mjs
 
+      # Crossing detection has two ways to lie and both claim something
+      # happened that did not: a video's FIRST reading is not a crossing (one
+      # added to the board at 2.4B has every milestone below it behind it
+      # already), and a YouTube recount taking a total back down through a
+      # boundary is not one either. Driven directly, because real data will not
+      # reliably contain a recount on the day you need to check.
+      - name: Milestone crossings are real crossings
+        if: always()
+        run: node .github/scripts/test_yt_crossings.mjs
+
+      # The popup's rules are all invisible in the source: a grep finds its
+      # markup whether or not it ever opens, opens twice, or opens on top of
+      # the tutorial. The load-bearing one is that it is stamped as seen on
+      # DISMISSAL and never on open -- index.html reloads itself when the
+      # service worker takes over, a second or two after load, which is exactly
+      # this popup's window, so stamping at open time leaves a fan marked as
+      # told and then never told.
+      - name: The milestone popup opens once, for one crossing
+        if: always()
+        run: node .github/scripts/test_yt_milestone_pop.mjs
+
       - name: The front door
         if: always()
         run: node .github/scripts/test_awards_page.mjs

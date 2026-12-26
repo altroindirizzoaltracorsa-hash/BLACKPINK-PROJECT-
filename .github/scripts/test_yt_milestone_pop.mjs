@@ -1,0 +1,150 @@
+// test_yt_milestone_pop.mjs -- the homepage milestone popup.
+//
+// Every rule here is invisible in the source. A grep finds the popup markup
+// whether or not it ever opens, whether it opens twice, and whether it opens
+// on top of the tutorial. So this drives the real page.
+import { chromium } from './_playwright.mjs';
+import http from 'http';
+import fs from 'fs';
+import path from 'path';
+
+let fails = 0;
+const check = (ok, what, got) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${ok ? '' : `  -> ${got}`}`); if (!ok) fails++; };
+
+const CROSSING = {
+  videoId: 'abc123', title: 'ROSÉ & Bruno Mars - APT. (Official Music Video)',
+  channel: 'BLACKPINK', artist: 'ROSÉ', kind: 'mv',
+  milestone: 2800000000, firstSeenAbove: '2026-12-12',
+  capturedAt: new Date(Date.now() - 2 * 86400000).toISOString(),
+  views: 2822367102, next: 2900000000, gap: 77632898, daysAgo: 2,
+};
+const BOARD = { asOf: '2026-12-26', sortedBy: 'soonest', hasRates: true,
+  counts: { total: 1, shown: 1 }, blackpink: [], members: [], crossings: [CROSSING] };
+
+const ROOT = path.resolve(process.cwd());
+const server = http.createServer((req, res) => {
+  const f = path.join(ROOT, decodeURIComponent(req.url.split('?')[0]));
+  if (!f.startsWith(ROOT) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); return res.end(); }
+  const ext = path.extname(f);
+  res.writeHead(200, { 'content-type': ext === '.html' ? 'text/html' : ext === '.js' ? 'text/javascript' : 'text/plain' });
+  fs.createReadStream(f).pipe(res);
+});
+await new Promise(r => server.listen(0, '127.0.0.1', r));
+const PORT = server.address().port;
+
+const browser = await chromium.launch();
+// Service workers blocked: index.html reloads itself on controllerchange,
+// which destroys the context and any stub installed in it.
+const ctx = await browser.newContext({ serviceWorkers: 'block' });
+
+async function freshPage(crossings = [CROSSING]) {
+  const page = await ctx.newPage();
+  await page.route('**/api/youtube-milestones*', route => route.fulfill({
+    status: 200, contentType: 'application/json',
+    body: JSON.stringify({ ...BOARD, crossings }),
+  }));
+  // The thumbnail is decoration here; a 1x1 keeps the test off the network.
+  await page.route('**/api/proxy-image*', route => route.fulfill({
+    status: 200, contentType: 'image/png',
+    body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64'),
+  }));
+  await page.goto(`http://127.0.0.1:${PORT}/index.html`, { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => typeof maybeShowMilestonePop === 'function', { timeout: 60000 });
+  return page;
+}
+const popUp = page => page.waitForSelector('#ms-pop', { timeout: 8000 }).then(() => true).catch(() => false);
+
+// 1. IT OPENS, and says the thing it exists to say.
+let page = await freshPage();
+await page.evaluate(() => { try { localStorage.removeItem('bu_ms_pop_seen_v1'); } catch (e) {} });
+await page.evaluate(() => maybeShowMilestonePop('home'));
+check(await popUp(page), 'the popup opens on home for an unseen crossing');
+const txt = await page.evaluate(() => {
+  const el = document.getElementById('ms-pop');
+  return el ? el.innerText.replace(/\s+/g, ' ') : '';
+});
+check(/2\.8 BILLION/.test(txt), 'it names the milestone passed', txt.slice(0, 90));
+check(/APT\./.test(txt), 'and the video', txt.slice(0, 90));
+check(/2026-12-12/.test(txt), 'and the date it was passed', txt.slice(0, 120));
+
+// 2. NOT ON ANOTHER PAGE. It is the main page, not every page.
+await page.evaluate(() => closeMilestonePop(false));
+await page.evaluate(() => maybeShowMilestonePop('ytviews'));
+check(!(await popUp(page)), 'it does not open on other pages');
+
+// 3. STAMPED ON DISMISSAL, NOT ON OPEN. index.html reloads itself when the
+// service worker takes over -- a second or two after load, which is this
+// popup's window. Stamping at open time leaves a fan marked as told and never
+// told, for ever, because the stamp survives the reload and the popup does
+// not. Asserting the stamp is ABSENT after an undismissed open is the only
+// check that catches it; "it reopens" passes on a popup that never stamps.
+await page.evaluate(() => { try { localStorage.removeItem('bu_ms_pop_seen_v1'); } catch (e) {} });
+await page.evaluate(() => maybeShowMilestonePop('home'));
+await popUp(page);
+let stamp = await page.evaluate(() => localStorage.getItem('bu_ms_pop_seen_v1') || '');
+check(stamp === '', 'opening alone does not mark it seen', JSON.stringify(stamp));
+await page.evaluate(() => closeMilestonePop());
+stamp = await page.evaluate(() => localStorage.getItem('bu_ms_pop_seen_v1') || '');
+check(/abc123:2800000000/.test(stamp), 'dismissing marks that crossing seen', JSON.stringify(stamp));
+
+// 4. ONCE PER CROSSING. A crossing is an event, not a message: re-announcing
+// it every visit for a fortnight is the nag this design is trying to avoid.
+await page.evaluate(() => maybeShowMilestonePop('home'));
+check(!(await popUp(page)), 'a crossing already seen does not open again');
+
+// 5. ...BUT THE NEXT MILESTONE ON THE SAME VIDEO IS NEW. The key carries the
+// milestone, not just the video, or a video would announce once for ever.
+await page.evaluate(() => maybeShowMilestonePop('home'));
+const page5 = await freshPage([{ ...CROSSING, milestone: 2900000000, views: 2901000000 }]);
+await page5.evaluate(() => { try { localStorage.setItem('bu_ms_pop_seen_v1', 'abc123:2800000000'); } catch (e) {} });
+await page5.evaluate(() => maybeShowMilestonePop('home'));
+check(await popUp(page5), 'the next milestone on the same video is announced');
+await page5.close();
+
+// 6. NOT OVER ANOTHER MODAL.
+const page6 = await freshPage();
+await page6.evaluate(() => {
+  try { localStorage.removeItem('bu_ms_pop_seen_v1'); } catch (e) {}
+  const d = document.createElement('div');
+  d.className = 'fake-modal-overlay';
+  d.style.cssText = 'position:fixed;inset:0;background:#000;z-index:8000';
+  d.id = 'fake-blocker';
+  document.body.appendChild(d);
+});
+await page6.evaluate(() => maybeShowMilestonePop('home'));
+check(!(await popUp(page6)), 'it does not open on top of another full-screen modal');
+await page6.close();
+
+// 7. NOTHING TO SAY, NOTHING SHOWN.
+const page7 = await freshPage([]);
+await page7.evaluate(() => { try { localStorage.removeItem('bu_ms_pop_seen_v1'); } catch (e) {} });
+await page7.evaluate(() => maybeShowMilestonePop('home'));
+check(!(await popUp(page7)), 'no crossings means no popup');
+await page7.close();
+
+// 8. THE SHARE BUTTON WORKS FROM THE HOMEPAGE, where neither board has been
+// loaded -- so the row has to come from the crossings list itself. This is
+// why crossings carry `next` and `gap`.
+const page8 = await freshPage();
+await page8.evaluate(() => { try { localStorage.removeItem('bu_ms_pop_seen_v1'); } catch (e) {} });
+await page8.evaluate(() => maybeShowMilestonePop('home'));
+await popUp(page8);
+await page8.click('#ms-pop .ms-pop-btn.primary');
+await page8.waitForFunction(() => !/GENERATING/.test(
+  (document.getElementById('card-box-label') || {}).textContent || 'GENERATING'), { timeout: 20000 }).catch(() => {});
+const card = await page8.evaluate(() => {
+  const cv = document.getElementById('card-canvas');
+  const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
+  let lit = 0;
+  for (let i = 0; i < d.length; i += 4 * 97) if (d[i] > 60 || d[i + 1] > 60 || d[i + 2] > 60) lit++;
+  return { lit, label: (document.getElementById('card-box-label') || {}).textContent || '' };
+});
+check(card.lit > 50, 'Share this draws the crossing card from the homepage', `lit=${card.lit}`);
+check(/APT/.test(card.label), 'and labels it with the video', card.label);
+await page8.close();
+
+await page.close();
+await browser.close();
+server.close();
+console.log(fails ? `\nFAILURES: ${fails}` : '\nAll correct.');
+process.exit(fails ? 1 : 0);

@@ -5456,6 +5456,36 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
      take when active, so it is clearly the thing you press rather than the
      thing you choose. `margin-left:auto` wraps gracefully: on a narrow screen
      it simply starts the next line. */
+  /* The milestone popup. Built dynamically, so the styles live here rather
+     than beside markup that does not exist in the document. */
+  .ms-pop-overlay { position:fixed; inset:0; z-index:9000; display:flex;
+    align-items:center; justify-content:center; background:rgba(4,4,6,0.78);
+    backdrop-filter:blur(3px); padding:max(16px, env(safe-area-inset-left, 0px)); }
+  .ms-pop { position:relative; width:min(420px, 100%); background:#0c0c0f;
+    border:1px solid rgba(255,46,119,0.38); border-radius:16px; overflow:hidden;
+    padding:0 0 1.1rem; box-shadow:0 24px 70px rgba(0,0,0,0.6); text-align:left; }
+  .ms-pop-x { position:absolute; top:8px; right:8px; z-index:2; width:30px; height:30px;
+    border:0; border-radius:99px; background:rgba(0,0,0,0.55); color:#fff;
+    font-size:13px; cursor:pointer; line-height:30px; }
+  .ms-pop-thumb { display:block; width:100%; aspect-ratio:16/9; object-fit:cover; }
+  .ms-pop-kicker { font-family:var(--mono); font-size:9.5px; letter-spacing:.2em;
+    color:var(--v-pink); margin:0.9rem 1.1rem 0.35rem; }
+  .ms-pop-title { font-family:var(--sans), system-ui, sans-serif; font-weight:700;
+    font-size:0.95rem; color:#F5F0F0; margin:0 1.1rem 0.5rem; line-height:1.3; }
+  /* The figure is the point of the popup, so it gets the display face and the
+     room -- the same decision the card makes. */
+  .ms-pop-figure { font-family:var(--display), Impact, sans-serif; font-size:2.5rem;
+    line-height:1; color:#fff; margin:0 1.1rem 0.4rem; letter-spacing:.01em; }
+  .ms-pop-figure span { font-size:1.1rem; color:var(--v-pink); margin-left:0.3rem; }
+  .ms-pop-sub { font-family:var(--mono); font-size:10px; color:var(--v-dim);
+    margin:0 1.1rem 0.9rem; line-height:1.6; }
+  .ms-pop-actions { display:flex; gap:0.5rem; flex-wrap:wrap; margin:0 1.1rem; }
+  .ms-pop-btn { font-family:var(--mono); font-size:10.5px; letter-spacing:.1em;
+    text-transform:uppercase; padding:8px 14px; border:1px solid var(--v-line);
+    border-radius:99px; color:var(--v-muted); background:transparent; cursor:pointer;
+    text-decoration:none; }
+  .ms-pop-btn.primary { border-color:var(--v-pink); color:var(--v-pink); }
+  .ms-pop-btn:hover { color:#fff; }
   .ytv-share { margin-left:auto; border-color:var(--v-pink); color:var(--v-pink); }
   .ytv-share:hover { background:rgba(255,46,119,0.12); color:var(--v-pink); }
   /* Never lit by the artist filter: `ytvSetArtist` toggles `.on` across every
@@ -11862,6 +11892,7 @@ function showPage(page, { replace = false } = {}) {
   // routeInitial, where a cold load of the homepage never calls showPage at
   // all, which is the commonest arrival on the site.
   try { maybeAutoOpenScrobblerHelp(page); } catch (e) {}
+  try { maybeShowMilestonePop(page); } catch (e) {}
 }
 
 // Browser back/forward — switch pages without re-pushing history
@@ -11893,7 +11924,7 @@ function routeInitial() {
   // here instead. (The takeover above returns before this line, which is
   // right: that page is a full-screen teaser and a sheet over it is exactly
   // what the `sbOtherOverlayOpen` guard exists to prevent.)
-  else { history.replaceState({ page: 'home' }, '', '/'); try { maybeAutoOpenScrobblerHelp('home'); } catch (e) {} }
+  else { history.replaceState({ page: 'home' }, '', '/'); try { maybeAutoOpenScrobblerHelp('home'); } catch (e) {} try { maybeShowMilestonePop('home'); } catch (e) {} }
   // Same reason as the takeover above, for somebody who opened /soon directly
   // from a shared link: the teaser is the whole page, and a modal over it is
   // the first thing they would see. Everywhere else the tour runs as before.
@@ -36313,13 +36344,18 @@ function sbHelpMarkSeen(page) {
 //    visible, and covering at least half the viewport. The class pattern is
 //    kept only to keep the scan cheap on a 2MB document, and it is why a new
 //    overlay needs no edit here — unlike a hand-kept list of ids.
-function sbOtherOverlayOpen() {
+// Takes the id to ignore so a second auto-opening surface can reuse it
+// instead of copying the geometry rule -- two copies would drift, and the
+// decorative `card-overlay` trap below is exactly the kind of thing only one
+// of them would learn about.
+function sbOtherOverlayOpen(exceptId) {
+  var skip = exceptId || 'sb-help-overlay';
   var els = document.querySelectorAll('[class*="overlay"],[class*="modal"],[class*="popup"],dialog[open]');
   var area = (window.innerWidth || 0) * (window.innerHeight || 0);
   if (!area) return false;
   for (var i = 0; i < els.length; i++) {
     var el = els[i];
-    if (el.id === 'sb-help-overlay') continue;            // or it blocks itself
+    if (el.id === skip) continue;                         // or it blocks itself
     var cs = window.getComputedStyle(el);
     if (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0') continue;
     if (cs.position !== 'fixed' && cs.position !== 'absolute') continue;
@@ -37058,12 +37094,16 @@ function drawYtThumb(ctx, img, x, y, w, h, r = 10) {
 function ytBoardData() { return _ytvRows || _ytmRows || null; }
 function ytAsOf() { const d = ytBoardData(); return (d && d.asOf) || null; }
 function ytFindRow(videoId) {
+  // The crossings list is consulted LAST but is often the only source on the
+  // homepage, where neither board has been loaded. Its entries carry next and
+  // gap from the server for exactly this reason, so the card can draw a full
+  // "NEXT UP ..." line from one.
   for (const d of [_ytvRows, _ytmRows]) {
     if (!d) continue;
     const hit = [...(d.blackpink || []), ...(d.members || [])].find(r => r.videoId === videoId);
     if (hit) return hit;
   }
-  return null;
+  return (_ytCrossings || []).find(r => r.videoId === videoId) || null;
 }
 
 function ytCardRows(artist, cap) {
@@ -37455,6 +37495,110 @@ async function ytCardFonts() {
       document.fonts.load('500 14px "DM Mono"'),
     ]);
   } catch {}
+}
+
+// ── the milestone popup ────────────────────────────────────────────────────
+// Asked for on 2026-12-26: "a pop up on the main page" when a video passes a
+// milestone. I argued for a banner instead -- this site already auto-opens the
+// scrobbler sheet, and two things covering the screen gets old fast -- and the
+// owner chose the popup, so that is what this is. The reasoning against is
+// kept because it decides the RULES below rather than the shape.
+//
+// WHAT MAKES IT BEARABLE IS THAT CROSSINGS ARE RARE. Measured on the live
+// board: four in 84 days across every MV and performance video, the newest
+// fourteen days before the previous one. So this fires roughly monthly, not
+// daily -- if that ever changes, this is the note to re-read.
+const MS_POP_KEY = 'bu_ms_pop_seen_v1';
+const MS_POP_WITHIN_DAYS = 14;
+
+// REMEMBERED PER CROSSING, AND IN localStorage RATHER THAN sessionStorage.
+// A crossing is a one-off event, not a message: once a fan has seen "APT.
+// passed 2.8 billion" there is nothing further to tell them about it, and a
+// session-scoped stamp would re-announce the same milestone on every visit
+// for a fortnight. The key carries the milestone as well as the video, so the
+// NEXT one on the same video is a new announcement.
+function msPopSeen() {
+  try { return (localStorage.getItem(MS_POP_KEY) || '').split(',').filter(Boolean); }
+  catch (e) { return []; }
+}
+function msPopMarkSeen(key) {
+  try {
+    const seen = msPopSeen();
+    if (seen.indexOf(key) >= 0) return;
+    seen.push(key);
+    // Bounded: one entry per crossing for ever would grow without limit, and
+    // an old crossing can never come back inside the window anyway.
+    localStorage.setItem(MS_POP_KEY, seen.slice(-40).join(','));
+  } catch (e) {}
+}
+
+function closeMilestonePop(markSeen) {
+  const el = document.getElementById('ms-pop');
+  if (!el) return;
+  // STAMPED ON DISMISSAL, NOT ON OPEN. index.html reloads itself when the
+  // service worker takes over -- one to two seconds after load on a fresh
+  // build, which is exactly this popup's window. Stamping at open time means a
+  // fan marked as told and then never told, permanently, because the stamp
+  // survives the reload and the popup does not. That is a real bug this repo
+  // already shipped once, on the scrobbler sheet.
+  if (markSeen !== false && el.dataset.key) msPopMarkSeen(el.dataset.key);
+  el.remove();
+}
+
+function showMilestonePop(c) {
+  if (document.getElementById('ms-pop')) return;
+  const key = `${c.videoId}:${c.milestone}`;
+  const el = document.createElement('div');
+  el.id = 'ms-pop';
+  el.className = 'ms-pop-overlay';
+  el.dataset.key = key;
+  const bare = String(c.title || '').split(/\s[-–—]\s/).slice(1).join(' - ') || String(c.title || '');
+  // Thumbnail through the same-origin proxy as the cards. It is decoration
+  // here rather than canvas content, so a failure just hides the image.
+  el.innerHTML = `
+    <div class="ms-pop" role="dialog" aria-label="Milestone reached">
+      <button class="ms-pop-x" type="button" aria-label="Close" onclick="closeMilestonePop()">✕</button>
+      <img class="ms-pop-thumb" alt="" src="/api/proxy-image?yt_thumb=${encodeURIComponent(c.videoId)}"
+           onerror="this.style.display='none'">
+      <p class="ms-pop-kicker">${escapeHtml(String(c.artist || ''))} · MILESTONE REACHED</p>
+      <p class="ms-pop-title">${escapeHtml(bare)}</p>
+      <p class="ms-pop-figure">${escapeHtml(ytMilestoneWords(c.milestone))}<span> VIEWS</span></p>
+      <p class="ms-pop-sub">Passed on ${escapeHtml(String(c.firstSeenAbove || ''))} · now on
+        ${Number(c.views || 0).toLocaleString('en-US')}</p>
+      <div class="ms-pop-actions">
+        <button class="ms-pop-btn primary" type="button"
+                onclick="closeMilestonePop(); openYtCrossCard('${c.videoId}')">↑ Share this</button>
+        <a class="ms-pop-btn" href="/youtube" onclick="closeMilestonePop(); showPage('ytviews'); return false;">See the board</a>
+      </div>
+    </div>`;
+  document.body.appendChild(el);
+  // Clicking the backdrop dismisses, as every other sheet on this site does.
+  el.addEventListener('click', e => { if (e.target === el) closeMilestonePop(); });
+}
+
+// The crossings are kept so the share card can find the row: on the homepage
+// neither board has been loaded, so ytFindRow would otherwise come up empty
+// for the very video the popup is about.
+let _ytCrossings = [];
+
+async function maybeShowMilestonePop(page) {
+  if (page !== 'home') return;
+  // Not over the tutorial, the guided tour or the Recap takeover. Same
+  // geometry rule as the scrobbler sheet, shared rather than copied.
+  if (typeof sbOtherOverlayOpen === 'function' && sbOtherOverlayOpen('ms-pop')) return;
+  try {
+    // limit=1 because only `crossings` is wanted here; the board itself is
+    // several KB and this runs on every homepage visit.
+    const r = await fetch(`/api/youtube-milestones?limit=1&crossed_within=${MS_POP_WITHIN_DAYS}`);
+    const d = await r.json();
+    _ytCrossings = d.crossings || [];
+    const seen = msPopSeen();
+    // Newest first already; take the first the fan has not been shown.
+    const c = _ytCrossings.find(x => seen.indexOf(`${x.videoId}:${x.milestone}`) < 0);
+    if (!c) return;
+    if (sbOtherOverlayOpen('ms-pop')) return;   // re-checked: the fetch took time
+    showMilestonePop(c);
+  } catch (e) { /* a popup is never worth breaking the homepage for */ }
 }
 
 // ── opening them ───────────────────────────────────────────────────────────

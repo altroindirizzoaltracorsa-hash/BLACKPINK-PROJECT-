@@ -219,6 +219,11 @@ export function recentCrossings(rows, videoById, withinDays) {
       artist: artistOf(v.title, v.channel),
       kind: v.kind,
       ...best,
+      // The card draws "NEXT UP ..." from these, so they travel with the
+      // crossing rather than being recomputed by the client -- one definition
+      // of the ladder, on the side that owns STEP.
+      next: nextMilestone(best.views),
+      gap: nextMilestone(best.views) - best.views,
       daysAgo: Math.max(0, Math.round(ageDays)),
     });
   }
