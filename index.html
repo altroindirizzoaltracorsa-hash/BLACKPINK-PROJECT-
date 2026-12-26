@@ -5458,33 +5458,46 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
      it simply starts the next line. */
   /* The milestone popup. Built dynamically, so the styles live here rather
      than beside markup that does not exist in the document. */
-  .ms-pop-overlay { position:fixed; inset:0; z-index:9000; display:flex;
+  /* SELF-CONTAINED TOKENS, and this is not tidiness. The first version styled
+     the popup with the --v-* palette copied from the panel above, which is
+     scoped to `#ytm-panel, #ytm-page` -- and the popup mounts on <body>. Every
+     declaration reading one was therefore INVALID at parse time, so the
+     buttons had no border at all and the kicker was not pink. Nothing warns:
+     an undefined var() drops its whole declaration silently, and the popup
+     still looked like a popup. Caught by screenshotting it, not by reading it.
+     Values are the homepage's own pink (#FF0066), not the panel's #ff2e77 --
+     that palette is deliberately a shade off, as its own comment says, and the
+     popup appears over the homepage. */
+  .ms-pop-overlay { --mp-pink:#FF0066; --mp-line:rgba(255,0,102,0.28);
+    --mp-dim:rgba(245,240,240,0.42); --mp-muted:rgba(245,240,240,0.62);
+    position:fixed; inset:0; z-index:9000; display:flex;
     align-items:center; justify-content:center; background:rgba(4,4,6,0.78);
     backdrop-filter:blur(3px); padding:max(16px, env(safe-area-inset-left, 0px)); }
   .ms-pop { position:relative; width:min(420px, 100%); background:#0c0c0f;
-    border:1px solid rgba(255,46,119,0.38); border-radius:16px; overflow:hidden;
+    border:1px solid var(--mp-line); border-radius:16px; overflow:hidden;
     padding:0 0 1.1rem; box-shadow:0 24px 70px rgba(0,0,0,0.6); text-align:left; }
   .ms-pop-x { position:absolute; top:8px; right:8px; z-index:2; width:30px; height:30px;
     border:0; border-radius:99px; background:rgba(0,0,0,0.55); color:#fff;
     font-size:13px; cursor:pointer; line-height:30px; }
   .ms-pop-thumb { display:block; width:100%; aspect-ratio:16/9; object-fit:cover; }
   .ms-pop-kicker { font-family:var(--mono); font-size:9.5px; letter-spacing:.2em;
-    color:var(--v-pink); margin:0.9rem 1.1rem 0.35rem; }
+    color:var(--mp-pink); margin:0.9rem 1.1rem 0.35rem; }
   .ms-pop-title { font-family:var(--sans), system-ui, sans-serif; font-weight:700;
     font-size:0.95rem; color:#F5F0F0; margin:0 1.1rem 0.5rem; line-height:1.3; }
   /* The figure is the point of the popup, so it gets the display face and the
      room -- the same decision the card makes. */
   .ms-pop-figure { font-family:var(--display), Impact, sans-serif; font-size:2.5rem;
     line-height:1; color:#fff; margin:0 1.1rem 0.4rem; letter-spacing:.01em; }
-  .ms-pop-figure span { font-size:1.1rem; color:var(--v-pink); margin-left:0.3rem; }
-  .ms-pop-sub { font-family:var(--mono); font-size:10px; color:var(--v-dim);
+  .ms-pop-figure span { font-size:1.1rem; color:var(--mp-pink); margin-left:0.3rem; }
+  .ms-pop-sub { font-family:var(--mono); font-size:10px; color:var(--mp-dim);
     margin:0 1.1rem 0.9rem; line-height:1.6; }
   .ms-pop-actions { display:flex; gap:0.5rem; flex-wrap:wrap; margin:0 1.1rem; }
   .ms-pop-btn { font-family:var(--mono); font-size:10.5px; letter-spacing:.1em;
-    text-transform:uppercase; padding:8px 14px; border:1px solid var(--v-line);
-    border-radius:99px; color:var(--v-muted); background:transparent; cursor:pointer;
+    text-transform:uppercase; padding:8px 14px; border:1px solid var(--mp-line);
+    border-radius:99px; color:var(--mp-muted); background:transparent; cursor:pointer;
     text-decoration:none; }
-  .ms-pop-btn.primary { border-color:var(--v-pink); color:var(--v-pink); }
+  .ms-pop-btn.primary { border-color:var(--mp-pink); color:var(--mp-pink);
+    background:rgba(255,0,102,0.10); }
   .ms-pop-btn:hover { color:#fff; }
   .ytv-share { margin-left:auto; border-color:var(--v-pink); color:var(--v-pink); }
   .ytv-share:hover { background:rgba(255,46,119,0.12); color:var(--v-pink); }
@@ -36350,7 +36363,13 @@ function sbHelpMarkSeen(page) {
 // of them would learn about.
 function sbOtherOverlayOpen(exceptId) {
   var skip = exceptId || 'sb-help-overlay';
-  var els = document.querySelectorAll('[class*="overlay"],[class*="modal"],[class*="popup"],dialog[open]');
+  // IDS AS WELL AS CLASSES. The home page's own splash is `#intro-overlay`
+  // with NO class at all, so a class-only scan walked straight past the one
+  // full-screen layer every cold load puts up -- and the popup opened
+  // underneath it, invisible, at z-index 9000 against its 99999. Found by
+  // screenshotting the page rather than by reading the code: the element is
+  // called "overlay" in the markup and the selector looked right.
+  var els = document.querySelectorAll('[class*="overlay"],[class*="modal"],[class*="popup"],[id*="overlay"],[id*="modal"],[id*="popup"],dialog[open]');
   var area = (window.innerWidth || 0) * (window.innerHeight || 0);
   if (!area) return false;
   for (var i = 0; i < els.length; i++) {
@@ -37573,6 +37592,34 @@ function msPopMarkSeen(key) {
   } catch (e) {}
 }
 
+// A PREVIEW THAT FABRICATES NOTHING. Asked for as "can we test it with a fake
+// crossing?" -- and a fake is the one thing not to build here. The history
+// holds real crossings that are hidden only by the two rules above (APT.
+// passed 2.8B on 2026-12-12), so `?ms_pop_preview=1` relaxes the RULES instead
+// of inventing an event: the floor is ignored and the window widened, and
+// everything the popup then shows is a milestone that genuinely happened, with
+// its genuine date printed on it.
+//
+// That matters beyond tidiness. A switch that manufactures a crossing is a
+// switch that can announce a milestone nobody reached, and the date on the
+// card would be the giveaway nobody checks. Relaxing an eligibility rule
+// cannot produce a false claim however it misfires -- the worst case is a
+// visitor being shown a real milestone from October.
+//
+// It also never writes the seen-stamp, so a preview cannot silently consume
+// the one showing a real crossing would get.
+// READ ONCE, AT PARSE TIME, because by the time the popup runs the query
+// string is gone. routeInitial does `history.replaceState({page:'home'}, '',
+// '/')` on a cold load of the homepage and then calls the popup -- so
+// `location.search` is empty at every point this feature would read it, and a
+// lazy check returns false for ever. Found by the test, which reported the
+// preview simply not working; nothing about the code looks wrong.
+const MS_POP_PREVIEW = (function () {
+  try { return /[?&]ms_pop_preview=1/.test(window.location.search || ''); }
+  catch (e) { return false; }
+})();
+function msPopPreview() { return MS_POP_PREVIEW; }
+
 function closeMilestonePop(markSeen) {
   const el = document.getElementById('ms-pop');
   if (!el) return;
@@ -37592,8 +37639,20 @@ function showMilestonePop(c) {
   const el = document.createElement('div');
   el.id = 'ms-pop';
   el.className = 'ms-pop-overlay';
-  el.dataset.key = key;
-  const bare = String(c.title || '').split(/\s[-–—]\s/).slice(1).join(' - ') || String(c.title || '');
+  // Empty in preview: closeMilestonePop only stamps when there is a key, so a
+  // preview leaves no trace and can be reopened.
+  el.dataset.key = msPopPreview() ? '' : key;
+  // Strips the artist prefix AND the release-type parenthetical: "ROSÉ & Bruno
+  // Mars - APT. (Official Music Video)" is a YouTube title, not a song name,
+  // and the artist is already on the line above. Only the boilerplate forms
+  // go; anything else in brackets is left alone, since it may be the title.
+  // NOTE: three other places (the two card drawers, the panel) carry their own
+  // copy of the prefix split. They are NOT changed here -- the cards' columns
+  // are measured and were tuned over several rounds -- so this is a known
+  // duplication, not a helper waiting to be extracted on a whim.
+  const bare = (String(c.title || '').split(/\s[-–—]\s/).slice(1).join(' - ') || String(c.title || ''))
+    .replace(/\s*[([](?:official\s+)?(?:music\s+video|video|m\/v|mv|audio|visualizer|performance\s+video|dance\s+performance\s+video|lyric\s+video)[)\]]\s*/ig, ' ')
+    .trim() || String(c.title || '');
   // Thumbnail through the same-origin proxy as the cards. It is decoration
   // here rather than canvas content, so a failure just hides the image.
   el.innerHTML = `
@@ -37622,28 +37681,50 @@ function showMilestonePop(c) {
 // for the very video the popup is about.
 let _ytCrossings = [];
 
+// WAITS A TRANSIENT LAYER OUT RATHER THAN REFUSING, which is the difference
+// between the splash and the tutorial. Treating every full-screen layer as a
+// refusal is the obvious reading of "not over another modal" and it is wrong
+// here: `#intro-overlay` is up for about three seconds on EVERY cold load of
+// the home page, so refusing would mean the popup never opened on the
+// commonest arrival on the site and only ever appeared after an in-page
+// navigation. The tutorial and the Recap takeover stay up, so they time out
+// and still refuse -- one rule, told apart by how long each lasts rather than
+// by a list of ids to keep up to date.
+function msPopScreenClear(maxMs) {
+  return new Promise(resolve => {
+    const t0 = Date.now();
+    (function poll() {
+      if (typeof sbOtherOverlayOpen !== 'function' || !sbOtherOverlayOpen('ms-pop')) return resolve(true);
+      if (Date.now() - t0 >= maxMs) return resolve(false);
+      setTimeout(poll, 200);
+    })();
+  });
+}
+
 async function maybeShowMilestonePop(page) {
   if (page !== 'home') return;
-  // Not over the tutorial, the guided tour or the Recap takeover. Same
-  // geometry rule as the scrobbler sheet, shared rather than copied.
-  if (typeof sbOtherOverlayOpen === 'function' && sbOtherOverlayOpen('ms-pop')) return;
   try {
     // limit=1 because only `crossings` is wanted here; the board itself is
     // several KB and this runs on every homepage visit.
-    const r = await fetch(`/api/youtube-milestones?limit=1&crossed_within=${MS_POP_WITHIN_HOURS / 24}`);
+    const preview = msPopPreview();
+    const withinH = preview ? 400 * 24 : MS_POP_WITHIN_HOURS;
+    const floorMs = preview ? 0 : MS_POP_SINCE;
+    const r = await fetch(`/api/youtube-milestones?limit=1&crossed_within=${withinH / 24}`);
     const d = await r.json();
     _ytCrossings = d.crossings || [];
     const seen = msPopSeen();
     // Newest first already; take the first the fan has not been shown.
     const c = _ytCrossings.find(x =>
-      Date.parse(x.capturedAt) >= MS_POP_SINCE &&
+      Date.parse(x.capturedAt) >= floorMs &&
       // Re-checked here rather than trusted from the request: the endpoint is
       // edge-cached, and a response cached when the window was wider would
       // otherwise announce something that has since aged out.
-      (Date.now() - Date.parse(x.capturedAt)) <= MS_POP_WITHIN_HOURS * 3600000 &&
-      seen.indexOf(`${x.videoId}:${x.milestone}`) < 0);
+      (Date.now() - Date.parse(x.capturedAt)) <= withinH * 3600000 &&
+      (preview || seen.indexOf(`${x.videoId}:${x.milestone}`) < 0));
     if (!c) return;
-    if (sbOtherOverlayOpen('ms-pop')) return;   // re-checked: the fetch took time
+    // Only now wait for the screen: there is no point holding a timer open for
+    // a page that has nothing to announce, which is most pages most days.
+    if (!(await msPopScreenClear(8000))) return;
     showMilestonePop(c);
   } catch (e) { /* a popup is never worth breaking the homepage for */ }
 }
