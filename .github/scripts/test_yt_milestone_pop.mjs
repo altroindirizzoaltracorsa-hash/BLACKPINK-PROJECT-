@@ -15,9 +15,17 @@ const CROSSING = {
   videoId: 'abc123', title: 'ROSÉ & Bruno Mars - APT. (Official Music Video)',
   channel: 'BLACKPINK', artist: 'ROSÉ', kind: 'mv',
   milestone: 2800000000, firstSeenAbove: '2026-12-12',
-  capturedAt: new Date(Date.now() - 2 * 86400000).toISOString(),
-  views: 2822367102, next: 2900000000, gap: 77632898, daysAgo: 2,
+  // DETECTED JUST NOW. "An hour ago" was the first version and it broke the
+  // whole suite on the day the feature shipped: the start floor is a fixed
+  // timestamp, and an hour before the test ran was still before it. A fixture
+  // must not be positioned relative to a constant it cannot see.
+  capturedAt: new Date().toISOString(),
+  views: 2822367102, next: 2900000000, gap: 77632898, daysAgo: 0,
 };
+// The two ways a crossing is disqualified, which are different rules and are
+// tested separately: too old to still be showing, and from before the feature
+// existed at all.
+const STALE = { ...CROSSING, capturedAt: new Date(Date.now() - 30 * 3600000).toISOString() };
 const BOARD = { asOf: '2026-12-26', sortedBy: 'soonest', hasRates: true,
   counts: { total: 1, shown: 1 }, blackpink: [], members: [], crossings: [CROSSING] };
 
@@ -53,6 +61,16 @@ async function freshPage(crossings = [CROSSING]) {
   return page;
 }
 const popUp = page => page.waitForSelector('#ms-pop', { timeout: 8000 }).then(() => true).catch(() => false);
+
+// 0. PRECONDITION. Every positive check below needs the start floor to be in
+// the past; a floor dated into the future would fail them all for a reason
+// that has nothing to do with the popup's behaviour, and the failures would
+// read as real.
+let page0 = await freshPage();
+const since = await page0.evaluate(() => ({ since: MS_POP_SINCE, now: Date.now() }));
+check(since.since <= since.now, 'the start floor is in the past (precondition)',
+      `floor ${new Date(since.since).toISOString()} vs now ${new Date(since.now).toISOString()}`);
+await page0.close();
 
 // 1. IT OPENS, and says the thing it exists to say.
 let page = await freshPage();
@@ -114,6 +132,35 @@ await page6.evaluate(() => {
 await page6.evaluate(() => maybeShowMilestonePop('home'));
 check(!(await popUp(page6)), 'it does not open on top of another full-screen modal');
 await page6.close();
+
+// 6b. OLDER THAN 24 HOURS -- tested with the floor moved far back, or it is
+// the FLOOR rejecting this crossing and the window is never exercised. The
+// floor is a fixed instant, so while it is younger than a day the two rules
+// describe exactly the same crossings and each check passes on the other's
+// work. Both of these were written that way first and both passed against
+// code with the rule deleted.
+const page6b = await freshPage([STALE]);
+await page6b.evaluate(() => {
+  try { localStorage.removeItem('bu_ms_pop_seen_v1'); } catch (e) {}
+  MS_POP_SINCE = Date.UTC(2020, 0, 1);          // long past: only the window can refuse now
+});
+await page6b.evaluate(() => maybeShowMilestonePop('home'));
+check(!(await popUp(page6b)), 'a crossing older than 24h does not open (window alone)');
+await page6b.close();
+
+// 6c. FROM BEFORE THE FEATURE -- tested with a crossing that is INSIDE the
+// 24-hour window and a minute before the floor, so only the floor can refuse
+// it. "Only the milestones reached from now on" is a separate rule, and this
+// is what stops widening the window from resurrecting October.
+const page6c = await freshPage();
+await page6c.evaluate(() => { try { localStorage.removeItem('bu_ms_pop_seen_v1'); } catch (e) {} });
+const floorMs = await page6c.evaluate(() => MS_POP_SINCE);
+await page6c.close();
+const page6d = await freshPage([{ ...CROSSING, capturedAt: new Date(floorMs - 60000).toISOString() }]);
+await page6d.evaluate(() => { try { localStorage.removeItem('bu_ms_pop_seen_v1'); } catch (e) {} });
+await page6d.evaluate(() => maybeShowMilestonePop('home'));
+check(!(await popUp(page6d)), 'a crossing a minute before the floor never opens (floor alone)');
+await page6d.close();
 
 // 7. NOTHING TO SAY, NOTHING SHOWN.
 const page7 = await freshPage([]);

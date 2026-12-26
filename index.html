@@ -37509,16 +37509,48 @@ async function ytCardFonts() {
 // fourteen days before the previous one. So this fires roughly monthly, not
 // daily -- if that ever changes, this is the note to re-read.
 const MS_POP_KEY = 'bu_ms_pop_seen_v1';
-// 30 RATHER THAN 14, and the reasoning is the once-per-crossing rule rather
-// than a taste for stale news. Crossings land about monthly, so a fortnight's
-// window is dark roughly half the time -- APT. passed 2.8B on 2026-12-12 and
-// fell out of a 14-day window on the 26th, with the next one unknown weeks
-// away. Widening it cannot nag anybody, because a fan is shown a given
-// crossing exactly once however long it stays eligible; all it does is let
-// someone who has not visited for a few weeks still hear about it. The popup
-// prints the date it was passed, so it never pretends to be fresher than it
-// is.
-const MS_POP_WITHIN_DAYS = 30;
+// TWO SEPARATE DECISIONS, kept apart on purpose because they answer different
+// questions and get edited for different reasons.
+//
+// 1. HOW LONG IT SHOWS -- 24 hours, asked for on 2026-12-26: "let's have the
+//    pop up last 24h since the moment it reached it".
+//
+//    THE MOMENT IT REACHED IT IS NOT KNOWABLE, and the window runs from
+//    DETECTION instead. The snapshot reads each video once a day, so a
+//    crossing happened somewhere between the reading that was below and the
+//    one that was above -- up to a day earlier. Running the clock from the
+//    real moment would be a guess, and running it from a guess that is up to
+//    24h early would retire some crossings before anyone saw them. From
+//    detection, every crossing gets its full day. The popup prints the date,
+//    so it never claims more precision than it has.
+const MS_POP_WITHIN_HOURS = 24;
+
+// 2. WHICH CROSSINGS COUNT AT ALL -- only ones from 2026-12-27 onward, asked
+//    for in the same breath: "let's do it only for the milestones reached from
+//    now on". The 84 days of history behind us hold real crossings (APT.
+//    passed 2.8B on 2026-12-12) and none of them are news.
+//
+//    A FLOOR AS WELL AS A WINDOW, even though a 24-hour window already
+//    excludes every one of them today. They are not the same rule: the window
+//    is how long a crossing stays up, the floor is which crossings exist for
+//    this feature. Collapsing them means that the day somebody widens the
+//    window to catch a missed announcement, the homepage quietly starts
+//    announcing milestones from October.
+//
+//    ANCHORED TO THE MOMENT THE INSTRUCTION WAS GIVEN, 2026-12-26 21:45 UTC,
+//    not to the next midnight. Midnight was the first choice, on the grounds
+//    that 00:00 UTC is this site's day boundary everywhere else -- but that
+//    rule is about which DAY a stream belongs to, and this is not a question
+//    about days at all. It is "when did the owner say so", and rounding it
+//    forward would have ignored a crossing in the two hours after they asked,
+//    which is the opposite of what "from now on" means.
+//    `let`, NOT `const`, and only so a test can move it. Production never
+//    reassigns it. The seam is needed because the floor and the 24-hour window
+//    cannot otherwise be told apart: the floor is a fixed instant, so while it
+//    is younger than a day, "older than 24h" and "before the floor" describe
+//    the same crossings and each check passes on the other's rule. A test that
+//    cannot separate two rules is not testing either.
+let MS_POP_SINCE = Date.UTC(2026, 11, 26, 21, 45, 0);
 
 // REMEMBERED PER CROSSING, AND IN localStorage RATHER THAN sessionStorage.
 // A crossing is a one-off event, not a message: once a fan has seen "APT.
@@ -37598,12 +37630,18 @@ async function maybeShowMilestonePop(page) {
   try {
     // limit=1 because only `crossings` is wanted here; the board itself is
     // several KB and this runs on every homepage visit.
-    const r = await fetch(`/api/youtube-milestones?limit=1&crossed_within=${MS_POP_WITHIN_DAYS}`);
+    const r = await fetch(`/api/youtube-milestones?limit=1&crossed_within=${MS_POP_WITHIN_HOURS / 24}`);
     const d = await r.json();
     _ytCrossings = d.crossings || [];
     const seen = msPopSeen();
     // Newest first already; take the first the fan has not been shown.
-    const c = _ytCrossings.find(x => seen.indexOf(`${x.videoId}:${x.milestone}`) < 0);
+    const c = _ytCrossings.find(x =>
+      Date.parse(x.capturedAt) >= MS_POP_SINCE &&
+      // Re-checked here rather than trusted from the request: the endpoint is
+      // edge-cached, and a response cached when the window was wider would
+      // otherwise announce something that has since aged out.
+      (Date.now() - Date.parse(x.capturedAt)) <= MS_POP_WITHIN_HOURS * 3600000 &&
+      seen.indexOf(`${x.videoId}:${x.milestone}`) < 0);
     if (!c) return;
     if (sbOtherOverlayOpen('ms-pop')) return;   // re-checked: the fetch took time
     showMilestonePop(c);
