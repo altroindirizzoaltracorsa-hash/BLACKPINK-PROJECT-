@@ -450,30 +450,43 @@ console.log('\n--- 4c. CHARTSFY_ENABLED');
   const mod = await loadHandler(w);
   const g = mod.chartsfyCountingEnabled;
   check(typeof g === 'function', 'the gate is exported, so the cron and any probe share ONE rule');
-  // DEFAULT ON SINCE 2026-12-16. This section asserted the exact opposite until
-  // the overlap was measured (zero coincident plays on the one linked account)
-  // and the owner decided to count Chartsfy. Rewritten rather than deleted,
-  // because the rule that matters survived the flip: the gate is an ALLOWLIST
-  // of recognised words, not a truthiness test, and it is now the OFF words
-  // that are listed.
-  check(g({}) === true, 'unset means ON', String(g({})));
-  check(g({ CHARTSFY_ENABLED: '' }) === true, 'and so does empty');
-  check(g({ CHARTSFY_ENABLED: '1' }) === true, 'and "1"');
+  // THE DIRECTION HAS NOW FLIPPED TWICE, AND THE PRINCIPLE HAS NOT.
+  //   - off by default until 2026-12-16, while the overlap was unmeasured;
+  //   - ON from 2026-12-16, on one account's zero-coincidence measurement and
+  //     the owner's "turn it on while the blast radius is a single row";
+  //   - OFF again from 2026-12-26, because the blast radius stopped being a
+  //     single row: a refresh read EIGHT Chartsfy accounts across FIVE board
+  //     rows, so six belong to four fans nobody has measured. The owner's
+  //     words: "run it across the other four fans but don't make it live yet".
+  //
+  // What survives every flip, and is the thing worth testing: the gate is an
+  // ALLOWLIST of recognised words rather than a truthiness test, and the words
+  // it recognises are the ones matching the DECIDED state -- so a typo in
+  // Vercel's free-text box fails to the decision instead of silently reversing
+  // it. Both halves are asserted below, and the decision itself is stated as a
+  // single constant so the next flip is one edit rather than nine.
+  const DECIDED_ON = false;   // 2026-12-26: not live until the four fans are measured
+  check(g({}) === DECIDED_ON, `unset means ${DECIDED_ON ? 'ON' : 'OFF'}`, String(g({})));
+  check(g({ CHARTSFY_ENABLED: '' }) === DECIDED_ON, 'and so does empty');
+  // BOTH WORD LISTS MUST WORK WHICHEVER WAY THE DEFAULT POINTS, because the
+  // switch somebody reaches for when the numbers look wrong is whichever one
+  // is not the default.
+  check(g({ CHARTSFY_ENABLED: '1' }) === true, '"1" turns it ON');
   check(g({ CHARTSFY_ENABLED: 'TRUE' }) === true, 'and "TRUE", whatever case');
-  // THE OFF SWITCH IS THE ONE THAT HAS TO WORK, because it is the one somebody
-  // reaches for when the numbers look wrong.
+  check(g({ CHARTSFY_ENABLED: 'yes' }) === true, 'and "yes"');
   check(g({ CHARTSFY_ENABLED: '0' }) === false, '"0" turns it OFF');
   check(g({ CHARTSFY_ENABLED: 'false' }) === false, 'and "false" -- the string, which is truthy in JS',
         String(g({ CHARTSFY_ENABLED: 'false' })));
   check(g({ CHARTSFY_ENABLED: 'OFF' }) === false, 'and "OFF", whatever case');
-  check(g({ CHARTSFY_ENABLED: 'no' }) === false, 'and "no"');
-  // A typo fails to the DECIDED state, which is now on. Vercel's UI takes free
-  // text, so "disabled" or "nope" in a box named CHARTSFY_ENABLED does not turn
-  // it off -- the same allowlist reasoning as before, pointed the other way.
-  // Pinned so a future reader can see the direction was chosen, not inherited.
-  check(g({ CHARTSFY_ENABLED: 'disabled' }) === true,
-        'and anything unrecognised reads as the decided state (on), not as off',
+  // THE TYPO CASE IS THE WHOLE POINT OF THE ALLOWLIST. "disabled" or "nope" in
+  // a box named CHARTSFY_ENABLED is a plausible thing to type, and it must not
+  // move the gate off the decision in either direction.
+  check(g({ CHARTSFY_ENABLED: 'disabled' }) === DECIDED_ON,
+        'and anything unrecognised reads as the decided state, never the other one',
         String(g({ CHARTSFY_ENABLED: 'disabled' })));
+  check(g({ CHARTSFY_ENABLED: 'enabled' }) === DECIDED_ON,
+        'which holds for a plausible ON typo too, not just an OFF one',
+        String(g({ CHARTSFY_ENABLED: 'enabled' })));
 }
 
 // ── 5. a failed exchange is never retried ──────────────────────────────────

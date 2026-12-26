@@ -58,13 +58,37 @@ import { randomBytes, createHash } from 'crypto';
 // reverting it. Unset means ON -- including on a preview and a fresh deploy,
 // which is correct now and was not before.
 //
-// TO TURN IT OFF: set `CHARTSFY_ENABLED` to 0 / false / off / no, and push a
+// OFF AGAIN SINCE 2026-12-26, AND THE REASON IS THAT THE MEASUREMENT ABOVE
+// COVERS ONE ACCOUNT OF EIGHT. The 2026-12-16 decision was explicitly "turn it
+// on while the blast radius is a single row and re-measure as fans link". Fans
+// linked. A refresh run on 2026-12-26 read EIGHT Chartsfy accounts across FIVE
+// board rows -- `Almaxbnk` alone has three -- so six of them belong to four
+// people whose setup nobody has measured, and the 2026-12-25 overlap work
+// covered only `Alice9629`.
+//
+// That matters more now than it did a week ago, because until 2026-12-26 the
+// 600-play page cap meant a heavy account read null and contributed NOTHING no
+// matter what this gate said. The watermark fixed that. So the gate stopped
+// being the thing holding the arithmetic back and became the only thing.
+//
+// The owner's instruction, in their words: "run it across the other four fans
+// but don't make it live yet". This is the "not live yet".
+//
+// THE ALLOWLIST IS INVERTED BACK, for the reason it was inverted in the first
+// place: the recognised values are the ones that match the DECIDED state, so a
+// typo in Vercel's free-text box fails to the decision rather than silently
+// reversing it. The decision today is that Chartsfy does not count until the
+// other four fans are measured, so unset means OFF again -- previews and fresh
+// deploys included.
+//
+// TO TURN IT BACK ON: set `CHARTSFY_ENABLED` to 1 / true / on / yes, and push a
 // commit touching something outside `data/` so a build picks it up. A Vercel
 // env var is read by a BUILD -- the redeploy button reports its refusal as
-// "Canceled" and has cost two investigations already (see CLAUDE.md).
+// "Canceled" and has cost two investigations already (see CLAUDE.md). Flipping
+// this function's default back is the one-line alternative.
 export function chartsfyCountingEnabled(env = process.env) {
   const v = String(env.CHARTSFY_ENABLED ?? '').trim().toLowerCase();
-  return !(v === '0' || v === 'false' || v === 'off' || v === 'no');
+  return v === '1' || v === 'true' || v === 'on' || v === 'yes';
 }
 
 const AUTHORIZE_URL = 'https://chartsfy.com.br/oauth/authorize';
