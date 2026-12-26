@@ -160,8 +160,19 @@ const once = (re, what) => {
   check(n === 1, what, n === 1 ? 'anchored' : `anchor matched ${n}×, not 1`);
   return n === 1;
 };
-once(/if \(extAccount\) q = q\.eq\('spotify_account', extAccount\);/,
-     'the extension read is scoped to one Spotify account when ext_account is given');
+// SCOPED, AND CASE-INSENSITIVELY SINCE 2026-12-26. The anchor was `.eq(...)`
+// until an exact compare matched nothing for `snetilw` against a stored
+// `Snetilw` — 866 plays, the newest one minute after the probe ran — and
+// reported `extensionPlays: 0`, which reads exactly like "played nothing".
+// So the guarantee is now two parts, and the second is the dangerous one:
+once(/q = q\.ilike\('spotify_account',/,
+     'the extension read is scoped to one Spotify account, case-insensitively');
+// A PATTERN, NOT A LITERAL. ilike treats `%` and `_` as wildcards, so an
+// unescaped profile name containing either would match MORE accounts than it
+// names — silently widening the comparison and manufacturing matches, the one
+// direction on this endpoint that inflates rather than under-reports.
+once(/extAccount\.replace\(\/\[\\\\%_\]\/g/,
+     'and the pattern escapes wildcards, so one name cannot match several accounts');
 once(/const extAccount = \(url\.searchParams\.get\('ext_account'\) \|\| ''\)\.trim\(\);/,
      'and ext_account is what scopes it');
 // THE REFUSAL IS ASYMMETRIC ON PURPOSE, and that is the part worth pinning.

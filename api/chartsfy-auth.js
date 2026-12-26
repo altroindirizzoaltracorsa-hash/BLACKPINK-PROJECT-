@@ -588,7 +588,22 @@ export default async function handler(req, res) {
         .eq('app_user_id', row.app_user_id)
         .gte('listened_at', new Date(fromMs).toISOString())
         .lt('listened_at', new Date(toMs).toISOString());
-      if (extAccount) q = q.eq('spotify_account', extAccount);
+      // CASE-INSENSITIVE, because an exact compare cost a whole probe cycle on
+      // 2026-12-26: the owner named the Spotify account as `snetilw` and the
+      // extension had stored `Snetilw`, so the filter matched nothing while the
+      // account was actively sending (866 plays, the newest one minute after
+      // the probe ran). The response then read `extensionPlays: 0`, which is
+      // indistinguishable from "played nothing" — the same casing fault as
+      // Stats.fm's `LiSA`, in a different field, and the same
+      // zero-cannot-tell-working-from-broken shape this file keeps recording.
+      //
+      // `%` and `_` are escaped: ilike takes a PATTERN, and a profile name
+      // containing either would otherwise match more accounts than it names —
+      // which on this endpoint would silently widen the comparison and
+      // manufacture matches, the one direction that inflates.
+      if (extAccount) {
+        q = q.ilike('spotify_account', extAccount.replace(/[\\%_]/g, m => `\\${m}`));
+      }
       const { data: page } = await q
         .order('listened_at', { ascending: true })
         .range(off, off + PAGE - 1);
