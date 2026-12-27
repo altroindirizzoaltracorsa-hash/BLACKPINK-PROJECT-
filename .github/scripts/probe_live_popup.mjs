@@ -89,6 +89,13 @@ const state = await page.evaluate(() => {
     pagesVisible: vis.join(',') || '(none)',
     popup: !!document.getElementById('ms-pop'),
     previewFlag: typeof MS_POP_PREVIEW !== 'undefined' ? MS_POP_PREVIEW : '(not defined)',
+    // THE THREE FACTS SIDE BY SIDE. They currently contradict each other: the
+    // query arrives, the constant reads false. One of these is lying and the
+    // probe should say which rather than leave it to be reasoned out.
+    searchNow: location.search,
+    reTestNow: /[?&]ms_pop_preview=1/.test(location.search || ''),
+    fnSaysNow: typeof msPopPreview === 'function' ? msPopPreview() : '(no fn)',
+    navEntries: (performance.getEntriesByType('navigation') || []).map(e => e.type).join(','),
     withinHours: typeof MS_POP_WITHIN_HOURS !== 'undefined' ? MS_POP_WITHIN_HOURS : '(not defined)',
     takeoverLive: typeof WR_RECAP_LAUNCH !== 'undefined' ? Date.now() < WR_RECAP_LAUNCH : '(not defined)',
     recapSkipped: typeof recapSoonSkipped === 'function' ? recapSoonSkipped() : '(not defined)',
@@ -101,6 +108,9 @@ const state = await page.evaluate(() => {
 console.log('page shown    :', state.pagesVisible);
 console.log('POPUP PRESENT :', state.popup ? 'YES' : 'no');
 console.log('preview flag  :', state.previewFlag, ' window(h):', state.withinHours);
+console.log('search now    :', JSON.stringify(state.searchNow),
+            ' regex now:', state.reTestNow, ' msPopPreview():', state.fnSaysNow);
+console.log('navigation    :', state.navEntries, '  (reload = the page restarted itself)');
 console.log('takeover live :', state.takeoverLive, ' teaser skipped:', state.recapSkipped);
 console.log('crossings held:', state.crossingsHeld);
 console.log('blockers      :', state.blockers.length ? state.blockers.join(' | ') : '(none)');
