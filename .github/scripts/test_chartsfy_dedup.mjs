@@ -209,5 +209,45 @@ console.log('\n§8 the wiring — behaviour above cannot see any of this');
     'the extension read is paged, not left to the PostgREST 1000-row cap');
 }
 
+console.log('\n§9 the report — "read 21, DEDUPED 216" shipped on the first live run');
+{
+  // `playsRead` was `plays.length` AFTER `plays = r.kept`, so the line said we
+  // dropped ten times more plays than we read. Both numbers were individually
+  // correct and the sentence they formed was impossible, which tells a reader
+  // nothing except that one of them is lying. This is the arithmetic the line
+  // has to satisfy:
+  //     playsRead = counted + skipped + deduped + untracked
+  once(/const playsFetched = plays\.length;/,
+    'what Chartsfy returned is captured under its own name');
+  const iFetched = src.indexOf('const playsFetched = plays.length;');
+  const iKept    = src.indexOf('plays = r.kept;');
+  check(iFetched > 0 && iKept > 0 && iFetched < iKept,
+    'and BEFORE the dedup shortens the list, or it measures the survivors',
+    `fetched@${iFetched} kept@${iKept}`);
+  once(/playsRead: playsFetched,/,
+    'so the figure the others are subtracted from is the one reported');
+  check(!/playsRead: plays\.length/.test(src),
+    'and the post-dedup length is not reported as "read"');
+
+  // A WIDEST OFFSET MEANS NOTHING WITHOUT THE BUDGET IT SPENT. The live run
+  // read 13s, which is either comfortable or two seconds from the edge
+  // depending on a constant the log did not carry -- so a reader tuning
+  // CFY_DEDUP_TOL_S would use whichever number they remembered. That is this
+  // repo's recorded-in-two-places fault, in the one line built to tune it.
+  once(/dedupTolMs: CFY_DEDUP_TOL_MS,/,
+    'the tolerance travels with the offset it is judged against');
+  check(src.includes('dedupTolMs: w.dedupTolMs'),
+    'and reaches the run report, not just the window object');
+
+  const wf = readFileSync(new URL('../workflows/refresh-scrobbles.yml', import.meta.url), 'utf8');
+  const line = (wf.match(/^.*CHARTSFY WINDOW.*$/m) || [''])[0];
+  check(/dedupTolMs/.test(line) && !/\b15000\b/.test(line),
+    'and the log line prints it beside the offset, with no literal to drift',
+    /\b15000\b/.test(line) ? 'the line carries a hardcoded 15000' : 'reads the field');
+  // The stray paren that printed "widest 9)s)" on the first live run.
+  check(!/\/ 1000\)\)s\)/.test(line),
+    'and the offset is not printed with the stray paren that shipped');
+}
+
 console.log(fails.length ? `\nFAILURES: ${fails.length}` : '\nAll correct.');
 process.exit(fails.length ? 1 : 0);

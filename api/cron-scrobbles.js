@@ -1423,6 +1423,15 @@ async function chartsfyWindowCounts({ sb, redis, appUserId, chartsfyUsername,
   // adds. That is the deliberate direction: a missed duplicate over-counts,
   // which is recoverable, while a retroactive subtraction could not tell its
   // own correction from a real play.
+  // WHAT CHARTSFY RETURNED, taken BEFORE the dedup shortens `plays`. The first
+  // live run reported `read 21, DEDUPED 216` because this was read off the
+  // kept list afterwards -- a line saying we dropped ten times more plays than
+  // we read, which is arithmetically impossible and therefore tells the reader
+  // nothing except that one of the two numbers is lying. `read` has to be the
+  // figure the other three are subtracted FROM:
+  //     playsRead = counted + skipped + deduped + untracked
+  const playsFetched = plays.length;
+
   let deduped = 0, dedupMaxOffsetMs = 0, dedupRead = false;
   if (cfyDedupEnabled()) {
     const extByTrack = await extensionTimesByTrack(sb, appUserId, fromMs - CFY_DEDUP_TOL_MS,
@@ -1523,8 +1532,13 @@ async function chartsfyWindowCounts({ sb, redis, appUserId, chartsfyUsername,
   return {
     today, yesterday, week, newest,
     cold, coldTruncated, counted, skipped, stored,
-    deduped, dedupMaxOffsetMs, dedupRead,
-    playsRead: plays.length,
+    // THE TOLERANCE TRAVELS WITH THE OFFSET IT IS JUDGED AGAINST. "widest 13s"
+    // means nothing on its own and everything next to the budget it spent, and
+    // a reader who has to know `CFY_DEDUP_TOL_S` to read the line will use
+    // whatever number they remember -- which is this repo's own
+    // recorded-in-two-places fault, in the one line built to tune that dial.
+    deduped, dedupMaxOffsetMs, dedupRead, dedupTolMs: CFY_DEDUP_TOL_MS,
+    playsRead: playsFetched,
     coverageFrom: next.coverageFrom,
     gapAt: next.gapAt,
   };
@@ -2312,6 +2326,7 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
             // NOTHING was dropped -- which reads identically to "nothing to
             // drop" unless it is reported.
             deduped: w.deduped, dedupMaxOffsetMs: w.dedupMaxOffsetMs,
+            dedupTolMs: w.dedupTolMs,
             dedupRead: w.dedupRead,
             stored: w.stored, playsRead: w.playsRead,
             coverageFrom: w.coverageFrom ? new Date(w.coverageFrom).toISOString() : null,
