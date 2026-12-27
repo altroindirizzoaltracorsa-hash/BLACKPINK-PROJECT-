@@ -11,7 +11,7 @@
 // It prints aggregates and page state only. No fan data is read.
 import { chromium } from './_playwright.mjs';
 
-const URL_ = process.env.PROBE_URL || 'https://www.blinksunited.com/?ms_pop_preview=1';
+const URL_ = process.env.PROBE_URL || 'https://www.blinksunited.com/';
 const WAIT = Number(process.env.PROBE_WAIT || 14000);
 
 const browser = await chromium.launch();
@@ -36,6 +36,14 @@ await ctx.addInitScript(() => {
 // on purpose.
 if (!process.env.PROBE_FIRST_VISIT) {
   await ctx.addInitScript(() => { try { localStorage.setItem('bu_tutorial_seen', '1'); } catch (e) {} });
+}
+// A FAN WHO HAS CONTINUED PAST THE RECAP TEASER. Until 31 December a bare `/`
+// renders the takeover and routeInitial RETURNS BEFORE the popup hook, so
+// without this the probe can only ever report the teaser. It sets the same
+// per-tab flag the "Continue to the site" button sets -- this probe's own
+// browser state, nothing on the site.
+if (!process.env.PROBE_ON_TEASER) {
+  await ctx.addInitScript(() => { try { sessionStorage.setItem('bu_recap_soon_seen_v1', '1'); } catch (e) {} });
 }
 const page = await ctx.newPage();
 
@@ -96,13 +104,6 @@ const state = await page.evaluate(() => {
   return {
     pagesVisible: vis.join(',') || '(none)',
     popup: !!document.getElementById('ms-pop'),
-    previewFlag: typeof MS_POP_PREVIEW !== 'undefined' ? MS_POP_PREVIEW : '(not defined)',
-    // THE THREE FACTS SIDE BY SIDE. They currently contradict each other: the
-    // query arrives, the constant reads false. One of these is lying and the
-    // probe should say which rather than leave it to be reasoned out.
-    searchNow: location.search,
-    reTestNow: /[?&]ms_pop_preview=1/.test(location.search || ''),
-    fnSaysNow: typeof msPopPreview === 'function' ? msPopPreview() : '(no fn)',
     navEntries: (performance.getEntriesByType('navigation') || []).map(e => e.type).join(','),
     withinHours: typeof MS_POP_WITHIN_HOURS !== 'undefined' ? MS_POP_WITHIN_HOURS : '(not defined)',
     takeoverLive: typeof WR_RECAP_LAUNCH !== 'undefined' ? Date.now() < WR_RECAP_LAUNCH : '(not defined)',
@@ -115,9 +116,7 @@ const state = await page.evaluate(() => {
 
 console.log('page shown    :', state.pagesVisible);
 console.log('POPUP PRESENT :', state.popup ? 'YES' : 'no');
-console.log('preview flag  :', state.previewFlag, ' window(h):', state.withinHours);
-console.log('search now    :', JSON.stringify(state.searchNow),
-            ' regex now:', state.reTestNow, ' msPopPreview():', state.fnSaysNow);
+console.log('window (h)    :', state.withinHours);
 console.log('navigation    :', state.navEntries, '  (reload = the page restarted itself)');
 console.log('takeover live :', state.takeoverLive, ' teaser skipped:', state.recapSkipped);
 console.log('crossings held:', state.crossingsHeld);

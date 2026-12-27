@@ -13,12 +13,15 @@ on:
     inputs:
       url:
         description: 'Page to load'
-        default: 'https://www.blinksunited.com/?ms_pop_preview=1'
+        default: 'https://www.blinksunited.com/'
       wait:
         description: 'Milliseconds to wait after load'
         default: '14000'
       first_visit:
         description: 'Leave empty for a returning visitor; 1 to meet the tutorial'
+        default: ''
+      on_teaser:
+        description: 'Leave empty to start past the Recap teaser; 1 to stop on it'
         default: ''
 
 jobs:
@@ -43,6 +46,7 @@ jobs:
           PROBE_URL: ${{ inputs.url }}
           PROBE_WAIT: ${{ inputs.wait }}
           PROBE_FIRST_VISIT: ${{ inputs.first_visit }}
+          PROBE_ON_TEASER: ${{ inputs.on_teaser }}
         run: node .github/scripts/probe_live_popup.mjs
       - uses: actions/upload-artifact@v4
         if: always()

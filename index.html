@@ -11922,13 +11922,7 @@ function routeInitial() {
   // THE TAKEOVER. Only from the bare `/`: a deep link is somebody who asked
   // for a particular page, and redirecting those would break every shared
   // link on the site for a fortnight.
-  // THE MILESTONE PREVIEW GOES STRAIGHT PAST THE TAKEOVER. Its whole job is to
-  // make the popup viewable, and the popup is home-only -- so while the teaser
-  // owns `/` the preview link shows a teaser and nothing else, which is what
-  // it did on the day it shipped. Guarded with typeof because this runs on
-  // DOMContentLoaded and the constant is declared in a later script block.
-  const msPreview = (typeof MS_POP_PREVIEW !== 'undefined' && MS_POP_PREVIEW);
-  if (page === 'home' && !msPreview && Date.now() < WR_RECAP_LAUNCH && !recapSoonSkipped()) {
+  if (page === 'home' && Date.now() < WR_RECAP_LAUNCH && !recapSoonSkipped()) {
     showPage('recapsoon', { replace: true });
     // NO TUTORIAL HERE, deliberately. A first-time visitor is exactly who the
     // takeover is for, and `maybeShowTutorial()` fires on exactly that visit
@@ -37604,60 +37598,14 @@ function msPopMarkSeen(key) {
   } catch (e) {}
 }
 
-// A PREVIEW THAT FABRICATES NOTHING. Asked for as "can we test it with a fake
-// crossing?" -- and a fake is the one thing not to build here. The history
-// holds real crossings that are hidden only by the two rules above (APT.
-// passed 2.8B on 2026-12-12), so `?ms_pop_preview=1` relaxes the RULES instead
-// of inventing an event: the floor is ignored and the window widened, and
-// everything the popup then shows is a milestone that genuinely happened, with
-// its genuine date printed on it.
-//
-// That matters beyond tidiness. A switch that manufactures a crossing is a
-// switch that can announce a milestone nobody reached, and the date on the
-// card would be the giveaway nobody checks. Relaxing an eligibility rule
-// cannot produce a false claim however it misfires -- the worst case is a
-// visitor being shown a real milestone from October.
-//
-// It also never writes the seen-stamp, so a preview cannot silently consume
-// the one showing a real crossing would get.
-// READ ONCE, AT PARSE TIME, because by the time the popup runs the query
-// string is gone. routeInitial does `history.replaceState({page:'home'}, '',
-// '/')` on a cold load of the homepage and then calls the popup -- so
-// `location.search` is empty at every point this feature would read it, and a
-// lazy check returns false for ever. Found by the test, which reported the
-// preview simply not working; nothing about the code looks wrong.
-// AND IT MUST SURVIVE THE PAGE RESTARTING ITSELF, which reading once does not
-// achieve on its own. Measured on the live site, not reasoned about:
-//
-//   load 1  /?ms_pop_preview=1   flag true -> routeInitial replaceStates to
-//                                '/', which DROPS THE QUERY FROM THE URL
-//   sw.js   takes over, index.html reloads itself on controllerchange
-//   load 2  /                    flag false -> teaser -> no popup, for ever
-//
-// So the preview link worked for about a second and then erased its own
-// evidence. Two probe readings taken a second apart disagreed about whether
-// the query was there, which is what gave it away: they were different
-// documents.
-//
-// Sticky per TAB, so it survives the reload and any later rewrite of the URL,
-// and ends when the tab closes. sessionStorage rather than localStorage: a
-// preview is something you asked for now, not a mode to leave switched on in
-// every tab for ever.
-//
-// THIRD TIME THE SERVICE-WORKER RELOAD HAS EATEN SOMETHING HERE -- it took the
-// scrobbler sheet's showing the same way. Anything on this page that reads the
-// URL, or opens in the first seconds, has to assume one restart.
-const MS_POP_PREVIEW_KEY = 'bu_ms_pop_preview';
-const MS_POP_PREVIEW = (function () {
-  try {
-    if (/[?&]ms_pop_preview=1/.test(window.location.search || '')) {
-      try { sessionStorage.setItem(MS_POP_PREVIEW_KEY, '1'); } catch (e) {}
-      return true;
-    }
-    return sessionStorage.getItem(MS_POP_PREVIEW_KEY) === '1';
-  } catch (e) { return false; }
-})();
-function msPopPreview() { return MS_POP_PREVIEW; }
+// THE PAGE RESTARTS ITSELF ONCE, EARLY. index.html reloads on the service
+// worker's controllerchange, a second or two after load, and by then
+// routeInitial has replaceStated to a bare '/'. So anything here that reads
+// the URL on arrival sees it on the FIRST load and never again, and anything
+// that opens in those seconds can be wiped before it is read. This cost the
+// scrobbler sheet a showing, and then cost a `?ms_pop_preview=1` switch that
+// worked for about one second and erased its own evidence -- removed
+// 2026-12-27 in favour of waiting for a real crossing. Assume one restart.
 
 function closeMilestonePop(markSeen) {
   const el = document.getElementById('ms-pop');
@@ -37678,9 +37626,7 @@ function showMilestonePop(c) {
   const el = document.createElement('div');
   el.id = 'ms-pop';
   el.className = 'ms-pop-overlay';
-  // Empty in preview: closeMilestonePop only stamps when there is a key, so a
-  // preview leaves no trace and can be reopened.
-  el.dataset.key = msPopPreview() ? '' : key;
+  el.dataset.key = key;
   // Strips the artist prefix AND the release-type parenthetical: "ROSÉ & Bruno
   // Mars - APT. (Official Music Video)" is a YouTube title, not a song name,
   // and the artist is already on the line above. Only the boilerplate forms
@@ -37763,21 +37709,18 @@ async function maybeShowMilestonePop(page) {
   try {
     // limit=1 because only `crossings` is wanted here; the board itself is
     // several KB and this runs on every homepage visit.
-    const preview = msPopPreview();
-    const withinH = preview ? 400 * 24 : MS_POP_WITHIN_HOURS;
-    const floorMs = preview ? 0 : MS_POP_SINCE;
-    const r = await fetch(`/api/youtube-milestones?limit=1&crossed_within=${withinH / 24}`);
+    const r = await fetch(`/api/youtube-milestones?limit=1&crossed_within=${MS_POP_WITHIN_HOURS / 24}`);
     const d = await r.json();
     _ytCrossings = d.crossings || [];
     const seen = msPopSeen();
     // Newest first already; take the first the fan has not been shown.
     const c = _ytCrossings.find(x =>
-      Date.parse(x.capturedAt) >= floorMs &&
+      Date.parse(x.capturedAt) >= MS_POP_SINCE &&
       // Re-checked here rather than trusted from the request: the endpoint is
       // edge-cached, and a response cached when the window was wider would
       // otherwise announce something that has since aged out.
-      (Date.now() - Date.parse(x.capturedAt)) <= withinH * 3600000 &&
-      (preview || seen.indexOf(`${x.videoId}:${x.milestone}`) < 0));
+      (Date.now() - Date.parse(x.capturedAt)) <= MS_POP_WITHIN_HOURS * 3600000 &&
+      seen.indexOf(`${x.videoId}:${x.milestone}`) < 0);
     if (!c) return;
     // Only now wait for the screen: there is no point holding a timer open for
     // a page that has nothing to announce, which is most pages most days.

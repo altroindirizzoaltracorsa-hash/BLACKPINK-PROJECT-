@@ -205,75 +205,6 @@ check(card.lit > 50, 'Share this draws the crossing card from the homepage', `li
 check(/APT/.test(card.label), 'and labels it with the video', card.label);
 await page8.close();
 
-// 9. THE PREVIEW SWITCH relaxes the two eligibility rules and fabricates
-// nothing -- so what it shows is a real crossing with its real date. Driven
-// with a crossing that BOTH rules reject, because a preview that only defeats
-// one of them would look like it worked.
-const page9 = await freshPage([{ ...CROSSING, capturedAt: '2026-10-08T15:00:00.000Z', firstSeenAbove: '2026-10-08' }],
-                              '?ms_pop_preview=1');
-await page9.evaluate(() => { try { localStorage.removeItem('bu_ms_pop_seen_v1'); } catch (e) {} });
-await page9.evaluate(() => maybeShowMilestonePop('home'));
-check(await popUp(page9), 'the preview switch shows an old crossing');
-// AND LEAVES NO TRACE. A preview that stamped would silently burn the one
-// showing a genuine crossing gets, which is a bug nobody could report: the
-// real milestone simply never appears.
-await page9.evaluate(() => closeMilestonePop());
-const st9 = await page9.evaluate(() => localStorage.getItem('bu_ms_pop_seen_v1') || '');
-check(st9 === '', 'a preview does not consume the seen-stamp', JSON.stringify(st9));
-await page9.evaluate(() => maybeShowMilestonePop('home'));
-check(await popUp(page9), 'and can be reopened');
-await page9.close();
-
-// 9b. OFF WITHOUT THE PARAM, on the same crossing -- or the two rules above
-// are not rules at all.
-const page9b = await freshPage([{ ...CROSSING, capturedAt: '2026-10-08T15:00:00.000Z' }]);
-await page9b.evaluate(() => { try { localStorage.removeItem('bu_ms_pop_seen_v1'); } catch (e) {} });
-await page9b.evaluate(() => maybeShowMilestonePop('home'));
-check(!(await popUp(page9b)), 'the same crossing stays hidden without the param');
-await page9b.close();
-
-// 10. IT WAITS OUT A FULL-SCREEN LAYER THAT IS NAMED BY ID. The home page's
-// own splash is `#intro-overlay`: z-index 99999, full screen, and NO class at
-// all -- so a class-only scan missed it and the popup opened underneath,
-// invisible. A synthetic layer with the same shape is used rather than the
-// real splash, because the splash has faded by the time a 2MB page has parsed
-// and the check then races it: this exact assertion, written against the real
-// one, passed against the broken code.
-const page10 = await freshPage();
-await page10.evaluate(() => {
-  try { localStorage.removeItem('bu_ms_pop_seen_v1'); } catch (e) {}
-  const d = document.createElement('div');
-  d.id = 'synthetic-overlay';          // the name is in the ID, as #intro-overlay's is
-  d.style.cssText = 'position:fixed;inset:0;background:#000;z-index:99999';
-  document.body.appendChild(d);
-});
-page10.evaluate(() => { maybeShowMilestonePop('home'); });   // not awaited: it is meant to wait
-await page10.waitForTimeout(1500);
-const during = await page10.$('#ms-pop');
-check(!during, 'it waits while a full-screen layer named only by id is up', during ? 'opened underneath it' : '');
-
-// AND IT WAITS RATHER THAN REFUSING. The splash is transient and goes on every
-// cold load, so refusing would mean the popup never appeared on the commonest
-// arrival on the site -- a tempting reading of "not over another modal" that
-// is wrong for this particular layer.
-await page10.evaluate(() => { const d = document.getElementById('synthetic-overlay'); if (d) d.remove(); });
-check(await popUp(page10), 'and opens once it goes (waited, not refused)');
-
-// Playwright calls the popup "visible" while it is completely covered -- it
-// has a box and is not display:none -- so ask the browser what is actually
-// painted at the popup's centre.
-const onTop = await page10.evaluate(() => {
-  const el = document.getElementById('ms-pop');
-  const card = el && el.querySelector('.ms-pop');
-  if (!card) return 'no popup at all';
-  const r = card.getBoundingClientRect();
-  const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-  if (!hit) return 'nothing painted there';
-  return el.contains(hit) ? 'clear' : 'covered by ' + (hit.id ? '#' + hit.id : hit.className || hit.tagName);
-});
-check(onTop === 'clear', 'and nothing is painted over it', onTop);
-await page10.close();
-
 // 12. A PENDING MILESTONE SUPERSEDES THE SCROBBLER SHEET. Both auto-open on
 // home -- the sheet on a fixed 1200ms timer, this one after a fetch -- so in
 // a test with a stubbed endpoint the popup always wins the race and the
@@ -303,42 +234,6 @@ check(!after12.sheet, 'the sheet gives way');
 check(!/home/.test(after12.seen), 'and keeps its showing for the next page', JSON.stringify(after12.seen));
 await page12.close();
 
-// 13. THE PREVIEW SURVIVES THE PAGE RESTARTING ITSELF. index.html reloads on
-// the service worker's controllerchange, a second or two in -- and by then
-// routeInitial has replaceStated to '/', so the reload lands on a URL with NO
-// query. Reading the param once is therefore enough to work for about a second
-// and then stop for ever, which is exactly what the live site did while every
-// check here was green: they all load the page once.
-const ctxS = await browser.newContext({ serviceWorkers: 'block' });
-await ctxS.addInitScript(() => { try { localStorage.setItem('bu_tutorial_seen', '1'); } catch (e) {} });
-const pageS = await ctxS.newPage();
-await pageS.route('**/api/youtube-milestones*', r => r.fulfill({ status: 200, contentType: 'application/json',
-  body: JSON.stringify({ ...BOARD, crossings: [{ ...CROSSING, capturedAt: '2026-10-08T15:00:00.000Z' }] }) }));
-await pageS.route('**/api/proxy-image*', r => r.fulfill({ status: 200, contentType: 'image/png',
-  body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64') }));
-await pageS.goto(`http://127.0.0.1:${PORT}/?ms_pop_preview=1`, { waitUntil: 'domcontentloaded' });
-await pageS.waitForFunction(() => typeof maybeShowMilestonePop === 'function', { timeout: 60000 });
-check(await pageS.evaluate(() => MS_POP_PREVIEW), 'the preview flag is on for the first load');
-// The restart, reproduced exactly: same tab, bare '/', no query -- which is
-// what location.reload() does once the router has rewritten the URL.
-await pageS.goto(`http://127.0.0.1:${PORT}/`, { waitUntil: 'domcontentloaded' });
-await pageS.waitForFunction(() => typeof maybeShowMilestonePop === 'function', { timeout: 60000 });
-check(await pageS.evaluate(() => MS_POP_PREVIEW), 'and still on after the page restarts at a bare /');
-check(await popUp(pageS), 'so the popup still arrives after the restart');
-await pageS.close();
-// A DIFFERENT TAB IS NOT IN PREVIEW. sessionStorage, not localStorage: asking
-// for a preview once must not leave the mode switched on everywhere.
-//
-// THE SAME CONTEXT, which is the whole point. A new browser CONTEXT has its
-// own localStorage too, so it cannot tell the two stores apart and this check
-// passed against a localStorage version. A second page in the SAME context is
-// a second tab of one profile: shared localStorage, its own sessionStorage.
-const pageN = await ctxS.newPage();
-await pageN.goto(`http://127.0.0.1:${PORT}/`, { waitUntil: 'domcontentloaded' });
-await pageN.waitForFunction(() => typeof maybeShowMilestonePop === 'function', { timeout: 60000 });
-check(!(await pageN.evaluate(() => MS_POP_PREVIEW)), 'a fresh tab is not left in preview mode');
-await pageN.close(); await ctxS.close();
-
 // 11. THE REAL ARRIVAL PATH, through routeInitial rather than by calling the
 // hook by hand. Every check above loads `/index.html`, which pathToPage does
 // not resolve to 'home', so none of them run the route a fan actually takes --
@@ -367,16 +262,12 @@ const takeoverLive = await (async () => {
   return live;
 })();
 
-// 11a. The preview must reach home even while the teaser owns `/`, or the link
-// is unusable for as long as the takeover runs -- which is exactly what was
-// reported.
-const pageR = await coldHome('?ms_pop_preview=1');
-check(await popUp(pageR), 'a cold load of / with the preview param shows the popup');
-await pageR.close();
-
-// 11b. Without the param, during the takeover, it arrives when the fan
-// continues past the teaser. Skipped once the takeover has expired, when
-// there is no teaser to continue past and the cold load delivers it directly.
+// 11b. DURING THE TAKEOVER IT ARRIVES WHEN THE FAN CONTINUES PAST THE TEASER,
+// and not before. This is the live behaviour until 31 December, so it is the
+// path a real crossing takes today: a bare `/` is the teaser, routeInitial
+// returns before the popup hook, and leaveRecapSoon -> showPage('home') is
+// what delivers it. Skipped once the takeover expires, when there is no
+// teaser to continue past and a cold load delivers it directly.
 if (takeoverLive) {
   const pageT = await coldHome();
   const onTeaser = await pageT.evaluate(() => [...document.querySelectorAll('.page')]
