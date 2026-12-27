@@ -17,6 +17,9 @@ on:
       wait:
         description: 'Milliseconds to wait after load'
         default: '14000'
+      first_visit:
+        description: 'Leave empty for a returning visitor; 1 to meet the tutorial'
+        default: ''
 
 jobs:
   probe:
@@ -39,6 +42,7 @@ jobs:
         env:
           PROBE_URL: ${{ inputs.url }}
           PROBE_WAIT: ${{ inputs.wait }}
+          PROBE_FIRST_VISIT: ${{ inputs.first_visit }}
         run: node .github/scripts/probe_live_popup.mjs
       - uses: actions/upload-artifact@v4
         if: always()

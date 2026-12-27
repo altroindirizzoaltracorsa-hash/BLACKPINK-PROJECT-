@@ -29,6 +29,14 @@ await ctx.addInitScript(() => {
     window.__earlyReadyState = document.readyState;
   } catch (e) {}
 });
+// A RETURNING VISITOR by default, which is what nearly every real fan is. A
+// fresh browser profile is a FIRST visit, so the tutorial opens, legitimately
+// owns the screen, and the popup correctly waits it out -- measuring the
+// tutorial rather than this feature. Set PROBE_FIRST_VISIT=1 to see that case
+// on purpose.
+if (!process.env.PROBE_FIRST_VISIT) {
+  await ctx.addInitScript(() => { try { localStorage.setItem('bu_tutorial_seen', '1'); } catch (e) {} });
+}
 const page = await ctx.newPage();
 
 const errors = [];
