@@ -1,46 +1,37 @@
--- READ-ONLY. Is the extension recording under the account a new overlap test
--- is pointed at?
+-- READ-ONLY. Is the extension's side of the 2026-12-27 overlap test arriving?
 --
--- A new Chartsfy-vs-extension test was started 2026-12-27 with Chartsfy on
--- Lovesickblink16 and the extension on a Spotify account the owner named.
--- /api/chartsfy-auth?overlap=1 reported 0 extension rows for it over 14 days,
--- and 0 ROWS AND A WRONG LABEL LOOK IDENTICAL from there -- which is the fault
--- that cost two probe cycles the first time (the page uppercases every name it
--- draws, so Lovesickblink16 was photographed as LOVESICKBLINKS). A zero read as
--- "disjoint" when it means "nothing was recorded" supports the opposite
--- conclusion.
+-- The extension's own popup logs "Scrobbled" with a sequence number, which
+-- proves it SENT. Only a row here proves we received -- and a send that never
+-- lands would make the overlap read as "disjoint, safe", which is the opposite
+-- of the truth.
 --
--- AGGREGATES ONLY, AND DELIBERATELY NOT THE ACCOUNT LIST. The endpoint returns
--- a map of every Spotify account label in the window, which is how a fan finds
--- the string to pass -- but this repository is PUBLIC and so are its Actions
--- logs, so printing that map would publish other fans' account names. Counts
--- answer the question without naming anyone.
+-- AGGREGATES ONLY, AND DELIBERATELY NOT THE ACCOUNT LIST. The overlap endpoint
+-- returns a map of every Spotify account label in the window; this repository
+-- is PUBLIC and so are its Actions logs, so printing it would publish other
+-- fans' account names. Counts answer this without naming anyone.
 set local default_transaction_read_only = on;
 
-\echo '== does the extension hold anything under this name, last 14 days =='
-select count(*) filter (where spotify_account ilike 'velvet%')      as velvet_rows,
-       count(*)                                                      as rows_all_accounts,
-       count(distinct spotify_account)                               as accounts_seen,
-       max(created_at) filter (where spotify_account ilike 'velvet%') as newest_velvet,
-       max(created_at)                                               as newest_any
+\echo '== the test account, by hour, last 6h (ilike: the stored spelling is cased) =='
+select date_trunc('hour', created_at) as hour_utc, count(*) as rows
   from extension_scrobbles
- where created_at > now() - interval '14 days';
-
-\echo ''
-\echo '== and ever, in case the test account predates the window =='
-select count(*) filter (where spotify_account ilike 'velvet%') as velvet_rows_ever,
-       min(created_at) filter (where spotify_account ilike 'velvet%') as first_velvet,
-       count(distinct spotify_account) as accounts_ever
-  from extension_scrobbles;
-
-\echo ''
-\echo '== how many accounts have sent in each of the last 7 days =='
--- Tells a dead extension from a quiet one WITHOUT naming an account: if the
--- count is healthy and velvet_rows is 0, the label is wrong rather than the
--- extension being off.
-select date_trunc('day', created_at)::date as day,
-       count(*) as rows,
-       count(distinct spotify_account) as accounts
-  from extension_scrobbles
- where created_at > now() - interval '7 days'
+ where spotify_account ilike 'velvet%'
+   and created_at > now() - interval '6 hours'
  group by 1 order by 1 desc;
+
+\echo ''
+\echo '== and the totals: first, newest, and how far behind now =='
+select count(*) as rows_ever,
+       min(created_at) as first_seen,
+       max(created_at) as newest,
+       round(extract(epoch from (now() - max(created_at)))/60.0, 1) as newest_minutes_ago
+  from extension_scrobbles
+ where spotify_account ilike 'velvet%';
+
+\echo ''
+\echo '== which tracks, so the overlap has something to match on =='
+-- Track ids only (our own ids), never a title or an artist string.
+select track_id, count(*) as plays
+  from extension_scrobbles
+ where spotify_account ilike 'velvet%'
+   and created_at > now() - interval '6 hours'
+ group by 1 order by plays desc limit 12;
