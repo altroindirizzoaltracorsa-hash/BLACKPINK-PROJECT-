@@ -191,5 +191,60 @@ check(/NO VERDICT[^`]*Spotify accounts pooled/.test(src),
 check(/extensionAccounts: extByAccount/.test(src),
       'the response carries the per-account counts, so the pooling is visible');
 
+
+// ── THE WINDOW CAN END BEFORE THE LAG ZONE (`&ending_hours_ago=`) ─────────
+//
+// Chartsfy re-checks Last.fm hourly and our cron is hourly again, so the last
+// ~2h of any window holds plays the extension has already sent and Chartsfy
+// does not hold yet. A window ending at `now` counts those as misses and
+// reports an overlap LOWER than the truth -- the direction that reads as
+// "largely disjoint, safe", which is the one nobody questions.
+//
+// Measured 2026-12-27 on a pair deliberately wired through both routes (one
+// Spotify account -> extension, and -> Web Scrobbler -> Last.fm -> Chartsfy):
+// 14 of 24 and 32 over a 3h window ending at now, i.e. 58%, on listening that
+// is the same plays by construction. The matched pairs' median offset was ONE
+// SECOND, so the matcher was never in question -- the window was.
+//
+// SOURCE-SHAPE, and deliberately so: the bounds live in the request handler
+// and cannot be imported, and the failure being guarded is that ONE SIDE gets
+// the offset. That does not throw and does not look wrong; it quietly destroys
+// or manufactures matches. A behavioural check on matchTimestamps cannot see
+// it, because matchTimestamps is handed two already-windowed lists.
+const winOnce = (re, what) => {
+  const n = (src.match(re) || []).length;
+  check(n === 1, `window: ${what}`, `matched ${n}x, expected 1`);
+  return n === 1;
+};
+
+winOnce(/const endAgoH = Math\.max\(0, Math\.min\(720,/,
+  'the end offset is clamped at both ends — a negative would window the FUTURE');
+winOnce(/const toMs = Date\.now\(\) - endAgoH \* 3600_000;/,
+  'the window END carries the offset');
+winOnce(/const fromMs = toMs - hours \* 3600_000;/,
+  'the window START is derived from that end, so `hours` stays the WIDTH');
+
+// Both sides, from the same two values. If either of these stops matching, the
+// two sides are being asked for different spans.
+winOnce(/fromISO: new Date\(fromMs\)\.toISOString\(\), toISO: new Date\(toMs\)\.toISOString\(\),/,
+  'the Chartsfy fetch is bounded by those same two values');
+winOnce(/\.gte\('listened_at', new Date\(fromMs\)\.toISOString\(\)\)/,
+  'the extension query starts at the same bound');
+winOnce(/\.lt\('listened_at', new Date\(toMs\)\.toISOString\(\)\)/,
+  'the extension query ends at the same bound');
+
+// The verdict must refuse to call an unsettled window disjoint. Without this
+// the endpoint's own words would carry the wrong conclusion, which is worse
+// than a bare number: a label asserting a cause nobody checked.
+check(/endAgoH < 2 && m\.matchedPct < 70/.test(src),
+  'window: a low rate on a window ending at `now` is reported as UNSETTLED, not disjoint');
+check(/UNSETTLED/.test(src) && /FLOOR and not a measurement/.test(src),
+  'window: and the refusal says why, and what to re-run');
+
+// The span travels with the figure, so a number cannot be quoted without it.
+for (const f of ['windowFromISO', 'windowToISO', 'windowEndsHoursAgo', 'windowSettled']) {
+  check(src.includes(f), `window: the response carries ${f}`);
+}
+
 console.log(fails.length ? `\nFAILURES: ${fails.length}` : '\nFAILURES: 0');
 process.exit(fails.length ? 1 : 0);

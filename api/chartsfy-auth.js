@@ -470,7 +470,35 @@ export default async function handler(req, res) {
       });
     }
 
-    const toMs = Date.now();
+    // `&ending_hours_ago=` — END THE WINDOW BEFORE THE LAG ZONE.
+    //
+    // Chartsfy re-checks Last.fm hourly and drops `nowplaying` tracks, and our
+    // own cron is hourly on top, so the most recent ~2h of a window holds plays
+    // the extension has already sent and Chartsfy does not hold YET. Reading a
+    // window that ends at `now` therefore counts those as unmatched and reports
+    // an overlap lower than the truth — which on this endpoint is the dangerous
+    // direction, because a depressed figure reads as "largely disjoint, safe to
+    // leave the sum alone".
+    //
+    // Measured 2026-12-27 on a pair the owner had deliberately wired through
+    // BOTH routes (one Spotify account, extension + Web Scrobbler -> Last.fm ->
+    // Chartsfy): a 3h window ending at now gave 14 of 24 and 32, i.e. 58%, on
+    // listening that is 100% the same plays by construction. The median offset
+    // of the matched pairs was ONE SECOND, so the matching was never in doubt;
+    // the window was.
+    //
+    // CLAUDE.md records this gap in as many words -- "the endpoint only takes
+    // 'the last N hours', so settling it needs a window that EXCLUDES the
+    // recent plays" -- and until now there was no way to ask for one.
+    //
+    // APPLIED TO BOTH SIDES, which is the whole point: `fromMs`/`toMs` are
+    // computed once here and are the only bounds either side uses, so the
+    // comparison cannot end up measuring two different spans. Offsetting one
+    // side alone would not fail loudly, it would quietly destroy or
+    // manufacture matches.
+    const endAgoH = Math.max(0, Math.min(720,
+      Number(url.searchParams.get('ending_hours_ago') || 0) || 0));
+    const toMs = Date.now() - endAgoH * 3600_000;
     const fromMs = toMs - hours * 3600_000;
     const redis = redisForDepth;
     const plays = await fetchChartsfyPlays({
@@ -685,6 +713,13 @@ export default async function handler(req, res) {
       ok: true, account, hours, toleranceSeconds: tolSec,
       // UNREAD IS NOT ZERO. null here means the Chartsfy read failed or
       // walked out of pages, which must never be reported as "no plays".
+      // The window that was actually measured, so a figure can never be quoted
+      // without the span it came from -- and so "ends at now" is visible as the
+      // caveat it is rather than being the silent default it used to be.
+      windowFromISO: new Date(fromMs).toISOString(),
+      windowToISO: new Date(toMs).toISOString(),
+      windowEndsHoursAgo: endAgoH,
+      windowSettled: endAgoH >= 2,
       chartsfyPlays: cfyTimes === null ? null : cfyTimes.length,
       chartsfyRead: cfyTimes !== null,
       extensionPlays: extTimes.length,
@@ -710,6 +745,16 @@ export default async function handler(req, res) {
             + `so this ${m.matchedPct}% may be two accounts streaming the same playlist in step. `
             + `Re-run with &ext_account=<the one bound to this Chartsfy account>.`
         : m.matchedPct >= 70 ? 'OVERLAPPING — the same plays reach us twice; enabling counting would double count this fan'
+        // A WINDOW ENDING AT `now` CANNOT REPORT DISJOINTNESS, and this clause
+        // is the one that stops it trying. Chartsfy is hours behind by design,
+        // so its side of a fresh window is simply short -- every play the
+        // extension sent in the lag zone counts as a miss. That pushes the
+        // figure DOWN, i.e. toward "safe", which is the direction nobody
+        // questions. Re-ask with &ending_hours_ago=2 or more.
+        : (endAgoH < 2 && m.matchedPct < 70)
+          ? `UNSETTLED — this window ends at now, and Chartsfy lags Last.fm by up to ~2h, `
+            + `so ${m.matchedPct}% is a FLOOR and not a measurement. `
+            + `Re-run with &ending_hours_ago=2 (or more) before reading it as disjoint.`
         : m.matchedPct <= 15 ? 'LARGELY DISJOINT in this window — but one fan and one window is not the board'
         : 'PARTIAL — read the numbers, do not take a side from one figure',
     });
