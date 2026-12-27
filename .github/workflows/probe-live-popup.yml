@@ -20,11 +20,17 @@ on:
 
 jobs:
   probe:
-    runs-on: ubuntu-latest
+    # PINNED, not ubuntu-latest, for the reason page-checks.yml records at
+    # length: GitHub rolled ubuntu-latest to 26.04 and playwright@1.56.1 does
+    # not know that distro, so `playwright install` aborts with "does not
+    # support chromium on ubuntu26.04-x64" and nothing is downloaded. This
+    # probe's first run died exactly there.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: '22' }
+        with: { node-version: '20' }
       - name: Install Chromium
         run: |
           npm install --no-save playwright@1.56.1
