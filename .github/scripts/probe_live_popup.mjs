@@ -18,6 +18,17 @@ const browser = await chromium.launch();
 // NOT blocked here, unlike the tests: the service worker is one of the
 // suspects, so the probe has to meet it.
 const ctx = await browser.newContext({ viewport: { width: 420, height: 860 } });
+// BEFORE ANY PAGE SCRIPT RUNS. "The query never arrived" and "the page
+// cleared it before our code read it" both end with an empty location.search
+// and have completely different fixes, so the earliest possible reading is
+// what tells them apart.
+await ctx.addInitScript(() => {
+  try {
+    window.__earlySearch = location.search;
+    window.__earlyHref = location.href;
+    window.__earlyReadyState = document.readyState;
+  } catch (e) {}
+});
 const page = await ctx.newPage();
 
 const errors = [];
@@ -39,6 +50,18 @@ page.on('response', async r => {
 
 const resp = await page.goto(URL_, { waitUntil: 'domcontentloaded', timeout: 60000 });
 console.log('HTTP          :', resp && resp.status(), '->', page.url());
+// The redirect chain, if any: a canonical-host redirect that drops the query
+// is the obvious suspect and is invisible from the final URL alone.
+let chain = [], rq = resp && resp.request();
+while (rq) { chain.unshift(rq.url()); rq = rq.redirectedFrom(); }
+console.log('redirects     :', chain.length > 1 ? chain.join('  ->  ') : '(none)');
+const early = await page.evaluate(() => ({
+  search: typeof window.__earlySearch === 'string' ? window.__earlySearch : '(init script never ran)',
+  href: window.__earlyHref || '?',
+  ready: window.__earlyReadyState || '?',
+})).catch(() => ({ search: '(unreadable)', href: '?', ready: '?' }));
+console.log('search BEFORE page scripts:', JSON.stringify(early.search), ' readyState:', early.ready);
+console.log('href  BEFORE page scripts :', early.href);
 
 await page.waitForFunction(() => typeof window.maybeShowMilestonePop === 'function', { timeout: 45000 })
   .then(() => console.log('script parsed : yes'))
