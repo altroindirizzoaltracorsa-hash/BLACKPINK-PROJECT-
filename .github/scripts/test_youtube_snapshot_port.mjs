@@ -15,7 +15,7 @@
 // the delta, the elapsed hours, and the three NULL-IS-NOT-ZERO fields. The
 // Supabase and catalog calls are plumbing and are exercised by running it.
 import { readFileSync } from 'node:fs';
-import { buildRows } from '../../api/youtube-snapshot.js';
+import { buildRows, keepVideos } from '../../api/youtube-snapshot.js';
 
 const root = new URL('../..', import.meta.url).pathname;
 let fails = 0;
@@ -184,4 +184,39 @@ console.log('--- the backstop skips on STALENESS, not on the date');
 
 console.log('');
 if (fails) { console.log(`${fails} FAILED`); process.exit(1); }
+// THE KEEP RULE, IN BOTH IMPLEMENTATIONS. The floor decides what JOINS the
+// catalogue and must not decide what stays: a release under 50M was tracked
+// for its first 30 days and then abandoned, which is how JISOO's ADDICTED and
+// its dance performance video left the board mid-climb in December 2026 with
+// nothing reporting it.
+//
+// Driven here as well as in test_youtube_keep_rule.py BECAUSE THERE ARE TWO
+// COPIES. The Vercel cron takes the real 15:00 UTC reading and the Python is
+// the backstop, so fixing one and not the other changes nothing live -- which
+// is exactly what the first attempt at this did.
+const KV_DAY = 86400000;
+const kvAgo = d => new Date(Date.now() - d * KV_DAY).toISOString();
+const KV = [
+  { id: 'big', kind: 'mv',          views: 2800000000, publishedAt: kvAgo(800) },
+  { id: 'add', kind: 'mv',          views: 37639037,   publishedAt: kvAgo(58) },
+  { id: 'adp', kind: 'performance', views: 13685162,   publishedAt: kvAgo(45) },
+  { id: 'new', kind: 'mv',          views: 1000000,    publishedAt: kvAgo(3) },
+  { id: 'str', kind: 'other',       views: 28000000,   publishedAt: kvAgo(400) },
+];
+const kvIds = r => r.kept.map(v => v.id).sort().join(',');
+check(kvIds(keepVideos(KV, new Set())) === 'big,new',
+  'keep rule: with nothing tracked an old sub-floor video is dropped (the reported bug)',
+  kvIds(keepVideos(KV, new Set())));
+check(kvIds(keepVideos(KV, new Set(['add', 'adp']))) === 'add,adp,big,new',
+  'keep rule: a tracked video is kept below the floor',
+  kvIds(keepVideos(KV, new Set(['add', 'adp']))));
+check(!kvIds(keepVideos(KV, new Set(['add']))).includes('str'),
+  'keep rule: an untracked sub-floor video is still not admitted');
+check(keepVideos([{ id: 'n', views: 10, publishedAt: null }], new Set()).kept.length === 0,
+  'keep rule: no publish date is not fresh');
+check(keepVideos([{ id: 'b', views: 10, publishedAt: 'yesterday' }], new Set()).kept.length === 0,
+  'keep rule: an unparseable publish date is not fresh');
+check(keepVideos([{ id: 'v', views: null, publishedAt: kvAgo(400) }], new Set()).kept.length === 0,
+  'keep rule: a missing view count is not kept');
+
 console.log('All correct.');

@@ -38,6 +38,9 @@ on:
       - 'middleware.js'
       - 'vercel.json'
       - '.github/scripts/test_*.mjs'
+      - '.github/scripts/test_*.py'
+      - '.github/scripts/snapshot_youtube.py'
+      - 'api/youtube-snapshot.js'
       # The extension's version check needs these, or bumping the manifest
       # alone never runs the test that exists to catch a stale bump.
       - 'scrobbler-multi/**'
@@ -768,6 +771,13 @@ jobs:
       - name: The Vercel YouTube snapshot builds the same rows as the Python one
         if: always()
         run: node .github/scripts/test_youtube_snapshot_port.mjs
+
+      # The keep rule, in the Python backstop. The Vercel copy is covered by
+      # the port check above; THERE ARE TWO IMPLEMENTATIONS and fixing one does
+      # nothing live, which is what the first attempt at this did.
+      - name: A tracked YouTube video is never abandoned
+        if: always()
+        run: python3 .github/scripts/test_youtube_keep_rule.py
 
       # /api/statsfm can be asked for ANY day. It always could — the windowed
       # call takes two arbitrary bounds — but it was only ever asked for today,
