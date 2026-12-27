@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-26T23:09:41.334Z",
-  "date": "2026-12-26",
+  "generatedAt": "2026-12-27T02:56:05.204Z",
+  "date": "2026-12-27",
   "source": "https://xn--o39an51b2re.com",
   "charts": [
     {
@@ -23,7 +23,16 @@
       "url": "https://xn--o39an51b2re.com/chart/melon/realtime",
       "available": true,
       "totalRows": 100,
-      "entries": []
+      "entries": [
+        {
+          "rank": 87,
+          "previous": 85,
+          "song": "toxic till the end",
+          "artists": "로제 (ROSÉ)",
+          "member": "ROSÉ",
+          "link": "https://www.melon.com/song/detail.htm?songId=38300904"
+        }
+      ]
     },
     {
       "key": "melon-realtime-5-min",
@@ -33,7 +42,7 @@
       "label": "Melon · Realtime 5-min",
       "url": "https://xn--o39an51b2re.com/chart/melon/realtime-five",
       "available": true,
-      "totalRows": 6,
+      "totalRows": 5,
       "entries": []
     },
     {
@@ -44,7 +53,7 @@
       "label": "Melon · Daily",
       "url": "https://xn--o39an51b2re.com/chart/melon/daily",
       "available": true,
-      "totalRows": 999,
+      "totalRows": 1000,
       "entries": [
         {
           "rank": 67,
@@ -311,12 +320,20 @@
       "totalRows": 100,
       "entries": [
         {
-          "rank": 85,
-          "previous": 85,
+          "rank": 66,
+          "previous": 67,
           "song": "toxic till the end",
           "artists": "로제 (ROSÉ)",
           "member": "ROSÉ",
           "link": "https://www.melon.com/song/detail.htm?songId=38300904"
+        },
+        {
+          "rank": 96,
+          "previous": null,
+          "song": "뛰어(JUMP)",
+          "artists": "BLACKPINK",
+          "member": "BLACKPINK",
+          "link": "https://www.melon.com/song/detail.htm?songId=39298775"
         }
       ]
     },
@@ -329,7 +346,16 @@
       "url": "https://xn--o39an51b2re.com/chart/melon/hot100-d30",
       "available": true,
       "totalRows": 100,
-      "entries": []
+      "entries": [
+        {
+          "rank": 99,
+          "previous": null,
+          "song": "Christmas Came Early",
+          "artists": "리사 (LISA)",
+          "member": "LISA",
+          "link": "https://www.melon.com/song/detail.htm?songId=604185857"
+        }
+      ]
     },
     {
       "key": "melon-hot100-100d-",
@@ -342,8 +368,8 @@
       "totalRows": 100,
       "entries": [
         {
-          "rank": 90,
-          "previous": 100,
+          "rank": 64,
+          "previous": 72,
           "song": "ADDICTED",
           "artists": "지수 (JISOO)",
           "member": "JISOO",
@@ -359,7 +385,7 @@
       "label": "Melon · HOT100 5-min",
       "url": "https://xn--o39an51b2re.com/chart/melon/hot100-five",
       "available": true,
-      "totalRows": 9,
+      "totalRows": 6,
       "entries": []
     },
     {
@@ -428,7 +454,7 @@
       "label": "Melon · Newest (1w)",
       "url": "https://xn--o39an51b2re.com/chart/melon/newest-w1",
       "available": true,
-      "totalRows": 30,
+      "totalRows": 32,
       "entries": []
     },
     {
@@ -440,7 +466,16 @@
       "url": "https://xn--o39an51b2re.com/chart/melon/newest-w4",
       "available": true,
       "totalRows": 100,
-      "entries": []
+      "entries": [
+        {
+          "rank": 90,
+          "previous": 104,
+          "song": "Christmas Came Early",
+          "artists": "리사 (LISA)",
+          "member": "LISA",
+          "link": "https://www.melon.com/song/detail.htm?songId=604185857"
+        }
+      ]
     },
     {
       "key": "melon-daily-long-run",
@@ -649,32 +684,32 @@
       "totalRows": 250,
       "entries": [
         {
-          "rank": 84,
-          "previous": 106,
+          "rank": 82,
+          "previous": 75,
           "song": "뛰어(JUMP)",
           "artists": "BLACKPINK",
           "member": "BLACKPINK",
           "link": "https://www.genie.co.kr/detail/songInfo?xgnm=110931419"
         },
         {
-          "rank": 117,
-          "previous": 133,
+          "rank": 92,
+          "previous": 104,
           "song": "toxic till the end",
           "artists": "로제 (ROSÉ)",
           "member": "ROSÉ",
           "link": "https://www.genie.co.kr/detail/songInfo?xgnm=108575614"
         },
         {
-          "rank": 163,
-          "previous": 216,
+          "rank": 110,
+          "previous": 116,
           "song": "APT.",
           "artists": "로제 (ROSÉ), 로제 (ROSÉ) & Bruno Mars, Bruno Mars",
           "member": "ROSÉ",
           "link": "https://www.genie.co.kr/detail/songInfo?xgnm=108107291"
         },
         {
-          "rank": 175,
-          "previous": 229,
+          "rank": 123,
+          "previous": 136,
           "song": "like JENNIE",
           "artists": "제니 (JENNIE)",
           "member": "JENNIE",
@@ -738,31 +773,39 @@
       "entries": [
         {
           "rank": 43,
-          "previous": 39,
+          "previous": 46,
           "song": "toxic till the end",
           "artists": "로제(ROSÉ)",
           "member": "ROSÉ",
           "link": "https://music.bugs.co.kr/track/6274999"
         },
         {
-          "rank": 85,
-          "previous": 68,
+          "rank": 64,
+          "previous": 97,
+          "song": "Less than a Lover",
+          "artists": "제니 (JENNIE)",
+          "member": "JENNIE",
+          "link": "https://music.bugs.co.kr/track/6495171"
+        },
+        {
+          "rank": 84,
+          "previous": 50,
           "song": "like JENNIE",
           "artists": "제니 (JENNIE)",
           "member": "JENNIE",
           "link": "https://music.bugs.co.kr/track/6292518"
         },
         {
-          "rank": 86,
-          "previous": 83,
+          "rank": 89,
+          "previous": 68,
           "song": "APT.",
           "artists": "로제(ROSÉ), Bruno Mars(브루노 마스)",
           "member": "ROSÉ",
           "link": "https://music.bugs.co.kr/track/6266460"
         },
         {
-          "rank": 88,
-          "previous": 92,
+          "rank": 95,
+          "previous": 79,
           "song": "뛰어(JUMP)",
           "artists": "BLACKPINK",
           "member": "BLACKPINK",
@@ -831,16 +874,7 @@
       "url": "https://xn--o39an51b2re.com/chart/flo/24hour",
       "available": true,
       "totalRows": 100,
-      "entries": [
-        {
-          "rank": 99,
-          "previous": 99,
-          "song": "toxic till the end",
-          "artists": "로제 (ROSÉ)",
-          "member": "ROSÉ",
-          "link": "https://www.music-flo.com/detail/track/522311944/details"
-        }
-      ]
+      "entries": []
     },
     {
       "key": "vibe-daily",
@@ -974,6 +1008,6 @@
   "summary": {
     "chartsChecked": 26,
     "chartsAvailable": 25,
-    "totalEntries": 83
+    "totalEntries": 87
   }
 }
