@@ -303,6 +303,42 @@ check(!after12.sheet, 'the sheet gives way');
 check(!/home/.test(after12.seen), 'and keeps its showing for the next page', JSON.stringify(after12.seen));
 await page12.close();
 
+// 13. THE PREVIEW SURVIVES THE PAGE RESTARTING ITSELF. index.html reloads on
+// the service worker's controllerchange, a second or two in -- and by then
+// routeInitial has replaceStated to '/', so the reload lands on a URL with NO
+// query. Reading the param once is therefore enough to work for about a second
+// and then stop for ever, which is exactly what the live site did while every
+// check here was green: they all load the page once.
+const ctxS = await browser.newContext({ serviceWorkers: 'block' });
+await ctxS.addInitScript(() => { try { localStorage.setItem('bu_tutorial_seen', '1'); } catch (e) {} });
+const pageS = await ctxS.newPage();
+await pageS.route('**/api/youtube-milestones*', r => r.fulfill({ status: 200, contentType: 'application/json',
+  body: JSON.stringify({ ...BOARD, crossings: [{ ...CROSSING, capturedAt: '2026-10-08T15:00:00.000Z' }] }) }));
+await pageS.route('**/api/proxy-image*', r => r.fulfill({ status: 200, contentType: 'image/png',
+  body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64') }));
+await pageS.goto(`http://127.0.0.1:${PORT}/?ms_pop_preview=1`, { waitUntil: 'domcontentloaded' });
+await pageS.waitForFunction(() => typeof maybeShowMilestonePop === 'function', { timeout: 60000 });
+check(await pageS.evaluate(() => MS_POP_PREVIEW), 'the preview flag is on for the first load');
+// The restart, reproduced exactly: same tab, bare '/', no query -- which is
+// what location.reload() does once the router has rewritten the URL.
+await pageS.goto(`http://127.0.0.1:${PORT}/`, { waitUntil: 'domcontentloaded' });
+await pageS.waitForFunction(() => typeof maybeShowMilestonePop === 'function', { timeout: 60000 });
+check(await pageS.evaluate(() => MS_POP_PREVIEW), 'and still on after the page restarts at a bare /');
+check(await popUp(pageS), 'so the popup still arrives after the restart');
+await pageS.close();
+// A DIFFERENT TAB IS NOT IN PREVIEW. sessionStorage, not localStorage: asking
+// for a preview once must not leave the mode switched on everywhere.
+//
+// THE SAME CONTEXT, which is the whole point. A new browser CONTEXT has its
+// own localStorage too, so it cannot tell the two stores apart and this check
+// passed against a localStorage version. A second page in the SAME context is
+// a second tab of one profile: shared localStorage, its own sessionStorage.
+const pageN = await ctxS.newPage();
+await pageN.goto(`http://127.0.0.1:${PORT}/`, { waitUntil: 'domcontentloaded' });
+await pageN.waitForFunction(() => typeof maybeShowMilestonePop === 'function', { timeout: 60000 });
+check(!(await pageN.evaluate(() => MS_POP_PREVIEW)), 'a fresh tab is not left in preview mode');
+await pageN.close(); await ctxS.close();
+
 // 11. THE REAL ARRIVAL PATH, through routeInitial rather than by calling the
 // hook by hand. Every check above loads `/index.html`, which pathToPage does
 // not resolve to 'home', so none of them run the route a fan actually takes --

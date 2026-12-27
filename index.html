@@ -37626,9 +37626,36 @@ function msPopMarkSeen(key) {
 // `location.search` is empty at every point this feature would read it, and a
 // lazy check returns false for ever. Found by the test, which reported the
 // preview simply not working; nothing about the code looks wrong.
+// AND IT MUST SURVIVE THE PAGE RESTARTING ITSELF, which reading once does not
+// achieve on its own. Measured on the live site, not reasoned about:
+//
+//   load 1  /?ms_pop_preview=1   flag true -> routeInitial replaceStates to
+//                                '/', which DROPS THE QUERY FROM THE URL
+//   sw.js   takes over, index.html reloads itself on controllerchange
+//   load 2  /                    flag false -> teaser -> no popup, for ever
+//
+// So the preview link worked for about a second and then erased its own
+// evidence. Two probe readings taken a second apart disagreed about whether
+// the query was there, which is what gave it away: they were different
+// documents.
+//
+// Sticky per TAB, so it survives the reload and any later rewrite of the URL,
+// and ends when the tab closes. sessionStorage rather than localStorage: a
+// preview is something you asked for now, not a mode to leave switched on in
+// every tab for ever.
+//
+// THIRD TIME THE SERVICE-WORKER RELOAD HAS EATEN SOMETHING HERE -- it took the
+// scrobbler sheet's showing the same way. Anything on this page that reads the
+// URL, or opens in the first seconds, has to assume one restart.
+const MS_POP_PREVIEW_KEY = 'bu_ms_pop_preview';
 const MS_POP_PREVIEW = (function () {
-  try { return /[?&]ms_pop_preview=1/.test(window.location.search || ''); }
-  catch (e) { return false; }
+  try {
+    if (/[?&]ms_pop_preview=1/.test(window.location.search || '')) {
+      try { sessionStorage.setItem(MS_POP_PREVIEW_KEY, '1'); } catch (e) {}
+      return true;
+    }
+    return sessionStorage.getItem(MS_POP_PREVIEW_KEY) === '1';
+  } catch (e) { return false; }
 })();
 function msPopPreview() { return MS_POP_PREVIEW; }
 
