@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-27T16:42:40.132Z",
+  "generatedAt": "2026-12-27T21:08:49.842Z",
   "date": "2026-12-27",
   "source": "https://xn--o39an51b2re.com",
   "charts": [
@@ -21,8 +21,8 @@
       "kr": "실시간 차트",
       "label": "Melon · Realtime",
       "url": "https://xn--o39an51b2re.com/chart/melon/realtime",
-      "available": true,
-      "totalRows": 100,
+      "available": false,
+      "totalRows": 0,
       "entries": []
     },
     {
@@ -327,16 +327,16 @@
       "totalRows": 100,
       "entries": [
         {
-          "rank": 55,
-          "previous": 55,
+          "rank": 56,
+          "previous": 56,
           "song": "toxic till the end",
           "artists": "로제 (ROSÉ)",
           "member": "ROSÉ",
           "link": "https://www.melon.com/song/detail.htm?songId=38300904"
         },
         {
-          "rank": 85,
-          "previous": 85,
+          "rank": 83,
+          "previous": 84,
           "song": "뛰어(JUMP)",
           "artists": "BLACKPINK",
           "member": "BLACKPINK",
@@ -468,7 +468,7 @@
       "label": "Melon · Newest (1w)",
       "url": "https://xn--o39an51b2re.com/chart/melon/newest-w1",
       "available": true,
-      "totalRows": 30,
+      "totalRows": 32,
       "entries": []
     },
     {
@@ -482,7 +482,7 @@
       "totalRows": 100,
       "entries": [
         {
-          "rank": 78,
+          "rank": 79,
           "previous": 78,
           "song": "Christmas Came Early",
           "artists": "리사 (LISA)",
@@ -694,42 +694,9 @@
       "kr": "실시간 차트",
       "label": "Genie · Realtime",
       "url": "https://xn--o39an51b2re.com/chart/genie/realtime",
-      "available": true,
-      "totalRows": 250,
-      "entries": [
-        {
-          "rank": 82,
-          "previous": 91,
-          "song": "toxic till the end",
-          "artists": "로제 (ROSÉ)",
-          "member": "ROSÉ",
-          "link": "https://www.genie.co.kr/detail/songInfo?xgnm=108575614"
-        },
-        {
-          "rank": 111,
-          "previous": 94,
-          "song": "뛰어(JUMP)",
-          "artists": "BLACKPINK",
-          "member": "BLACKPINK",
-          "link": "https://www.genie.co.kr/detail/songInfo?xgnm=110931419"
-        },
-        {
-          "rank": 138,
-          "previous": 134,
-          "song": "like JENNIE",
-          "artists": "제니 (JENNIE)",
-          "member": "JENNIE",
-          "link": "https://www.genie.co.kr/detail/songInfo?xgnm=109342665"
-        },
-        {
-          "rank": 173,
-          "previous": 147,
-          "song": "APT.",
-          "artists": "로제 (ROSÉ), 로제 (ROSÉ) & Bruno Mars, Bruno Mars",
-          "member": "ROSÉ",
-          "link": "https://www.genie.co.kr/detail/songInfo?xgnm=108107291"
-        }
-      ]
+      "available": false,
+      "totalRows": 0,
+      "entries": []
     },
     {
       "key": "genie-daily",
@@ -874,7 +841,7 @@
       "totalRows": 100,
       "entries": [
         {
-          "rank": 96,
+          "rank": 97,
           "previous": 96,
           "song": "toxic till the end",
           "artists": "로제 (ROSÉ)",
@@ -882,7 +849,7 @@
           "link": "https://www.music-flo.com/detail/track/522311944/details"
         },
         {
-          "rank": 97,
+          "rank": 98,
           "previous": 98,
           "song": "like JENNIE",
           "artists": "제니 (JENNIE)",
@@ -1022,7 +989,7 @@
   ],
   "summary": {
     "chartsChecked": 26,
-    "chartsAvailable": 25,
-    "totalEntries": 89
+    "chartsAvailable": 23,
+    "totalEntries": 85
   }
 }
