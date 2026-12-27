@@ -184,9 +184,11 @@ console.log('\n--- 4. an empty week IS an answer');
 
 console.log('\n--- 5. the counting gate: off means NOTHING, not INCOMPLETE');
 {
-  // CHARTSFY_ENABLED defaults off, because counting Chartsfy wakes the dormant
-  // extension/Last.fm double count (CLAUDE.md). Two things have to hold at
-  // once, and the second is the one that is easy to get wrong:
+  // CHARTSFY_ENABLED defaults ON since 2026-12-27 -- the double count it used
+  // to hold back is handled by `dropExtensionTwins()` now, not by the gate. The
+  // switch still has to behave when somebody turns it off, which is what this
+  // drives. Two things have to hold at once, and the second is the one that is
+  // easy to get wrong:
   //   - no plays are counted, and the reader is never even called;
   //   - the run is NOT marked incomplete. "We chose not to read this" is not
   //     "we tried and failed", and treating it as a failure would withhold

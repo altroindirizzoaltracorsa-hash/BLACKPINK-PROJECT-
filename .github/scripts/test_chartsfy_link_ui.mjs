@@ -117,10 +117,14 @@ console.log('\n--- 3. the callback result is reported, and each reason differs')
   }
   check(new Set(seen).size === cases.length, 'all five messages are distinct',
         `${new Set(seen).size} of ${cases.length}`);
-  // A SUCCESS MUST NOT PROMISE COUNTING. Counting is behind CHARTSFY_ENABLED,
-  // off until the extension overlap is measured, so "your plays will start
-  // counting at the next refresh" -- which is what this used to say -- is a
-  // claim the server is not keeping.
+  // A SUCCESS MUST NOT PROMISE COUNTING AT THE NEXT REFRESH. Counting is live
+  // since 2026-12-27, so this is no longer about the gate -- it is about the
+  // LAG. Chartsfy re-checks Last.fm on its own hourly cycle (measured ~33 min
+  // behind) and our cron is hourly on top, so a play can be ~2h from the
+  // speaker to the board. "Your plays will start counting at the next refresh"
+  // -- which is what this used to say -- is a claim the server still is not
+  // keeping, and a fan who believes it reads the lag as a broken link and
+  // unlinks, which costs them their `since` anchor.
   check(!/counting|will count|start counting/i.test(seen[0]),
         'and the success does not promise plays are being counted yet', seen[0]);
 }

@@ -74,21 +74,46 @@ import { randomBytes, createHash } from 'crypto';
 // The owner's instruction, in their words: "run it across the other four fans
 // but don't make it live yet". This is the "not live yet".
 //
-// THE ALLOWLIST IS INVERTED BACK, for the reason it was inverted in the first
-// place: the recognised values are the ones that match the DECIDED state, so a
-// typo in Vercel's free-text box fails to the decision rather than silently
-// reversing it. The decision today is that Chartsfy does not count until the
-// other four fans are measured, so unset means OFF again -- previews and fresh
-// deploys included.
+// ON AGAIN SINCE 2026-12-27, AND THE CONDITION IT WAS WAITING ON NO LONGER
+// DECIDES ANYTHING. "Run it across the other four fans" was never an interest
+// in those four fans for their own sake -- it was the only way to find out
+// whether any of them double counted. `dropExtensionTwins()` in
+// `api/cron-scrobbles.js` now removes a Chartsfy play that the extension
+// already carried, per fan, per run, so a fan whose Spotify feeds both routes
+// is counted once whether or not anybody ever measured them. The measurement
+// stopped being load-bearing, which is why the owner's answer was "if we can
+// easily detect the duplicates, then yes push it live".
 //
-// TO TURN IT BACK ON: set `CHARTSFY_ENABLED` to 1 / true / on / yes, and push a
-// commit touching something outside `data/` so a build picks it up. A Vercel
-// env var is read by a BUILD -- the redeploy button reports its refusal as
-// "Canceled" and has cost two investigations already (see CLAUDE.md). Flipping
-// this function's default back is the one-line alternative.
+// DETECTION IS EASY ON THE DATA WE HAVE, measured rather than assumed. On the
+// 2026-12-27 settled window (`&ending_hours_ago=2`, which is the reading that
+// counts -- see the UNSETTLED verdict in the overlap probe) the two routes
+// carried THE SAME PLAYS: 40 of 40 extension plays matched a Chartsfy play,
+// median offset 1s and widest 6s, against a 15s tolerance. The unsettled
+// window read 58% and that was the window, not the data -- demonstrated by
+// running the lag zone as its own control.
+//
+// WHAT IS STILL UNMEASURED, so that nobody reads this as settled: the fan ran
+// the extension with its skipper OFF for that window. With the skipper on, the
+// extension applies a play-fraction threshold that Last.fm does not, so some
+// extension plays are genuinely unique to it and the offsets may widen. That
+// can only over-count (a twin we fail to recognise), never under-count, which
+// is the recoverable direction -- see the note above `dropExtensionTwins`.
+//
+// THE ALLOWLIST IS INVERTED AGAIN, for the reason it has been inverted every
+// time: the recognised values are the ones that match the DECIDED state, so a
+// typo in Vercel's free-text box fails to the decision rather than silently
+// reversing it. The decision today is that Chartsfy counts, so unset means ON
+// -- previews and fresh deploys included.
+//
+// TO TURN IT OFF: flip this function's default back (one line, one commit).
+// Setting `CHARTSFY_ENABLED=0` works too but is NOT faster -- a Vercel env var
+// is read by a BUILD, the redeploy button reports its refusal as "Canceled",
+// and that has cost two investigations already (see CLAUDE.md). Either way it
+// takes a commit touching something outside `data/`, so take the one that
+// records the decision where the next reader will find it.
 export function chartsfyCountingEnabled(env = process.env) {
   const v = String(env.CHARTSFY_ENABLED ?? '').trim().toLowerCase();
-  return v === '1' || v === 'true' || v === 'on' || v === 'yes';
+  return !['0', 'false', 'off', 'no'].includes(v);
 }
 
 const AUTHORIZE_URL = 'https://chartsfy.com.br/oauth/authorize';
@@ -305,14 +330,23 @@ export default async function handler(req, res) {
     return res.status(200).json(out);
   }
 
-  // ── THE DOUBLE-COUNT COMPARISON THE GATE IS WAITING FOR ──────────────────
+  // ── THE DOUBLE-COUNT COMPARISON THE DEDUP IS BUILT ON ────────────────────
   // GET ?overlap=1&account=<chartsfy username>&hours=48&key=ADMIN_SECRET
   //
-  // `CHARTSFY_ENABLED` is off because a fan whose Spotify scrobbles to BOTH
-  // the BU extension and Last.fm would have the same play counted twice once
-  // Chartsfy (which reads Last.fm) starts contributing. That was never a
-  // theory to settle by reasoning: both sides carry UTC timestamps, so the
-  // same window from both tells you whether the events coincide.
+  // A fan whose Spotify scrobbles to BOTH the BU extension and Last.fm would
+  // have the same play counted twice once Chartsfy (which reads Last.fm)
+  // starts contributing. That was never a theory to settle by reasoning: both
+  // sides carry UTC timestamps, so the same window from both tells you whether
+  // the events coincide. This probe is what answered it on 2026-12-27 (same
+  // plays, widest offset 6s), and `dropExtensionTwins()` in
+  // `api/cron-scrobbles.js` is what acts on the answer.
+  //
+  // THE GATE IS NO LONGER WAITING ON THIS, and the probe is more useful for it.
+  // `CHARTSFY_ENABLED` defaults ON since 2026-12-27 because the dedup makes an
+  // unmeasured fan safe rather than because every fan was measured. So this is
+  // now how you CHECK the dedup's tolerance against a fan's real offsets --
+  // widest-offset creeping toward `CFY_DEDUP_TOL_S` is the thing to watch --
+  // instead of a gate to unlock.
   //
   // READ-ONLY, ADMIN-GATED, AND AGGREGATES ONLY. It reads one fan's listening
   // history, so it prints counts, percentages and second-offsets and never a

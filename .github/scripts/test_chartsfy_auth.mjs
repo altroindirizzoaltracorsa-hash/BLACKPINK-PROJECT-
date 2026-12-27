@@ -458,6 +458,11 @@ console.log('\n--- 4c. CHARTSFY_ENABLED');
   //     single row: a refresh read EIGHT Chartsfy accounts across FIVE board
   //     rows, so six belong to four fans nobody has measured. The owner's
   //     words: "run it across the other four fans but don't make it live yet".
+  //   - ON again from 2026-12-27, because the dedup retired that condition
+  //     rather than satisfying it. `dropExtensionTwins()` removes a Chartsfy
+  //     play the extension already carried, per fan, per run, so an unmeasured
+  //     fan cannot double count. The owner's words: "if we can easily detect
+  //     the duplicates, then yes push it live".
   //
   // What survives every flip, and is the thing worth testing: the gate is an
   // ALLOWLIST of recognised words rather than a truthiness test, and the words
@@ -465,7 +470,7 @@ console.log('\n--- 4c. CHARTSFY_ENABLED');
   // Vercel's free-text box fails to the decision instead of silently reversing
   // it. Both halves are asserted below, and the decision itself is stated as a
   // single constant so the next flip is one edit rather than nine.
-  const DECIDED_ON = false;   // 2026-12-26: not live until the four fans are measured
+  const DECIDED_ON = true;    // 2026-12-27: live, because the dedup makes an unmeasured fan safe
   check(g({}) === DECIDED_ON, `unset means ${DECIDED_ON ? 'ON' : 'OFF'}`, String(g({})));
   check(g({ CHARTSFY_ENABLED: '' }) === DECIDED_ON, 'and so does empty');
   // BOTH WORD LISTS MUST WORK WHICHEVER WAY THE DEFAULT POINTS, because the
