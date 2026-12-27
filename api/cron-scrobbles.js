@@ -1214,6 +1214,149 @@ const CFY_COLD_PAGES     = 30;            // only ever spent on a cold/stale sta
 const CFY_KEEP_DAYS      = 10;             // the week plus yesterday, with slack
 const CFY_TTL_S          = 60 * 60 * 24 * 40;
 
+// ── THE CHARTSFY/EXTENSION DEDUP ────────────────────────────────
+//
+// MEASURED 2026-12-27, not assumed. The owner wired one Spotify account
+// through BOTH routes -- the BU extension straight to us, and Web Scrobbler ->
+// Last.fm -> Chartsfy -> us -- and asked whether the two sides carry the same
+// plays. Over a settled two-hour window: Chartsfy 44, extension 40, MATCHED
+// 40. That is 100% of the extension's plays, median offset ONE SECOND, max 6s,
+// eleven of them on the same second. Every one of those plays was being added
+// into todayCounts and weekCounts twice.
+//
+// (An earlier read of the same pair said 58%. That window ended at `now` and
+// Chartsfy lags Last.fm by ~33 minutes, so its tail was simply missing. The
+// figure was the window, not the data -- see &ending_hours_ago= in
+// chartsfy-auth.js.)
+//
+// THE DANGEROUS CASE IS NOT THE ONE THIS FIXES, and it is why the rule below
+// is as narrow as it is. Campaign streamers run the SAME PLAYLIST ON SEVERAL
+// SPOTIFY ACCOUNTS AT ONCE. If account A feeds the extension and account B
+// feeds Last.fm, their plays also land within seconds of each other -- and
+// those are TWO REAL STREAMS, two royalties, two plays the fan earned. A dedup
+// that collapses them deletes work somebody did, which is worse than the
+// over-count it is fixing: an inflated number annoys, a deleted play drives a
+// fan off. Timestamps alone CANNOT tell the two situations apart, so three
+// things narrow it instead:
+//
+//   1. THE TRACK MUST MATCH. A Chartsfy play of JUMP can only ever cancel an
+//      extension play of JUMP. On its own this does not separate the two cases
+//      (parallel accounts play the same song too), but it removes every
+//      accidental collision with an ADJACENT, different track -- which with the
+//      skipper running is a play every 90 seconds.
+//   2. THE TOLERANCE IS TIGHT. The measured same-event offset was 0-6s, so 15
+//      covers it with margin while staying far below any realistic gap between
+//      two separately-started streams. Two tabs a fan opened by hand are
+//      seconds to minutes apart and drift from there.
+//   3. ONE TO ONE. An extension play cancels at most ONE Chartsfy play, so a
+//      single row can never wipe a run of them.
+//
+// Still not proof, and it is not claimed as proof: a fan who starts two
+// accounts within fifteen seconds on the same song loses one. `CFY_DEDUP_TOL_S`
+// exists so that can be tightened without a deploy, and every run reports what
+// it dropped and the widest offset it dropped at, so the figure is tunable
+// against data rather than against this paragraph.
+const CFY_DEDUP_TOL_MS = Math.max(0, Math.min(120,
+  Number(process.env.CFY_DEDUP_TOL_S || 15) || 15)) * 1000;
+
+// AN ALLOWLIST, NOT A TRUTHINESS TEST -- the same shape as
+// chartsfyCountingEnabled, and for the same reason: `CFY_DEDUP=false` is a
+// non-empty string and therefore truthy in JS, and so is `disabled`, which is
+// a plausible thing to type into a box with that name. The recognised words
+// turn it OFF, so a typo fails to the decided state (deduping) rather than
+// silently restoring the double count.
+function cfyDedupEnabled(env = process.env) {
+  const raw = String(env.CFY_DEDUP ?? '').trim().toLowerCase();
+  return !['0', 'false', 'off', 'no'].includes(raw);
+}
+
+// The fan's extension plays over the same span, as track -> sorted timestamps.
+// null means UNREAD, which is NOT the same as "they have none": an unread
+// extension side must leave Chartsfy's plays alone, because dropping on a
+// failed read would delete plays nobody could see had gone.
+async function extensionTimesByTrack(sb, appUserId, fromMs, toMs) {
+  if (!sb || !appUserId) return null;
+  const PAGE = 1000, CAP = 20000;
+  const out = new Map();
+  try {
+    for (let off = 0; off < CAP; off += PAGE) {
+      // PAGED: PostgREST silently caps a select at 1000 rows and returns a
+      // complete-looking result. A truncated read here would under-dedup, i.e.
+      // fail toward the status quo -- but silently, which is the part that
+      // matters.
+      const { data, error } = await sb.from('extension_scrobbles')
+        .select('listened_at, track_id')
+        .eq('app_user_id', appUserId)
+        .gte('listened_at', new Date(fromMs).toISOString())
+        .lt('listened_at', new Date(toMs).toISOString())
+        .order('listened_at', { ascending: true })
+        .range(off, off + PAGE - 1);
+      if (error) return null;
+      if (!data || !data.length) break;
+      for (const r of data) {
+        const ms = Date.parse(r?.listened_at);
+        if (!Number.isFinite(ms) || !r?.track_id) continue;
+        if (!out.has(r.track_id)) out.set(r.track_id, []);
+        out.get(r.track_id).push(ms);
+      }
+      if (data.length < PAGE) break;
+    }
+  } catch { return null; }
+  for (const arr of out.values()) arr.sort((x, y) => x - y);
+  return out;
+}
+
+// Drop each Chartsfy play that has an unclaimed extension play of the SAME
+// TRACK within the tolerance. Pure, so the rule can be driven directly by a
+// test instead of inferred from the cron's behaviour.
+//
+// NEAREST FIRST, and the reason is NOT the one first written here. That said
+// "a far play would claim the twin a nearer one needed, and the nearer one
+// would survive as a duplicate" -- which sounds right and is false. Worked
+// through: when nearest and first-in-range actually diverge, first-in-range
+// drops MORE, because pairing greedily across a wide gap frees a tight
+// candidate for the next play. It fails toward deleting plays, not toward
+// keeping them.
+//
+// What nearest-first really buys is that no pair is ever made across a wide
+// gap while a tight one is available. That matters twice: the drop stays the
+// conservative one when the pairing is ambiguous, and `maxOffsetMs` keeps
+// meaning "how far apart the same event looked" rather than an artefact of
+// iteration order -- which is the number the tolerance will be tuned against.
+// Sorting the Chartsfy plays by time then keeps the pairing stable run to run.
+export function dropExtensionTwins(plays, extByTrack, idOf, tolMs) {
+  if (!extByTrack || !(extByTrack instanceof Map) || !extByTrack.size) {
+    return { kept: plays, dropped: 0, maxOffsetMs: 0 };
+  }
+  const used = new Map();                       // track -> Set of claimed indices
+  const timed = plays.map((p, i) => ({ p, i, ms: Date.parse(p?.playedAt) }))
+    .sort((a, b) => (a.ms - b.ms) || (a.i - b.i));
+  const drop = new Set();
+  let dropped = 0, maxOffsetMs = 0;
+  for (const { p, i, ms } of timed) {
+    if (!Number.isFinite(ms)) continue;
+    const id = idOf(p);
+    if (!id) continue;                          // untracked plays are not counted anyway
+    const times = extByTrack.get(id);
+    if (!times || !times.length) continue;
+    if (!used.has(id)) used.set(id, new Set());
+    const claimed = used.get(id);
+    let best = -1, bestD = Infinity;
+    for (let j = 0; j < times.length; j++) {
+      if (claimed.has(j)) continue;
+      const d = Math.abs(times[j] - ms);
+      if (d > tolMs) continue;
+      if (d < bestD) { bestD = d; best = j; }
+    }
+    if (best < 0) continue;
+    claimed.add(best);                          // ONE TO ONE
+    drop.add(i);
+    dropped++;
+    if (bestD > maxOffsetMs) maxOffsetMs = bestD;
+  }
+  return { kept: plays.filter((_, i) => !drop.has(i)), dropped, maxOffsetMs };
+}
+
 async function chartsfyWindowCounts({ sb, redis, appUserId, chartsfyUsername,
                                       dayFrom, weekFrom, nowMs = Date.now() }) {
   const key = `${CFY_WINDOW_KEY}:${appUserId}:${String(chartsfyUsername || '').toLowerCase()}`;
@@ -1267,6 +1410,29 @@ async function chartsfyWindowCounts({ sb, redis, appUserId, chartsfyUsername,
   // failed to read would skip it for ever, and the cache would look healthy
   // while being permanently short.
   if (!plays) return null;
+
+  // ── DEDUP AGAINST THE EXTENSION ──
+  // Before the tally, so the cached day buckets hold deduped counts and a
+  // dropped play is never written in the first place.
+  //
+  // THE LAG WORKS IN OUR FAVOUR HERE. Chartsfy runs ~33 minutes behind the
+  // extension, so by the time a play reaches this branch its extension twin has
+  // long since been stored -- the dedup is looking BACKWARDS at a settled side,
+  // not racing it. The reverse (a Chartsfy play arriving before its twin) would
+  // survive this run and cannot be withdrawn later, because `seen` only ever
+  // adds. That is the deliberate direction: a missed duplicate over-counts,
+  // which is recoverable, while a retroactive subtraction could not tell its
+  // own correction from a real play.
+  let deduped = 0, dedupMaxOffsetMs = 0, dedupRead = false;
+  if (cfyDedupEnabled()) {
+    const extByTrack = await extensionTimesByTrack(sb, appUserId, fromMs - CFY_DEDUP_TOL_MS,
+                                                   nowMs + CFY_DEDUP_TOL_MS);
+    dedupRead = extByTrack !== null;
+    if (extByTrack) {
+      const r = dropExtensionTwins(plays, extByTrack, cfyTrackIdFor, CFY_DEDUP_TOL_MS);
+      plays = r.kept; deduped = r.dropped; dedupMaxOffsetMs = r.maxOffsetMs;
+    }
+  }
 
   const days = { ...(cache?.days || {}) };
   const seen = { ...(cache?.seen || {}) };
@@ -1357,6 +1523,7 @@ async function chartsfyWindowCounts({ sb, redis, appUserId, chartsfyUsername,
   return {
     today, yesterday, week, newest,
     cold, coldTruncated, counted, skipped, stored,
+    deduped, dedupMaxOffsetMs, dedupRead,
     playsRead: plays.length,
     coverageFrom: next.coverageFrom,
     gapAt: next.gapAt,
@@ -2140,6 +2307,12 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
             account: acct.username || null,
             cold: w.cold, coldTruncated: w.coldTruncated,
             counted: w.counted, skipped: w.skipped,
+            // `deduped` is plays that reached us twice and were counted once.
+            // `dedupRead: false` means the extension side could not be read, so
+            // NOTHING was dropped -- which reads identically to "nothing to
+            // drop" unless it is reported.
+            deduped: w.deduped, dedupMaxOffsetMs: w.dedupMaxOffsetMs,
+            dedupRead: w.dedupRead,
             stored: w.stored, playsRead: w.playsRead,
             coverageFrom: w.coverageFrom ? new Date(w.coverageFrom).toISOString() : null,
             gapAt: w.gapAt ? new Date(w.gapAt).toISOString() : null,

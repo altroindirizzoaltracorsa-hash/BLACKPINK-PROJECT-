@@ -660,6 +660,14 @@ jobs:
         if: always()
         run: node .github/scripts/test_chartsfy_cron.mjs
 
+      # The dedup is narrow ON PURPOSE -- same track, 15s, one-to-one -- because
+      # campaign streamers run the same playlist on several Spotify accounts and
+      # those near-simultaneous plays are two REAL streams. Most of these checks
+      # fail when plays are being DESTROYED, not when duplicates survive.
+      - name: Chartsfy plays that already came via the extension are counted once
+        if: always()
+        run: node .github/scripts/test_chartsfy_dedup.mjs
+
       # Chartsfy must never appear in the typed-username dropdown: it is
       # OAuth, so a typed row would have no tokens behind it and the fan would
       # read as linked while being uncountable for ever.
