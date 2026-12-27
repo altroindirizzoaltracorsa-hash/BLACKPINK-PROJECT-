@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-26T14:37:09.767Z",
-  "date": "2026-12-26",
+  "generatedAt": "2026-12-27T14:59:24.707Z",
+  "date": "2026-12-27",
   "regions": {
     "us": {
       "region": "United States",
@@ -14,10 +14,22 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 104,
+          "position": 85,
           "name": "toxic till the end",
           "artists": "로제",
           "member": "ROSÉ"
+        },
+        {
+          "position": 183,
+          "name": "마지막처럼",
+          "artists": "BLACKPINK",
+          "member": "BLACKPINK"
+        },
+        {
+          "position": 190,
+          "name": "Less than a Lover",
+          "artists": "제니",
+          "member": "JENNIE"
         }
       ]
     },
@@ -33,13 +45,13 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 113,
+          "position": 50,
           "name": "Dracula (with JENNIE)",
           "artists": "Tame Impala",
           "member": "JENNIE"
         },
         {
-          "position": 177,
+          "position": 104,
           "name": "APT.",
           "artists": "ROSÉ & Bruno Mars",
           "member": "ROSÉ"
@@ -69,7 +81,14 @@
       "region": "France",
       "cc": "fr",
       "totalEntries": 199,
-      "hits": []
+      "hits": [
+        {
+          "position": 161,
+          "name": "Dracula (with JENNIE)",
+          "artists": "Tame Impala",
+          "member": "JENNIE"
+        }
+      ]
     },
     "it": {
       "region": "Italy",
@@ -101,31 +120,31 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 55,
+          "position": 45,
           "name": "APT.",
           "artists": "ROSÉ & Bruno Mars",
           "member": "ROSÉ"
         },
         {
-          "position": 80,
+          "position": 74,
           "name": "Less than a Lover",
           "artists": "JENNIE",
           "member": "JENNIE"
         },
         {
-          "position": 95,
+          "position": 94,
           "name": "toxic till the end",
           "artists": "ROSÉ",
           "member": "ROSÉ"
         },
         {
-          "position": 160,
+          "position": 136,
           "name": "JUMP",
           "artists": "BLACKPINK",
           "member": "BLACKPINK"
         },
         {
-          "position": 181,
+          "position": 159,
           "name": "like JENNIE",
           "artists": "JENNIE",
           "member": "JENNIE"
@@ -138,13 +157,13 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 101,
+          "position": 90,
           "name": "APT.",
           "artists": "ROSÉ & Bruno Mars",
           "member": "ROSÉ"
         },
         {
-          "position": 179,
+          "position": 182,
           "name": "toxic till the end",
           "artists": "ROSÉ",
           "member": "ROSÉ"
@@ -157,10 +176,28 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 102,
+          "position": 58,
           "name": "APT.",
           "artists": "ROSÉ & Bruno Mars",
           "member": "ROSÉ"
+        },
+        {
+          "position": 188,
+          "name": "JUMP",
+          "artists": "BLACKPINK",
+          "member": "BLACKPINK"
+        },
+        {
+          "position": 189,
+          "name": "One Of The Girls",
+          "artists": "The Weeknd, JENNIE & Lily Rose Depp",
+          "member": "JENNIE"
+        },
+        {
+          "position": 193,
+          "name": "SaWaDiKa",
+          "artists": "LISA",
+          "member": "LISA"
         }
       ]
     },
@@ -176,28 +213,28 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 44,
+          "position": 54,
           "name": "Christmas Came Early",
           "artists": "LISA",
           "member": "LISA"
         },
         {
-          "position": 97,
+          "position": 104,
           "name": "SaWaDiKa",
           "artists": "LISA",
           "member": "LISA"
         },
         {
-          "position": 156,
-          "name": "One Of The Girls",
-          "artists": "The Weeknd, JENNIE & Lily Rose Depp",
-          "member": "JENNIE"
-        },
-        {
-          "position": 164,
+          "position": 160,
           "name": "Tarantino",
           "artists": "LISA",
           "member": "LISA"
+        },
+        {
+          "position": 161,
+          "name": "One Of The Girls",
+          "artists": "The Weeknd, JENNIE & Lily Rose Depp",
+          "member": "JENNIE"
         }
       ]
     },
@@ -207,7 +244,7 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 159,
+          "position": 161,
           "name": "One Of The Girls",
           "artists": "The Weeknd, JENNIE & Lily Rose Depp",
           "member": "JENNIE"
@@ -220,13 +257,13 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 71,
+          "position": 67,
           "name": "One Of The Girls",
           "artists": "The Weeknd, JENNIE & Lily Rose Depp",
           "member": "JENNIE"
         },
         {
-          "position": 84,
+          "position": 85,
           "name": "APT.",
           "artists": "ROSÉ & Bruno Mars",
           "member": "ROSÉ"
@@ -239,7 +276,7 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 90,
+          "position": 99,
           "name": "One Of The Girls",
           "artists": "The Weeknd, JENNIE & Lily Rose Depp",
           "member": "JENNIE"
@@ -258,13 +295,13 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 156,
+          "position": 78,
           "name": "Dracula (with JENNIE)",
           "artists": "Tame Impala",
           "member": "JENNIE"
         },
         {
-          "position": 195,
+          "position": 105,
           "name": "APT.",
           "artists": "ROSÉ & Bruno Mars",
           "member": "ROSÉ"
@@ -349,7 +386,7 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 32,
+          "position": 33,
           "name": "Christmas Came Early",
           "artists": "LISA",
           "member": "LISA"
@@ -368,7 +405,7 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 37,
+          "position": 61,
           "name": "Christmas Came Early",
           "artists": "LISA",
           "member": "LISA"
@@ -393,7 +430,7 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 107,
+          "position": 102,
           "name": "Christmas Came Early",
           "artists": "LISA",
           "member": "LISA"
@@ -408,7 +445,7 @@
     }
   },
   "summary": {
-    "totalHits": 25,
+    "totalHits": 31,
     "regionsChecked": 40
   }
 }
