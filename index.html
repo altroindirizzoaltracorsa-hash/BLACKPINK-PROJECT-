@@ -12022,10 +12022,18 @@ async function connectChartsfy() {
     if (!session) return say('Sign in first, then connect Chartsfy.');
     if (btn) { btn.disabled = true; btn.textContent = 'Connecting…'; }
     say('');
+    // OPT-IN WIDER SCOPE, one link at a time. `?cfyLibrary=1` on the account
+    // URL makes this link also ask for `library.read`, which Chartsfy's docs
+    // describe as tracks/artists/albums "ordered by play count" -- i.e. the
+    // all-time figures that stop moving when Last.fm is switched off. Driven
+    // off the URL rather than a button because it is a deliberate one-account
+    // test, not a feature: no flag means the narrow scope, so every ordinary
+    // fan's consent screen is byte-identical to yesterday's.
+    const wantLibrary = new URLSearchParams(location.search).get('cfyLibrary') === '1';
     const r = await fetch('/api/chartsfy-auth', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
-      body: '{}',
+      body: JSON.stringify(wantLibrary ? { scopes: 'library' } : {}),
     });
     const j = await r.json().catch(() => null);
     if (!r.ok || !j?.url) {

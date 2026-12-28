@@ -802,5 +802,67 @@ console.log('\n--- 8c. a page that fails');
         'and the cron never passes it — a partial week must still read as unread there');
 }
 
+// ── library.read is OPT-IN, and the default must not have moved ─────────────
+//
+// The hazard this guards is not "the wide scope fails" -- that is loud, the
+// fan sees a refusal on Chartsfy's own screen. It is the wide scope becoming
+// the DEFAULT, which is silent: every ordinary fan is asked for a permission
+// nothing reads, and the only symptom is a consent screen nobody compares.
+console.log('\n--- 12. library.read is opt-in and the narrow default is intact');
+{
+  const w = makeWorld();
+  const mod = await loadHandler(w);
+  const { scopesFor, buildAuthorizeUrl } = mod;
+
+  const NARROW = 'plays.read profile.read';
+  // Spelled out rather than read back from the module: comparing the module's
+  // constant against itself passes whatever it holds, which is exactly the
+  // regression being guarded. The literal is the promise.
+  check(scopesFor(undefined) === NARROW, 'unset means the narrow scope', scopesFor(undefined));
+  check(scopesFor('') === NARROW, 'and so does empty');
+  check(scopesFor('nonsense') === NARROW, 'and so does anything unrecognised — a typo cannot widen it',
+        scopesFor('nonsense'));
+  check(scopesFor('library') === `${NARROW} library.read`, 'only "library" widens it, and only by library.read',
+        scopesFor('library'));
+  check(scopesFor('LIBRARY') === `${NARROW} library.read`, 'case-insensitively');
+
+  // EVERY EXISTING CALLER IS UNCHANGED. buildAuthorizeUrl gained a parameter
+  // with a default; a caller that omits it must produce byte-identical output,
+  // or the opt-in has quietly become the default by the back door.
+  const narrowUrl = new URL(buildAuthorizeUrl({ clientId: 'c', state: 's', challenge: 'ch' }));
+  check(narrowUrl.searchParams.get('scope') === NARROW,
+        'buildAuthorizeUrl with no scopes still asks for the narrow pair',
+        narrowUrl.searchParams.get('scope'));
+
+  const wideRaw = buildAuthorizeUrl({ clientId: 'c', state: 's', challenge: 'ch', scopes: scopesFor('library') });
+  check(new URL(wideRaw).searchParams.get('scope') === `${NARROW} library.read`,
+        'and with the opt-in it carries all three');
+  // THE %20 RULE APPLIES TO THE THIRD SCOPE TOO. A server running a bare
+  // decodeURIComponent reads "plays.read+profile.read+library.read" and matches
+  // nothing -- the 2026-12-11 fault, which a two-scope fixture would still
+  // catch but a three-scope one is what ships.
+  check(!/scope=[^&]*\+/.test(wideRaw), 'encoded with %20 and never +, the third scope included',
+        (wideRaw.match(/scope=[^&]*/) || [''])[0]);
+  check(/scope=plays\.read%20profile\.read%20library\.read/.test(wideRaw), 'spelled exactly as Chartsfy documents it');
+}
+
+// The page half cannot be imported, so it is asserted in source — and what is
+// asserted is that the flag GATES it, not merely that the flag is mentioned.
+console.log('\n--- 12b. the page asks for the wider scope only behind the flag');
+{
+  const pageSrc = (await readFile(new URL('../../index.html', import.meta.url), 'utf8'))
+    // Comments are stripped first: this file explains the flag in prose two
+    // lines above the code, and an unstripped search matches the explanation.
+    // The same trap that made test_today_server_floor fail on correct code.
+    .replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  const block = (pageSrc.match(/fetch\('\/api\/chartsfy-auth'[\s\S]{0,400}/) || [''])[0];
+  check(block.length > 100, 'found the connect call', String(block.length));
+  check(/cfyLibrary/.test(pageSrc), 'the flag is read from the URL');
+  check(/wantLibrary\s*\?\s*\{\s*scopes:\s*'library'\s*\}\s*:\s*\{\s*\}/.test(block),
+        'and the body carries scopes ONLY when the flag is set — an unconditional one would widen every link');
+  check(!/body:\s*JSON\.stringify\(\{\s*scopes:/.test(block),
+        'so the request is not hardcoded to the wide scope');
+}
+
 console.log(`\nFAILURES: ${fails}`);
 process.exit(fails ? 1 : 0);

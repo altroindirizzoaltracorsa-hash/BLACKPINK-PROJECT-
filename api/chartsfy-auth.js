@@ -138,6 +138,43 @@ const REDIRECT_URI = 'https://blinksunited.com/api/chartsfy-auth';
 // grant a permission we cannot spend is a worse look than a short consent list.
 const SCOPES = 'plays.read profile.read';
 
+// ── library.read, OPT-IN PER LINK, NOT A NEW DEFAULT ─────────────────────────
+//
+// WHAT IT BUYS, read off Chartsfy's own docs bundle rather than guessed (the
+// docs site is a JS app, so this is in `/assets/index-*.js`, fetched from a
+// GitHub runner because the session proxy refuses the host):
+//
+//   /v1/me/library/tracks   "Tracks in the user's library, ordered by play count."
+//   /v1/me/library/artists  "Artists in the user's library, ordered by play count."
+//   /v1/me/library/albums   "Albums in the user's library, ordered by play count."
+//
+// and the consent screen the fan reads: "See the library of tracks, albums,
+// and artists". Those are play COUNTS, not a saved-items list -- which is the
+// question `?endpoints=1` could not answer from a bodiless 403, and the thing
+// that decides whether a fan's ALL TIME figure can keep moving after Last.fm
+// is switched off on 2027-01-01.
+//
+// WHY IT IS NOT SIMPLY ADDED TO SCOPES. A scope in the constant above is asked
+// of EVERY future link, and nothing reads these endpoints yet -- which is the
+// exact objection the `tracks.read` note makes one line up. So it is opt-in:
+// one deliberate re-authorization widens one account's grant, everybody else's
+// consent screen is byte-identical, and the default needs no deploy to restore
+// because it was never changed.
+//
+// SCOPE IS PER GRANT, which is what makes "one test account" real rather than a
+// hope: a refresh token minted under the narrow scope stays narrow however
+// often it is refreshed, so no existing link is affected and no fan is asked
+// for anything new until this becomes the default on purpose.
+const LIBRARY_SCOPES = `${SCOPES} library.read`;
+
+// The one place that turns a request's opt-in into a scope string, so the POST
+// and the preview cannot disagree about what a given flag produces -- a
+// preview that reports a different scope from the one the link requests is the
+// fault `?preview=1` was built to make impossible.
+export function scopesFor(which) {
+  return String(which || '').trim().toLowerCase() === 'library' ? LIBRARY_SCOPES : SCOPES;
+}
+
 // ONE MATCHER FOR "WHICH ACCOUNT DID THEY MEAN", shared by every admin probe.
 // Exact first, then an UNAMBIGUOUS prefix and only unambiguous: a name read off
 // a screenshot loses trailing characters (`Lovesickblink16` photographed as
@@ -180,12 +217,12 @@ export function pkcePair() {
   return { verifier, challenge };
 }
 
-export function buildAuthorizeUrl({ clientId, state, challenge }) {
+export function buildAuthorizeUrl({ clientId, state, challenge, scopes = SCOPES }) {
   const q = new URLSearchParams({
     client_id: clientId,
     redirect_uri: REDIRECT_URI,
     response_type: 'code',
-    scope: SCOPES,
+    scope: scopes,
     state,
     code_challenge: challenge,
     code_challenge_method: 'S256',
@@ -247,7 +284,19 @@ export default async function handler(req, res) {
       { ex: PENDING_TTL_S },
     );
 
-    return res.status(200).json({ ok: true, url: buildAuthorizeUrl({ clientId, state, challenge }) });
+    // Opt-in only, and the DEFAULT IS UNCHANGED for anything that does not ask:
+    // an absent, empty or unrecognised value is the narrow scope, so a typo
+    // here can only produce today's behaviour rather than silently widening
+    // every fan's consent screen.
+    const scopes = scopesFor(req.body && req.body.scopes);
+    return res.status(200).json({
+      ok: true,
+      url: buildAuthorizeUrl({ clientId, state, challenge, scopes }),
+      // Echoed so the browser can report what it is about to ask for. A fan
+      // sent to a consent screen listing a permission the page never mentioned
+      // is how a link gets abandoned halfway.
+      scopes,
+    });
   }
 
   if (req.method !== 'GET') return res.status(405).json({ ok: false, error: 'POST or GET' });
@@ -269,8 +318,13 @@ export default async function handler(req, res) {
   // makes the difference observable with probe-page.yml instead of arguable.
   if (url.searchParams.get('preview')) {
     if (!clientId) return res.status(500).send('chartsfy not configured');
+    // `&scopes=library` previews the opt-in link without starting one, so
+    // "does the running build know about library.read" is readable rather than
+    // inferred from a commit being an ancestor of main -- the same gap this
+    // block exists for.
     const preview = buildAuthorizeUrl({
       clientId, state: 'PREVIEW_STATE', challenge: 'PREVIEW_CHALLENGE',
+      scopes: scopesFor(url.searchParams.get('scopes')),
     });
     res.setHeader('content-type', 'text/plain; charset=utf-8');
     res.setHeader('cache-control', 'no-store');
@@ -426,7 +480,7 @@ export default async function handler(req, res) {
     if (!sb) return res.status(500).json({ ok: false, error: 'supabase not configured' });
 
     const { data: rows } = await sb.from('chartsfy_tokens')
-      .select('app_user_id, chartsfy_username, access_token, access_expires_at, refresh_token').limit(500);
+      .select('app_user_id, chartsfy_username, access_token, access_expires_at, refresh_token, scope').limit(500);
     const m = matchChartsfyAccount(rows, account.toLowerCase());
     if (m.ambiguous) return res.status(409).json({
       ok: false, error: `"${account}" is a prefix of ${m.ambiguous} accounts — give the full name`,
@@ -450,8 +504,14 @@ export default async function handler(req, res) {
       ['profile (control: we HOLD this scope)', '/v1/me/profile'],
       ['plays (control: we HOLD this scope)',   '/v1/me/plays?limit=1'],
       ['library',                                '/v1/me/library'],
+      // All three are DOCUMENTED, each "ordered by play count" in Chartsfy's
+      // own words. `library/albums` was missing from the first version of this
+      // list, which is why a guessed path list can never prove absence: it
+      // answered 404 under the name `/v1/me/albums` and the real one was never
+      // asked for.
       ['library/tracks',                         '/v1/me/library/tracks'],
       ['library/artists',                        '/v1/me/library/artists'],
+      ['library/albums',                         '/v1/me/library/albums'],
       ['tracks',                                 '/v1/me/tracks'],
       ['artists',                                '/v1/me/artists'],
       ['albums',                                 '/v1/me/albums'],
@@ -526,6 +586,12 @@ export default async function handler(req, res) {
     return res.status(200).json({
       ok: true,
       account: m.row.chartsfy_username,
+      // THE GRANT THIS ROW ACTUALLY HOLDS, not the constant. After an opt-in
+      // re-authorization a 403 has two causes with opposite fixes -- the fan
+      // did not finish the re-link, or the scope did not help -- and the
+      // status column cannot tell them apart. This can.
+      scopeOnThisRow: m.row.scope || null,
+      scopeWide: LIBRARY_SCOPES,
       scopesWeHold: SCOPES,
       // Said in the body, not in a comment, because this is the sentence a
       // reader needs and a caveat left in the source never reaches them.
