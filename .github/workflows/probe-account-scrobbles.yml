@@ -1,0 +1,38 @@
+name: Probe account scrobbles (read-only)
+
+# Did one SessionBox Spotify account's plays reach blinksunited? Queries
+# extension_scrobbles by spotify_account since a UTC instant and prints the
+# per-track counts, span and most recent rows. Read-only (SELECT only).
+#
+# The extension popup keeps only a shared 400-event history across ALL accounts,
+# so a quiet account reads "No scrobbles yet" within minutes at release-week
+# traffic even when its plays are safely in the table. This answers whether the
+# rows are actually there.
+
+on:
+  workflow_dispatch:
+    inputs:
+      account:
+        description: 'Spotify account label (spotify_account), case-insensitive. e.g. jisooflower'
+        required: true
+        default: 'jisooflower'
+      since:
+        description: 'UTC date or datetime to count from (YYYY-MM-DD or ISO). Default: last 24h.'
+        required: false
+        default: ''
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Query extension_scrobbles for the account
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          ACCOUNT: ${{ github.event.inputs.account }}
+          SINCE: ${{ github.event.inputs.since }}
+        run: node .github/scripts/probe-account-scrobbles.mjs
