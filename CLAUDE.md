@@ -2555,6 +2555,79 @@ catalogue"* — which is the decision, and it is better than the rule it replace
   for 20 campaign tracks; an album chart joins ~231 titles with no `also:` list
   behind any of them. **Measure resolution on the test account before drawing a
   single chart** — 95% resolving means sound, 70% means not.
+  - **MEASURED 2026-12-28: 100% ON 20 CANONICAL TITLES FROM ONE TEST ACCOUNT
+    OVER 24 HOURS.** That whole sentence is the figure. **A bare "100%" is the
+    most quotable wrong number this question can produce**, so the population is
+    written into the number rather than beside it — the rule this file already
+    carries for `SAMPLED 1-in-N` and for the hour-concentration figure that
+    *"became a quoted fact the moment it was summarised"*.
+    223 of 223 plays and 20 of 20 distinct pairs resolved, every one to a
+    sensible release (`JUMP → DEADLINE`, `Shut Down → BORN PINK`,
+    `DDU-DU DDU-DU → SQUARE UP`, `toxic till the end → rosie`,
+    `Rockstar → Alter Ego`). Catalogue side re-confirmed in the same run: 231
+    tracks, **0** without an album, 69 releases, 5 artists.
+    - **THE MECHANISM WORKS; THE RATE IS UNPROVEN, and the difference is the
+      whole entry.** This is the **test account streaming a campaign
+      playlist**, so every title it played is Spotify's own canonical spelling.
+      **Not one hard case appeared** — no suffixed credit
+      (`Power Trip (from GTAVI: The Album)`), no `LiSA` casing, no look-alike
+      hyphen, no remix, no live cut, no Japanese version. Those are precisely
+      what the 46%-short bug was made of. **A clean rate that never met the
+      failure mode is not evidence about the failure mode**, and this is the
+      same account whose idle hours and import depth both produced wrong
+      write-ups in this file.
+    - **What it DOES establish**, kept because it is the part that transfers:
+      the payload carries `artist`, `track`, `playedAt` on every sampled play;
+      the 20 pairs are the **complete** distinct set for the window (the
+      30-pair cap was not reached, so nothing was hidden inside it);
+      **`trackKey` handles the release-suffix case** —
+      `Sour Candy (with BLACKPINK)` and `Kiss and Make Up` both resolve, which
+      is the Power Trip mechanism working rather than luck; and
+      **non-campaign songs resolve** (Typa Girl, Pretty Savage, Fxxxboy,
+      Me and my, Champion, BOOMBAYAH), which is exactly what an artist/album
+      chart needs and what the 24 campaign columns throw away.
+    - **IT CANNOT BE IMPROVED ON TODAY.** What would settle it is a fan with
+      years of oddly-spelled Last.fm history — and Chartsfy's import measured
+      about **five days** deep, so no linked account holds one. Re-run as fans
+      link and accumulate; until then this is the best reading obtainable, not
+      a weak version of a better one.
+    - **THE WINDOW IS NARROW AND ITS FAILURE READS AS AN ANSWER.** `hours=336`
+      returned **`plays: null`** — the 12-page fetch cap, which is
+      indistinguishable from "this fan played nothing" unless you know the
+      field means *unread*; `hours=8` returned 0; `hours=24` returned 223. Ask
+      for a day, not a fortnight.
+    - Method: `/api/chartsfy-auth?overlap=1&shape=1&titles=1&account=…` for the
+      played side, `supabase/2026_12_probe_catalog_titles.sql` (read-only, no
+      fan data — Spotify metadata about songs) for the catalogue side, joined
+      with the repo's own `trackKey()` lifted out of `cron-scrobbles.js` rather
+      than a rule invented for the occasion.
+  - **THE "ZERO COLLISIONS" CLAIM ABOVE IS NORMALISATION-DEPENDENT, and under
+    `trackKey` there are 12.** Found by checking the join's own output rather
+    than reporting it clean: **231 catalogue rows collapse to 217 distinct
+    keys**, and 8 of the 12 colliding keys span *different albums*. Every one
+    is a live cut split between the two live records — `SOLO - Live`,
+    `BOOMBAYAH - Live` vs `- Live (2)`, `WHISTLE - Live (SEOUL)`,
+    `PLAYING WITH FIRE - Live (2)` — plus one remix
+    (`Kiss and Make Up (Remix) [Mixed]` → *Club Future Nostalgia*).
+    - **Studio songs are untouched**, which is why this qualifies the claim
+      rather than overturning it: `trackKey` keeps the dash suffix's letters
+      (`ddududdudulive` ≠ `ddududdudu`), so a scrobble of `DDU-DU DDU-DU`
+      resolves to SQUARE UP alone. What collides is `- Live` against
+      `- Live (2)`, because the brackets are stripped.
+    - **The whole collision set sits inside the EXCLUDED set** — live cuts and
+      remixes do not count, by the 2026-11-29 rule — so it costs nothing today
+      and would matter only to a chart that counted them.
+  - **NONE OF THIS IS RETAINED, which is the part with a date on it.** Verified
+    in the code, not inferred: `countCfyByTrack` increments one counter per
+    `TRACKS` id and **discards the play**; `extension_scrobbles` is the only
+    raw-play table and only `ingest-scrobble.js` writes it. So a Chartsfy fan's
+    Pink Venom play, member credit or album cut is read, unmatched and thrown
+    away, while an extension fan's survives (`classifyArtist()` files it under
+    `solo_<member>` and the row keeps its timestamp). **An artist or album
+    chart for a Chartsfy fan therefore has no source**, and a backfill cannot
+    repair it — Chartsfy holds ~5 days. Persisting the raw plays
+    (`artist`, `track`, `playedAt`) is what makes the 2027 recap possible for
+    those fans, and it has to be in place *before* the year it describes.
 - **Two display residuals, cosmetic not definitional:** `Ruby (The Complete
   Collection)` and `Dua Lipa (Complete Edition)` are awkward names on a Wrapped
   card, and `EYES CLOSED (with ZAYN) [BARE/UNVEILED]` / `[2X]` may be
