@@ -397,6 +397,88 @@ console.log('\n--- 9. source shape: the parts no behavioural check can see');
         'and one is not defined as the other');
 }
 
+console.log('\n--- 10. the offset probe refuses a verdict rather than inventing one');
+{
+  // THIS IS THE MEASUREMENT LFM_DEDUP IS GATED ON, so the thing that matters is
+  // not what it reports when it works -- it is what it reports when it cannot.
+  // Every refusal below exists because the alternative READS AS AN ANSWER, and
+  // every one was learned the expensive way on the Chartsfy side.
+  const msOf = (s) => parseInt(s?.date?.uts || '0', 10) * 1000;
+  const sc = (uts) => ({ name: jump.track, artist: { '#text': jump.artist }, date: { uts: String(uts) } });
+
+  // The sweep must come out of the REAL rule. `offsets` is what makes that
+  // possible: a probe with its own pairing cannot detect a change to the
+  // pairing it is measuring.
+  const extBy = new Map([[JUMP_ID, [todayS * 1000 + 3000, (todayS - 600) * 1000 + 40000]]]);
+  const r = mod.dropExtensionTwins([sc(todayS), sc(todayS - 600)], extBy,
+                                   mod.lfmTrackIdFor, 90 * 1000, msOf);
+  check(Array.isArray(r.offsets) && r.offsets.length === r.dropped,
+        'the pairing rule reports one offset per play it dropped',
+        `offsets=${JSON.stringify(r.offsets)} dropped=${r.dropped}`);
+  check(r.offsets.includes(3000) && r.offsets.includes(40000),
+        'and they are the real distances, so a sweep can show where the tail ends',
+        JSON.stringify(r.offsets));
+  // A tight tolerance must see fewer. This is the whole point of sweeping: one
+  // run says "90% matched", the sweep says whether the rest sit at 16s or at
+  // ten minutes -- a tolerance to widen versus a population that is not twins.
+  const tight = mod.dropExtensionTwins([sc(todayS), sc(todayS - 600)],
+    new Map([...extBy].map(([k, v]) => [k, [...v]])), mod.lfmTrackIdFor, 15 * 1000, msOf);
+  check(tight.dropped === 1 && r.dropped === 2,
+        'a tighter tolerance matches strictly fewer',
+        `15s=${tight.dropped} 90s=${r.dropped}`);
+
+  // A FRESH MAP PER TOLERANCE. Claims are one-to-one, so a shared map would let
+  // an earlier pass shrink what a later one can match and each tolerance would
+  // be measured against a different candidate set.
+  check(/const fresh = new Map\(\[\.\.\.extByTrack\]/.test(src),
+        'the sweep rebuilds the candidate map for every tolerance');
+
+  // Source shape for the refusals -- each is one line, and each silently turns
+  // the probe into a rubber stamp if dropped.
+  // COUNTED, NOT MERELY PRESENT. `lastfmProGated` is read two lines below where
+  // it is written, so a mutation that deleted the ASSIGNMENT left the name in
+  // the file and a bare `.test()` passed -- found by mutating, which is the
+  // whole reason this file's other sections count their anchors.
+  check((src.match(/out\.lastfmProGated = /g) || []).length === 1,
+        'a Pro-gated key is named, never folded into "no plays"',
+        `assignments=${(src.match(/out\.lastfmProGated = /g) || []).length}`);
+  for (const [re, what] of [
+    [/no tracked Last\.fm plays in this window/, 'an empty Last.fm side refuses'],
+    [/no extension plays in this window/,      'an empty extension side refuses'],
+    [/Last\.fm read hit the 12-page cap/,      'a truncated Last.fm read refuses'],
+    [/extension read failed/,                 'a failed extension read refuses'],
+    [/Spotify accounts pooled on the extension side/, 'pooled accounts refuse'],
+    [/window ends too recently/,              'a window ending at now refuses'],
+  ]) check(re.test(src), what);
+
+  // The hedge travels IN the response. This file records a measurement that
+  // "became a quoted fact the moment it was summarised" because its caveat
+  // lived in a comment the reader never saw.
+  check(/out\.caveat = 'One fan, one window\./.test(src),
+        'and the one-fan-one-window caveat is in the body, not in a comment');
+
+  // Outside the refresh lock, or the diagnostic answers "another refresh is
+  // already running" to a question about data.
+  // NOT A SOURCE-ORDER CHECK. The first version compared the two offsets and
+  // passed against a probe that took the lock in its own `if` condition --
+  // position unchanged, semantics inverted. What matters is that the probe
+  // block never TOUCHES the lock, so that is what is asserted.
+  const probeAt = src.indexOf("req.query?.overlap === '1'");
+  const lockAt  = src.indexOf('let haveLock = false;');
+  check(probeAt > 0 && lockAt > 0 && probeAt < lockAt,
+        'the probe block sits above the refresh lock');
+  const probeBlock = probeAt > 0 && lockAt > probeAt ? src.slice(probeAt, lockAt) : '';
+  check(probeBlock && !probeBlock.includes('CRON_LOCK_KEY'),
+        'and never acquires it, so it can neither block a refresh nor be refused by one',
+        probeBlock.includes('CRON_LOCK_KEY') ? 'the probe references CRON_LOCK_KEY' : '');
+
+  // ext_account must really scope the read, not merely silence the warning.
+  check(/if \(spotifyAccount\) sel = sel\.eq\('spotify_account', spotifyAccount\);/.test(src),
+        'ext_account actually filters the extension query');
+  check(/extAccount \|\| null\);/.test(src),
+        'and the probe passes it through rather than only reporting it');
+}
+
 console.log(`\nFAILURES: ${fails}`);
 if (fails) process.exit(1);
 console.log('All correct.');

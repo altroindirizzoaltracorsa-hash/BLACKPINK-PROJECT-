@@ -1407,7 +1407,13 @@ async function storeChartsfyRawPlays(sb, appUserId, chartsfyUsername, plays) {
 // null means UNREAD, which is NOT the same as "they have none": an unread
 // extension side must leave Chartsfy's plays alone, because dropping on a
 // failed read would delete plays nobody could see had gone.
-async function extensionTimesByTrack(sb, appUserId, fromMs, toMs) {
+// `spotifyAccount` is OPTIONAL and is only ever passed by the probe. Production
+// deliberately pools every account a fan runs, because the dedup is one-to-one
+// and rows in a (track, +/-tolerance) bucket are interchangeable for counting.
+// A MEASUREMENT cannot pool them: one exposed fan runs 56 accounts, and at that
+// density a play finds SOME same-song neighbour whether or not it is the same
+// event, so an unscoped match rate is not evidence about the tolerance.
+async function extensionTimesByTrack(sb, appUserId, fromMs, toMs, spotifyAccount = null) {
   if (!sb || !appUserId) return null;
   const PAGE = 1000, CAP = 20000;
   const out = new Map();
@@ -1417,9 +1423,11 @@ async function extensionTimesByTrack(sb, appUserId, fromMs, toMs) {
       // complete-looking result. A truncated read here would under-dedup, i.e.
       // fail toward the status quo -- but silently, which is the part that
       // matters.
-      const { data, error } = await sb.from('extension_scrobbles')
+      let sel = sb.from('extension_scrobbles')
         .select('listened_at, track_id')
-        .eq('app_user_id', appUserId)
+        .eq('app_user_id', appUserId);
+      if (spotifyAccount) sel = sel.eq('spotify_account', spotifyAccount);
+      const { data, error } = await sel
         .gte('listened_at', new Date(fromMs).toISOString())
         .lt('listened_at', new Date(toMs).toISOString())
         .order('listened_at', { ascending: true })
@@ -1467,13 +1475,19 @@ async function extensionTimesByTrack(sb, appUserId, fromMs, toMs) {
 export function dropExtensionTwins(plays, extByTrack, idOf, tolMs,
                                    msOf = (p) => Date.parse(p?.playedAt)) {
   if (!extByTrack || !(extByTrack instanceof Map) || !extByTrack.size) {
-    return { kept: plays, dropped: 0, maxOffsetMs: 0 };
+    return { kept: plays, dropped: 0, maxOffsetMs: 0, offsets: [] };
   }
   const used = new Map();                       // track -> Set of claimed indices
   const timed = plays.map((p, i) => ({ p, i, ms: msOf(p) }))
     .sort((a, b) => (a.ms - b.ms) || (a.i - b.i));
+  // `offsets` EXISTS FOR THE PROBE, and it is why the probe measures the real
+  // rule instead of a copy of it. A mirrored pairing cannot detect a change to
+  // the branch it mirrors -- so the number that a tolerance gets tuned against
+  // has to come out of this function, not out of a second implementation that
+  // happens to agree with it today.
   const drop = new Set();
   let dropped = 0, maxOffsetMs = 0;
+  const offsets = [];
   for (const { p, i, ms } of timed) {
     if (!Number.isFinite(ms)) continue;
     const id = idOf(p);
@@ -1493,9 +1507,158 @@ export function dropExtensionTwins(plays, extByTrack, idOf, tolMs,
     claimed.add(best);                          // ONE TO ONE
     drop.add(i);
     dropped++;
+    offsets.push(bestD);
     if (bestD > maxOffsetMs) maxOffsetMs = bestD;
   }
-  return { kept: plays.filter((_, i) => !drop.has(i)), dropped, maxOffsetMs };
+  return { kept: plays.filter((_, i) => !drop.has(i)), dropped, maxOffsetMs, offsets };
+}
+
+// ── THE OFFSET PROBE: how far apart do the SAME listen's two reports land? ──
+//
+// This is the measurement `LFM_DEDUP` is gated on. The Chartsfy dedup was
+// switched on only after `?overlap=1` sized it (40 of 40 twins, median 1s,
+// widest 6s); this pair has no such number because the Pro gate refuses the
+// key, and dropping on an unmeasured tolerance is the one direction that
+// cannot be undone.
+//
+// IT MEASURES THE REAL PAIRING RULE. `dropExtensionTwins` is called with the
+// production accessor and production resolver and its `offsets` are read back,
+// rather than a second implementation that agrees with it today. The number
+// has to transfer to the live path or it is worth nothing.
+//
+// AGGREGATES ONLY. The repository is public, so Actions logs are public: this
+// returns counts, percentages and second-offsets, and never a title, an artist,
+// a username other than the one asked for, or an individual timestamp.
+//
+// FOUR WAYS IT REFUSES A VERDICT, each because the alternative reads as an
+// answer. Every one of these was learned on the Chartsfy side:
+//   - the key is refused (error 33). A Pro-gated read returns NO plays, which
+//     is identical to "this fan listened to nothing" and supports the opposite
+//     conclusion. This is the state the whole repo is in today.
+//   - either side is empty. `matched: 0` out of nothing reads as "disjoint,
+//     safe to enable" and means "there was nothing to compare".
+//   - the extension read hit its cap. An arbitrary slice of one side produces a
+//     zero indistinguishable from a real zero.
+//   - several Spotify accounts are pooled on the extension side. One exposed
+//     fan here runs 56; at that density a play will find SOME same-song
+//     neighbour whether or not it is the same event, so a high match rate stops
+//     being evidence. `ext_account` scopes it.
+async function lastfmExtOverlap({ sb, handle, appUserId, endingHoursAgo, hours,
+                                  extAccount = null, tolSweepS = [5, 15, 45, 90] }) {
+  const out = {
+    handle, hours, endingHoursAgo,
+    windowSettled: endingHoursAgo >= 1,
+    extAccount: extAccount || null,
+    verdict: null, refusedBecause: [],
+  };
+  // A WINDOW ENDING AT `now` CANNOT MEASURE THIS. Spotify's own Last.fm
+  // connection and the third-party scrobblers all lag, so the newest minutes
+  // hold extension plays whose Last.fm twin has not arrived yet and every one
+  // of them reads as "not a duplicate". The Chartsfy probe measured 58% in that
+  // zone against 100% one window back.
+  if (!out.windowSettled) out.refusedBecause.push('window ends too recently (pass ending_hours_ago>=1)');
+
+  const toMs   = Date.now() - endingHoursAgo * 3600_000;
+  const fromMs = toMs - hours * 3600_000;
+  out.windowFrom = new Date(fromMs).toISOString();
+  out.windowTo   = new Date(toMs).toISOString();
+
+  // ── the Last.fm side ──
+  let scrobbles = null;
+  try {
+    scrobbles = await fetchRecentScrobbles(
+      handle, Math.floor(fromMs / 1000), Math.floor(toMs / 1000), 12, lfmFetch);
+  } catch (e) {
+    const msg = String(e?.message || e);
+    out.lastfmError = msg;
+    // NAMED, not folded into "no plays". Error 33 is a fact about the KEY and
+    // says nothing whatever about this fan -- the Pro gate fires before the
+    // user lookup, so even a username that cannot exist answers 33.
+    out.lastfmProGated = /error 33|Pro Required/i.test(msg) || /HTTP 403/.test(msg);
+    out.refusedBecause.push(out.lastfmProGated
+      ? 'Last.fm key is Pro-gated (error 33) -- this says nothing about the fan'
+      : `Last.fm read failed: ${msg}`);
+  }
+  if (scrobbles) {
+    // Only the tracked songs can pair at all: the extension side is keyed by
+    // track_id, so an untracked play has nothing to match against.
+    const tracked = scrobbles.filter(s => !!lfmTrackIdFor(s));
+    out.lastfmPlays        = scrobbles.length;
+    out.lastfmTrackedPlays = tracked.length;
+    out.lastfmTruncated    = scrobbles.length >= 12 * 200;
+    if (out.lastfmTruncated) out.refusedBecause.push('Last.fm read hit the 12-page cap');
+    if (!tracked.length) out.refusedBecause.push('no tracked Last.fm plays in this window');
+    scrobbles = tracked;
+  }
+
+  // ── the extension side ──
+  const extByTrack = await extensionTimesByTrack(
+    sb, appUserId, fromMs - 120_000, toMs + 120_000, extAccount || null);
+  if (!extByTrack) {
+    out.extensionRead = false;
+    out.refusedBecause.push('extension read failed');
+  } else {
+    out.extensionRead  = true;
+    out.extensionPlays = [...extByTrack.values()].reduce((n, a) => n + a.length, 0);
+    if (!out.extensionPlays) out.refusedBecause.push('no extension plays in this window');
+  }
+
+  // HOW MANY SPOTIFY ACCOUNTS ARE POOLED, asked separately because
+  // extensionTimesByTrack filters on app_user_id ALONE and cannot answer it.
+  if (sb && appUserId) {
+    try {
+      const { data } = await sb.from('extension_scrobbles')
+        .select('spotify_account')
+        .eq('app_user_id', appUserId)
+        .gte('listened_at', new Date(fromMs - 120_000).toISOString())
+        .lt('listened_at',  new Date(toMs + 120_000).toISOString())
+        .limit(5000);
+      const accts = new Set((data || []).map(r => r.spotify_account).filter(Boolean));
+      out.extensionAccounts = accts.size;
+      if (accts.size > 1 && !extAccount) {
+        out.refusedBecause.push(
+          `${accts.size} Spotify accounts pooled on the extension side -- pass ext_account to scope it`);
+      }
+    } catch { out.extensionAccounts = null; }
+  }
+
+  // ── the sweep ──
+  // Run at each tolerance so the answer shows where the TAIL ENDS rather than
+  // only that there is one. A single run says "90% matched"; the sweep says
+  // whether the other 10% sit at 16s or at 10 minutes, which is the difference
+  // between a tolerance that needs widening and a population that is not twins.
+  if (scrobbles?.length && extByTrack && out.extensionPlays) {
+    const msOf = (s) => parseInt(s?.date?.uts || '0', 10) * 1000;
+    out.sweep = tolSweepS.map((tolS) => {
+      // A FRESH extension map per tolerance: dropExtensionTwins claims rows
+      // one-to-one, and a shared map would let an earlier pass' claims shrink
+      // what a later one can match, so each row would be measured against a
+      // different candidate set.
+      const fresh = new Map([...extByTrack].map(([k, v]) => [k, [...v]]));
+      const r = dropExtensionTwins(scrobbles, fresh, lfmTrackIdFor, tolS * 1000, msOf);
+      const sorted = [...r.offsets].sort((a, b) => a - b);
+      return {
+        toleranceS: tolS,
+        matched:    r.dropped,
+        ofTracked:  scrobbles.length,
+        matchedPct: Math.round((r.dropped / scrobbles.length) * 1000) / 10,
+        medianOffsetMs: sorted.length ? sorted[Math.floor(sorted.length / 2)] : null,
+        maxOffsetMs:    r.maxOffsetMs,
+        unmatched:  scrobbles.length - r.dropped,
+      };
+    });
+    const live = out.sweep.find(x => x.toleranceS === Math.round(LFM_DEDUP_TOL_MS / 1000));
+    if (live) out.atLiveTolerance = live;
+  }
+
+  out.verdict = out.refusedBecause.length ? 'NO VERDICT' : 'SETTLED';
+  // Said in the body, never only in a comment: a hedge that lives beside the
+  // figure survives being quoted, and this file records a measurement that
+  // "became a quoted fact the moment it was summarised".
+  out.caveat = 'One fan, one window. The tolerance is a decision about every '
+    + 'fan, so read the sweep across several accounts and several windows '
+    + 'before changing LFM_DEDUP_TOL_S.';
+  return out;
 }
 
 async function chartsfyWindowCounts({ sb, redis, appUserId, chartsfyUsername,
@@ -3027,6 +3190,82 @@ export default async function handler(req, res) {
   // without an expiry would then wedge the refresh permanently — which is a
   // worse outage than the one it prevents. The TTL is well over the observed
   // ~4 minute run and under the hourly cadence.
+  // ── THE OFFSET PROBE, BEFORE THE LOCK ───────────────────────────────────
+  //
+  // Read-only, and deliberately outside the refresh lock: a diagnostic that can
+  // block the hourly refresh (or be blocked BY it, and answer "another refresh
+  // is already running" to a question about data) is a diagnostic nobody can
+  // use at the moment they need it.
+  //
+  // This is what `LFM_DEDUP` is gated on. Run it per account after Last.fm Pro
+  // lands, read the sweep, then set the tolerance -- and remember that the env
+  // var needs a COMMIT, not the redeploy button.
+  if (req.query?.overlap === '1') {
+    const q = req.query || {};
+    const who = normHandle(q.user || q.handle || '');
+    if (!who) {
+      return res.status(400).json({ error: 'pass ?overlap=1&user=<board row or Last.fm handle>' });
+    }
+    const board = await redis.get(LB_KEY);
+    const rows  = Object.values(board?.users || {});
+    // Matched on the BOARD ROW or on any linked Last.fm handle, case-insensitively
+    // and as an unambiguous prefix. Addressing a Chartsfy account by name cost
+    // two probe cycles once because the page uppercases every name it draws, so
+    // an exact compare refused the real spelling.
+    const lc = who.toLowerCase();
+    const hit = rows.find(e =>
+      String(e.username || '').toLowerCase() === lc ||
+      (e.linkedAccounts || []).some(a =>
+        (a.type === 'lastfm' || a.type === 'librefm') &&
+        normHandle(a.username).toLowerCase() === lc))
+      || rows.find(e =>
+        String(e.username || '').toLowerCase().startsWith(lc) ||
+        (e.linkedAccounts || []).some(a =>
+          (a.type === 'lastfm' || a.type === 'librefm') &&
+          normHandle(a.username).toLowerCase().startsWith(lc)));
+    if (!hit) return res.status(404).json({ error: 'no board row or linked Last.fm handle matches', asked: who });
+    if (!hit.appUserId) {
+      return res.status(200).json({
+        verdict: 'NO VERDICT',
+        refusedBecause: ['that row carries no appUserId, so its extension plays cannot be found'],
+      });
+    }
+    const handles = (hit.linkedAccounts || [])
+      .filter(a => a.type === 'lastfm' || a.type === 'librefm')
+      .map(a => normHandle(a.username)).filter(Boolean);
+    if (!handles.length) {
+      return res.status(200).json({
+        verdict: 'NO VERDICT',
+        refusedBecause: ['that row has no Last.fm/Libre.fm handle, so there is no second source to compare'],
+      });
+    }
+    const endingHoursAgo = Number(q.ending_hours_ago ?? 2);
+    const hours          = Math.min(Number(q.hours ?? 6), 48);
+    // ITS OWN CLIENT. The handler's `sb` is declared further down, so reaching
+    // for it here is a temporal-dead-zone crash that `node --check` cannot see
+    // and that only a live call reveals.
+    const probeSb = supabase();
+    if (!probeSb) {
+      return res.status(200).json({
+        verdict: 'NO VERDICT',
+        refusedBecause: ['no Supabase client -- the extension side cannot be read at all'],
+      });
+    }
+    const results = [];
+    for (const h of handles) {
+      results.push(await lastfmExtOverlap({
+        sb: probeSb, handle: h, appUserId: hit.appUserId,
+        endingHoursAgo, hours, extAccount: q.ext_account || null,
+      }));
+    }
+    return res.status(200).json({
+      ok: true,
+      dedupEnabled: lfmDedupEnabled(),
+      liveToleranceS: LFM_DEDUP_TOL_MS / 1000,
+      accounts: results,
+    });
+  }
+
   let haveLock = false;
   try {
     haveLock = !!(await redis.set(CRON_LOCK_KEY, new Date().toISOString(), { nx: true, ex: CRON_LOCK_TTL_S }));

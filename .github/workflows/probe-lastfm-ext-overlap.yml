@@ -1,0 +1,84 @@
+# HOW FAR APART DO THE SAME LISTEN'S TWO REPORTS LAND?
+#
+# This is the measurement `LFM_DEDUP` is gated on. The extension sends every
+# qualifying Spotify play straight to us; a fan whose Spotify ALSO scrobbles to
+# Last.fm has one listen arriving twice, and the dedup that subtracts that pair
+# ships switched OFF because nobody has ever seen the offsets.
+#
+# IT CANNOT ANSWER UNTIL LAST.FM PRO IS ACTIVE. Error 33 refuses every method,
+# so today this returns `NO VERDICT` with `lastfmProGated: true` -- which is the
+# honest answer and not a failure. Run it again the hour Pro lands.
+#
+# READ-ONLY. Aggregates only: counts, percentages and second-offsets. The
+# repository is public, so Actions logs are public -- this never prints a title,
+# an artist, a timestamp or any handle but the one asked for.
+#
+# AFTER PRO, THE ORDER IS: run this per exposed fan (11 of them carry both
+# sources, 5 active in a given week), read the sweep, pick the tolerance, THEN
+# set LFM_DEDUP=1 -- which needs a COMMIT, not the redeploy button.
+name: Probe Last.fm/extension overlap
+
+on:
+  workflow_dispatch:
+    inputs:
+      user:
+        description: 'Board row username OR a linked Last.fm handle (case-insensitive, prefix ok)'
+        required: true
+      hours:
+        description: 'Window length in hours (max 48)'
+        required: false
+        default: '6'
+      ending_hours_ago:
+        description: 'How long ago the window ENDS. Must be >=1 -- a window ending at now cannot measure this, because the newest minutes hold extension plays whose Last.fm twin has not arrived yet.'
+        required: false
+        default: '2'
+      ext_account:
+        description: 'OPTIONAL but needed for a verdict when the fan runs several Spotify accounts. One of them runs 56; at that density a play finds some same-song neighbour whether or not it is the same event.'
+        required: false
+        default: ''
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Measure the offsets
+        run: |
+          set -euo pipefail
+          Q="overlap=1&user=$(printf '%s' "${{ inputs.user }}" | jq -sRr @uri)"
+          Q="$Q&hours=${{ inputs.hours }}&ending_hours_ago=${{ inputs.ending_hours_ago }}"
+          if [ -n "${{ inputs.ext_account }}" ]; then
+            Q="$Q&ext_account=$(printf '%s' "${{ inputs.ext_account }}" | jq -sRr @uri)"
+          fi
+          # --location-trusted: the endpoint redirects apex -> www, and a plain
+          # -L drops the Authorization header across the hop, so the probe would
+          # answer 401 and read as "the secret is wrong".
+          code=$(curl -s -L --location-trusted -o out.json -w '%{http_code}' -X GET \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
+            "${{ secrets.VERCEL_URL }}/api/cron-scrobbles?$Q")
+          echo "HTTP $code"
+          echo
+
+          jq -r '
+            "dedup currently: \(if .dedupEnabled then "ON" else "OFF (LFM_DEDUP unset)" end)",
+            "live tolerance:  \(.liveToleranceS)s",
+            ""
+          ' out.json || true
+
+          jq -r '.accounts[]? |
+            "── \(.handle) · \(.windowFrom) → \(.windowTo)",
+            "   VERDICT: \(.verdict)",
+            (if (.refusedBecause | length) > 0 then
+               (.refusedBecause[] | "     refused: \(.)") else empty end),
+            "   last.fm plays: \(.lastfmPlays // "unread") (tracked: \(.lastfmTrackedPlays // "-"))",
+            "   extension plays: \(.extensionPlays // "unread") across \(.extensionAccounts // "?") Spotify account(s)",
+            (if .sweep then (.sweep[] |
+               "   tolerance \(.toleranceS)s → matched \(.matched)/\(.ofTracked) (\(.matchedPct)%), median \((.medianOffsetMs // 0) / 1000)s, widest \((.maxOffsetMs // 0) / 1000)s, unmatched \(.unmatched)")
+             else "   (no sweep — see refusals above)" end),
+            "   \(.caveat)",
+            ""
+          ' out.json || true
+
+          # The whole body, so a field the formatter above does not know about
+          # is still visible rather than silently dropped.
+          echo "── raw ──"
+          jq -c '.' out.json || cat out.json
