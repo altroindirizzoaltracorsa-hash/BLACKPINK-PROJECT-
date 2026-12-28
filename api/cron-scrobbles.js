@@ -1270,6 +1270,81 @@ function cfyDedupEnabled(env = process.env) {
   return !['0', 'false', 'off', 'no'].includes(raw);
 }
 
+// Same allowlist shape again, for the same reason. OFF stops the raw store and
+// leaves every published figure untouched -- the counters do not read this
+// table.
+function cfyStoreEnabled(env = process.env) {
+  const raw = String(env.CFY_STORE ?? '').trim().toLowerCase();
+  return !['0', 'false', 'off', 'no'].includes(raw);
+}
+
+const CFY_STORE_CHUNK = 500;
+
+// ── KEEP THE PLAYS, NOT JUST THE TALLY ─────────────────────────────────────
+//
+// Called BEFORE the dedup, deliberately. `dropExtensionTwins` is right for
+// counting and wrong for a permanent record: its tolerance is knowingly
+// imperfect (measured 2026-12-27 under the skipper, 15s matched 30 of 33 twins
+// and the tail runs between 45s and 90s), so baking today's figure into stored
+// rows would make it unfixable. Stored raw, a better tolerance can be applied
+// at read time; the campaign counters still see the deduped list.
+//
+// A FAILURE HERE MUST NOT COST A COUNT. The counting path is proven and this
+// write is new, so every error is caught and reported rather than thrown: the
+// worst case is a gap in a table nothing published depends on yet.
+async function storeChartsfyRawPlays(sb, appUserId, chartsfyUsername, plays) {
+  if (!cfyStoreEnabled()) return { stored: false, rows: 0, reason: 'off' };
+  if (!sb || !appUserId || !chartsfyUsername) return { stored: false, rows: 0, reason: 'no-client' };
+
+  // OCCURRENCE IS GROUPED BY THE COLUMNS THE CONSTRAINT NAMES, exactly, and on
+  // the stored strings rather than a lowercased form of them -- Postgres
+  // compares the text case-sensitively, so a key that normalised here would
+  // assign occurrences the constraint disagrees with, and the re-read would
+  // stop being a no-op.
+  const nth = new Map();
+  const rows = [];
+  for (const p of plays) {
+    const ms = Date.parse(p?.playedAt);
+    if (!Number.isFinite(ms)) continue;              // same guard as the tally
+    const artist = String(p?.artist ?? '').trim();
+    const track  = String(p?.track  ?? '').trim();
+    if (!artist || !track) continue;                 // both are NOT NULL
+    const played_at = new Date(ms).toISOString();
+    const k = `${played_at}|${artist}|${track}`;
+    const n = nth.get(k) || 0;
+    nth.set(k, n + 1);
+    rows.push({
+      app_user_id: appUserId,
+      chartsfy_username: chartsfyUsername,
+      artist, track, played_at,
+      occurrence: n,
+      // A CACHE, never the identity. Null for an untracked play, which is the
+      // population this table exists for -- re-derivable from the strings when
+      // the matcher improves.
+      track_id: cfyTrackIdFor(p),
+    });
+  }
+  if (!rows.length) return { stored: true, rows: 0 };
+
+  let written = 0;
+  for (let i = 0; i < rows.length; i += CFY_STORE_CHUNK) {
+    const chunk = rows.slice(i, i + CFY_STORE_CHUNK);
+    try {
+      // ignoreDuplicates => ON CONFLICT DO NOTHING, which is what makes the 3h
+      // overlap re-read free instead of doubling.
+      const { error } = await sb.from('chartsfy_scrobbles').upsert(chunk, {
+        onConflict: 'app_user_id,chartsfy_username,played_at,artist,track,occurrence',
+        ignoreDuplicates: true,
+      });
+      if (error) return { stored: false, rows: written, reason: error.message || 'insert failed' };
+      written += chunk.length;
+    } catch (e) {
+      return { stored: false, rows: written, reason: e?.message || 'insert threw' };
+    }
+  }
+  return { stored: true, rows: written };
+}
+
 // The fan's extension plays over the same span, as track -> sorted timestamps.
 // null means UNREAD, which is NOT the same as "they have none": an unread
 // extension side must leave Chartsfy's plays alone, because dropping on a
@@ -1432,6 +1507,9 @@ async function chartsfyWindowCounts({ sb, redis, appUserId, chartsfyUsername,
   //     playsRead = counted + skipped + deduped + untracked
   const playsFetched = plays.length;
 
+  // Raw store, BEFORE the dedup shortens `plays`. See storeChartsfyRawPlays.
+  const rawStore = await storeChartsfyRawPlays(sb, appUserId, chartsfyUsername, plays);
+
   let deduped = 0, dedupMaxOffsetMs = 0, dedupRead = false;
   if (cfyDedupEnabled()) {
     const extByTrack = await extensionTimesByTrack(sb, appUserId, fromMs - CFY_DEDUP_TOL_MS,
@@ -1539,6 +1617,13 @@ async function chartsfyWindowCounts({ sb, redis, appUserId, chartsfyUsername,
     // recorded-in-two-places fault, in the one line built to tune that dial.
     deduped, dedupMaxOffsetMs, dedupRead, dedupTolMs: CFY_DEDUP_TOL_MS,
     playsRead: playsFetched,
+    // THE RAW STORE REPORTS, because a write nothing reads yet is a write
+    // nobody notices failing -- and it would be noticed a year later, as an
+    // empty recap. `rawStored: false` with a reason is the whole point; a
+    // silent catch would have this table quietly stay empty while every
+    // published figure looked perfect.
+    rawStored: rawStore.stored, rawRows: rawStore.rows,
+    ...(rawStore.reason ? { rawReason: rawStore.reason } : {}),
     coverageFrom: next.coverageFrom,
     gapAt: next.gapAt,
   };
@@ -2329,6 +2414,8 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
             dedupTolMs: w.dedupTolMs,
             dedupRead: w.dedupRead,
             stored: w.stored, playsRead: w.playsRead,
+            rawStored: w.rawStored, rawRows: w.rawRows,
+            ...(w.rawReason ? { rawReason: w.rawReason } : {}),
             coverageFrom: w.coverageFrom ? new Date(w.coverageFrom).toISOString() : null,
             gapAt: w.gapAt ? new Date(w.gapAt).toISOString() : null,
           });

@@ -668,6 +668,15 @@ jobs:
         if: always()
         run: node .github/scripts/test_chartsfy_dedup.mjs
 
+      # The raw play store. Chartsfy's non-campaign plays are the only source an
+      # artist or album chart can be built from, and nothing published reads
+      # this table yet -- so a write that silently stops working would surface a
+      # year later as an empty recap. It is also the one write that must happen
+      # BEFORE the dedup, which is invisible in every published figure.
+      - name: Raw Chartsfy plays are kept, before the dedup, without collapsing duplicates
+        if: always()
+        run: node .github/scripts/test_chartsfy_raw_store.mjs
+
       # Chartsfy must never appear in the typed-username dropdown: it is
       # OAuth, so a typed row would have no tokens behind it and the fan would
       # read as linked while being uncountable for ever.

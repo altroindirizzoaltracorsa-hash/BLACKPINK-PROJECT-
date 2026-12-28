@@ -103,6 +103,18 @@ const now = new Date();
 const yesterday2300 = new Date(Date.UTC(
   now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 1, 23, 0, 0)).toISOString();
 
+// ON A MONDAY, YESTERDAY IS SUNDAY AND FALLS OUTSIDE THE WEEK. `weekFrom` is
+// Monday 00:00 UTC, so a yesterday play lands in the YESTERDAY bucket and
+// contributes nothing to the week -- and the comment above, which claimed this
+// fixture was "deterministic on any weekday", was wrong in exactly the way it
+// warns about one sentence earlier. The file went red every Monday, 2026-12-28
+// included, which is how a real failure gets carried as known.
+//
+// The yesterday-bucket assertions are unaffected and stay exact; only the week
+// expectation is derived, because the week window genuinely does not contain
+// yesterday one day in seven.
+const yesterdayInWeek = now.getUTCDay() !== 1;
+
 const play = (track, at, artist = 'BLACKPINK') => ({ track, artist, playedAt: at });
 
 // The same store the module's own Redis stub is backed by, so a section can
@@ -123,8 +135,9 @@ console.log('\n--- 1. plays land in the day and the week');
   const r = await mod.refreshUser(e, null, null, null, {}, 'example.test');
   check(r?.scores?.[`daily_${JUMP}`] === 1, 'the play from today counts once today',
         `daily_${JUMP}=${r?.scores?.[`daily_${JUMP}`]}`);
-  check(r?.scores?.[`weekly_${JUMP}`] === 2, 'and both count toward the week',
-        `weekly_${JUMP}=${r?.scores?.[`weekly_${JUMP}`]}`);
+  check(r?.scores?.[`weekly_${JUMP}`] === (yesterdayInWeek ? 2 : 1),
+        'and both count toward the week (on a Monday, only today\'s)',
+        `weekly_${JUMP}=${r?.scores?.[`weekly_${JUMP}`]} yesterdayInWeek=${yesterdayInWeek}`);
   // THE TRIPWIRE. If this ever fails, somebody has summed Chartsfy into the
   // all-time figure — read the header before "fixing" it.
   check(!r?.scores?.[`overall_${JUMP}`], 'and NOTHING reaches all-time',
@@ -286,7 +299,9 @@ console.log('\n--- 7. yesterday\'s plays leave refreshUser at all');
   // Nothing may have changed about the published figures; this is extra
   // bookkeeping, not a new contribution.
   check(r?.scores?.[`daily_${JUMP}`] === 1, 'today\'s published figure is unchanged');
-  check(r?.scores?.[`weekly_${JUMP}`] === 3, 'and the week still counts all three');
+  check(r?.scores?.[`weekly_${JUMP}`] === (yesterdayInWeek ? 3 : 1),
+        'and the week still counts all three (on a Monday, only today\'s)',
+        `weekly_${JUMP}=${r?.scores?.[`weekly_${JUMP}`]}`);
 }
 
 console.log('\n--- 8. a fan with NO chartsfy says nothing, rather than zero');
