@@ -2654,11 +2654,16 @@ catalogue"* — which is the decision, and it is better than the rule it replace
         population the table exists for.
       - **Verified: grant `t`, key order matches `onConflict`, `track_id` the
         only nullable column** (`supabase/2026_12_probe_chartsfy_store.sql`,
-        read-only). **The live insert has NOT run yet** — every account read 0
-        plays that day, and a `read 0` run never calls the insert, so it reports
-        no failure and proves nothing. First run with plays should show
-        `rawRows`; `RAW STORE FAILED` is printed with its reason, because a write
-        nothing reads yet is a write nobody notices failing.
+        read-only). **FIRST LIVE INSERT CONFIRMED 2026-12-28: 18 rows, 1
+        account, 1 fan, `same_second_duplicates: 0`, 05:11 → 05:58 UTC** — and
+        **2 of the 18 are untracked plays**, which is the whole point of the
+        table: songs outside the 24 campaign columns, the population the old
+        pipeline read and binned. The run that wrote them reported `read 18` for
+        `yana` with no `RAW STORE FAILED`.
+        - **The earlier run proved nothing and said so**: every account read 0
+          plays, and a `read 0` run never calls the insert, so it reports no
+          failure. `RAW STORE FAILED` is printed with its reason, because a
+          write nothing reads yet is a write nobody notices failing.
       - Kill switch `CFY_STORE` (allowlist, unset = storing). Mutation-tested
         seven ways.
       - **`CHARTSFY_ENABLED` NO LONGER GOVERNS THE READ — IT SHIPPED GOVERNING
