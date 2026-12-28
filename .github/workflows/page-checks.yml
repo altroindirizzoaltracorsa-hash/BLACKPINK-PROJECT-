@@ -677,6 +677,15 @@ jobs:
         if: always()
         run: node .github/scripts/test_chartsfy_raw_store.mjs
 
+      # The Last.fm <-> extension dedup, which ships GATED OFF because the
+      # offsets cannot be measured while the Pro gate refuses the key. No other
+      # test could see this pair: a path that returns nothing agrees with every
+      # other path perfectly, so the double count has been invisible rather than
+      # absent. Drives both gate states; the off state is what production runs.
+      - name: Last.fm/extension twins are dropped once, and never on a failed read
+        if: always()
+        run: node .github/scripts/test_lastfm_ext_dedup.mjs
+
       # Chartsfy must never appear in the typed-username dropdown: it is
       # OAuth, so a typed row would have no tokens behind it and the fan would
       # read as linked while being uncountable for ever.

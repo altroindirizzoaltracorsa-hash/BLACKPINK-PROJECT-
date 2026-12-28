@@ -667,6 +667,14 @@ let proAccounts = [];
 // say so. A diagnostic nobody can read is the fault this file keeps recording.
 let chartsfyWindowLog = [];
 
+// THE LAST.FM <-> EXTENSION DEDUP, REPORTED THE SAME WAY AND FOR THE SAME
+// REASON. It ships gated OFF, so the field that matters most is the one saying
+// it did not run: a reader seeing nothing cannot tell "no twins" from "never
+// asked", and this file records that confusion four times over. `ran` is true
+// only when the gate was open AND the extension read succeeded, so a zero under
+// `ran: true` really does mean this fan had no twins.
+let lfmDedupLog = [];
+
 // WHY THERE IS A RATE GATE HERE AT ALL — the scrobble outage of early November
 // 2026, reported as "no están contando mis reproducciones desde hace días".
 //
@@ -1040,25 +1048,36 @@ function trackMatches(name, artist, t) {
       && deAccent(artist).includes(deAccent(t.artist));
 }
 
+// WHICH tracked song a Last.fm/Libre.fm/ListenBrainz scrobble is, or null.
+//
+// Factored out of countByTrack so the DEDUP and the COUNTING cannot disagree
+// about what a scrobble is. They must be the same rule or a play can be dropped
+// as a twin of one song while being counted toward another -- a mismatch that
+// shows up as a figure that is short by a few, with nothing anywhere to say so.
+// The Chartsfy side has `cfyTrackIdFor` for exactly this reason.
+export function lfmTrackIdFor(s) {
+  const name   = (s?.name || '').toLowerCase();
+  // `|| s.artist` FELL THROUGH TO THE OBJECT and threw -- see the note that
+  // used to live here, now below in countByTrack's caller history: Last.fm
+  // sends { '#text': '…' }, and an EMPTY '#text' is falsy, so `||` handed back
+  // the object and .toLowerCase() blew up, failing that fan's whole refresh.
+  const artist = String(s?.artist?.['#text'] ?? s?.artist ?? '').toLowerCase();
+  for (const t of TRACKS) if (trackMatches(name, artist, t)) return t.id;
+  return null;
+}
+
 function countByTrack(scrobbles) {
   const counts = {};
   for (const t of TRACKS) counts[t.id] = 0;
+  // ONE RULE, shared with the dedup -- see lfmTrackIdFor above, which also
+  // carries the `?? ` / String() hardening that a malformed credit needs (an
+  // empty '#text' is falsy, so `||` once handed back the object itself and
+  // .toLowerCase() threw, failing that fan's whole refresh with nothing in any
+  // log; found by test_artist_credit_parity feeding the matchers an empty
+  // credit).
   for (const s of scrobbles) {
-    const name   = (s.name || '').toLowerCase();
-    // `|| s.artist` FELL THROUGH TO THE OBJECT and threw. Last.fm sends the
-    // artist as { '#text': '…' }, so when '#text' is an EMPTY STRING — falsy —
-    // the || handed back the object itself and .toLowerCase() blew up with
-    // "is not a function", inside countByTrack, inside refreshUser: one
-    // malformed scrobble would fail that fan's entire refresh and they would
-    // keep their stale row with nothing in any log to say why.
-    //
-    // ?? instead of ||, so an empty '#text' stays the empty string, and
-    // String() so nothing non-string can reach .toLowerCase() again. Found by
-    // test_artist_credit_parity feeding the matchers an empty credit.
-    const artist = String(s.artist?.['#text'] ?? s.artist ?? '').toLowerCase();
-    for (const t of TRACKS) {
-      if (trackMatches(name, artist, t)) { counts[t.id]++; break; }
-    }
+    const id = lfmTrackIdFor(s);
+    if (id) counts[id]++;
   }
   return counts;
 }
@@ -1270,6 +1289,45 @@ function cfyDedupEnabled(env = process.env) {
   return !['0', 'false', 'off', 'no'].includes(raw);
 }
 
+// LAST.FM <-> EXTENSION, AND THIS ONE DEFAULTS **OFF**. The opposite default
+// from its two neighbours, on purpose.
+//
+// The extension sends every qualifying Spotify play straight to us; its only
+// gate is `profile.enabled === false`. So a fan whose Spotify ALSO scrobbles to
+// Last.fm -- Spotify's own connection, Pano, Web Scrobbler -- has one listen
+// arriving twice, and until this nothing subtracted that pair. It is invisible
+// today only because the Pro gate (error 33) means Last.fm contributes nothing;
+// buying Pro switches it on with no deploy, because `lfmKeyRefused` is per-run
+// and never persisted.
+//
+// WHY OFF, when the fix is the same helper that already runs for Chartsfy: the
+// Chartsfy dedup was shipped ON only AFTER `?overlap=1` sized it -- 40 of 40
+// twins, median 1s, widest 6s. **No such measurement exists for this pair and
+// none can be taken while the key is refused**, because the offsets come from
+// Last.fm plays we cannot read. Dropping on an unmeasured tolerance is the one
+// direction that cannot be undone: a deleted real play is afterwards
+// indistinguishable from a play that never happened. So the wiring lands now
+// and the arithmetic waits for the number -- the same order, and the same
+// reasoning, as CHARTSFY_ENABLED, which this file records as having "done its
+// job" precisely by holding an unsized change back.
+//
+// UNLOCK CONDITION, written down so it is not re-derived: once the key works,
+// run the offset measurement for a fan carrying both, read the widest offset
+// against LFM_DEDUP_TOL_S, and only then set LFM_DEDUP=1. Remember that a
+// Vercel env var needs a COMMIT, not the redeploy button.
+function lfmDedupEnabled(env = process.env) {
+  const raw = String(env.LFM_DEDUP ?? '').trim().toLowerCase();
+  return ['1', 'true', 'on', 'yes'].includes(raw);
+}
+
+// Its own dial, NOT shared with CFY_DEDUP_TOL_S. The two pairs have different
+// upstreams and measured differently: Chartsfy re-reads Last.fm hourly and
+// batches, while a Last.fm scrobble is stamped by the player at play time, so
+// there is no reason to expect one number to fit both. Sharing a constant would
+// also mean tuning this pair silently retunes the measured one.
+const LFM_DEDUP_TOL_S  = Number(process.env.LFM_DEDUP_TOL_S || 15);
+const LFM_DEDUP_TOL_MS = Math.max(0, LFM_DEDUP_TOL_S) * 1000;
+
 // Same allowlist shape again, for the same reason. OFF stops the raw store and
 // leaves every published figure untouched -- the counters do not read this
 // table.
@@ -1399,12 +1457,20 @@ async function extensionTimesByTrack(sb, appUserId, fromMs, toMs) {
 // meaning "how far apart the same event looked" rather than an artefact of
 // iteration order -- which is the number the tolerance will be tuned against.
 // Sorting the Chartsfy plays by time then keeps the pairing stable run to run.
-export function dropExtensionTwins(plays, extByTrack, idOf, tolMs) {
+//
+// `msOf` DEFAULTS TO CHARTSFY'S SHAPE so every existing call is unchanged, and
+// exists because Last.fm states a play's time as `date.uts` (Unix SECONDS, as a
+// string) while Chartsfy sends an ISO `playedAt`. Taking an accessor keeps one
+// pairing rule for every source instead of a second copy per shape -- and a
+// second copy is what this file records going wrong four times over, as four
+// title matchers that drifted.
+export function dropExtensionTwins(plays, extByTrack, idOf, tolMs,
+                                   msOf = (p) => Date.parse(p?.playedAt)) {
   if (!extByTrack || !(extByTrack instanceof Map) || !extByTrack.size) {
     return { kept: plays, dropped: 0, maxOffsetMs: 0 };
   }
   const used = new Map();                       // track -> Set of claimed indices
-  const timed = plays.map((p, i) => ({ p, i, ms: Date.parse(p?.playedAt) }))
+  const timed = plays.map((p, i) => ({ p, i, ms: msOf(p) }))
     .sort((a, b) => (a.ms - b.ms) || (a.i - b.i));
   const drop = new Set();
   let dropped = 0, maxOffsetMs = 0;
@@ -1901,6 +1967,51 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
   // failed still fails the whole refresh, so their row keeps its last-known
   // numbers instead of being published as a fresh zero. See the check below.
   let lfmAccounts = 0, lfmAccountsDead = 0, lastDeadError = null;
+  // ── THE EXTENSION SIDE, FETCHED ONCE PER FAN ────────────────────────────
+  //
+  // Shared by every Last.fm/Libre.fm handle on the row: a fan with two handles
+  // would otherwise pay the same paged read twice. Lazy, so a fan with the gate
+  // off, with nothing scrobbled, or with no extension costs nothing.
+  //
+  // SECONDS TO MILLISECONDS. `dayFrom`/`weekFrom`/`dayTo` are Unix SECONDS here
+  // (Last.fm's own `from`/`to` units, and what `s.date.uts` is compared
+  // against), while extensionTimesByTrack takes MILLISECONDS. Passing seconds
+  // asks about 1970, finds no rows, and under-dedups in silence -- which looks
+  // exactly like "this fan has no twins". Asserted in the test rather than
+  // trusted to review.
+  //
+  // Padded by the tolerance at both ends so a twin that sits just outside the
+  // window is still available to claim the play just inside it.
+  let lfmExtCache;                      // undefined = not read, null = unread, Map = read
+  const lfmExtTimes = async () => {
+    if (lfmExtCache === undefined) {
+      lfmExtCache = await extensionTimesByTrack(
+        sb, appUserId,
+        weekFrom * 1000 - LFM_DEDUP_TOL_MS,
+        dayTo    * 1000 + LFM_DEDUP_TOL_MS,
+      );
+    }
+    return lfmExtCache;
+  };
+  // Drop the Last.fm scrobbles the extension already sent us. Returns the list
+  // unchanged when the gate is off, when the extension read failed (`null`,
+  // never an empty Map -- dropping on a failed read would delete plays nobody
+  // could see had gone, the same rule the Chartsfy side states), or when the
+  // fan has no extension rows at all.
+  let lfmDeduped = 0, lfmDedupMaxOffsetMs = 0, lfmDedupRan = false;
+  const lfmDropExtTwins = async (scrobbles) => {
+    if (!lfmDedupEnabled() || !scrobbles.length) return scrobbles;
+    const extByTrack = await lfmExtTimes();
+    if (!extByTrack) return scrobbles;
+    lfmDedupRan = true;
+    const r = dropExtensionTwins(
+      scrobbles, extByTrack, lfmTrackIdFor, LFM_DEDUP_TOL_MS,
+      (s) => parseInt(s?.date?.uts || '0', 10) * 1000,
+    );
+    lfmDeduped += r.dropped;
+    if (r.maxOffsetMs > lfmDedupMaxOffsetMs) lfmDedupMaxOffsetMs = r.maxOffsetMs;
+    return r.kept;
+  };
   for (const acct of linkedAccounts) {
     const acctKey = `${acct.type}:${normHandle(acct.username).toLowerCase()}`;
     if (!normHandle(acct.username) || seenAccounts.has(acctKey)) {
@@ -2038,7 +2149,12 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
         // Last.fm documents `from` as "only display scrobbles AFTER this time",
         // but the boundary row is filtered here anyway so the watermark scrobble
         // cannot be counted twice under either reading of that sentence.
-        const fresh = since.filter(s => parseInt(s.date?.uts || '0', 10) > seenTs);
+        const freshRaw = since.filter(s => parseInt(s.date?.uts || '0', 10) > seenTs);
+        // DEDUP BEFORE COUNTING, because the cache stores COUNTS, not plays:
+        // whatever is counted here is added onto `cached.d`/`cached.w` and can
+        // never be revisited by a later delta. Only the full read below, which
+        // re-derives the whole week, can correct a past run.
+        const fresh = await lfmDropExtTwins(freshRaw);
         const addWeek = countByTrack(fresh);
         const addDay  = countByTrack(fresh.filter(s => {
           const ts = parseInt(s.date?.uts || '0', 10);
@@ -2091,14 +2207,26 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
         // titles is not a complete read, and claiming it is would let the
         // delta path keep trusting figures that are older than it thinks.
         if (touched.length === TRACKS.length) fullAt = Date.now();
-        for (const s of fresh) {
+        // FROM WHAT WAS READ, NOT WHAT WAS COUNTED. The watermark means "I have
+        // already looked at everything up to here", so a scrobble dropped as an
+        // extension twin still advances it. Advancing from `fresh` instead
+        // leaves the mark behind a dropped newest play, so the next delta
+        // re-reads it -- and if that run's extension read fails, the dedup
+        // passes it through and it is counted after all. A dedup that leaks on
+        // a later run's luck is worse than none, because the leak is invisible.
+        for (const s of freshRaw) {
           const ts = parseInt(s.date?.uts || '0', 10);
           if (ts > seenTs) seenTs = ts;
         }
         // Left null when the delta holds no BLACKPINK play: lastScrobbleAt only
         // ever climbs and entry.lastScrobbleAt already carries the old one, so
         // there is nothing to carry forward by hand.
-        const bpEntry = fresh.find(s => {
+        // ALSO FROM WHAT WAS READ. A play already counted via the extension is
+        // still a play the fan made, so it must still move "last scrobbled at".
+        // Reading this off the deduped list would make an actively streaming fan
+        // look idle -- and `idle` is the gate that decides whether next run
+        // reads anything at all, so that mistake compounds.
+        const bpEntry = freshRaw.find(s => {
           const a = (s.artist?.['#text'] || '').toLowerCase();
           return (a.includes('blackpink') || a.includes('jennie')) && s.date?.uts;
         });
@@ -2131,12 +2259,33 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
         // and the most recent BLACKPINK scrobble can all be derived from one
         // paginated range instead of re-fetching/re-paginating once per day.
         const weekSc  = await fetchRecentScrobbles(u, weekFrom, dayTo, 50, fetchFn);
-        const todaySc = weekSc.filter(s => {
+        // THE WHOLE WEEK, DEDUPED IN ONE PASS, and today taken out of the
+        // result.
+        //
+        // NOT for the reason first written here, which was wrong and is worth
+        // recording as such: it claimed that deduping the week and the day
+        // separately would let one extension play be claimed twice, "because
+        // dropExtensionTwins is one-to-one only WITHIN a call". Worked through,
+        // that changes no count. Today's plays are a SUBSET of the week's and
+        // the two buckets are counted independently, so a row re-claimed by the
+        // day pass drops the same play the week pass already dropped and both
+        // designs agree on every figure. The one-to-one rule is load-bearing
+        // only WITHIN a bucket.
+        //
+        // The real reasons are plainer: it is half the work, and it leaves ONE
+        // definition of which plays survived, so a later edit cannot derive the
+        // day and the week from two different survivor sets.
+        //
+        // This path is the self-healing one: it re-derives both figures from
+        // the full week, so a delta run that deduped against extension rows
+        // that had not arrived yet is corrected the next time it runs.
+        const weekKept = await lfmDropExtTwins(weekSc);
+        const todaySc = weekKept.filter(s => {
           const ts = parseInt(s.date?.uts || '0', 10);
           return ts >= dayFrom && ts < dayTo;
         });
         dayBy  = countByTrack(todaySc);
-        weekBy = countByTrack(weekSc);
+        weekBy = countByTrack(weekKept);
         // The watermark the next delta reads forward from. Rebuilt from this
         // window rather than carried over: the windows may have just rolled,
         // and a stale `ts` from the previous week would make the next delta
@@ -2566,6 +2715,22 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
   if (lfmAccounts > 0 && lfmAccountsDead === lfmAccounts && lastDeadError
       && !linkedAccounts.some(a => a.username && a.type !== 'lastfm' && a.type !== 'librefm')) {
     throw lastDeadError;
+  }
+
+  // REPORTED ONLY WHEN THERE IS SOMETHING TO SAY. Two cases, and the second is
+  // the one that would otherwise be silent: twins were dropped, or the
+  // extension read FAILED (`null`, not an empty Map) so the dedup stood down
+  // and this fan may be double counted this run. 184 fans with nothing to
+  // report would bury both -- the "317 identical lines" fault.
+  if (lfmDedupEnabled() && (lfmDeduped > 0 || lfmExtCache === null)) {
+    lfmDedupLog.push({
+      user: entry.username,
+      ran: lfmDedupRan,
+      extensionRead: lfmExtCache !== null,
+      deduped: lfmDeduped,
+      maxOffsetMs: lfmDedupMaxOffsetMs,
+      tolMs: LFM_DEDUP_TOL_MS,
+    });
   }
 
   // Add this profile's extension (blinksunited-direct) plays on top.
@@ -3192,6 +3357,7 @@ export default async function handler(req, res) {
   deadAccounts = [];
   proAccounts = [];
   chartsfyWindowLog = [];
+  lfmDedupLog = [];
   // Reset EVERY run, so the key is re-probed once per run and recovery is
   // automatic. Do not move this, and do not persist it anywhere.
   lfmKeyRefused = false;
@@ -3891,6 +4057,7 @@ export default async function handler(req, res) {
     // nothing can recover. Null when no fan on this run had Chartsfy linked --
     // which is different from a run where it was read and had nothing.
     chartsfyWindows: chartsfyWindowLog.length ? chartsfyWindowLog : null,
+    lfmDedup: lfmDedupLog.length ? lfmDedupLog : null,
     // Titles Last.fm answered "Track not found" for. Expected and transient on
     // a release day; a title still listed here a day later is OUR spelling
     // being wrong, and its all-time figure is reading 0 for everybody.

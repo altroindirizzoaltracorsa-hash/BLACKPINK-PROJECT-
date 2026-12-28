@@ -89,6 +89,12 @@ jobs:
           # bounded start, and a `gapAt` is plays that nothing can recover.
           jq -r '.chartsfyWindows[]? | "  CHARTSFY WINDOW: \(.account) — \(if .counting == false then "NOT COUNTED (gate closed — read and stored only), matched " else "counted " end)\(.counted), skipped(re-read) \(.skipped), read \(.playsRead)\(if (.deduped // 0) > 0 then ", DEDUPED \(.deduped) already counted via the extension (widest \((.dedupMaxOffsetMs // 0) / 1000)s\(if .dedupTolMs then " of the \(.dedupTolMs / 1000)s tolerance" else "" end))" else "" end)\(if .dedupRead == false then ", EXTENSION SIDE UNREAD — nothing deduped this run, so any play carried by both routes was counted TWICE" else "" end)\(if .cold then ", COLD START from \(.coverageFrom)" else "" end)\(if .coldTruncated then " (wide read overflowed, started narrow)" else "" end)\(if .gapAt then ", GAP since \(.gapAt) — those plays are unrecoverable" else "" end)\(if .stored == false then ", CACHE WRITE FAILED (next run re-reads the same span, no double count)" else "" end)\(if .rawStored == false then ", RAW STORE FAILED\(if .rawReason then " (\(.rawReason))" else "" end) — these plays are NOT kept for the recap, and Chartsfy only holds ~5 days" else "" end)"' response.json || true
           jq -r '.failed[]? | "  FAILED: \(.username) — \(.error)"' response.json || true
+          # Only fans with something to say are listed -- twins dropped, or an
+          # extension read that FAILED so the dedup stood down and that fan may
+          # be double counted this run. `ran: false` is the one that matters
+          # most while this ships gated off: a reader seeing nothing cannot tell
+          # "no twins" from "never asked".
+          jq -r '.lfmDedup[]? | "  LAST.FM DEDUP: \(.user) — \(if .extensionRead == false then "EXTENSION SIDE UNREAD, dedup stood down — any play carried by both routes was counted TWICE" else "dropped \(.deduped) already counted via the extension (widest \((.maxOffsetMs // 0) / 1000)s of the \((.tolMs // 0) / 1000)s tolerance)" end)"' response.json || true
           jq -r '.merged[]? | "  MERGED (dropped stale duplicate): \(.)"' response.json || true
           # Printed every run on purpose. A skip list that nobody ever reads is
           # how a real blink who renamed their Last.fm quietly stops counting.
