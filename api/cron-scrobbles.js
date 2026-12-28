@@ -65,9 +65,35 @@ const CRON_LOCK_TTL_S = 600;
 // up to 24h each while the fix sat deployed and ineffective. Starting the key
 // fresh costs one retry per affected row (~44 rows, ~1 call each) and only
 // genuine repeated 404s can accumulate again.
-const LFM_DEAD_KEY   = 'bu_lfm_dead_v2';
+// ── v3: KEYED ON THE ACCOUNT, NOT THE BOARD ROW ──────────────────────────────
+//
+// Every v2 entry was recorded under `entry.username` -- the board row -- while
+// the prune kept linked HANDLES, so for any fan whose display name differs from
+// their handle the record was deleted in the same run and `hits` never reached
+// DEAD_AFTER. That is why `dead: []` kept appearing beside ten real 404s.
+//
+// The obvious reading is "mis-keyed, make the prune keep the row key". That is
+// the WRONG fix, and the owner is the one who said why: ONE DISPLAY NAME CAN
+// HOLD MANY SCROBBLING ACCOUNTS (one row on this board carries 38 Last.fm
+// handles plus 2 Stats.fm accounts). Retiring a ROW means one dead handle
+// silences every working account on it -- which is exactly the blackpinkshazam
+// failure recorded at markMiss below, where a Libre.fm 403 on a different
+// handle took out a working Last.fm account, because isDead short-circuited the
+// whole fan before the account loop ever ran.
+//
+// So the broken prune was failing SAFE, by accident: nothing accumulated, so
+// nothing was wrongly retired. Retirement fired only where a row key happened
+// to equal its single handle -- the ~38 mistyped-handle rows -- i.e. only the
+// case that cannot do this damage.
+//
+// v3 keys on `type:handle`, skips the ACCOUNT and never the row, and reports
+// per account. The key is bumped rather than reused because a v2 entry is a row
+// name under the row rule and is not evidence about any handle; a stale one
+// could never match a `type:handle` key anyway, so leaving it would just be
+// dead weight nobody could read. Cost of starting fresh: one retry per handle.
+const LFM_DEAD_KEY   = 'bu_lfm_dead_v3';
 const DEAD_AFTER     = 3;                  // consecutive misses before skipping
-const DEAD_PROBE_MS  = 24 * 60 * 60 * 1000; // how often a skipped name is retried
+const DEAD_PROBE_MS  = 24 * 60 * 60 * 1000; // how often a skipped account is retried
 const GOAL_HISTORY_KEY = 'bu_goal_history_v1';
 const GOAL_PRIMARY   = 15000;
 const GOAL_SECONDARY = 20000;
@@ -574,6 +600,16 @@ async function persistStamp(sb, username, todayKey, stamps) {
 // contributes zero. Trim and drop the '@'.
 const normHandle = (u) => String(u || '').trim().replace(/^@+/, '');
 
+// ONE BUILDER FOR AN ACCOUNT'S KEY -- the loop's duplicate check (every source)
+// and the skip list (lastfm/librefm only). Shared by the account loop and the
+// prune. Two hand-written copies is how v2 failed, and the first draft of v3
+// re-created it in a new costume: the prune spelled the handle
+// `.trim().toLowerCase()` and missed `normHandle`'s leading-@ strip, so a board
+// handle stored as `@hafsablink` -- there is one -- would be marked under
+// `lastfm:hafsablink` and pruned under `lastfm:@hafsablink`, deleting the
+// record in the run that wrote it. Silently, exactly as before.
+const acctKeyOf = (type, username) => `${type}:${normHandle(username).toLowerCase()}`;
+
 // ── Last.fm helpers ───────────────────────────────────────────
 // The spelling TRACKS currently uses, as one string. A cache entry records the
 // signature it was written under so that CORRECTING A TITLE invalidates it —
@@ -659,6 +695,25 @@ let deadAccounts = [];
 // account itself — see the note at the push site. Reported under their own
 // heading so a reader is never invited to go and "fix" a handle that is fine.
 let proAccounts = [];
+
+// ── THE SKIP LIST'S EVIDENCE, COLLECTED PER ACCOUNT ──────────────────────────
+//
+// refreshUser isolates each account and does NOT rethrow for a fan who still
+// has something readable, so the only place the handler used to learn of a 404
+// was the all-dead rethrow -- a second reason `hits` almost never accumulated.
+// These carry the per-account outcome out to the handler, which owns deadList.
+//
+// Keys are `type:handle`, matching `acctKey` in the loop, so the mark, the
+// skip and the prune all speak one language. Applied ONCE after the user loop
+// rather than per fan: fans refresh three at a time, and draining a shared
+// array mid-flight would hand one fan's marks to another's drain.
+let lfmAcctFail = [];    // failed this run, with the real error text
+let lfmAcctAlive = [];   // read successfully this run
+let lfmAcctSkipped = []; // on the skip list, not asked this run
+// Set by the handler, which is where deadList lives. Defaults to "nothing is
+// dead" so refreshUser behaves normally for any caller that never sets it --
+// a test harness, or a future second entry point.
+let lfmAcctIsDead = () => false;
 
 // One line per Chartsfy account the watermark read this run. Module-level and
 // surfaced in the response, following deadAccounts/proAccounts, because a value
@@ -2333,7 +2388,7 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
     return r.kept;
   };
   for (const acct of linkedAccounts) {
-    const acctKey = `${acct.type}:${normHandle(acct.username).toLowerCase()}`;
+    const acctKey = acctKeyOf(acct.type, acct.username);
     if (!normHandle(acct.username) || seenAccounts.has(acctKey)) {
       if (seenAccounts.has(acctKey)) duplicateAccounts.push(`${entry.username}: ${acct.type}/${acct.username}`);
       continue;
@@ -2341,6 +2396,12 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
     seenAccounts.add(acctKey);
     if (acct.type === 'lastfm' || acct.type === 'librefm') {
       const u = acct.username;
+      // SKIP THE ACCOUNT, NEVER THE FAN. This is the whole of the v3 change:
+      // the budget saving that the old row-level short-circuit was built for
+      // still happens here (no call, no time off the run's clock), but the
+      // fan's other accounts are still read, so one retired handle can no
+      // longer silence a row -- see LFM_DEAD_KEY.
+      if (lfmAcctIsDead(acctKey)) { lfmAcctSkipped.push(`${entry.username}: ${acct.type}/${u}`); continue; }
       const fetchFn = acct.type === 'librefm' ? librefmFetch : lfmFetch;
       // ── HOW MANY REQUESTS THIS ACCOUNT COSTS ────────────────────────────
       //
@@ -2662,6 +2723,10 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
       // lastScrobbleAt only ever climbs, so an idle account needs no update:
       // entry.lastScrobbleAt already carries its newest play.
       if (newestBp && (!lastScrobbleAt || newestBp > lastScrobbleAt)) lastScrobbleAt = newestBp;
+      // Read without throwing, so whatever this account had recorded against it
+      // is cleared. The mark is per ACCOUNT, so a fan's working handle clearing
+      // itself says nothing about their broken one, and vice versa.
+      lfmAcctAlive.push(acctKey);
       } catch (e) {
         // ── A DEAD ACCOUNT MUST NOT TAKE THE FAN'S WORKING ONES WITH IT ─────
         //
@@ -2709,6 +2774,21 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
           proAccounts.push(`${entry.username}: ${acct.type}/${u}`);
         } else {
           deadAccounts.push(`${entry.username}: ${acct.type}/${u}`);
+          // THE SKIP LIST'S ONLY EVIDENCE. The REAL message travels with it,
+          // never a synthetic one: markMiss owns the 404-only rule and tests
+          // the text, so re-testing here and passing a tidy 'HTTP 404' along
+          // would put a second copy of that rule in the file and hand the
+          // first copy a string built to satisfy it. The mirror image of the
+          // all-dead rethrow, which must likewise carry the ORIGINAL error --
+          // a message of our own wording silently stopped matching and the
+          // list stopped accumulating.
+          //
+          // So a 403 is pushed here too and markMiss declines it: refused is
+          // not absent (a private profile, or libre.fm's Cloudflare block
+          // refusing our whole datacenter IP). The Pro gate never reaches this
+          // branch at all -- error 33 fires BEFORE the user lookup, so it says
+          // nothing about the handle, not even whether it exists.
+          lfmAcctFail.push({ key: acctKey, msg: String(e?.message || '') });
         }
         // Carry this account's ALL-TIME totals forward from its own cache.
         // They are cumulative and only ever climb, so the last figure read is
@@ -3728,6 +3808,10 @@ export default async function handler(req, res) {
   };
   const markAlive = (name) => { delete deadList[String(name || '').toLowerCase()]; };
 
+  // Hand the per-account check to refreshUser, which owns the loop but not
+  // deadList. Set here, next to the list it reads, so the two cannot drift.
+  lfmAcctIsDead = isDead;
+
   // Stop cleanly rather than being killed mid-write. Whatever is left becomes
   // the next run's starting point, which is the whole point of the rotation.
   // 240s, raised from 180s. At LASTFM_RATE_PER_SEC=4 the budget IS the call
@@ -3787,6 +3871,9 @@ export default async function handler(req, res) {
   duplicateAccounts = [];
   deadAccounts = [];
   proAccounts = [];
+  lfmAcctFail = [];
+  lfmAcctAlive = [];
+  lfmAcctSkipped = [];
   chartsfyWindowLog = [];
   lfmDedupLog = [];
   // Reset EVERY run, so the key is re-probed once per run and recovery is
@@ -3797,9 +3884,17 @@ export default async function handler(req, res) {
   const ok        = [];
   const failed    = [];
   const unverified = [];
-  // Names skipped this run because Last.fm does not have them. Reported so
-  // the list is visible rather than silently growing — a skip list nobody
-  // can see is how a real blink disappears off the board for good.
+  // ACCOUNTS skipped this run because Last.fm repeatedly answered 404 for them
+  // — `<row>: <type>/<handle>`, never a bare row name. Reported so the list is
+  // visible rather than silently growing: a skip list nobody can see is how a
+  // real blink disappears off the board for good.
+  //
+  // It held ROW names until v3, and the label that went with it said "ROW
+  // SKIPPED THIS RUN", which was at least honest about what it was. A row is
+  // no longer skippable: its owner is always refreshed from whatever else they
+  // have linked, and only the dead handle is passed over. Filled from
+  // lfmAcctSkipped after the loop, because the skip now happens inside
+  // refreshUser where the accounts are.
   const dead       = [];
   // Per-user floored daily counts captured this run, keyed by owner id, for the
   // durable per-day archive (user_daily_counts). This is the store that makes
@@ -3824,10 +3919,13 @@ export default async function handler(req, res) {
       // no call, no time off the run's budget, and the row is left exactly as
       // it is. That budget is the point — the slot this frees goes to a real
       // blink further down the board.
-      if (isDead(entry.username)) { dead.push(entry.username); return; }
+      // NO ROW-LEVEL SKIP ANY MORE. This used to be
+      // `if (isDead(entry.username)) { dead.push(entry.username); return; }`,
+      // which returned BEFORE the account loop and so silenced every working
+      // account on the row -- see LFM_DEAD_KEY. The skip now lives inside the
+      // loop, per account, and keeps the same budget saving.
       try {
         const refreshed = await refreshUser(entry, sb, linkedMap, nameInfo, lfmCache, selfHost, baseCache);
-        markAlive(entry.username);
         // Key by displayName (lowercased) so linked-account rows consolidate
         data.users[refreshed.displayName.toLowerCase()] = refreshed;
         // Remove the old key if the display name differs from the raw username
@@ -3893,8 +3991,15 @@ export default async function handler(req, res) {
         // three in a row (see LFM_DEAD_KEY). This is also the line that closes
         // the probe: a retried name that fails again records a fresh `probed`,
         // so it goes quiet for another day instead of being tried every run.
-        markMiss(entry.username, e.message);
-        markProbed(entry.username);
+        // NOTHING IS MARKED FROM HERE. The row-level mark was the v2 bug:
+        // `markMiss(entry.username, …)` filed under the board row, which the
+        // prune then deleted, and which -- had it survived -- would have
+        // retired every account on the row. The evidence now comes from the
+        // account loop itself (lfmAcctFail), which knows WHICH handle answered
+        // 404. This catch only runs when refreshUser rethrows, i.e. when the
+        // fan has nothing readable left, and that is not extra evidence about
+        // any one account: the per-account marks for this fan were already
+        // recorded on the way through.
         // A seed that can't be refreshed (e.g. Last.fm 404/403 on that account)
         // must not linger as a 0-score skeleton — drop it so the board stays clean.
         if (seededKeys.has(entry.username.toLowerCase())) {
@@ -4005,6 +4110,21 @@ export default async function handler(req, res) {
     }
   } catch (e) { console.warn('FAEP snapshot failed:', e.message); }
 
+  // ── APPLY THE SKIP LIST'S EVIDENCE, ONCE, PER ACCOUNT ───────────────────────
+  //
+  // After the whole loop rather than per fan: fans refresh three at a time, so
+  // draining a shared array mid-flight would apply one fan's marks under
+  // another's name. Applied before the prune below, or a handle marked this run
+  // would be pruned before it was ever written.
+  //
+  // Alive first, then misses, so an account that somehow appears in both ends
+  // up counted as a miss rather than silently cleared. It cannot appear in both
+  // today (one account gets one outcome per run), but the ordering costs
+  // nothing and the failure it prevents is a retirement that never happens.
+  for (const k of lfmAcctAlive) markAlive(k);
+  for (const f of lfmAcctFail) { markMiss(f.key, f.msg); markProbed(f.key); }
+  for (const s of lfmAcctSkipped) dead.push(s);
+
   data.lastUpdated = new Date().toISOString();
   updateLeaderStreak(data);
   await redis.set(LB_KEY, data);
@@ -4035,15 +4155,29 @@ export default async function handler(req, res) {
     }
   } catch (e) { console.error('lastfm cache write failed:', e.message || e); }
 
-  // The skip list, written the same way and pruned the same way: a name that
-  // has left the board stops being tracked here too, so this key follows the
-  // board rather than growing forever.
+  // The skip list, written the same way and pruned the same way: an account
+  // that has left the board stops being tracked here too, so this key follows
+  // the board rather than growing forever.
+  //
+  // KEYED `type:handle`, MATCHING acctKey AND markMiss. The cache prune above
+  // keys on the bare handle because lfmCache is keyed that way; this one must
+  // NOT copy it. That difference IS the v2 bug: the marks went in under the
+  // board row, the prune kept handles, and the record was deleted in the same
+  // run it was written -- so `hits` never reached DEAD_AFTER and `dead: []`
+  // appeared beside ten real 404s. The two prunes look like duplicated code
+  // and are deliberately not the same.
+  //
+  // Only lastfm/librefm accounts are tracked, because only the Last.fm path
+  // calls markMiss; including the others would hold the skip list open for
+  // keys nothing ever writes.
   try {
     if (deadList) {
       const live = new Set();
       for (const e of Object.values(data.users)) {
-        for (const a of (e.linkedAccounts || [{ username: e.username }])) {
-          if (a.username) live.add(a.username.toLowerCase());
+        for (const a of (e.linkedAccounts || [{ type: 'lastfm', username: e.username }])) {
+          if (a.username && (a.type === 'lastfm' || a.type === 'librefm')) {
+            live.add(acctKeyOf(a.type, a.username));
+          }
         }
       }
       for (const k of Object.keys(deadList)) if (!live.has(k)) delete deadList[k];

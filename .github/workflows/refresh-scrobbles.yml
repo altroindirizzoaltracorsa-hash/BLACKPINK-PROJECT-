@@ -73,7 +73,7 @@ jobs:
             exit 1
           fi
           echo "--- summary ---"
-          jq -r '"refreshed: \(.refreshed | length) · failed: \(.failed | length) · dead (skipped): \(.dead // [] | length) · unverified (skipped): \(.unverified | length) · merged duplicates: \(.merged | length)"' response.json || true
+          jq -r '"refreshed: \(.refreshed | length) · failed: \(.failed | length) · dead accounts (skipped): \(.dead // [] | length) · unverified (skipped): \(.unverified | length) · merged duplicates: \(.merged | length)"' response.json || true
           jq -r '"last.fm calls: \(.lastfmCalls // "?") · rate-limited: \(.rateLimited // 0) · took: \(.tookMs // "?")ms · started from: \(.startedFrom // "top") · stopped at: \(.stoppedAt // "finished")"' response.json || true
           # THE COUNTING GATE, printed every run WHATEVER IT SAYS. The hazard of
           # a gate is that "off" and "nobody has linked one" look identical from
@@ -117,9 +117,19 @@ jobs:
           # it had not checked. Only 404s retire a row now.
           #
           # Which HANDLE failed is in `.deadAccounts` below, which names the
-          # account rather than the person. Keep these two distinct: one is a
-          # row we did not attempt, the other is an account that answered.
-          jq -r '.dead[]? | "  ROW SKIPPED THIS RUN (repeated 404s on it; retried daily — NOT a judgement about any one account): \(.)"' response.json || true
+          # account rather than the person. Keep these two distinct: one is an
+          # account we did not attempt, the other is an account that answered.
+          #
+          # SINCE v3 `.dead` NAMES AN ACCOUNT, NOT A ROW, so this label no
+          # longer says "ROW SKIPPED" — a row is not skippable any more. The
+          # skip list is keyed on `type:handle`, the skip happens inside the
+          # account loop, and the owner is still refreshed from everything else
+          # they have linked. Retiring the ROW was wrong on its face once you
+          # notice ONE DISPLAY NAME CAN HOLD MANY SCROBBLING ACCOUNTS — one row
+          # on this board carries 38 Last.fm handles — so a single dead handle
+          # would have silenced all of them. That is the blackpinkshazam
+          # failure above, by a second route.
+          jq -r '.dead[]? | "  ACCOUNT SKIPPED THIS RUN (repeated 404s on this handle; retried daily — its owner WAS refreshed from their other accounts): \(.)"' response.json || true
           # ── TITLES LAST.FM HAS NO PAGE FOR ────────────────────────────────
           #
           # A WARNING, NOT A FAILURE, and the distinction is the whole point.
@@ -228,7 +238,7 @@ jobs:
           # A 404/403 on a renamed or now-private account is nobody's bug and
           # always a few. A majority failing is never normal.
           #
-          # `dead` is NOT counted on either side. Those names were not attempted
+          # `dead` is NOT counted on either side. Those ACCOUNTS were not attempted
           # this run, so putting them in the denominator would dilute the ratio
           # this guard exists to watch, and putting them in the numerator would
           # turn a tidy-up into a permanent red run.
