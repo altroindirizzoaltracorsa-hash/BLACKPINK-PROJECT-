@@ -1344,8 +1344,9 @@ function cfyDedupEnabled(env = process.env) {
   return !['0', 'false', 'off', 'no'].includes(raw);
 }
 
-// LAST.FM <-> EXTENSION, AND THIS ONE DEFAULTS **OFF**. The opposite default
-// from its two neighbours, on purpose.
+// LAST.FM <-> EXTENSION. Shipped defaulting **OFF** on 2026-12-28 and flipped
+// **ON** the same day; it now matches cfyDedupEnabled above, and SFM_DEDUP
+// below is the only one still off.
 //
 // The extension sends every qualifying Spotify play straight to us; its only
 // gate is `profile.enabled === false`. So a fan whose Spotify ALSO scrobbles to
@@ -1355,24 +1356,50 @@ function cfyDedupEnabled(env = process.env) {
 // buying Pro switches it on with no deploy, because `lfmKeyRefused` is per-run
 // and never persisted.
 //
-// WHY OFF, when the fix is the same helper that already runs for Chartsfy: the
-// Chartsfy dedup was shipped ON only AFTER `?overlap=1` sized it -- 40 of 40
-// twins, median 1s, widest 6s. **No such measurement exists for this pair and
-// none can be taken while the key is refused**, because the offsets come from
-// Last.fm plays we cannot read. Dropping on an unmeasured tolerance is the one
-// direction that cannot be undone: a deleted real play is afterwards
-// indistinguishable from a play that never happened. So the wiring lands now
-// and the arithmetic waits for the number -- the same order, and the same
-// reasoning, as CHARTSFY_ENABLED, which this file records as having "done its
-// job" precisely by holding an unsized change back.
+// ON SINCE 2026-12-28, AND THE UNLOCK CONDITION BELOW WAS SATISFIED BY A
+// MEASUREMENT ALREADY TAKEN -- not by a new one. Kept verbatim is why it was
+// off: the Chartsfy dedup shipped ON only after `?overlap=1` sized it (40 of 40
+// twins, median 1s, widest 6s), and this pair was held back because "no such
+// measurement exists for this pair and none can be taken while the key is
+// refused, because the offsets come from Last.fm plays we cannot read".
 //
-// UNLOCK CONDITION, written down so it is not re-derived: once the key works,
-// run the offset measurement for a fan carrying both, read the widest offset
-// against LFM_DEDUP_TOL_S, and only then set LFM_DEDUP=1. Remember that a
-// Vercel env var needs a COMMIT, not the redeploy button.
+// THAT LAST CLAUSE IS FALSE, and the timestamp audit is what showed it.
+// CHARTSFY'S `playedAt` IS LAST.FM'S `date.uts` RELAYED -- Chartsfy reads the
+// fan's Last.fm -- so the 40-of-40 run WAS a measurement of this very clock
+// pair: a Last.fm-stamped play time against an extension-stamped one. What
+// Chartsfy adds is latency in handing us the play, not an offset inside the
+// timestamp. Both sides stamp the play's START (extension `startedAt`, Last.fm
+// `date.uts`), so 1s median / 6s widest against a 15s tolerance is this pair's
+// number, obtained without the key. The caveat that belongs with it: those were
+// the owner's own test accounts, and a clock offset is a property of the two
+// sources rather than of the fan, so it transfers -- the density caveat on
+// `?overlap=1` applies to the MATCHING, not to the offset.
+//
+// So the reasoning that held it back ("dropping on an unmeasured tolerance is
+// the one direction that cannot be undone") still stands; the tolerance simply
+// is not unmeasured. Re-measure directly once the key works -- that is a
+// confirmation, not a precondition.
+//
+// LANDED BEFORE PRO ON PURPOSE, which is the whole reason it could go in blind.
+// While the key is refused there are no Last.fm plays to dedup against, so this
+// flip is a NO-OP today and becomes live the moment the key works, in the same
+// run -- `lfmKeyRefused` is per-run and never persisted. Flipping it afterwards
+// instead would race a deploy against the first refresh that succeeds, and an
+// inflated DAY keeps its floor for good (the Math.max guards below), so the gap
+// is the one cost here that cannot be taken back.
+//
+// NOT FIXED BY THIS, said plainly: the dedup runs at the day/week counting
+// sites only. All-time still double counts for a both-linked fan, because
+// Last.fm hands us one `userplaycount` integer with no breakdown and there is
+// nothing to subtract from it.
+//
+// An OFF-allowlist, so a typo fails to the decided state (ON) rather than
+// silently reversing it: `LFM_DEDUP=disabled` is a non-empty string and would
+// read as truthy under any truthiness test. Turning it off takes a COMMIT, not
+// the redeploy button -- a Vercel env var is read by a BUILD.
 function lfmDedupEnabled(env = process.env) {
   const raw = String(env.LFM_DEDUP ?? '').trim().toLowerCase();
-  return ['1', 'true', 'on', 'yes'].includes(raw);
+  return !['0', 'false', 'off', 'no'].includes(raw);
 }
 
 // Its own dial, NOT shared with CFY_DEDUP_TOL_S. The two pairs have different

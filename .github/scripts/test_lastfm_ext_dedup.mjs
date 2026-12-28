@@ -159,7 +159,10 @@ const fan = () => {
 
 const withGate = async (on, fn) => {
   const prev = process.env.LFM_DEDUP;
-  if (on) process.env.LFM_DEDUP = '1'; else delete process.env.LFM_DEDUP;
+  // Both states are set EXPLICITLY. The gate defaults ON since 2026-12-28, so
+  // deleting the var (what this did while it defaulted off) now means ON and
+  // would make every "gate shut" section silently measure the deduped path.
+  process.env.LFM_DEDUP = on ? '1' : '0';
   try { return await fn(); }
   finally { if (prev === undefined) delete process.env.LFM_DEDUP; else process.env.LFM_DEDUP = prev; }
 };
@@ -195,19 +198,26 @@ console.log('\n--- 1. the pairing rule reads Last.fm SECONDS, not ISO');
         `dropped=${cfy.dropped}`);
 }
 
-console.log('\n--- 2. the gate is an allowlist and defaults OFF');
+console.log('\n--- 2. the gate is an OFF-allowlist and defaults ON');
 {
-  check(mod.lfmDedupEnabled({}) === false,
-        'unset means OFF -- the opposite default from CFY_DEDUP, on purpose');
-  check(mod.lfmDedupEnabled({ LFM_DEDUP: '1' }) === true, "'1' turns it on");
-  check(mod.lfmDedupEnabled({ LFM_DEDUP: 'on' }) === true, "'on' turns it on");
+  // INVERTED 2026-12-28, deliberately, not deleted. It asserted `unset means
+  // OFF` and that was right for the code it was written against: the pair
+  // shipped gated off because its tolerance was thought unmeasurable while the
+  // Last.fm key is Pro-refused. It is not -- Chartsfy relays Last.fm's own
+  // `date.uts`, so the 40-of-40 Chartsfy run (1s median, 6s widest, vs 15s) is
+  // this clock pair's measurement. Do not "fix" this back.
+  check(mod.lfmDedupEnabled({}) === true,
+        'unset means ON -- the same default as CFY_DEDUP now');
+  check(mod.lfmDedupEnabled({ LFM_DEDUP: '0' }) === false, "'0' turns it off");
+  check(mod.lfmDedupEnabled({ LFM_DEDUP: 'off' }) === false, "'off' turns it off");
   check(mod.lfmDedupEnabled({ LFM_DEDUP: 'false' }) === false,
         "'false' is OFF -- a truthiness test would read that non-empty string as ON");
-  check(mod.lfmDedupEnabled({ LFM_DEDUP: 'enabled' }) === false,
-        "and an unrecognised word fails to OFF, not to ON");
+  check(mod.lfmDedupEnabled({ LFM_DEDUP: 'disabled' }) === true,
+        'and an unrecognised word fails to the decided state (ON), not to OFF');
+  check(mod.lfmDedupEnabled({ LFM_DEDUP: '1' }) === true, "'1' is still ON");
 }
 
-console.log('\n--- 3. gated OFF, the double count is intact (today\'s production state)');
+console.log('\n--- 3. gated OFF, the double count is intact (the kill switch works)');
 {
   const e = fan();
   feed = [0, 1, 2].map(i => ({ name: jump.track, artistName: jump.artist, uts: todayS - i * 60 }));

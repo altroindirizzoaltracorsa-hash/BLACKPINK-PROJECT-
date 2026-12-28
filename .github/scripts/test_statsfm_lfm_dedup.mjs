@@ -260,8 +260,12 @@ console.log('\n--- 1. the gate is an allowlist, defaults OFF, and is its OWN dia
   // on a measured pair silently turns on an unmeasured one.
   check(mod.sfmDedupEnabled({ LFM_DEDUP: '1' }) === false,
         'LFM_DEDUP does NOT turn this pair on');
-  check(mod.lfmDedupEnabled({ SFM_DEDUP: '1' }) === false,
-        'and SFM_DEDUP does not turn the extension pair on');
+  // Stated from the other side since 2026-12-28, because the extension pair now
+  // defaults ON: `{ SFM_DEDUP: '1' }` alone leaves it on by DEFAULT, which would
+  // pass whatever the gate read. Turning it off and checking SFM_DEDUP cannot
+  // force it back on is the same independence claim with teeth.
+  check(mod.lfmDedupEnabled({ SFM_DEDUP: '1', LFM_DEDUP: '0' }) === false,
+        'and SFM_DEDUP does not reach the extension pair\'s gate');
   check(mod.SFM_DEDUP_TOL_MS === 30000 && mod.LFM_DEDUP_TOL_MS === 5000,
         'and each tolerance reads its OWN env var',
         `sfm=${mod.SFM_DEDUP_TOL_MS} lfm=${mod.LFM_DEDUP_TOL_MS}`);
@@ -279,7 +283,7 @@ console.log('\n--- 1b. each pair pairs at ITS OWN tolerance, not the other\'s');
   feed = [play];
   sfmPlayTimes = { [JUMP_ID]: [play.uts * 1000 + 20000] };
   extRows = []; sfmTodayCounts = {}; sfmHttpFails = false; extFails = false;
-  const a = await withEnv({ SFM_DEDUP: '1', LFM_DEDUP: null }, () => run(e));
+  const a = await withEnv({ SFM_DEDUP: '1', LFM_DEDUP: '0' }, () => run(e));
   check(a?.scores?.[`daily_${JUMP_ID}`] === 0,
         'a 20s gap IS a twin at the Stats.fm tolerance of 30s',
         `daily=${a?.scores?.[`daily_${JUMP_ID}`]}`);
@@ -300,7 +304,7 @@ console.log('\n--- 2. gated OFF: the double count is intact and ?plays= is not a
   feed = [0, 1, 2].map(i => ({ name: jump.track, artistName: jump.artist, uts: todayS - i * 60 }));
   sfmPlayTimes = { [JUMP_ID]: feed.map(s => s.uts * 1000) };
   sfmTodayCounts = {}; sfmHttpFails = false; extRows = []; extFails = false;
-  const r = await withEnv({ SFM_DEDUP: null, LFM_DEDUP: null }, () => run(e));
+  const r = await withEnv({ SFM_DEDUP: null, LFM_DEDUP: '0' }, () => run(e));
   check(r?.scores?.[`daily_${JUMP_ID}`] === 3,
         'all three Last.fm plays still count even though Stats.fm reports them',
         `daily=${r?.scores?.[`daily_${JUMP_ID}`]}`);
@@ -321,7 +325,7 @@ console.log('\n--- 3. gated ON: the twins are dropped, and ?plays= is asked for'
   // reports of one listen really land.
   sfmPlayTimes = { [JUMP_ID]: feed.map(s => s.uts * 1000 + 4000) };
   sfmTodayCounts = {}; sfmHttpFails = false; extRows = []; extFails = false;
-  const r = await withEnv({ SFM_DEDUP: '1', LFM_DEDUP: null }, () => run(e));
+  const r = await withEnv({ SFM_DEDUP: '1', LFM_DEDUP: '0' }, () => run(e));
   check(r?.scores?.[`daily_${JUMP_ID}`] === 0,
         'the Last.fm side contributes nothing once its plays are known twins',
         `daily=${r?.scores?.[`daily_${JUMP_ID}`]}`);
@@ -343,7 +347,7 @@ console.log('\n--- 4. ONE Stats.fm play cancels exactly ONE scrobble');
   feed = [0, 1, 2].map(i => ({ name: jump.track, artistName: jump.artist, uts: todayS - i * 3600 }));
   sfmPlayTimes = { [JUMP_ID]: [feed[0].uts * 1000 + 2000] };
   sfmTodayCounts = {}; sfmHttpFails = false; extRows = []; extFails = false;
-  const r = await withEnv({ SFM_DEDUP: '1', LFM_DEDUP: null }, () => run(e));
+  const r = await withEnv({ SFM_DEDUP: '1', LFM_DEDUP: '0' }, () => run(e));
   check(r?.scores?.[`daily_${JUMP_ID}`] === 2,
         'three plays against one Stats.fm report leaves two',
         `daily=${r?.scores?.[`daily_${JUMP_ID}`]}`);
@@ -361,7 +365,7 @@ console.log('\n--- 5. an UNREAD Stats.fm side never drops, and SAYS so');
   feed = [0, 1, 2].map(i => ({ name: jump.track, artistName: jump.artist, uts: todayS - i * 60 }));
   sfmPlayTimes = null;
   sfmTodayCounts = {}; sfmHttpFails = false; extRows = []; extFails = false;
-  const r = await withEnv({ SFM_DEDUP: '1', LFM_DEDUP: null }, () => run(e));
+  const r = await withEnv({ SFM_DEDUP: '1', LFM_DEDUP: '0' }, () => run(e));
   check(r?.scores?.[`daily_${JUMP_ID}`] === 3,
         'every play survives an unread Stats.fm side',
         `daily=${r?.scores?.[`daily_${JUMP_ID}`]}`);
@@ -382,7 +386,7 @@ console.log('\n--- 6. a READ-BUT-EMPTY Stats.fm side is NOT a stand-down');
   feed = [{ name: jump.track, artistName: jump.artist, uts: todayS }];
   sfmPlayTimes = {};
   sfmTodayCounts = {}; sfmHttpFails = false; extRows = []; extFails = false;
-  const r = await withEnv({ SFM_DEDUP: '1', LFM_DEDUP: null }, () => run(e));
+  const r = await withEnv({ SFM_DEDUP: '1', LFM_DEDUP: '0' }, () => run(e));
   check(r?.scores?.[`daily_${JUMP_ID}`] === 1, 'the play counts', `daily=${r?.scores?.[`daily_${JUMP_ID}`]}`);
   check(sfmLog().length === 0, 'and nothing is reported, because nothing happened');
 }
@@ -393,7 +397,7 @@ console.log('\n--- 7. an HTTP failure on /api/statsfm is an unread side, not an 
   feed = [0, 1].map(i => ({ name: jump.track, artistName: jump.artist, uts: todayS - i * 60 }));
   sfmPlayTimes = { [JUMP_ID]: feed.map(s => s.uts * 1000) };
   sfmTodayCounts = {}; sfmHttpFails = true; extRows = []; extFails = false;
-  const r = await withEnv({ SFM_DEDUP: '1', LFM_DEDUP: null }, () => run(e));
+  const r = await withEnv({ SFM_DEDUP: '1', LFM_DEDUP: '0' }, () => run(e));
   check(r?.scores?.[`daily_${JUMP_ID}`] === 2,
         'a 502 from our own endpoint drops nothing',
         `daily=${r?.scores?.[`daily_${JUMP_ID}`]}`);
@@ -415,7 +419,7 @@ console.log('\n--- 8. the watermark advances over what was READ, not what was co
   feed = [0, 1].map(i => ({ name: jump.track, artistName: jump.artist, uts: todayS - i * 60 }));
   sfmPlayTimes = { [JUMP_ID]: feed.map(s => s.uts * 1000) };
   sfmTodayCounts = {}; sfmHttpFails = false; extRows = []; extFails = false;
-  const r = await withEnv({ SFM_DEDUP: '1', LFM_DEDUP: null }, () => run(e));
+  const r = await withEnv({ SFM_DEDUP: '1', LFM_DEDUP: '0' }, () => run(e));
   check(r?.scores?.[`daily_${JUMP_ID}`] === 0, 'both plays are twins', `daily=${r?.scores?.[`daily_${JUMP_ID}`]}`);
   const stamp = Date.parse(r?.lastScrobbleAt || '');
   check(Number.isFinite(stamp) && Math.abs(stamp - feed[0].uts * 1000) < 120000,
@@ -434,7 +438,7 @@ console.log('\n--- 9. one upstream /api/statsfm call per account, not one per re
   feed = [{ name: jump.track, artistName: jump.artist, uts: todayS }];
   sfmPlayTimes = { [JUMP_ID]: [todayS * 1000] };
   sfmTodayCounts = {}; sfmHttpFails = false; extRows = []; extFails = false;
-  await withEnv({ SFM_DEDUP: '1', LFM_DEDUP: null }, () => run(e));
+  await withEnv({ SFM_DEDUP: '1', LFM_DEDUP: '0' }, () => run(e));
   check(sfmCalls.length === 1,
         'one Stats.fm account, one call', `calls=${sfmCalls.length}: ${sfmCalls.join(' | ')}`);
 }
@@ -481,7 +485,7 @@ console.log('\n--- 11. THE DELTA PATH dedups too, and it is the one that cannot 
   sfmTodayCounts = {}; sfmHttpFails = false; extRows = []; extFails = false;
   // Run one: a full read, which writes the cache and the watermark.
   const cache = {};
-  const r1 = await withEnv({ SFM_DEDUP: '1', LFM_DEDUP: null }, () => run(e, cache));
+  const r1 = await withEnv({ SFM_DEDUP: '1', LFM_DEDUP: '0' }, () => run(e, cache));
   check(r1?.scores?.[`daily_${JUMP_ID}`] === 0, 'run 1: the only play is a twin',
         `daily=${r1?.scores?.[`daily_${JUMP_ID}`]}`);
 
@@ -493,7 +497,7 @@ console.log('\n--- 11. THE DELTA PATH dedups too, and it is the one that cannot 
   sfmPlayTimes = { [JUMP_ID]: [first.uts * 1000, second.uts * 1000 + 3000] };
   playcount += 1;
   const e2 = { ...e, scores: r1?.scores || {} };
-  const r2 = await withEnv({ SFM_DEDUP: '1', LFM_DEDUP: null }, () => run(e2, cache));
+  const r2 = await withEnv({ SFM_DEDUP: '1', LFM_DEDUP: '0' }, () => run(e2, cache));
 
   // Which path did run 2 take? The delta asks from the WATERMARK, the full read
   // asks from the start of the week. Asserted, because a section that silently
