@@ -82,6 +82,13 @@ jobs:
           # quiet day -- and it is the switch that stands between the board and
           # the extension/Last.fm double count.
           jq -r '"chartsfy counting: \(if .chartsfyCounting == true then "ON" elif .chartsfyCounting == false then "off" else "?" end) · accounts skipped by the gate: \(.chartsfyGated // "?")"' response.json || true
+          # The two Last.fm dedup gates. Printed unconditionally BECAUSE the
+          # per-fan lines below cannot stand in for them: `.lfmDedup` is empty
+          # when a gate is shut AND when there was nothing to drop, which while
+          # the key is Pro-refused is every run. An absent line would read as
+          # "off" either way -- the exact drift this repo paid ten days for on
+          # the Chartsfy gate. A "?" means the deploy predates these fields.
+          jq -r '"lastfm dedup: extension \(if .lfmDedupEnabled == true then "ON" elif .lfmDedupEnabled == false then "off" else "?" end) · statsfm \(if .sfmDedupEnabled == true then "ON" elif .sfmDedupEnabled == false then "off" else "?" end)"' response.json || true
           # The Chartsfy watermark, per account. This exists because the read it
           # replaced overflowed Chartsfy's page cap and counted heavy fans ZERO
           # on every run, reported by nothing but a console.warn nobody opens.

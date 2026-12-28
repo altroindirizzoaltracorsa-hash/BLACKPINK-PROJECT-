@@ -4628,6 +4628,13 @@ export default async function handler(req, res) {
     chartsfyCounting: chartsfyCountingEnabled(),
     chartsfyRepair,
     chartsfyGated,
+    // The two Last.fm dedup gates, reported for the reason the Chartsfy gate's
+    // state drifted in CLAUDE.md for ten days: NOTHING PRINTED IT. `.lfmDedup`
+    // is empty both when a gate is shut and when there was simply nothing to
+    // drop -- and while the key is Pro-refused that is every run -- so absence
+    // cannot tell the two apart. Read these, never the prose.
+    lfmDedupEnabled: lfmDedupEnabled(),
+    sfmDedupEnabled: sfmDedupEnabled(),
     // Same account linked twice on one row (e.g. 'name' and '@name').
     duplicateAccounts,
     // Linked Last.fm/Libre.fm accounts that answered 404/403 — not there. The
