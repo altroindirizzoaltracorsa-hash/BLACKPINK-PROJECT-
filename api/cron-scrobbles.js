@@ -2326,21 +2326,35 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
       // Last.fm is Pro-gated the all-time figure is frozen either way, while
       // the daily count is what the community goal, the streak and the badges
       // all run on -- so this is the whole of the value, not a first slice.
-      if (!chartsfyCountingEnabled()) {
-        // GATED OFF: contribute nothing, and leave `sourcesComplete` ALONE.
-        //
-        // That second half is the part worth stating. "We chose not to read
-        // this" and "we tried and could not" are different facts, and only the
-        // second may block a baseline. Marking the run incomplete here would
-        // stop every both-linked fan's source baseline from ever being taken
-        // (CLAUDE.md: "a throttled Stats.fm would bank its zero as permanent
-        // credit"), so a gate meant to change nothing would quietly freeze the
-        // overlap bookkeeping for as long as it stayed off.
-        chartsfyGated++;
-      } else if (!appUserId) {
-        // No profile to look the tokens up against. Not a failure of theirs,
-        // but we cannot read them, so the run must not bank a baseline on it.
-        sourcesComplete = false;
+      // THE GATE GOVERNS THE ARITHMETIC, NOT THE READING -- and that split is
+      // the whole point of this branch's shape.
+      //
+      // `chartsfyCountingEnabled` is named for what it decides: whether these
+      // plays are ADDED to the day and the week. It used to decide whether
+      // Chartsfy was read at all, and the raw store sits inside the read, so
+      // one switch silently governed RETENTION too. Those two are not the same
+      // kind of decision. Counting can be switched off and back on freely --
+      // nothing is lost, because every figure is recomputed from source on the
+      // next run. Retention cannot: Chartsfy holds about five days, so a week
+      // with the gate off would mean a week of plays gone for good, with no
+      // backfill that reaches them and nothing anywhere reporting it. The
+      // irreversible half must not ride on the reversible one's switch.
+      //
+      // So: read and store ALWAYS; count only when the gate is open. Every
+      // other effect this branch used to have while gated off stays exactly as
+      // it was -- no counts, no day-repair baseline, no `todayBySource` row,
+      // no `lastScrobbleAt`. The gate's behaviour is unchanged apart from the
+      // plays now being kept.
+      const chartsfyCounting = chartsfyCountingEnabled();
+      if (!chartsfyCounting) chartsfyGated++;
+
+      if (!appUserId) {
+        // No profile to look the tokens up against, so there is nothing to
+        // read and nothing to store. Not a failure of theirs, but we cannot
+        // read them, so a run that was counting must not bank a baseline on
+        // it. While gated off nothing is being counted, so there is no
+        // baseline at stake -- see the `!w` case below for why that matters.
+        if (chartsfyCounting) sourcesComplete = false;
       } else {
         // THE WHOLE WINDOW IS NO LONGER ASKED FOR. See chartsfyWindowCounts:
         // this used to request min(weekFrom, yesterday) -> now every hourly
@@ -2365,46 +2379,73 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
         // nothing") and the two must not be confused: one is a measurement and
         // the other is its absence.
         if (!w) {
-          sourcesComplete = false;
+          // UNREAD blocks a baseline only when we were actually counting. With
+          // the gate off this account contributes nothing either way, so a
+          // failed read is not a missing contribution and must not mark the
+          // run incomplete: doing so would freeze every both-linked fan's
+          // source baseline for as long as the gate stayed off (CLAUDE.md: "a
+          // throttled Stats.fm would bank its zero as permanent credit"), which
+          // is the exact trap the original gate was written to avoid. The
+          // warning still prints, because an unreadable link is worth seeing
+          // whether or not we are counting it.
+          if (chartsfyCounting) sourcesComplete = false;
           console.warn(`Chartsfy unread for ${acct.username || appUserId}`);
         } else {
-          for (const t of TRACKS) {
-            weekCounts[t.id]  += w.week[t.id]  || 0;
-            todayCounts[t.id] += w.today[t.id] || 0;
-          }
+          if (chartsfyCounting) {
+            for (const t of TRACKS) {
+              weekCounts[t.id]  += w.week[t.id]  || 0;
+              todayCounts[t.id] += w.today[t.id] || 0;
+            }
 
-          // Yesterday, for the post-midnight repair. Summed ACROSS accounts: a
-          // fan with two Chartsfy links has two of these branches, and the
-          // baseline the repair diffs against has to describe all of them or
-          // the second account's plays read as a delta every single run.
-          chartsfySeen = true;
-          for (const t of TRACKS) {
-            chartsfyToday[t.id]     += w.today[t.id]     || 0;
-            chartsfyYesterday[t.id] += w.yesterday[t.id] || 0;
-          }
-          todayBySource[`Chartsfy · ${acct.username || ''}`.trim()] = {
-            jump: w.today.jump || 0, shutdown: w.today.shutdown || 0,
-            ddududu: w.today.ddududu || 0, ltal: w.today.ltal || 0, go: w.today.go || 0,
-          };
+            // Yesterday, for the post-midnight repair. Summed ACROSS accounts: a
+            // fan with two Chartsfy links has two of these branches, and the
+            // baseline the repair diffs against has to describe all of them or
+            // the second account's plays read as a delta every single run.
+            //
+            // GATED with the counts, deliberately: the repair WRITES
+            // `user_daily_counts.chartsfy_counts`, so letting it run while the
+            // gate is off would put Chartsfy's figures into the published day
+            // by the back door -- the one thing the gate exists to prevent.
+            chartsfySeen = true;
+            for (const t of TRACKS) {
+              chartsfyToday[t.id]     += w.today[t.id]     || 0;
+              chartsfyYesterday[t.id] += w.yesterday[t.id] || 0;
+            }
+            todayBySource[`Chartsfy · ${acct.username || ''}`.trim()] = {
+              jump: w.today.jump || 0, shutdown: w.today.shutdown || 0,
+              ddududu: w.today.ddududu || 0, ltal: w.today.ltal || 0, go: w.today.go || 0,
+            };
 
-          // Keeps a Chartsfy-only fan from drifting toward a false "inactive"
-          // label, the same reason the ListenBrainz branch above feeds this.
-          // Taken from the watermark's own `newest`, which is kept across runs:
-          // a delta read that returns nothing new must not read as "this fan
-          // has never scrobbled", which is what taking it from THIS run's
-          // plays alone would now mean.
-          if (w.newest && (!lastScrobbleAt || w.newest > lastScrobbleAt)) {
-            lastScrobbleAt = w.newest;
+            // Keeps a Chartsfy-only fan from drifting toward a false "inactive"
+            // label, the same reason the ListenBrainz branch above feeds this.
+            // Taken from the watermark's own `newest`, which is kept across runs:
+            // a delta read that returns nothing new must not read as "this fan
+            // has never scrobbled", which is what taking it from THIS run's
+            // plays alone would now mean.
+            if (w.newest && (!lastScrobbleAt || w.newest > lastScrobbleAt)) {
+              lastScrobbleAt = w.newest;
+            }
           }
 
           // Reported so a short week is legible as a known hole rather than a
           // quiet wrong number: `cold` is a bounded start, `gapAt` is a stretch
           // longer than the lookback that nothing can recover, `skipped` is the
           // dedup doing its job on the overlap.
+          //
+          // PUSHED WHETHER OR NOT WE ARE COUNTING, and that is the point of the
+          // decoupling: the raw store runs while the gate is off, so a store
+          // that starts failing then has to be visible then. A write nothing
+          // reads yet is a write nobody notices failing.
           chartsfyWindowLog.push({
             fan: entry.username || null,
             account: acct.username || null,
             cold: w.cold, coldTruncated: w.coldTruncated,
+            // `counted` is plays MATCHED to a tracked song, which is not the
+            // same as plays that reached the board: with `counting: false` the
+            // read and the raw store happened and nothing was added to anyone's
+            // day. Reported so a healthy-looking `counted: 40` under a closed
+            // gate cannot be read as a published figure.
+            counting: chartsfyCounting,
             counted: w.counted, skipped: w.skipped,
             // `deduped` is plays that reached us twice and were counted once.
             // `dedupRead: false` means the extension side could not be read, so

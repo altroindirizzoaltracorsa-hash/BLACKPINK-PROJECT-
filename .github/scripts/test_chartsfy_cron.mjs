@@ -200,21 +200,32 @@ console.log('\n--- 5. the counting gate: off means NOTHING, not INCOMPLETE');
   // CHARTSFY_ENABLED defaults ON since 2026-12-27 -- the double count it used
   // to hold back is handled by `dropExtensionTwins()` now, not by the gate. The
   // switch still has to behave when somebody turns it off, which is what this
-  // drives. Two things have to hold at once, and the second is the one that is
-  // easy to get wrong:
-  //   - no plays are counted, and the reader is never even called;
+  // drives. Three things have to hold at once:
+  //   - no plays are counted;
+  //   - the reader IS still called, because the raw play store rides inside it;
   //   - the run is NOT marked incomplete. "We chose not to read this" is not
   //     "we tried and failed", and treating it as a failure would withhold
   //     every both-linked fan's source baseline for as long as the gate stayed
   //     off -- a switch meant to change nothing silently freezing the
   //     bookkeeping the dedup will be built on.
+  //
+  // THE SECOND ONE IS INVERTED FROM WHAT IT SAID BEFORE 2026-12-28, and the old
+  // assertion was right for the code it was written against: the gate used to
+  // decide whether Chartsfy was READ, and the raw store sits inside the read,
+  // so one switch governed retention too. Counting is reversible -- flip it
+  // back and the next run recomputes every figure from source. Retention is
+  // not: Chartsfy holds ~5 days, so a week with the gate off was a week of
+  // plays gone for good, unreported, because no published number moved. So the
+  // read is now unconditional and only the arithmetic is gated. Do not "fix"
+  // this back to `cfyCalls.length === 0`; test_chartsfy_raw_store.mjs §10
+  // anchors the same split in source.
   const e = entry([play('JUMP', now.toISOString())]);
   globalThis.__cfyGate = false;
   const baseCache = {};
   const r = await mod.refreshUser(e, null, null, null, {}, 'example.test', baseCache);
   check(!r?.scores?.[`daily_${JUMP}`], 'gated off: nothing is counted',
         `daily_${JUMP}=${r?.scores?.[`daily_${JUMP}`]}`);
-  check(cfyCalls.length === 0, 'and the reader is not called at all',
+  check(cfyCalls.length === 1, 'but the reader IS called -- the raw store runs while gated',
         `calls=${cfyCalls.length}`);
   check(!!baseCache.cfyfan, 'and the baseline IS banked -- a gate is not a failure',
         `baseCache=${JSON.stringify(Object.keys(baseCache))}`);

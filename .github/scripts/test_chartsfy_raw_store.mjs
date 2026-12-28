@@ -289,5 +289,109 @@ console.log('\n--- 9. the migration says who may reach the table');
         'track_id is NULLABLE — an untracked play is the point, not a failure');
 }
 
+console.log('\n--- 10. CHARTSFY_ENABLED gates the arithmetic, NOT the read or the store');
+{
+  // WHY THIS IS A SOURCE CHECK AND NOT A BEHAVIOURAL ONE. The split lives in
+  // the caller's branch inside the request handler, not in
+  // storeChartsfyRawPlays, so there is nothing to import and drive. That is
+  // also exactly the case CLAUDE.md says needs an anchor: "a mirrored test
+  // cannot detect the removal of the branch it mirrors".
+  //
+  // WHAT GOES WRONG IF THIS REGRESSES. Counting is reversible — switch it back
+  // on and the next run recomputes every figure from source. Retention is not:
+  // Chartsfy holds ~5 days, so with the read back inside the gate, a week with
+  // counting off is a week of plays gone for good, no backfill reaches them,
+  // and nothing reports it because no published number changes.
+  //
+  // WHAT THIS SECTION CANNOT SEE, measured rather than reasoned. These checks
+  // are about WHERE the statements sit, so they all pass against an early
+  // return that skips the branch before the read — `if (!chartsfyCounting ||
+  // !appUserId)` restores the old behaviour exactly and fails nothing here.
+  // test_chartsfy_cron.mjs §5 is the half that catches it, by driving
+  // refreshUser with the gate closed and requiring the reader to be called.
+  // Neither test is a superset of the other; run both.
+
+  // Comments are stripped first: this file quotes `if (chartsfyCounting)` and
+  // `chartsfyWindowCounts` in prose explaining why they sit where they do, and
+  // an anchor that matches a comment is the trap test_today_server_floor hit.
+  const blanked = src
+    .replace(/\/\*[\s\S]*?\*\//g, m => m.replace(/[^\n]/g, ' '))
+    .replace(/(^|[^:])\/\/[^\n]*/gm, (m, p) => p + ' '.repeat(m.length - p.length));
+  check(blanked.length === src.length, 'comment strip preserved offsets');
+
+  const from = blanked.indexOf('const chartsfyCounting = chartsfyCountingEnabled();');
+  const to   = blanked.indexOf("} else if (acct.type === 'statsfm')", from);
+  check(from > 0 && to > from, 'the Chartsfy branch was located in source',
+        from > 0 && to > from ? `${to - from} chars` : 'ANCHOR DID NOT MATCH');
+
+  const branch = blanked.slice(from, to);
+  const one = (re, what) => {
+    const hits = [...branch.matchAll(re)];
+    check(hits.length === 1, `${what} appears exactly once in the branch`,
+          `${hits.length} hit(s)`);
+    return hits.length === 1 ? hits[0] : null;
+  };
+
+  // Depth counting is safe here: the branch's template literals interpolate
+  // with balanced ${...}, so they cannot unbalance the scan.
+  const blockEnd = (s, open) => {
+    let d = 0;
+    for (let i = open; i < s.length; i++) {
+      if (s[i] === '{') d++;
+      else if (s[i] === '}' && --d === 0) return i;
+    }
+    return -1;
+  };
+
+  // Anchored to the whole assignment, not just the call: `const w =
+  // chartsfyCounting ? await chartsfyWindowCounts({…}) : null` would sit before
+  // the gate block and pass a position check while gating the read all the
+  // same. It must be an unconditional statement.
+  const read  = one(/const w = await chartsfyWindowCounts\(\{/g, 'the Chartsfy read');
+  const gate  = one(/if \(chartsfyCounting\) \{/g, 'the counting gate block');
+  const week  = one(/weekCounts\[t\.id\]\s*\+=\s*w\.week/g, 'the week accumulator');
+  const day   = one(/chartsfyToday\[t\.id\]\s*\+=/g, 'the day-repair baseline');
+  const push  = one(/chartsfyWindowLog\.push\(\{/g, 'the window log');
+
+  if (read && gate && week && day && push) {
+    const open  = gate.index + gate[0].length - 1;
+    const close = blockEnd(branch, open);
+    check(close > open, 'the counting block closes', `${close - open} chars`);
+
+    // THE DECOUPLING ITSELF.
+    check(read.index < open,
+          'the READ runs before the counting gate opens — so it runs while closed');
+    check(week.index > open && week.index < close,
+          'the week/today counts ARE inside the gate');
+    check(day.index > open && day.index < close,
+          'the day-repair baseline is inside the gate (it WRITES chartsfy_counts)');
+    check(push.index > close,
+          'the window log is OUTSIDE the gate — a store failing while gated is still reported');
+  }
+
+  // `counted` means "matched a tracked song", not "reached the board", so a log
+  // line showing 40 under a closed gate must say which it is.
+  check(/counting: chartsfyCounting,/.test(branch),
+        'the log carries `counting`, so a matched count cannot read as published');
+  check(/if \(!chartsfyCounting\) chartsfyGated\+\+;/.test(branch),
+        'gated accounts are still counted into chartsfyGated');
+
+  // An unread account blocks a baseline only when we were counting it. With the
+  // gate closed it contributes nothing either way, and marking the run
+  // incomplete would freeze every both-linked fan's source baseline for as long
+  // as the gate stayed shut — the trap the original gate was written to avoid.
+  const guarded = [...branch.matchAll(/if \(chartsfyCounting\) sourcesComplete = false;/g)];
+  check(guarded.length === 2,
+        'both sourcesComplete blockers are gated on counting', `${guarded.length} of 2`);
+  check(!/^\s*sourcesComplete = false;/m.test(branch.replace(/if \(chartsfyCounting\) /g, 'X')),
+        'no ungated sourcesComplete blocker is left in the branch');
+
+  // The workflow has to show it, or a closed gate is invisible in the one place
+  // anyone looks at these runs.
+  const wf = readFileSync(root + '.github/workflows/refresh-scrobbles.yml', 'utf8');
+  check(/\.counting == false/.test(wf) && /NOT COUNTED/.test(wf),
+        'refresh-scrobbles prints a closed gate per account');
+}
+
 console.log(`\nFAILURES: ${fails}`);
 process.exit(fails ? 1 : 0);

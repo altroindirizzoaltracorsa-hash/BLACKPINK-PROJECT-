@@ -2661,6 +2661,53 @@ catalogue"* — which is the decision, and it is better than the rule it replace
         nothing reads yet is a write nobody notices failing.
       - Kill switch `CFY_STORE` (allowlist, unset = storing). Mutation-tested
         seven ways.
+      - **`CHARTSFY_ENABLED` NO LONGER GOVERNS THE READ — IT SHIPPED GOVERNING
+        BOTH, AND THE IRREVERSIBLE HALF WAS RIDING ON THE REVERSIBLE ONE'S
+        SWITCH.** The store sat inside the read and the read sat inside the
+        counting gate, so flipping counting off — which the owner has done once
+        already, on 2026-12-26 — would also have stopped retention, silently.
+        **Counting is reversible**: switch it back on and the next run recomputes
+        every figure from source. **Retention is not**: Chartsfy holds ~5 days,
+        so a week with the gate shut was a week of plays gone for good, with no
+        backfill that reaches them and no published number moving to show it.
+        Decoupled 2026-12-28 — read and store always, count only when open.
+        - **Everything else the gate used to suppress stays suppressed**, which
+          is what keeps the change small enough to trust: no counts, no
+          `todayBySource` row, no `lastScrobbleAt`, and **no day-repair
+          baseline** — that one is gated deliberately, because the repair
+          *writes* `user_daily_counts.chartsfy_counts` and letting it run would
+          put Chartsfy's figures into the published day by the back door, which
+          is the one thing the gate exists to prevent.
+        - **An unread account blocks a baseline only while counting.** With the
+          gate shut it contributes nothing either way, so a failed read is not a
+          missing contribution; marking the run incomplete there would freeze
+          every both-linked fan's source baseline for as long as the gate stayed
+          shut — the trap the original gate was *written* to avoid, re-entered
+          from the other side.
+        - **The window log is pushed whether or not we are counting**, or a
+          store that starts failing while gated fails where nobody is looking.
+          It carries `counting`, and the refresh prints **`NOT COUNTED (gate
+          closed — read and stored only), matched N`** — because `counted` means
+          *matched a tracked song*, and a healthy-looking `counted: 40` under a
+          shut gate reads as a published figure.
+        - **The watermark advancing while gated is bounded and fine**: `fromMs`
+          is clamped to `now − CFY_MAX_LOOKBACK_H` (50h), so a gate shut for
+          more than ~2 days already loses the counting whichever way this is
+          wired. Nothing changed there.
+        - **TWO TESTS, NEITHER A SUPERSET.** `test_chartsfy_raw_store.mjs` §10
+          anchors WHERE the statements sit (read before the gate, counts and the
+          day repair inside it, log outside) — and **passes against an early
+          return that skips the branch**, measured: `if (!chartsfyCounting ||
+          !appUserId)` restores the old behaviour and fails nothing there.
+          `test_chartsfy_cron.mjs` §5 is the half that catches it, by driving
+          `refreshUser` with the gate shut and requiring the reader to be
+          called. **That section was INVERTED rather than deleted** — it used to
+          assert `cfyCalls.length === 0`, which was right for the code it was
+          written against — and it says so next to the assertion, so nobody
+          "fixes" it back. Mutation-tested seven ways (ternary read: 1; log
+          inside the gate: 1; ungated `sourcesComplete`: 2; `counting` dropped:
+          1; day repair escaping: 1; workflow line reverted: 1; the early
+          return: 1, in the cron test alone).
 - **Two display residuals, cosmetic not definitional:** `Ruby (The Complete
   Collection)` and `Dua Lipa (Complete Edition)` are awkward names on a Wrapped
   card, and `EYES CLOSED (with ZAYN) [BARE/UNVEILED]` / `[2X]` may be
