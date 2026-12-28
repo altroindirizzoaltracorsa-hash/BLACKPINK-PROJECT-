@@ -2628,6 +2628,18 @@ catalogue"* — which is the decision, and it is better than the rule it replace
     repair it — Chartsfy holds ~5 days. Persisting the raw plays
     (`artist`, `track`, `playedAt`) is what makes the 2027 recap possible for
     those fans, and it has to be in place *before* the year it describes.
+    - **SCOPED, NOT BUILT: `supabase/SCOPE_chartsfy_raw_plays.md`** (2026-12-28).
+      Seven decisions, six with a recommendation that follows from evidence
+      already in this repo. **The one with no clean answer is idempotence**, and
+      it is worth knowing before anyone starts: `CFY_OVERLAP_MS` re-reads 3h
+      every run, and the `seen` map cannot serve a raw table — it is keyed on
+      the **resolved track id** (`if (!id) continue`, so untracked plays, the
+      whole point of the table, get no key) and pruned at a 50h floor. The
+      obvious `unique (…, played_at, track)` reproduces a bug this repo already
+      fixed once: `seen` holds a **count** rather than testing existence because
+      two real plays can share a second, and `test_chartsfy_cron.mjs` §7 feeds
+      exactly that. Deciding it after the first insert means a migration over
+      live rows.
 - **Two display residuals, cosmetic not definitional:** `Ruby (The Complete
   Collection)` and `Dua Lipa (Complete Edition)` are awkward names on a Wrapped
   card, and `EYES CLOSED (with ZAYN) [BARE/UNVEILED]` / `[2X]` may be
