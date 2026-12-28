@@ -81,7 +81,12 @@ built = prelude + built;
 // refreshUser and the Last.fm helpers are module-private; the harness is
 // generating this file, so it can export them.
 built += `
-export { lfmFetch, fetchUserPlaycount, fetchTrackPlays, refreshUser, TRACKS, LFM_RATE_PER_SEC };
+export { lfmFetch, fetchUserPlaycount, fetchTrackPlays, refreshUser, TRACKS, LFM_RATE_PER_SEC,
+         // Exported so this test reads the skip list under the key the module
+         // really uses. It used to hardcode 'bu_lfm_dead_v2', so the v3 bump
+         // aged a key nobody writes and the daily-retry check read 0 calls --
+         // a real failure, but against the test, not the code.
+         LFM_DEAD_KEY, acctKeyOf };
 `;
 const dir = mkdtempSync(join(tmpdir(), 'bu-scrobble-'));
 const modPath = join(dir, 'cron-scrobbles.mjs');
@@ -540,8 +545,15 @@ console.log('--- an account Last.fm does not have stops being asked for');
 
   const r4 = await run();
   check(r4.ghostCalls === 0, 'the fourth run does not call Last.fm for it', `${r4.ghostCalls} calls`);
-  check((r4.body.dead || []).some(u => String(u).toLowerCase() === 'ghost'),
-        'and says so in the response', JSON.stringify(r4.body.dead));
+  // NAMES THE ACCOUNT, NOT THE ROW. `.dead` held a bare board-row name until
+  // v3 and this check read `=== 'ghost'`. A row is no longer skippable: the
+  // skip is per `type:handle` inside the account loop, so the entry is
+  // `<row>: <type>/<handle>` and the owner is still refreshed from anything
+  // else they have linked. Asserting the handle is present AND the type is
+  // named, because "ghost" alone would also match the old row form.
+  check((r4.body.dead || []).some(u => /^ghost: lastfm\/ghost$/i.test(String(u))),
+        'and says so in the response, naming the ACCOUNT not the row',
+        JSON.stringify(r4.body.dead));
   check(!(r4.body.failed || []).some(f => f.username === 'ghost'),
         'it is no longer counted as a failure');
 
@@ -556,16 +568,120 @@ console.log('--- an account Last.fm does not have stops being asked for');
         `${(r4.body.refreshed || []).length} refreshed`);
 
   // ── It lets go. Age the mark past the daily probe and let the account answer.
-  const dead = STORE.get('bu_lfm_dead_v2');
+  // The key comes FROM THE MODULE. Hardcoding it meant the v3 bump aged a key
+  // nothing writes, so the account stayed skipped and this check read 0 calls.
+  const dead = STORE.get(mod.LFM_DEAD_KEY);
+  check(dead && Object.keys(dead).some(k => k === mod.acctKeyOf('lastfm', 'ghost')),
+        'precondition: the mark is filed under type:handle, not the row',
+        JSON.stringify(Object.keys(dead || {})));
   for (const k of Object.keys(dead || {})) { dead[k].probed = 0; dead[k].last = 0; }
-  STORE.set('bu_lfm_dead_v2', dead);
+  STORE.set(mod.LFM_DEAD_KEY, dead);
   mode = 'ok';
   const r5 = await run();
   check(r5.ghostCalls > 0, 'a day later it is tried once more', `${r5.ghostCalls} calls`);
-  check(!STORE.get('bu_lfm_dead_v2')?.ghost,
-        'and an account that comes back is un-skipped for good');
+  check(!(STORE.get(mod.LFM_DEAD_KEY) || {})[mod.acctKeyOf('lastfm', 'ghost')],
+        'and an account that comes back is un-skipped for good',
+        JSON.stringify(Object.keys(STORE.get(mod.LFM_DEAD_KEY) || {})));
 
   globalThis.fetch = base;
+}
+
+// ── 9d. ONE DEAD HANDLE MUST NOT RETIRE THE WHOLE FAN ────────────────────────
+// THE CASE THE SKIP LIST EXISTS AROUND, and the one nothing tested. The owner
+// put it plainly: ONE DISPLAY NAME CAN HOLD MANY SCROBBLING ACCOUNTS -- one row
+// on this board carries 38 Last.fm handles plus 2 Stats.fm accounts.
+//
+// Until v3 the list was keyed on `entry.username`, the BOARD ROW, and isDead
+// returned before the account loop ran. So three 404s on ONE handle would have
+// silenced every working account on that row -- which is the blackpinkshazam
+// failure (a Libre.fm 403 on a different handle killing a working Last.fm
+// account) arriving by a second route.
+//
+// It never fired, because the prune kept handles and deleted row-keyed marks in
+// the same run they were written, so `hits` never reached DEAD_AFTER. That is
+// the ONLY reason v2 did no damage: it was failing safe by accident. Fixing the
+// prune to keep row keys -- the obvious reading of "mis-keyed" -- would have
+// ARMED it. Hence: key on the account, skip the account, never the row.
+//
+// Every check here passes trivially under a row-keyed skip list that cannot
+// accumulate, so §9 above (which proves the list DOES retire) is what makes
+// this section mean anything. Neither is a superset of the other.
+console.log('--- a dead handle is skipped; the fan\'s working handle is not');
+{
+  STORE.clear();
+  // One fan, two Last.fm handles: 'twinbad' 404s for ever, 'twingood' is fine.
+  // THE DEAD HANDLE CARRIES A LEADING '@' ON PURPOSE. There is one on the real
+  // board (`@hafsablink`), and normHandle strips it, so the mark goes in under
+  // `lastfm:twinbad` while a prune that spelled the handle by hand as
+  // `.trim().toLowerCase()` would look for `lastfm:@twinbad`, miss, and delete
+  // the record in the run that wrote it -- the v2 bug exactly, in a new
+  // costume. The first draft of v3 did precisely that. Without an '@' in this
+  // fixture the mutation that reintroduces it passes every check here.
+  const twin = {
+    username: 'twin', displayName: 'twin', scores: {},
+    linkedAccounts: [{ type: 'lastfm', username: '@twinbad' },
+                     { type: 'lastfm', username: 'twingood' }],
+  };
+  STORE.set('bu_leaderboard_v1', { users: { twin, real: entry('real') }, banned: [] });
+  process.env.SCROBBLE_RUN_BUDGET_MS = '600000';
+
+  const base2 = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const q = new URL(url).searchParams;
+    // Compared with the '@' stripped, because the request may carry it either
+    // way; what this section is about is the KEY, not the wire format.
+    const who = String(q.get('user') || q.get('username') || '').replace(/^@+/, '');
+    if (who === 'twinbad' || who === 'twingood') {
+      calls.push({ method: q.get('method'), user: who, at: Date.now() });
+      if (who === 'twinbad') return { ok: false, status: 404, json: async () => ({}) };
+    }
+    return base2(url);
+  };
+  const run2 = async () => {
+    reset();
+    let body = null;
+    const res = { setHeader() {}, status() { return this; }, json(b) { body = b; return this; } };
+    await mod.default({ headers: {} }, res);
+    return {
+      body,
+      bad:  calls.filter(c => c.user === 'twinbad').length,
+      good: calls.filter(c => c.user === 'twingood').length,
+    };
+  };
+
+  const a = await run2(), b = await run2(), c = await run2();
+  check(a.bad > 0 && b.bad > 0 && c.bad > 0 && a.good > 0,
+        'precondition: both handles are tried while the misses accumulate',
+        `bad ${a.bad}/${b.bad}/${c.bad}, good ${a.good}`);
+
+  const d = await run2();
+  check(d.bad === 0, 'the fourth run stops asking for the DEAD handle', `${d.bad} calls`);
+  // THE ASSERTION THE WHOLE CHANGE IS FOR. Under the old row-level skip this
+  // is 0 and the fan goes dark while still holding a perfectly good account.
+  check(d.good > 0, 'and still asks for the fan\'s WORKING handle', `${d.good} calls`);
+  check((d.body.refreshed || []).some(u => String(u).toLowerCase() === 'twin'),
+        'so the fan is refreshed, not skipped',
+        JSON.stringify(d.body.refreshed));
+  check(!(d.body.dead || []).some(u => /twingood/i.test(String(u))),
+        'and only the dead handle is named as skipped',
+        JSON.stringify(d.body.dead));
+  check((d.body.dead || []).some(u => /twinbad/i.test(String(u))),
+        'which it is', JSON.stringify(d.body.dead));
+
+  // THE PRUNE MUST NOT EAT THE MARK IT JUST WROTE. This is the v2 bug itself:
+  // the mark went in under one spelling and the prune kept another, so the
+  // record was deleted in the run that created it. Keyed off the module's own
+  // builder, so a change to the key format cannot pass this by agreeing with a
+  // copy of itself written here.
+  const dl = STORE.get(mod.LFM_DEAD_KEY) || {};
+  check(!!dl[mod.acctKeyOf('lastfm', 'twinbad')],
+        'the dead handle\'s mark survives the end-of-run prune',
+        JSON.stringify(Object.keys(dl)));
+  check(!dl[mod.acctKeyOf('lastfm', 'twingood')] && !dl.twin,
+        'and neither the working handle nor the row is marked',
+        JSON.stringify(Object.keys(dl)));
+
+  globalThis.fetch = base2;
 }
 
 // ── 9b. A BAD NIGHT AT LAST.FM RETIRES NOBODY ────────────────────────────────

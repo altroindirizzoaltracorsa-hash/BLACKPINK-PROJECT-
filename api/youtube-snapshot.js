@@ -76,10 +76,59 @@ async function sb(method, path, { params, headers, body } = {}) {
   return text ? JSON.parse(text) : null;
 }
 
-// Every video above the floor OR published in the last FRESH_DAYS days, of
-// every kind — filtering is the board's job.
+// ONCE TRACKED, ALWAYS TRACKED. The floor decides what JOINS the catalogue; it
+// must not decide what stays.
+//
+// REPORTED 2026-12-27: JISOO's ADDICTED and its dance performance video had
+// vanished from the board. Both were in youtube_videos with the right kind,
+// and both had simply stopped being read — ADDICTED's last reading was
+// 28 November, 29 days after it came out. The catalog keeps a video when
+// `views >= min OR published within fresh_days`, so a release under the 50M
+// floor is tracked for its first 30 days and then ABANDONED; the board drops
+// it 7 days later as stale and nothing anywhere says a video it was showing
+// has gone.
+//
+// That is worse than never tracking it: the history is started, shown, and
+// then orphaned mid-climb, and YouTube serves no past, so the gap can never be
+// filled. It does not reach a video that was never recorded at all (JISOO's
+// Your Love at 28M) — that needs the floor itself lowered, which is a separate
+// decision about scope.
+async function trackedVideoIds() {
+  const ids = new Set();
+  // PAGED: PostgREST silently caps a select at 1000 rows and returns a
+  // complete-looking result. That same cap had the board computing its 7-day
+  // averages over 8 days of history.
+  for (let page = 0; page <= 60; page++) {
+    const rows = await sb('GET', '/youtube_videos', {
+      params: { select: 'video_id', limit: '1000', offset: String(page * 1000) } });
+    for (const r of rows || []) if (r.video_id) ids.add(r.video_id);
+    if (!rows || rows.length < 1000) break;
+  }
+  return ids;
+}
+
+export function keepVideos(videos, tracked) {
+  const kept = [], readmitted = [];
+  for (const v of videos) {
+    const views = Number(v?.views) || 0;              // missing views is 0, never "keep"
+    if (views >= MIN_VIEWS) { kept.push(v); continue; }
+    const t = v?.publishedAt ? Date.parse(v.publishedAt) : NaN;
+    // A missing or unparseable date is NOT fresh. Reading absence as
+    // "published just now" would hold every stranger in the catalogue for
+    // ever, which is the quiet version of removing the floor.
+    const fresh = Number.isFinite(t) && (Date.now() - t) <= FRESH_DAYS * 86400000;
+    if (fresh) { kept.push(v); continue; }
+    if (tracked.has(v?.id)) { kept.push(v); readmitted.push(v); }
+  }
+  return { kept, readmitted };
+}
+
+// EVERY upload, unfiltered — the keep rule is keepVideos, here, where it can be
+// tested. min=0 costs no extra YouTube quota: the endpoint fetches statistics
+// for every upload and then filters, so asking it not to filter only changes
+// the size of the response.
 async function fetchCatalog(base, adminKey) {
-  const url = `${base}/api/youtube-catalog?min=${MIN_VIEWS}&kinds=all&fresh_days=${FRESH_DAYS}`;
+  const url = `${base}/api/youtube-catalog?min=0&kinds=all&fresh_days=${FRESH_DAYS}`;
   // redirect: 'follow' is the default, and it matters: the apex 308-redirects,
   // which is exactly how the spacing probe failed its first run.
   const r = await fetch(url, { headers: { 'x-admin-secret': adminKey } });
@@ -247,7 +296,13 @@ export default async function handler(req, res) {
 
   try {
     const d = await fetchCatalog(base, adminKey);
-    const videos = d?.videos || [];
+    const seen = d?.videos || [];
+    // A failed read falls back to the floor alone rather than refusing to run:
+    // a snapshot that records the big videos beats one that records nothing.
+    let tracked = new Set();
+    try { tracked = await trackedVideoIds(); }
+    catch (e) { console.warn('tracked ids unreadable, floor only:', e.message); }
+    const { kept: videos, readmitted } = keepVideos(seen, tracked);
     if (!videos.length) {
       // Not a quiet day — the catalogue is never legitimately empty, and
       // recording an empty reading would write a day of nulls over a real one.

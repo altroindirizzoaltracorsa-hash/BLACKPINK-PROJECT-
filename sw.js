@@ -1,4 +1,19 @@
-const CACHE = 'bu-v20';
+// BUMPED TO v21 ON 2026-12-15 TO EVICT A SERVICE WORKER THAT WAS SERVING AN
+// OLD BUILD. Reported as "/soon shows half the homepage", and it survived both
+// a site-data clear and a `?x=1` cache-buster -- which is the signature of the
+// SERVICE WORKER rather than of any cache: it intercepts the request before
+// either is consulted, so a query string cannot get past it. The stored build
+// predated the /soon route, so the router fell through to the home page.
+//
+// Changing this string is what repairs an affected device by itself: the
+// browser revalidates /sw.js on navigation (it is max-age=0, must-revalidate
+// in vercel.json), a new CACHE name makes this a different worker, `activate`
+// deletes every cache that is not this one, and skipWaiting + clients.claim
+// put it in charge at once. index.html then reloads on `controllerchange`.
+//
+// So BUMP THIS whenever a release must reach devices that are holding an old
+// one. It costs one extra download per visitor and nothing else.
+const CACHE = 'bu-v21';
 // NOTE: do NOT precache '/', it 302-redirects to /10years.html (see vercel.json)
 // and caching a redirected response under '/' poisons the fallback. Cache the
 // real app document instead.

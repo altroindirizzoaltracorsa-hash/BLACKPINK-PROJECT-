@@ -69,6 +69,13 @@ const TRACKS = [
   // LISA (2026-12-04). Lowercase and bare like its neighbours. Spotify's
   // title carries no "This Year" even though the artwork does.
   { id: 'ccety',       artist: 'lisa',      track: 'christmas came early' },
+  // The four 1 Billion Project targets, promoted to tracked songs 2026-12-16.
+  // Lowercase and bare like their neighbours -- this matcher lowercases both
+  // sides, so 'rosé' here is the NFC form of the same name.
+  { id: 'flower',      artist: 'jisoo',     track: 'flower' },
+  { id: 'solo',        artist: 'jennie',    track: 'solo' },
+  { id: 'ttte',        artist: 'rosé',      track: 'toxic till the end' },
+  { id: 'rockstar',    artist: 'lisa',      track: 'rockstar' },
 ];
 
 function norm(s) {

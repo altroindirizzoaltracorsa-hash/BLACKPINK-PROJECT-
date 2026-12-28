@@ -1,0 +1,56 @@
+# Why the milestone popup is or is not on the LIVE home page.
+#
+# Read-only: it loads the real site in a real browser and reports. It exists
+# because index.html is byte-identical to production and the local harness
+# shows the popup, so anything still wrong lives in the live environment --
+# the real service worker, the real API, the real third-party scripts -- and
+# none of that is reachable from a session (direct HTTP to blinksunited.com
+# is blocked there).
+name: Why no milestone popup
+
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: 'Page to load'
+        default: 'https://www.blinksunited.com/'
+      wait:
+        description: 'Milliseconds to wait after load'
+        default: '14000'
+      first_visit:
+        description: 'Leave empty for a returning visitor; 1 to meet the tutorial'
+        default: ''
+      on_teaser:
+        description: 'Leave empty to start past the Recap teaser; 1 to stop on it'
+        default: ''
+
+jobs:
+  probe:
+    # PINNED, not ubuntu-latest, for the reason page-checks.yml records at
+    # length: GitHub rolled ubuntu-latest to 26.04 and playwright@1.56.1 does
+    # not know that distro, so `playwright install` aborts with "does not
+    # support chromium on ubuntu26.04-x64" and nothing is downloaded. This
+    # probe's first run died exactly there.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - name: Install Chromium
+        run: |
+          npm install --no-save playwright@1.56.1
+          npx playwright install --with-deps chromium
+      - name: Probe
+        env:
+          PROBE_URL: ${{ inputs.url }}
+          PROBE_WAIT: ${{ inputs.wait }}
+          PROBE_FIRST_VISIT: ${{ inputs.first_visit }}
+          PROBE_ON_TEASER: ${{ inputs.on_teaser }}
+        run: node .github/scripts/probe_live_popup.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: live-popup
+          path: live-popup.png
+          if-no-files-found: ignore

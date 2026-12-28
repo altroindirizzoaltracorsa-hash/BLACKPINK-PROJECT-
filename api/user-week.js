@@ -110,6 +110,41 @@ export default async function handler(req, res) {
       if (!sr.error) for (const row of (sr.data || [])) ssByDay[row.day_key] = row.sunshowers || 0;
     } catch {}
 
+    // The four 1 Billion Project targets (promoted 2026-12-16) and ccety
+    // (LISA, 2026-12-04), each in its own tolerant query for the same reason
+    // as the singles above: a column that is not migrated yet must leave the
+    // others readable rather than failing the whole SELECT.
+    //
+    // ccety is here because it was MISSING -- its column was added and
+    // written while nothing ever read it back, so the grid showed a flat zero
+    // for it regardless of what a fan played. test_daily_count_columns.mjs
+    // had been failing on exactly that since 2026-12-04.
+    const ccetyByDay = {};
+    try {
+      const r_ccety = await runQuery('day_key,ccety');
+      if (!r_ccety.error) for (const row of (r_ccety.data || [])) ccetyByDay[row.day_key] = row.ccety || 0;
+    } catch {}
+    const flowerByDay = {};
+    try {
+      const r_flower = await runQuery('day_key,flower');
+      if (!r_flower.error) for (const row of (r_flower.data || [])) flowerByDay[row.day_key] = row.flower || 0;
+    } catch {}
+    const soloByDay = {};
+    try {
+      const r_solo = await runQuery('day_key,solo');
+      if (!r_solo.error) for (const row of (r_solo.data || [])) soloByDay[row.day_key] = row.solo || 0;
+    } catch {}
+    const ttteByDay = {};
+    try {
+      const r_ttte = await runQuery('day_key,ttte');
+      if (!r_ttte.error) for (const row of (r_ttte.data || [])) ttteByDay[row.day_key] = row.ttte || 0;
+    } catch {}
+    const rockstarByDay = {};
+    try {
+      const r_rockstar = await runQuery('day_key,rockstar');
+      if (!r_rockstar.error) for (const row of (r_rockstar.data || [])) rockstarByDay[row.day_key] = row.rockstar || 0;
+    } catch {}
+
     const days = {};
     for (const row of (data || [])) {
       days[row.day_key] = {
@@ -128,6 +163,11 @@ export default async function handler(req, res) {
         lwm:         lwmByDay[row.day_key] || 0,
         powertrip:   ptByDay[row.day_key] || 0,
         sunshowers:  ssByDay[row.day_key] || 0,
+        ccety:       ccetyByDay[row.day_key] || 0,
+        flower:      flowerByDay[row.day_key] || 0,
+        solo:        soloByDay[row.day_key] || 0,
+        ttte:        ttteByDay[row.day_key] || 0,
+        rockstar:    rockstarByDay[row.day_key] || 0,
         by_source: hasBySource ? (row.by_source || null) : null,
       };
     }

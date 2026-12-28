@@ -1571,15 +1571,57 @@
       + `\n\n${asOf || ''}\n${GC_TAGS}\n${GC_LINK}`);
   }
 
+  // The three figures the board's right-hand column carries, in the order the
+  // SELECTED SORT puts them — the same rule _bStats follows on the page, and
+  // for the same reason: a list ranked by one number and headed by another
+  // makes the reader hunt for the number the order is based on.
+  //
+  // The card used to lead with days-left whatever the board was sorted by, so
+  // a board the reader had put in "Total days" order posted as a days-left
+  // ranking that was not in days-left order. Group and sort ORDER were honoured
+  // all along, which is what made it hard to see: the right tracks in the right
+  // sequence under the wrong headline number.
+  //
+  // Short forms are for the card, where the value is drawn at 38px and every
+  // character it takes comes off the track's name; long forms are for the
+  // caption, which has the room and is the half that gets quoted.
+  function _b1BFigures(t, sort) {
+    const n = v => v.toLocaleString();
+    const left  = t.daysLeft  != null ? { s: `${n(t.daysLeft)}d left`,   l: `${n(t.daysLeft)} days left`  } : null;
+    const total = t.totalDays != null ? { s: `${n(t.totalDays)}d total`, l: `${n(t.totalDays)} days total` } : null;
+    // Per day sorts on the AVERAGE rate, so the average is what the card leads
+    // with there. The page leads with the last observed day instead, which the
+    // card deliberately does not copy: heading a ranking with a figure it was
+    // not ranked on is the same fault from the other side.
+    const avg   = t.rate      != null ? { s: `avg +${big(t.rate)}/day`,
+                                          l: `avg +${fmt(Math.round(t.rate))}/day` } : null;
+    const order = sort === 'daily' ? [avg, total, left]
+                : sort === 'total' ? [total, left, avg]
+                :                    [left, total, avg];
+    // Nulls drop rather than leaving a hole, so a track with no rate falls back
+    // to the next figure it does have instead of posting a dash.
+    return order.filter(Boolean);
+  }
+
   function share1BCard() {
     if (!_b) return;
     const keep = t => _bGroup === 'ALL' || t.group === _bGroup;
-    const racing = (_b.tracks || []).filter(keep).sort(SORTS[_bSort] || SORTS.soon).slice(0, 8);
+    const all = (_b.tracks || []).filter(keep).sort(SORTS[_bSort] || SORTS.soon);
+    const racing = all.slice(0, 8);
     if (!racing.length) return;
     const label = { soon: 'soonest first', total: 'fewest days from release first',
                     daily: 'fastest per day first' }[_bSort] || '';
-    const subs = [_bGroup === 'ALL' ? `Tracks over ${big(_b.floor)} · ${label}` : `${_bGroup} · ${label}`,
-                  _race && _race.asOf ? `as of ${_race.asOf}` : ''];
+    // Eight rows headed ROAD TO 1B read as the whole board, so a truncated one
+    // says what it is a top of.
+    const cut = all.length > racing.length ? ` · top ${racing.length} of ${all.length}` : '';
+    const subs = [(_bGroup === 'ALL' ? `Tracks over ${big(_b.floor)} · ${label}`
+                                     : `${_bGroup} · ${label}`) + cut,
+                  // THE BOARD'S OWN DAY, not the race's. The group race comes
+                  // from kworb and the per-track board does not come from kworb
+                  // at all, so the two carry different streaming days — the card
+                  // was stamping this board with the other section's date, and
+                  // showed no date at all when the race fetch had failed.
+                  _b.asOf ? `as of ${_b.asOf}` : ''];
     const ctx = _gcCtx(_gcHead(subs) + _gcRowsH(racing.length) + GC_FOOT);
     let y = _gcFrame(ctx, 'ROAD TO 1B', subs);
     const h = GC_ROW;
@@ -1591,8 +1633,9 @@
       if (t.mergedWith > 0) flags.push(`merged x${t.mergedWith + 1}`);
       if (t.stale) flags.push('not observed');
       const meta = `${t.group} · ${big(t.streams)}${flags.length ? '  ⚠ ' + flags.join(' · ') : ''}`;
-      const value = t.daysLeft != null ? `${t.daysLeft.toLocaleString()}d` : '—';
-      const note = t.rate != null ? `+${big(t.rate)}/day` : '';
+      const figs = _b1BFigures(t, _bSort);
+      const value = figs.length ? figs[0].s : '—';
+      const note = figs.length > 1 ? figs[1].s : '';
       _gcRow(ctx, y, h, { rank: i + 1, name: t.name, meta, value, note,
                           bar: (t.streams || 0) / 1e9, lead: i === 0 });
       y += h + GC_GAP;
@@ -1601,15 +1644,19 @@
       `ROAD TO 1B — ${_bGroup === 'ALL' ? 'tracks closing in on a billion' : _bGroup}\n`
       + `${label}\n\n`
       + racing.map((t, i) => {
-          const left = t.daysLeft != null ? `${t.daysLeft.toLocaleString()} days left` : 'no rate yet';
+          // All three figures here, led by the sorted one. The card has room
+          // for two; the caption is the half that gets quoted and read aloud,
+          // so it carries the rest rather than dropping them.
+          const figs = _b1BFigures(t, _bSort).map(f => f.l);
+          const stat = figs.length ? figs.join(' · ') : 'no rate yet';
           // The same qualifiers the card carries. A merged figure is not this
           // track's alone and a stale one was never read — dropping that from
           // the text while keeping it in the picture would make the quotable
           // half of the post the less honest one.
           const flag = t.mergedWith > 0 ? ` (merged ×${t.mergedWith + 1})` : (t.stale ? ' (not observed)' : '');
-          return `${i + 1}. ${t.name} — ${t.group} · ${big(t.streams)}${flag} · ${left}`;
+          return `${i + 1}. ${t.name} — ${t.group} · ${big(t.streams)}${flag} · ${stat}`;
         }).join('\n')
-      + `\n\n${_race && _race.asOf ? `as of ${_race.asOf}` : ''}\n${GC_TAGS}\n${GC_LINK}`);
+      + `\n\n${_b.asOf ? `as of ${_b.asOf}` : ''}\n${GC_TAGS}\n${GC_LINK}`);
   }
 
   function shareCatchupCard() {

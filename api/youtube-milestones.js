@@ -23,6 +23,33 @@ const DEFAULT_KINDS = ['mv', 'performance'];
 // partial today" and "this video is no longer being read".
 const STALE_DAYS = 7;
 
+// POSTGREST CAPS A SELECT AND SAYS NOTHING. `limit: '20000'` came back as
+// exactly 1,000 rows -- the server's own max-rows -- so this endpoint was
+// reading 8 days of an 83-day history and had no way to know. A round number
+// is the only tell, and this repo has now been bitten three times: 1,000 on
+// the Chartsfy overlap select, 20,000 on an extension listing, and here.
+//
+// THIS WAS NOT ONLY THE CROSSINGS. `gainsPerVideo` walks the same rows to find
+// the oldest reading inside a 7-day window, so the board's "7-day avg" column
+// has been computed over whatever fraction of a week survived the cap, for as
+// long as there have been more than 1,000 rows to truncate.
+//
+// Paged rather than asked for more: raising the number just moves the cliff,
+// and the next person to add a video would walk off it with no error anywhere.
+const PAGE = 1000;
+const sbRestPaged = async (path, params, hardCap = 60000) => {
+  const out = [];
+  for (let offset = 0; offset < hardCap; offset += PAGE) {
+    const page = await sbRest(path, { ...params, limit: String(PAGE), offset: String(offset) });
+    out.push(...page);
+    // A short page is the last page. Equal to PAGE means there may be more,
+    // and the loop stops at hardCap rather than running forever on a table
+    // that keeps growing.
+    if (page.length < PAGE) break;
+  }
+  return out;
+};
+
 const sbRest = async (path, params) => {
   const url = `${process.env.SUPABASE_URL}/rest/v1${path}?${new URLSearchParams(params)}`;
   const r = await fetch(url, {
@@ -129,6 +156,83 @@ function gainsPerVideo(rows) {
   return out;
 }
 
+// ── crossings ───────────────────────────────────────────────────────────────
+// WHEN a video passed a milestone, worked out from the readings we already
+// hold. Nothing stores a crossing, and until this existed the card could only
+// say what a video had passed, never when -- so it printed no date at all
+// rather than claim one nobody had checked.
+//
+// IT COSTS NO EXTRA QUERY. The handler already pulls every daily row to find
+// the newest reading per video and to work out gains; this walks the same
+// rows a second time.
+//
+// A FIRST READING IS NEVER A CROSSING, and this is the trap worth naming. A
+// video added to the board at 2.4B has every milestone up to 2.4B behind it,
+// and announcing "passed 2.4 BILLION" the day we started watching would be a
+// claim about our own bookkeeping, not about the video. A crossing requires a
+// reading BELOW the milestone followed by one at or above it, so a video's
+// first ever reading can never produce one.
+//
+// THE DATE IS WHEN WE FIRST SAW IT ABOVE, not the instant it happened. The
+// snapshot runs daily, so the real moment lies between two readings; the
+// field is named `firstSeenAbove` so nobody downstream reads it as exact.
+export function recentCrossings(rows, videoById, withinDays) {
+  const byVideo = new Map();
+  for (const r of rows) {
+    if (!byVideo.has(r.video_ref)) byVideo.set(r.video_ref, []);
+    byVideo.get(r.video_ref).push(r);
+  }
+  const out = [];
+  const now = Date.now();
+  for (const [ref, list] of byVideo) {
+    const v = videoById.get(ref);
+    if (!v) continue;
+    // Oldest first: a crossing is a transition, so the order has to be the
+    // order the readings happened in.
+    list.sort((a, b) => Date.parse(a.captured_at) - Date.parse(b.captured_at));
+    let best = null;
+    for (let i = 1; i < list.length; i++) {
+      const before = Number(list[i - 1].views);
+      const after  = Number(list[i].views);
+      if (!Number.isFinite(before) || !Number.isFinite(after)) continue;
+      // A RECOUNT CAN TAKE A TOTAL BACK DOWN -- the schema says so and nothing
+      // here may "fix" it. A fall below a milestone is not a crossing, and a
+      // re-crossing of the same milestone afterwards is not news either; the
+      // last upward transition is what stands.
+      const stepBefore = Math.floor(before / STEP);
+      const stepAfter  = Math.floor(after / STEP);
+      if (stepAfter <= stepBefore) continue;
+      best = {
+        milestone: stepAfter * STEP,
+        firstSeenAbove: list[i].date,
+        capturedAt: list[i].captured_at,
+        views: after,
+      };
+    }
+    if (!best) continue;
+    const ageDays = (now - Date.parse(best.capturedAt)) / 86400000;
+    if (withinDays != null && ageDays > withinDays) continue;
+    out.push({
+      videoId: v.video_id,
+      title: v.title,
+      channel: v.channel,
+      artist: artistOf(v.title, v.channel),
+      kind: v.kind,
+      ...best,
+      // The card draws "NEXT UP ..." from these, so they travel with the
+      // crossing rather than being recomputed by the client -- one definition
+      // of the ladder, on the side that owns STEP.
+      next: nextMilestone(best.views),
+      gap: nextMilestone(best.views) - best.views,
+      daysAgo: Math.max(0, Math.round(ageDays)),
+    });
+  }
+  // Newest first, and on a tie the bigger milestone leads: two videos crossing
+  // on the same day is common, and 2.1B is the better story than 300M.
+  out.sort((a, b) => Date.parse(b.capturedAt) - Date.parse(a.capturedAt) || b.milestone - a.milestone);
+  return out;
+}
+
 export default async function handler(req, res) {
   // A visitor-facing board that moves once a day. A minute of shared cache
   // absorbs a rush without anyone seeing a stale milestone.
@@ -144,6 +248,11 @@ export default async function handler(req, res) {
   const kinds = kindsParam && !keepAll
     ? kindsParam.split(',').map(s => s.trim()).filter(Boolean)
     : DEFAULT_KINDS;
+  const crossWithin = req.query.crossed_within ? Number(req.query.crossed_within) : 30;
+  // A couple of days of slack: a crossing is a transition, so the reading
+  // BEFORE it has to be inside the window too.
+  const histDays = Math.min(400, Math.max(RECENT_DAYS + 2, crossWithin + 3));
+  const histFrom = new Date(Date.now() - histDays * 86400000).toISOString().slice(0, 10);
   const near = req.query.near ? Number(req.query.near) : null;
   const limit = req.query.limit ? Math.max(1, parseInt(req.query.limit, 10)) : null;
 
@@ -153,13 +262,17 @@ export default async function handler(req, res) {
         select: 'id,video_id,title,channel,kind',
         limit: '2000',
       }),
-      sbRest('/youtube_video_daily_stats', {
+      sbRestPaged('/youtube_video_daily_stats', {
         // daily_delta and hours_since come along for the DAILY GAIN. They are
         // already on every row this query returns, so the gain costs no extra
         // request — it was being fetched and thrown away.
         select: 'video_ref,date,views,captured_at,daily_delta,hours_since',
         order: 'captured_at.desc',
-        limit: '20000',
+        // BOUNDED BY DATE, so paging does not mean pulling the whole table on
+        // every visitor request as the history grows. The window is whatever
+        // the widest consumer needs: the 7-day gain, or the crossings window
+        // if that is wider.
+        date: `gte.${histFrom}`,
       }),
       sbRest('/youtube_video_rates', {
         select: 'video_ref,views_per_day,readings,span_days',
@@ -247,13 +360,29 @@ export default async function handler(req, res) {
     if (near != null) list = list.filter(x => x.days != null && x.days <= near);
     if (limit != null) list = list.slice(0, limit);
 
+    // Milestones recently PASSED, as opposed to the ones ahead. Computed off
+    // the rows already fetched, filtered to the same kinds the board shows so
+    // the homepage cannot announce something /youtube does not list.
+    const videoById = new Map(videos.map(v => [v.id, v]));
+    const crossings = recentCrossings(stats, videoById, crossWithin)
+      .filter(c => keepAll || kinds.includes(c.kind));
+
     return res.status(200).json({
       asOf, capturedAt, step: STEP,
       kinds: keepAll ? 'all' : kinds,
       sortedBy, hasRates,
+      // HOW MUCH HISTORY THIS CALL ACTUALLY SAW. The crossings list came back
+      // empty while the same transition computed in SQL found seven, and the
+      // first suspect is PostgREST capping the rows below the limit asked for
+      // -- a cap this repo has already been bitten by twice (1,000 on a select,
+      // 20,000 on an extension listing), both times reading as a real answer.
+      // A row count and a day span cost nothing and tell the two apart.
+      statRows: stats.length,
+      statDays: new Set(stats.map(r => r.date)).size,
       counts: { total: all.length, shown: list.length, droppedStale: dropped },
       blackpink: list.filter(x => x.artist === 'BLACKPINK'),
       members: list.filter(x => x.artist !== 'BLACKPINK'),
+      crossings,
     });
   } catch (e) {
     return res.status(502).json({ error: String(e.message || e) });

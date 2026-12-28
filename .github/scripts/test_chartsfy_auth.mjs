@@ -34,6 +34,11 @@ function makeWorld({ tokenResponse, profileResponse } = {}) {
     redis: new Map(),
     rows: { chartsfy_tokens: [], linked_accounts: [] },
     upsertOpts: {},
+    // Errors the database should return, keyed "<table>.<op>". The whole point
+    // of the 2026-12-16 bug is that a write CAN fail and the handler has to say
+    // so, which is untestable against a mock that always succeeds.
+    errors: {},
+    queries: [],          // every select/delete, with its filters
     calls: [],            // every outbound request, in order
     redirects: [],
   };
@@ -133,11 +138,40 @@ async function loadHandler(w) {
       auth: { getUser: async (t) => t === 'good-session'
         ? { data: { user: { id: 'uid-1' } }, error: null }
         : { data: {}, error: new Error('bad') } },
-      from: (table) => ({
-        upsert: async (row, opts) => {
-          __w.rows[table].push(row); __w.upsertOpts[table] = opts; return { error: null };
-        },
-      }),
+      from: (table) => {
+        // A thenable chain, because the handler awaits after .eq(). Deliberately
+        // records the FILTERS rather than only the rows that came back: a reader
+        // that lost a filter still gets the right row out of a one-row fixture,
+        // so the query is the thing worth asserting on.
+        const q = { table, op: 'select', filters: {} };
+        const match = (r) => Object.entries(q.filters)
+          .every(([k, v]) => String(r[k]) === String(v));
+        const api = {
+          upsert: async (row, opts) => {
+            const e = __w.errors[table + '.upsert'] || null;
+            if (!e) { __w.rows[table].push(row); }
+            __w.upsertOpts[table] = opts; return { error: e };
+          },
+          insert: async (row) => {
+            const e = __w.errors[table + '.insert'] || null;
+            if (!e) __w.rows[table].push(row);
+            return { error: e };
+          },
+          select(cols) { q.cols = cols; return api; },
+          delete() { q.op = 'delete'; return api; },
+          eq(col, val) { q.filters[col] = val; return api; },
+          then(resolve, reject) {
+            __w.queries.push({ ...q, filters: { ...q.filters } });
+            if (q.op === 'delete') {
+              __w.rows[table] = __w.rows[table].filter(r => !match(r));
+              return Promise.resolve({ error: null }).then(resolve, reject);
+            }
+            return Promise.resolve({ data: __w.rows[table].filter(match), error: null })
+              .then(resolve, reject);
+          },
+        };
+        return api;
+      },
     });
   `;
   globalThis.__CFY_WORLD = w;
@@ -251,9 +285,13 @@ console.log('\n--- 4. a real authorization');
   check(link?.source === 'chartsfy' && link?.source_username === 'blinkfan',
         'a linked_accounts row is written for the rest of the site');
   // created_at on that row is the `since` anchor. Re-linking must not move it,
-  // or every play counted since the first link is silently discarded.
-  check(w.upsertOpts.linked_accounts?.ignoreDuplicates === true,
-        're-linking does not reset the since anchor',
+  // or every play counted since the first link is silently discarded. It used
+  // to be an upsert with ignoreDuplicates; that could never work, because
+  // ON CONFLICT cannot name the expression index this table actually has, so
+  // the row was rejected on every link and the error was never read. §4c and
+  // §4d are the replacement.
+  check(w.upsertOpts.linked_accounts === undefined,
+        'the linked row is a plain insert, not an upsert onto a missing constraint',
         JSON.stringify(w.upsertOpts.linked_accounts));
   check(/linked=chartsfy/.test(w.redirects.at(-1) || ''), 'and the fan lands back on /account',
         w.redirects.at(-1));
@@ -309,6 +347,102 @@ console.log('\n--- 4b. a fan links a second Chartsfy account');
         w.rows.linked_accounts.map(r => r.source_username).join(' | '));
 }
 
+// ── 4b-i. the link row is written, and a refusal is NOT reported as success ─
+// THE REGRESSION THIS SECTION EXISTS FOR, reported 2026-12-16: "I connected
+// chartsfy account but it's not sending scrobbles and nowhere on our website
+// says connected". Measured in production: 1 chartsfy_tokens row holding both
+// tokens, 0 linked_accounts rows, and the fan redirected to "connected".
+// Nothing above could see it, because the mock's write could not fail.
+console.log('\n--- 4b-i. the linked_accounts write can fail, and then it must be said');
+{
+  const w = makeWorld();
+  w.errors['linked_accounts.insert'] = { code: '23514', message: 'violates check constraint' };
+  const mod = await loadHandler(w);
+  await mod.default({ method: 'POST', url: '/api/chartsfy-auth',
+                      headers: { authorization: 'Bearer good-session' }, body: {} }, w.res);
+  const st = new URL(w.res.payload.url).searchParams.get('state');
+  await mod.default({ method: 'GET', url: `/api/chartsfy-auth?code=c&state=${st}`, headers: {} }, w.res);
+
+  check(w.rows.linked_accounts.length === 0, 'the fixture really did refuse the row',
+        `rows=${w.rows.linked_accounts.length}`);
+  // THE ONE THAT MATTERS. A rejected row with a "connected" redirect is the
+  // production bug exactly: the fan is told it worked and the account page
+  // lists nothing, with no error anywhere to look up.
+  check(!/linked=chartsfy/.test(w.redirects.at(-1) || ''),
+        'a refused row is NOT reported to the fan as connected',
+        w.redirects.at(-1));
+  check(/error=chartsfy_store_failed/.test(w.redirects.at(-1) || ''),
+        'and the reason comes back with them',
+        w.redirects.at(-1));
+}
+
+// ── 4b-ii. re-linking an account the fan already has ───────────────────────
+console.log('\n--- 4b-ii. re-linking your own account');
+{
+  const w = makeWorld();
+  // The row is already there, as it would be on a second authorization, and the
+  // database answers the way Postgres does: a unique violation.
+  w.rows.linked_accounts.push({ app_user_id: 'uid-1', source: 'chartsfy',
+                                source_username: 'BlinkFan', created_at: '2026-01-01T00:00:00Z' });
+  w.errors['linked_accounts.insert'] = { code: '23505', message: 'duplicate key value' };
+  const mod = await loadHandler(w);
+  await mod.default({ method: 'POST', url: '/api/chartsfy-auth',
+                      headers: { authorization: 'Bearer good-session' }, body: {} }, w.res);
+  const st = new URL(w.res.payload.url).searchParams.get('state');
+  await mod.default({ method: 'GET', url: `/api/chartsfy-auth?code=c&state=${st}`, headers: {} }, w.res);
+
+  check(/linked=chartsfy/.test(w.redirects.at(-1) || ''),
+        'a duplicate of your own row is success, not an error',
+        w.redirects.at(-1));
+  // THE CASE IS DECIDED ON CASE-INSENSITIVE EQUALITY, because the unique index
+  // is on lower(source_username): the stored row reads 'BlinkFan' and the
+  // profile answers 'blinkfan'. A strict compare would call the fan's own
+  // account somebody else's and hand back "already linked to another profile".
+  check(w.rows.linked_accounts.length === 1 &&
+        w.rows.linked_accounts[0].created_at === '2026-01-01T00:00:00Z',
+        'and the existing row is left alone, so the since anchor does not move',
+        JSON.stringify(w.rows.linked_accounts));
+  check(w.rows.chartsfy_tokens.length === 1,
+        'while the tokens are refreshed as usual', `rows=${w.rows.chartsfy_tokens.length}`);
+}
+
+// ── 4b-iii. the account belongs to someone else ────────────────────────────
+console.log("\n--- 4b-iii. someone else's Chartsfy account");
+{
+  const w = makeWorld();
+  // Same unique violation, but the row behind it is another profile's. The
+  // index is GLOBAL — one scrobble account can only ever belong to one profile
+  // — so this is a real outcome, not a hypothetical.
+  w.rows.linked_accounts.push({ app_user_id: 'uid-OTHER', source: 'chartsfy',
+                                source_username: 'blinkfan' });
+  w.errors['linked_accounts.insert'] = { code: '23505', message: 'duplicate key value' };
+  const mod = await loadHandler(w);
+  await mod.default({ method: 'POST', url: '/api/chartsfy-auth',
+                      headers: { authorization: 'Bearer good-session' }, body: {} }, w.res);
+  const st = new URL(w.res.payload.url).searchParams.get('state');
+  await mod.default({ method: 'GET', url: `/api/chartsfy-auth?code=c&state=${st}`, headers: {} }, w.res);
+
+  check(/error=chartsfy_already_linked/.test(w.redirects.at(-1) || ''),
+        'the fan is told the account is taken, not told it worked',
+        w.redirects.at(-1));
+  // THE TOKENS GO BACK. Keeping them would let the cron read that one Chartsfy
+  // account's plays for BOTH fans — the same plays counted twice under two
+  // profiles, which is the fault the global unique index exists to prevent.
+  check(w.rows.chartsfy_tokens.length === 0,
+        'and the authorization we just stored is given back',
+        `rows=${w.rows.chartsfy_tokens.length}`);
+  // Only this fan's rows are read on the way there: no scan of the table, no
+  // LIKE pattern to get wrong, and nothing of another fan's in memory.
+  const look = w.queries.find(q => q.table === 'linked_accounts' && q.op === 'select');
+  check(look?.filters?.app_user_id === 'uid-1',
+        "and the lookup is scoped to the fan, not to the whole table",
+        JSON.stringify(look?.filters || null));
+  check(w.rows.linked_accounts.length === 1 &&
+        w.rows.linked_accounts[0].app_user_id === 'uid-OTHER',
+        "while the other profile's row is untouched",
+        JSON.stringify(w.rows.linked_accounts));
+}
+
 // ── 4c. the counting gate ──────────────────────────────────────────────────
 console.log('\n--- 4c. CHARTSFY_ENABLED');
 {
@@ -316,22 +450,47 @@ console.log('\n--- 4c. CHARTSFY_ENABLED');
   const mod = await loadHandler(w);
   const g = mod.chartsfyCountingEnabled;
   check(typeof g === 'function', 'the gate is exported, so the cron and any probe share ONE rule');
-  // DEFAULT OFF. Counting Chartsfy wakes the dormant extension/Last.fm double
-  // count, so the safe state has to be the one you get by doing nothing --
-  // including on a fresh deploy, a preview, and any environment where somebody
-  // forgot to set it.
-  check(g({}) === false, 'unset means OFF', String(g({})));
-  check(g({ CHARTSFY_ENABLED: '' }) === false, 'and so does empty');
-  check(g({ CHARTSFY_ENABLED: '0' }) === false, 'and "0"');
+  // THE DIRECTION HAS NOW FLIPPED TWICE, AND THE PRINCIPLE HAS NOT.
+  //   - off by default until 2026-12-16, while the overlap was unmeasured;
+  //   - ON from 2026-12-16, on one account's zero-coincidence measurement and
+  //     the owner's "turn it on while the blast radius is a single row";
+  //   - OFF again from 2026-12-26, because the blast radius stopped being a
+  //     single row: a refresh read EIGHT Chartsfy accounts across FIVE board
+  //     rows, so six belong to four fans nobody has measured. The owner's
+  //     words: "run it across the other four fans but don't make it live yet".
+  //   - ON again from 2026-12-27, because the dedup retired that condition
+  //     rather than satisfying it. `dropExtensionTwins()` removes a Chartsfy
+  //     play the extension already carried, per fan, per run, so an unmeasured
+  //     fan cannot double count. The owner's words: "if we can easily detect
+  //     the duplicates, then yes push it live".
+  //
+  // What survives every flip, and is the thing worth testing: the gate is an
+  // ALLOWLIST of recognised words rather than a truthiness test, and the words
+  // it recognises are the ones matching the DECIDED state -- so a typo in
+  // Vercel's free-text box fails to the decision instead of silently reversing
+  // it. Both halves are asserted below, and the decision itself is stated as a
+  // single constant so the next flip is one edit rather than nine.
+  const DECIDED_ON = true;    // 2026-12-27: live, because the dedup makes an unmeasured fan safe
+  check(g({}) === DECIDED_ON, `unset means ${DECIDED_ON ? 'ON' : 'OFF'}`, String(g({})));
+  check(g({ CHARTSFY_ENABLED: '' }) === DECIDED_ON, 'and so does empty');
+  // BOTH WORD LISTS MUST WORK WHICHEVER WAY THE DEFAULT POINTS, because the
+  // switch somebody reaches for when the numbers look wrong is whichever one
+  // is not the default.
+  check(g({ CHARTSFY_ENABLED: '1' }) === true, '"1" turns it ON');
+  check(g({ CHARTSFY_ENABLED: 'TRUE' }) === true, 'and "TRUE", whatever case');
+  check(g({ CHARTSFY_ENABLED: 'yes' }) === true, 'and "yes"');
+  check(g({ CHARTSFY_ENABLED: '0' }) === false, '"0" turns it OFF');
   check(g({ CHARTSFY_ENABLED: 'false' }) === false, 'and "false" -- the string, which is truthy in JS',
         String(g({ CHARTSFY_ENABLED: 'false' })));
-  check(g({ CHARTSFY_ENABLED: '1' }) === true, '"1" turns it on');
-  check(g({ CHARTSFY_ENABLED: 'TRUE' }) === true, 'and "TRUE", whatever case');
-  // A typo must read as OFF, never as on. Vercel's UI takes free text, and
-  // "enabled" or "yes please" is a plausible thing to type into a box named
-  // CHARTSFY_ENABLED -- so the rule is an allowlist, not a truthiness test.
-  check(g({ CHARTSFY_ENABLED: 'enabled' }) === false,
-        'and anything unrecognised reads as OFF, not as on',
+  check(g({ CHARTSFY_ENABLED: 'OFF' }) === false, 'and "OFF", whatever case');
+  // THE TYPO CASE IS THE WHOLE POINT OF THE ALLOWLIST. "disabled" or "nope" in
+  // a box named CHARTSFY_ENABLED is a plausible thing to type, and it must not
+  // move the gate off the decision in either direction.
+  check(g({ CHARTSFY_ENABLED: 'disabled' }) === DECIDED_ON,
+        'and anything unrecognised reads as the decided state, never the other one',
+        String(g({ CHARTSFY_ENABLED: 'disabled' })));
+  check(g({ CHARTSFY_ENABLED: 'enabled' }) === DECIDED_ON,
+        'which holds for a plausible ON typo too, not just an OFF one',
         String(g({ CHARTSFY_ENABLED: 'enabled' })));
 }
 
@@ -421,9 +580,17 @@ console.log('\n--- 7b. the build can be asked what URL it produces');
   // THE RUNNING BUILD'S OWN READING OF THE GATE. CHARTSFY_ENABLED is an env
   // var, a new one needs a commit rather than a redeploy to take effect, and
   // the Vercel settings page says what was saved, not what is running -- the
-  // same gap that produced the wrong `%20` deploy claim. This test does not
-  // set the var, so the line has to read `off`.
-  check(/\ncounting=off$/.test(body), 'and says which way THIS build reads the counting gate',
+  // same gap that produced the wrong `%20` deploy claim.
+  //
+  // COMPARED AGAINST THE GATE ITSELF, not against a hardcoded word. This used
+  // to assert `counting=off` because the default was off; the default flipped
+  // on 2026-12-16 and the assertion failed for being a stale literal rather
+  // than because anything was wrong. What has to hold in either direction is
+  // that the line REPORTS THE RUNNING BUILD -- a preview that says one thing
+  // while the cron does another is the whole fault this check exists for.
+  const expected = mod.chartsfyCountingEnabled(process.env) ? 'ON' : 'off';
+  check(new RegExp(`\ncounting=${expected}$`).test(body),
+        `and says which way THIS build reads the counting gate (expected ${expected})`,
         (body.match(/counting=\w+/) || ['(absent)'])[0]);
   check(/scope=plays\.read%20profile\.read/.test(body),
         'and shows the scope encoding, which is the thing that could not be seen',
@@ -581,6 +748,58 @@ console.log('\n--- 8c. a page that fails');
   // an under-count as though it were measured -- the same rule the Stats.fm
   // and ListenBrainz branches already follow with sourcesComplete.
   check(out === null, 'the fan reads as UNREAD, not as a short week', String(out));
+
+  // ── THE SAFETY ABOVE IS NOW OPTIONAL, SO BOTH SIDES OF THE SWITCH ARE
+  // PINNED. `allowPartial` was added for the depth probe, which has to tell a
+  // deep history from an empty one — and null collapses those two into one
+  // answer. The hazard it creates is the cron picking it up: `plays` would
+  // become an OBJECT where every caller expects an array, so `.filter` and
+  // `.length` would quietly read undefined and the fan would count zero while
+  // the run reported itself complete.
+  //
+  // RAN OUT OF PAGES ≠ A PAGE FAILED, and allowPartial only speaks for the
+  // first. §8c above drives an HTTP 500 and still gets null WITH the flag set,
+  // which is correct: a refused request says nothing about how much history
+  // exists. Only an outstanding cursor does. Getting this fixture wrong is how
+  // the check would have "passed" on the failure path and never exercised the
+  // one it exists for.
+  // AND THE FAILED PAGE STAYS NULL *WITH* THE FLAG SET. Found by mutation,
+  // not by reasoning: making `if (!r.ok)` return a partial passed every other
+  // check in this file, and it would have had the depth probe report a refused
+  // request as "incomplete — here is a floor", i.e. an outage read as evidence
+  // about how much history Chartsfy holds. Same conflation the flag exists to
+  // undo, one level up.
+  const outFlagged = await mod.fetchChartsfyPlays({ sb, redis, appUserId: 'uid-1',
+    chartsfyUsername: 'blinkfan', fromISO: '2026-12-08T00:00:00Z', toISO: '2026-12-11T00:00:00Z',
+    allowPartial: true });
+  check(outFlagged === null,
+        'a page that FAILED is unread even with allowPartial — only an outstanding cursor is a partial',
+        JSON.stringify(outFlagged));
+
+  const w2 = makeWorld();
+  w2.fetch = async () => ({ ok: true, status: 200, json: async () => ({
+    items: [{ track: 'JUMP', artist: 'BLACKPINK', playedAt: '2026-06-14T10:00:00Z' }],
+    nextCursor: 'always-more',
+  }) });
+  const mod2 = await loadHandler(w2);
+  const partial = await mod2.fetchChartsfyPlays({ sb: sbFor(row), redis, appUserId: 'uid-1',
+    chartsfyUsername: 'blinkfan', fromISO: '2026-06-01T00:00:00Z', toISO: '2026-07-01T00:00:00Z',
+    maxPages: 3, allowPartial: true });
+  check(partial && Array.isArray(partial.items) && partial.items.length === 3 && partial.complete === false,
+        'allowPartial reports the overflow instead of hiding it, so depth is measurable',
+        JSON.stringify(partial && { n: partial.items?.length, complete: partial.complete }));
+  const partialNoFlag = await mod2.fetchChartsfyPlays({ sb: sbFor(row), redis, appUserId: 'uid-1',
+    chartsfyUsername: 'blinkfan', fromISO: '2026-06-01T00:00:00Z', toISO: '2026-07-01T00:00:00Z',
+    maxPages: 3 });
+  check(partialNoFlag === null,
+        'and the same overflow without the flag is still null, which is what the cron sees',
+        String(partialNoFlag));
+  // And the cron must never ask for it. A source assertion rather than a
+  // behavioural one: the cron's call site is the thing that must not change,
+  // and no fixture can notice a flag that is simply absent today.
+  const cronSrc = await readFile(new URL('../../api/cron-scrobbles.js', import.meta.url), 'utf8');
+  check(!/fetchChartsfyPlays\(\{[\s\S]{0,900}allowPartial/.test(cronSrc),
+        'and the cron never passes it — a partial week must still read as unread there');
 }
 
 console.log(`\nFAILURES: ${fails}`);

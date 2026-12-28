@@ -3016,13 +3016,15 @@ console.log('\n--- 13b1bb. nothing is opened on top of the takeover');
   // votes and the board wins the Recap gives back.
   const SUB = await t.evaluate(() => {
     const rs = document.querySelector('#recap-soon .rs-sub');
-    const hr = document.querySelector('#home-recap .hr-sub');
-    return { rs: rs && rs.textContent.trim(), hr: hr && hr.textContent.trim(),
+    return { rs: rs && rs.textContent.trim(),
              want: typeof WR_TEASER_SUB === 'string' ? WR_TEASER_SUB : null };
   });
-  check(SUB.want && SUB.rs === SUB.want && SUB.hr === SUB.want,
-        'both teaser surfaces carry one shared subtitle',
-        `takeover "${SUB.rs}" / home "${SUB.hr}"`);
+  // ONE SURFACE NOW. The home page carries a label rather than a second copy
+  // of the teaser, so there is no longer a pair to keep in step -- §13b2
+  // pins that it stayed a label.
+  check(SUB.want && SUB.rs === SUB.want,
+        'the takeover carries the shared subtitle',
+        `takeover "${SUB.rs}"`);
   check(!!SUB.want && !/campaign songs/i.test(SUB.want),
         'which names the Recap, not just the streams inside it',
         SUB.want || 'no WR_TEASER_SUB');
@@ -3058,9 +3060,12 @@ console.log('\n--- 13b1ba. the three cards carry a question mark');
   check(MARK.soon.length === 3 && MARK.soon.every(isQ),
         'all three cards on the takeover carry a "?"',
         MARK.soon.map(r => r.content).join(' '));
-  check(MARK.home.length === 3 && MARK.home.every(isQ),
-        'and so do the three in the home block',
-        MARK.home.map(r => r.content).join(' '));
+  // The home page no longer carries a pile at all -- it is a label now --
+  // so there is nothing to check there, and asserting three cards would fail
+  // on the absence rather than on a missing mark.
+  check(MARK.home.length === 0,
+        'and the home page carries no pile to mark, being a label now',
+        `${MARK.home.length} cards in the home block`);
   // BIG, which is the whole request -- a small one reads as a footnote. Half
   // the card's height is the floor; the mark is set at ~5.4rem on a 174px
   // card, so this has room before it bites on a tweak.
@@ -3424,47 +3429,81 @@ console.log('\n--- 13b1b. the Last.fm bar is really gone, not just marked hidden
   }
 }
 
-console.log('\n--- 13b2. the Recap teaser on the home page');
+console.log('\n--- 13b2. the Recap label on the home page');
 {
+  // IT IS A LABEL NOW, not the teaser. The bare domain already lands on the
+  // /soon takeover, so by the time anybody reaches the home page they have
+  // read the whole teaser once -- repeating it there was the second telling
+  // in one session. What has to survive is the LINK: the home page must
+  // still name the Recap and must not open it early.
   const HOME = await page.evaluate(() => {
     const el = document.getElementById('home-recap');
     if (!el) return { missing: true };
     const read = () => ({
       hidden: el.hidden,
-      pills: [...el.querySelectorAll('.hr-pills span')].map(x => x.textContent),
       cta: el.querySelector('a')?.getAttribute('href'),
-      label: el.querySelector('a')?.textContent || '',
+      label: (el.querySelector('a')?.textContent || '').trim(),
+      // Everything the teaser used to put here, which must be gone.
+      teaserBits: ['.hr-pile', '.hr-pills', '.hr-share', '.hr-title']
+        .filter(sel => el.querySelector(sel)),
+      height: Math.round(el.getBoundingClientRect().height),
     });
     const at = (t) => { const real = Date.now; Date.now = () => t;
                         try { renderHomeRecap(); return read(); } finally { Date.now = real; } };
-    const out = { missing: false, lines: [...WR_TEASER_LINES, ...WR_TEASER_LINES_US],
+    const out = { missing: false,
                   before: at(WR_RECAP_LAUNCH - 86400000), after: at(WR_RECAP_LAUNCH) };
     renderHomeRecap();
     return out;
   });
-  check(!HOME.missing, 'the home page carries a Recap teaser');
+  check(!HOME.missing, 'the home page carries a Recap label');
   check(HOME.before.hidden === false, 'and it is shown once filled, not an empty box',
         `hidden: ${HOME.before.hidden}`);
-  // ONE LIST, TWO SURFACES. The pills are rendered from the share card's own
-  // WR_TEASER_LINES; a second hand-kept copy of what the Recap contains is
-  // two promises that can disagree, and the one that disagrees is the one
-  // nobody re-reads.
-  check(JSON.stringify(HOME.before.pills) === JSON.stringify(HOME.lines),
-        'its pills are the share card\'s own lists, both of them, not a second copy',
-        HOME.before.pills.join(' · '));
+  check(HOME.before.teaserBits.length === 0,
+        'and it is a label, not the whole teaser repeated',
+        HOME.before.teaserBits.join(', ') || 'no pile, pills, share row or title');
+  // SMALL. The complaint was that the Recap took over the home page; a block
+  // that merely lost its pills and kept the rest would read the same.
+  //
+  // MEASURED ON THE HOME PAGE ITSELF. The fixture above sits on /recap, where
+  // #page-home is not active and every box in it is 0 -- which read as a
+  // pass-shaped failure ("0px tall") rather than as a measurement. A size
+  // check has to be taken somewhere the thing is actually laid out.
+  const SIZE = await (async () => {
+    const h = await browser.newPage({ viewport: { width: 430, height: 950 } });
+    await h.goto(base + '/', { waitUntil: 'domcontentloaded' });
+    await h.waitForTimeout(900);
+    const out = await h.evaluate(() => {
+      showPage('home');
+      renderHomeRecap();
+      const el = document.getElementById('home-recap');
+      const a  = el.querySelector('a');
+      return { block: Math.round(el.getBoundingClientRect().height),
+               link:  Math.round(a ? a.getBoundingClientRect().height : 0) };
+    });
+    await h.close();
+    return out;
+  })();
+  check(SIZE.block > 0 && SIZE.block < 140,
+        'and it is small enough to be a line on the page',
+        `${SIZE.block}px tall, link ${SIZE.link}px`);
+  check(/recap/i.test(HOME.before.label) && /2026/.test(HOME.before.label),
+        'it names the thing it links to', HOME.before.label);
   // IT MUST NOT OPEN THE RECAP EARLY. The page is unlisted until it launches,
-  // and a teaser that quietly links straight in has opened it for everyone
-  // who reads carefully.
-  check(HOME.before.cta === '/badges',
-        'before launch it sends people to link a scrobbler, not into the Recap',
+  // and a link that quietly goes straight in has opened it for everyone who
+  // reads carefully. Before the launch it points at the takeover instead --
+  // so the LABEL may say Recap (that is the point of it) while the
+  // DESTINATION may not be /recap.
+  check(HOME.before.cta === '/soon',
+        'before launch it points at the takeover, not into the Recap',
         HOME.before.cta);
-  check(!/recap/i.test(HOME.before.label),
-        'and does not offer to open it', HOME.before.label.trim());
-  // AND IT BECOMES THE DOOR rather than vanishing: a teaser that disappears
+  // AND IT BECOMES THE DOOR rather than vanishing: a label that disappears
   // leaves the home page with no mention of the thing it spent a fortnight
-  // promising.
+  // promising. The destination is the ONLY thing that moves on the day.
   check(HOME.after.cta === '/recap', 'from the launch instant it opens the Recap', HOME.after.cta);
   check(HOME.after.hidden === false, 'and is still shown', `hidden: ${HOME.after.hidden}`);
+  check(HOME.after.label === HOME.before.label,
+        'with the same wording either side of it, so nothing needs editing on the day',
+        `"${HOME.before.label}" -> "${HOME.after.label}"`);
 }
 
 console.log('\n--- 13c. the fandom story names who streamed the most');

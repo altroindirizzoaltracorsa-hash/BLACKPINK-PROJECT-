@@ -25,13 +25,9 @@ mcp__github__actions_run_trigger
 ### `/update-tracks`
 Triggers the **Update Streams** GitHub Actions workflow (`update-streams.yml`, workflow ID `326700649`) on `altroindirizzoaltracorsa-hash/BLACKPINK-PROJECT-`, dispatched to `main` branch.
 
-Fires **only the RapidAPI Spotify-scraper keys for the four campaign track cards** on blinksunited.com:
-- JUMP
-- Shut Down
-- DDU-DU DDU-DU
-- GO
+Fires **only the RapidAPI Spotify-scraper keys for the campaign track cards** on blinksunited.com — all eight since 2026-12-15 (primary: JUMP, FLOWER, SOLO, toxic till the end, Rockstar; secondary: Shut Down, DDU-DU DDU-DU, GO). The list it sweeps is `TRACKS` in `api/streams.js`, so it follows that file rather than needing an edit here.
 
-Under the hood it calls `/api/streams?force=1&tracks_only=1&key=ADMIN_KEY` — `force=1` bypasses the canary gate and immediately fetches all four, and `tracks_only=1` skips the catalog-total recompute. Does NOT update the catalog total or artist member stream counts. Use `/update-streams` for a full refresh.
+Under the hood it calls `/api/streams?force=1&tracks_only=1&key=ADMIN_KEY` — `force=1` bypasses the canary gate and immediately sweeps every track in `TRACKS` (eight since 2026-12-15), and `tracks_only=1` skips the catalog-total recompute. Does NOT update the catalog total or artist member stream counts. Use `/update-streams` for a full refresh.
 
 To trigger via GitHub Actions MCP:
 ```
@@ -100,7 +96,7 @@ mcp__github__actions_run_trigger
     - This is the same trap as the line above it, arriving as the rule written to prevent it. A deadline expressed as a clock hour outlives the behaviour it was measured from, exactly as the local-hour annotations did.
   - **FOUR SCHEDULED SLOTS WERE DROPPED BY GITHUB THAT DAY, AND THE CANARY IS WHAT CAUGHT THE PUBLISH.** On 2026-12-05 the schedule ran 13:10 and 14:29 and then nothing until 21:21 — `15:57`, `17:09`, `18:11` and `19:27` never fired. The run that actually caught Dec 4, at 20:36, was a **`workflow_dispatch`**: the canary→catalog trigger in `api/streams.js`. So the redundancy documented below is not belt-and-braces, it is load-bearing — on this day it was the only thing covering a six-hour hole. Check the `event` field before concluding the schedule is healthy; every run reads `success` either way.
 - **Watch window: 13:00 → 05:00 UTC.** Extended overnight to catch Spotify's daily refresh, which lately lands in the small hours *after* the 00:00 UTC reset — an earlier cutoff was the main cause of "2-day gap" entries. Quiet 05:00–13:00 UTC. In-window cache TTL = 15 min (visitor-triggered, NOT automatic cron). **Stated in UTC because it used to read the `Europe/Rome` clock** (quiet 7AM–3PM local): accurate, and therefore an hour adrift against the publish for half the year. On 2026-10-25 it slid to 06:00–14:00 UTC and stopped matching `fetch-catalog.yml`'s 13:23 → 05:19 UTC slots, which this file documents as deliberately the same span. Do not re-express it in anyone's local hours.
-- **Canary gate:** while waiting for the daily bump, only ONE campaign track (`CANARY = 'jump'` in `api/streams.js`) is polled with the scraper keys; the moment it shows new streams, the handler fans out and fetches the other 3 once. All 4 move in lockstep, so this cuts waiting-phase quota ~4×. `?cron=1` / `?force=1` bypass the gate and sweep all 4 (guaranteed daily floor). The 11PM Vercel cron is that floor.
+- **Canary gate:** while waiting for the daily bump, only ONE campaign track (`CANARY = 'jump'` in `api/streams.js`) is polled with the scraper keys; the moment it shows new streams, the handler fans out and fetches the rest once. They all move in lockstep, so this cuts waiting-phase quota by the length of the list — ~8× at eight targets, and that ratio grows with it. `?cron=1` / `?force=1` bypass the gate and sweep every track (guaranteed daily floor). The 11PM Vercel cron is that floor.
 - **Canary → catalog trigger:** the moment the canary catches today's bump (`canaryCaughtBump` in `api/streams.js`), it fires **two** downstreams fire-and-forget: (1) the catalog-total refresh (`?catalog=1&force=1`), and (2) a `workflow_dispatch` of `fetch-catalog.yml` (`run_artist_fetch:true`) via `dispatchCatalogFetch()` — so the **per-member/per-track artist streams are captured the instant the campaign tracks move**, not only at the fixed nightly GitHub run (which recently missed a small-hours publish and merged Sep 17+18 into one entry). Spotify updates all counters together, so the whole catalog is fresh when the tracks move. The GitHub dispatch is deduped by a 30-min Redis NX lock (`catalog_fetch_dispatch_lock`) so concurrent visitor requests fan in to one run, and is a **no-op unless `GH_DISPATCH_TOKEN` is set** (fine-grained PAT, Actions: write). It fires **only on a real canary bump — never on `force`/`cron`** (fetch-tracks.mjs itself calls `?force=1`, so dispatching there would make `fetch-catalog.yml` re-trigger itself). The 14 `fetch-catalog.yml` slots (below) are the floor for the cron/force cases. Manual kick: `GET /api/streams?action=dispatch-member-fetch&key=ADMIN_SECRET` (bypasses the lock, returns the GitHub dispatch status).
 - **Vercel cron:** `0 21 * * *` UTC → `/api/streams?cron=1` — campaign tracks only. (It was annotated "11PM Italy", which stopped being true on 2026-10-25; the cron itself is UTC and never moved. Annotations like that are how a UTC schedule gets re-expressed as a local hour and then mis-edited.)
 - **`fetch-catalog.yml` schedule — 14 slots, 13:23 → 05:19 UTC (15:23 → 07:19 Rome), ≤78-min gaps.** Deliberately the **same span as the site's watch window** (3PM Rome → 7AM) rather than a guess: the publish lands "way after 3PM Rome" and wanders from there (~19:00 to ~01:30 UTC observed), so a fixed nightly slot kept catching a day hours after it landed, or missing one and merging two days into one entry. The 05:19 → 13:23 UTC hole is the documented quiet stretch. Every slot runs `fetch-artist-streams` + `fetch-group-streams`; **only three** (`53 21`, `49 2`, `19 5`) also run the `fetch` job.
@@ -198,7 +194,18 @@ mcp__github__actions_run_trigger
           - **The cache key is NOT type-prefixed** (`ukey = u.toLowerCase()`), so a present entry would be ambiguous if a Last.fm handle shared the name. An **absent** one is not, which is what made this reading safe here.
         - **The stakes are two rows, and neither fan is invisible.** Measured with `probe-dead-handles.yml`: `librefm` appears on exactly 2 of 212 entries, and both carry working sources besides — `yana` has `lastfm/rllyanav`, `lastfm/ilyanav`, `musicat/moneyonmymind`, `listenbrainz/bponrepeat` *and* `librefm/ttwieo`, refreshed that day (`daily_date 29/11`, `weekly_all 24`); `blackpinkshazam`'s Last.fm handle works. What the block costs is only what those two scrobbled **exclusively** to Libre.fm — not their rows.
         - **The browser claim above is now more plausible but still NOT verified, and there is a second unknown behind it.** The block page ships a JS challenge, which a real browser can clear and curl can never fake — that fits "a home browser gets through". But a page-side read also needs libre.fm to send CORS headers for a cross-origin fetch, and a Cloudflare block page does not carry them, so "the browser path works" requires *both* the challenge clearing *and* the API allowing the origin. Neither is testable from any machine a session has. Do not write it up as established.
-    - **The skip list has a second, separate bug that is still open:** `markMiss` files under the fan's **display name** while the end-of-run prune keeps only linked **handles** (`live.add(a.username.toLowerCase())`), so for any fan whose display name differs from their handle the record is deleted in the same run and `hits` never reaches `DEAD_AFTER = 3`. That is why `dead: []` appeared alongside ten 404s. It works only via the fallback `[{ username: e.username }]`, i.e. only for a fan with no linked accounts — the one case where it is not needed.
+    - **The skip list had a second, separate bug — FIXED 2026-12-28 (`bu_lfm_dead_v3`), and the owner's one-line correction is what made the fix the opposite of the obvious one.** `markMiss` filed under the fan's **display name** while the end-of-run prune kept only linked **handles** (`live.add(a.username.toLowerCase())`), so for any fan whose display name differs from their handle the record was deleted in the same run and `hits` never reached `DEAD_AFTER = 3`. That is why `dead: []` appeared alongside ten 404s. It worked only via the fallback `[{ username: e.username }]`, i.e. only for a fan with no linked accounts — the one case where it is not needed.
+      - **"MIS-KEYED, SO MAKE THE PRUNE KEEP THE ROW KEY" WAS THE WRONG FIX, AND IT WOULD HAVE ARMED THE BUG.** Written up here as *"hits never reaches DEAD_AFTER"*, which implies the goal is for it to reach it. The owner's reply: ***"1 display name can have multiple scrobbling accounts."*** One row on this board carries **38 Last.fm handles plus 2 Stats.fm accounts** (`nxusrem`). `isDead(entry.username)` returned **before the account loop**, so three 404s on ONE handle would have silenced every working account on the row — the `blackpinkshazam` failure (a Libre.fm 403 on a different handle killing a working Last.fm account) arriving by a second route.
+      - **So the broken prune was failing SAFE, by accident.** Nothing accumulated, so nothing was wrongly retired. Retirement fired only where a row key happened to equal its single handle — the ~38 mistyped-handle rows — i.e. only the case that cannot do this damage. **A bug that has never once done harm is not evidence the behaviour behind it is sound.**
+      - **The fix: key on `type:handle`, skip the ACCOUNT, never the row.** The skip moved inside `refreshUser`'s account loop, keeping the budget saving it was built for (no call, no time off the run's clock) while the owner is still refreshed from everything else they have linked. `.dead` now carries `<row>: <type>/<handle>`, and `refresh-scrobbles.yml` says **ACCOUNT SKIPPED**, not `ROW SKIPPED` — a row is no longer skippable, so the old label would assert something untrue.
+      - **THE EVIDENCE HAD TO MOVE TOO, and that was a second reason `hits` never grew.** `refreshUser` isolates each account and does **not** rethrow for a fan who still has something readable, so the only place the handler ever learned of a 404 was the **all-dead rethrow**. Per-account outcomes now travel out in `lfmAcctFail`/`lfmAcctAlive`, applied **once after the loop** (fans refresh three at a time, so draining a shared array mid-flight would file one fan's marks under another's name) and **before the prune**, or a handle marked this run is pruned before it is ever written.
+      - **The real error text travels with the mark, never a synthetic one.** The first draft passed `markMiss(key, 'HTTP 404')` — a string built to satisfy the regex that owns the 404-only rule, which would have put a second copy of that rule in the file. It is the mirror image of the all-dead rethrow, which must carry the **original** error for the same reason: a message of our own wording silently stopped matching and the list stopped accumulating. So a 403 is pushed too and `markMiss` declines it.
+      - **ONE KEY BUILDER (`acctKeyOf`), BECAUSE THE FIRST DRAFT OF v3 RE-CREATED v2 IN A NEW COSTUME.** The prune hand-spelled the handle as `.trim().toLowerCase()` and missed `normHandle`'s **leading-`@` strip** — and `@hafsablink` is on the board — so a mark written under `lastfm:hafsablink` would be pruned under `lastfm:@hafsablink`, deleting the record in the run that wrote it. Silently, exactly as before. **The two prunes look like duplicated code and are deliberately not the same**: the cache prune keys on the bare handle because `lfmCache` is keyed that way, and copying it is the bug.
+      - **`test_scrobble_rate.mjs` §9d is the regression test, and nothing had ever covered this case** — one fan, two Last.fm handles, one 404ing for ever. It asserts the dead handle stops being asked for **and the working one does not**, the fan stays in `refreshed`, only the dead handle is named, and the mark survives the prune. **The dead handle carries a leading `@` on purpose**: without it, the mutation that reintroduces the hand-spelled prune passes every check.
+      - **THE CENTRAL MUTATION IS A NO-OP ON ITS OWN, which is the finding.** Restoring the row-level short-circuit alone fails **nothing** — under v3 keying nothing ever writes a row-named key, so `isDead(entry.username)` is always false. **The fix has two independent halves (what gets marked, and what gets skipped) and reverting either alone changes no behaviour**, so no single-line regression can bring this bug back.
+      - **AND REVERTING BOTH REPRODUCES v2'S *HARMLESS* FORM, NOT ITS DAMAGE — THE MUTATION THAT MATTERS IS THE FIX I ALMOST MADE.** Row-keyed marks + row-level skip + the row-keyed prune (`M5`) fails 5 checks but **not** *"still asks for the fan's WORKING handle"*, because that is v2 exactly: the prune eats the row-keyed mark, nothing ever retires, and the fan is fine. Keeping row keys in the prune as well (`M6` — *"mis-keyed, so make the prune keep the row key"*) is the version with teeth, and it fails **7**, among them **`and still asks for the fan's WORKING handle (0 calls)`** and **`so the fan is refreshed, not skipped (["real"])`** — `twin` gone from the board's refreshed list over one dead handle, which is the damage the owner's correction predicted, reproduced. **A mutation that reproduces the historical bug is not the same as one that reproduces the harm**, and here they are different edits. Removing the per-account skip fails 5, the bare-handle prune 7, the hand-spelled prune 3.
+      - **The two tests are not supersets.** §9d passes trivially under a row-keyed list that cannot accumulate, so §9 (which proves the list *does* retire, after exactly three misses, and lets go after a day) is what makes §9d mean anything. §9 in turn says nothing about granularity.
+      - **The test read the Redis key as a literal and that is what caught the bump**, failing two checks the moment the key went to `v3` — a real failure against the test, not the code. It reads `LFM_DEAD_KEY` and `acctKeyOf` from the module now, so the mark's spelling cannot be checked against a copy of itself.
     - **OUTCOME, measured 2026-11-29: the goal has been reached twice since the fix — 2026-11-26 (15,656) and 2026-11-28 (15,442).** Oct 30 (15,682) is no longer the last time. Neither new day is flagged `derived`, so both were captured live. Read with `probe-goal-coverage.yml`, which now prints `GET /api/leaderboard?action=goal-history` first.
       - **Coverage went 36% → 80%** (170 of 212) and **calls/user 61 → 4.2** (478 ÷ 113 refreshed, run `45956940185`), which is the ~4.8 steady state this file documents. 113 refreshed per run covers the 212-row board in about two hourly runs. `dead` (rows skipped) is **empty** after the `v2` key reset, and a run isolates ~**72** unreadable accounts while still counting their owners — the first live confirmation that the isolation path does its job.
       - **Coverage is no longer the limiting factor, so a short day is now real activity.** 2026-11-27 fell short (6,500 at 11:31 UTC) and 11-29 read 9,780 at 17:41 UTC. Do not re-diagnose the pipeline on a short day; check `calls/user` and the coverage percentage first, and if those hold, the day was simply quieter.
@@ -363,8 +370,484 @@ mcp__github__actions_run_trigger
         - **THAT DISJOINTNESS IS AN ASSUMPTION ABOUT A FAN'S SETUP, NOT A PROPERTY OF THE CODE — raised by the owner 2026-12-11 and confirmed by reading `scrobbler-multi/src/background.js`.** `dispatch()` sends **every** qualifying play of every enabled Spotify account to `/api/ingest-scrobble`. Its only gate is `profile.enabled === false`. There is no filter for "Last.fm rejected this", no dedup, and no mention of Last.fm anywhere in the extension — its outbound hosts are `blinksunited.com`, `www.blinksunited.com` and `open.spotify.com` only. So the sentence above describes **why fans install it**, not what it sends.
         - **So a fan whose Spotify ALSO scrobbles to Last.fm (Spotify's own Last.fm connection, Pano, Web Scrobbler) is already double counted on the overlap**, extension + Last.fm, and has been all along. It is invisible today only because the Pro gate means Last.fm contributes nothing. **It is not fixed; it is dormant.**
         - **`test_source_overlap.mjs` §3 could never have caught this.** It asserts that the justifying COMMENT is present in the source — not that the claim is true. A check on the existence of a sentence cannot detect that the sentence is wrong, which is the "a check that passes on nothing" shape one level up.
+        - **IT IS NO LONGER DORMANT-AND-UNADDRESSED — THE DEDUP IS WIRED AND GATED OFF (`LFM_DEDUP`, default OFF), 2026-12-28.** Asked for in those words after the owner challenged the claim that double counting was already handled across all scrobblers: *"I thought we were detecting the double count across all the scrobbles, not just extension and chartsfy"*. They were right to ask and the answer was no. **There is exactly ONE play-level dedup and it was Chartsfy ↔ extension**; eight sites add into today/week (Last.fm live, Last.fm cached, ListenBrainz, Chartsfy, Stats.fm, the extension, Musicat, the client's posted scores) and only that one pair was ever compared.
+          - **Two things that DO exist and are not cross-service dedup**, because mistaking either for one is how the gap stayed invisible: the `sfmCountedHere` rollback (line ~2654) subtracts Stats.fm when the client's payload already carried it *and* the server fetched it — the same source by two routes **into us**; and the 2026-12-03 `since` windowing stops Stats.fm's **all-time** re-counting Last.fm's frozen all-time — a scope cut, and **all-time only**, so the day and week were untouched by it.
+          - **ON SINCE 2026-12-28 (`LFM_DEDUP` now defaults ON, an OFF-allowlist mirroring `CFY_DEDUP`), AND THE UNLOCK CONDITION WAS MET BY A MEASUREMENT ALREADY TAKEN.** The owner's instruction, asked of the sequencing rather than the code: *"Then flip it if i need to do ir before i get lastfm"* — yes, before.
+            - **THE "NO EQUIVALENT MEASUREMENT CAN BE TAKEN" CLAUSE BELOW IS FALSE, and the timestamp audit is what showed it. CHARTSFY'S `playedAt` IS LAST.FM'S `date.uts` RELAYED** — Chartsfy reads the fan's Last.fm — so the 40-of-40 Chartsfy run **was** a measurement of this very clock pair: a Last.fm-stamped play time against an extension-stamped one. Both sides stamp the play's START, so **1s median / 6s widest against a 15s tolerance is this pair's number, obtained without the key.** What Chartsfy adds is latency in handing us the play, not an offset inside the timestamp. The reasoning that held it back — *dropping on an unmeasured tolerance is the one direction that cannot be undone* — still stands; the tolerance simply is not unmeasured. Re-measuring directly once the key works is a confirmation, not a precondition.
+              - Caveat that travels with it: those were the owner's own test accounts, and **a clock offset is a property of the two sources rather than of the fan**, so it transfers — the density caveat on `?overlap=1` applies to the **matching**, not to the offset.
+            - **LANDED BEFORE PRO ON PURPOSE, which is the whole reason it could go in ahead of the key.** While the key is refused there are no Last.fm plays to dedup against, so the flip is a **no-op today** and becomes live in the first run the key works (`lfmKeyRefused` is per-run, never persisted). Flipping it afterwards races a deploy against that run, and **an inflated DAY keeps its floor for good** — so the gap is the one cost here that cannot be taken back.
+            - **CONFIRMED LIVE, run `52375744104`: `lastfm dedup: extension ON · statsfm off`.** That line is new in the same change, and it exists because **nothing printed either gate** — `.lfmDedup` is empty when a gate is shut *and* when there was nothing to drop, which under the Pro gate is every run, so absence read as "off" either way. Exactly the drift this file records costing ten days on the Chartsfy gate. **A `?` means the deploy predates the fields**, never that a gate is shut; the jq was checked against both payload shapes so the two cannot render alike. **Read that line, never this prose.**
+              - The same run read `refreshed: 60 · failed: 155 · last.fm calls: 3 · rate-limited: 0`, finishing the board in 57s — i.e. the Pro gate exactly as documented, with `lfmKeyRefused` short-circuiting at the concurrency width. **The run exits 1 on those 155, so a red run says nothing about this change.**
+            - **NOT FIXED BY THIS:** the dedup runs at the day/week counting sites only. **All-time still double counts** for a both-linked fan, because Last.fm hands us one `userplaycount` integer with no breakdown and there is nothing to subtract from it. ~11 fans; their badge figures will read high once Pro lands.
+            - **FOUR FACTS FROM THE OWNER, 2026-12-28. ONE RETIRES THE HISTORICAL HALF OF THIS; ANOTHER GIVES THE WHOLE PAIR A THREE-DAY SHELF LIFE.**
+              1. **THE EXTENSION WAS PUBLISHED ONLY AFTER THE PRO GATE — before 2026-12-01 it was admins only.** *"we published the extension only after lastfm went pro gated, before that it was just us admins using it."* **Corroborated** (`2026_12_probe_ext_prepro_population.sql`, run `52393954322`): first-play month is **2026-08 → 3 fans, 2026-12 → 9 fans, and NOTHING in September, October or November.** A two-bucket distribution with a three-month hole is a publication date, not organic adoption. The 3 early ones hold 225,876 plays with the top two at 96.7%, and **all 3 carry Last.fm** — so the exposed historical set is 3 admin accounts.
+                 - **So my own write-up one message earlier was wrong where it mattered.** I had it as *"the double count ran for four months and every inflated daily row keeps its floor"* — true of the mechanism, and the population was **admin rows, not fans**. After 12-01 Last.fm contributes nothing, so the overlap cannot exist whoever runs it: **a real fan has never had the extension and a live Last.fm at once.**
+                 - **That INVERTS what today's flip is for.** It reads as resuming protection against something that had been running; it is not. Buying Pro would create this overlap **for the first time**, on ~11 fans. Load-bearing from the first run the key works, rather than precautionary.
+              2. **ALL TIME IS A HEADLINE FIGURE ON THE FAN'S OWN PAGE** — *"We need all time for this"*, against a screenshot reading `TOTAL BP SCROBBLES (ALL TIME) 368,983` · `SOLO SCROBBLES (ALL TIME) 104,161` · `CAMPAIGN TRACKS 232,490`. So *"the dedup covers day and week only"* is **not an acceptable resting place**: it is the number a fan looks at first.
+              3. **THE WRAPPED WINDOW IS JUNE 2026 → 31 DECEMBER 2026**, fixed. *"for the wrapped only from june (when the first account was connected) till December 31st."* Earliest `linked_accounts.created_at` is 2026-06-30.
+              4. **FROM 1 JANUARY 2027 LAST.FM IS NOT COUNTED DIRECTLY — only through Chartsfy.** *"starting January 1st we won't count lastfm anymore (not directly i mean)."*
+            - **THE 1-JANUARY DECISION MAKES BOTH GATED DEDUPS NO-OPS, AND PROMOTES A PAIR THAT IS NOT BUILT.** Read off the code, not reasoned: `lfmDropSfmTwins(scrobbles)` and its extension sibling both drop from **`scrobbles`, the LAST.FM list**, and both open `if (!…length) return scrobbles`. With Last.fm unread there is nothing to drop *from*, so `LFM_DEDUP` and `SFM_DEDUP` both do nothing. **They are gated on a source that is going away.**
+              - **The overlap does not go away with the direct read; it changes its name.** Those plays still arrive, as Chartsfy. **Chartsfy ↔ extension** is the live dedup and keeps working (it drops *Chartsfy* plays). **CHARTSFY ↔ STATS.FM IS THE PAIR THAT MATTERS FROM 1 JANUARY AND IT IS NOT BUILT** — the Stats.fm↔Last.fm pair with one source swapped. Its population is **unmeasured**: Chartsfy is on 5 fans today against Last.fm's 184, and it grows only as fans migrate, so do not size it from the 16 that `SFM_DEDUP` was built for.
+              - **The end-vs-start conversion transfers unchanged**, because Chartsfy relays Last.fm's `date.uts` (play START) while Stats.fm stamps `endTime` (play END). The arithmetic done for `SFM_DEDUP` is reusable; the gate it sits behind is not.
+            - **AND FACT 4 COLLIDES WITH FACT 2: A CHARTSFY-ONLY FAN'S ALL-TIME FREEZES ON 1 JANUARY.** `CHARTSFY FEEDS TODAY AND THIS WEEK ONLY — NEVER ALL TIME` is this file's own heading, and the reason given there is still correct (summing an import would re-count Last.fm's frozen figure). The frozen Last.fm all-time keeps contributing by itself, from `bu_lfm_cache_v1` rather than from a live call — so history is preserved and **nothing adds to it after 1 January**. The headline number the owner just named as the one that matters stops moving for every fan whose route is Chartsfy.
+              - **It is buildable, and what makes it buildable shipped today.** `chartsfy_scrobbles` stores the raw plays, so all-time becomes *frozen Last.fm baseline + stored Chartsfy plays since the link date* — exactly the `since`-windowed shape the 2026-12-03 decision already uses for Stats.fm, and it cannot re-count the frozen figure because the window starts after it. **Not built. Do not build it without asking**: it changes what the biggest number on a fan's page means.
+              - **CHARTSFY HAS LIBRARY ENDPOINTS AND THEY REFUSE US FOR WANT OF A SCOPE WE CHOSE NOT TO ASK FOR — measured 2026-12-28, `?endpoints=1`, runs `52397216894` / `52398179622`.** The owner named the condition that retires the screenshot fallback: *"This IF chartsfy doesn't change things and allows us to see directly the all time scrobbles."* Asked of the server rather than the docs, with a path that **cannot** exist as the control:
+
+                | path | status |
+                |---|---|
+                | `/v1/me/profile`, `/v1/me/plays` (we hold these scopes) | **200** |
+                | **`/v1/me/library/tracks`** | **403** |
+                | **`/v1/me/library/artists`** | **403** |
+                | `library`, `tracks`, `artists`, `albums`, `top/tracks`, `top/artists`, `scrobbles` | 404 |
+                | **CONTROL: `/v1/me/bu-probe-no-such-endpoint`** | **404** |
+
+                - **`server: Kestrel` on EVERY row, `cf-mitigated: null`, no challenge page** — so this is Chartsfy's own application answering, not the Cloudflare block that once refused this host. That pair is indistinguishable in a status column and already cost one wrong diagnosis here, which is why the headers are collected.
+                - **The control is what makes it mean anything.** A server that 404s everything and one that 403s everything produce identical-looking tables. 404 for an impossible path and **403 for exactly the two paths matching `library.read`** — the documented scope `SCOPES` omits — is the app saying *these exist and you may not*.
+                - **The 403s carry NO BODY**, so `mentionsScope` is false and the scope is inferred from which paths were refused, not read off a message. That inference is strong and it is still an inference.
+                - **WHAT THIS DOES NOT ESTABLISH, and it is the part that decides the feature: whether those endpoints carry all-time PLAY COUNTS or merely a saved-items list.** Chartsfy mirrors Last.fm, where a library is scrobble-based and carries playcounts, so it is likely — and *likely* is what the Power Trip comment was. Settle it by asking Chartsfy (they have answered before) or by granting `library.read` on one test account and looking.
+                - **Adding the scope costs every linked fan a re-authorization**, so it is not a one-line change; and `/v1/me/profile` already returns a whole-library `playCount` / `trackCount` / `albumCount` with the scope we hold, which is an all-time figure but **not per-artist**, so it does not serve `TOTAL BP SCROBBLES` by itself.
+                - **The paths are GUESSED, and the response body says so** rather than a comment: a clean sweep of 404s would be evidence about twelve paths, never proof that Chartsfy exposes nothing.
+            - **SEQUENCING THE WRAPPED AGAINST FACT 4, because the two deadlines are the same one.** The Wrapped covers June → 31 December and needs **dated** plays; `user.getRecentTracks` is the only source that has them for that span and it is Pro-gated; Chartsfy holds ~5 days. So **the backfill has to run while Pro is active**, and "we stop Last.fm on 1 January" is therefore a deadline on the backfill, not only on the counting.
+            - **TWO TEST SECTIONS WERE INVERTED, NOT DELETED, and the second was the dangerous one.** `test_lastfm_ext_dedup.mjs` §2 asserted `unset means OFF`; §3's `withGate(false)` **deleted** the env var, which under the new default means **ON** — so every "gate shut" section would have silently measured the deduped path and §3 would have asserted the opposite of its own name. Both states are set explicitly now. Same in `test_statsfm_lfm_dedup.mjs`, where `LFM_DEDUP: null` meant off and now means on, and where the independence check `lfmDedupEnabled({ SFM_DEDUP: '1' }) === false` **passed on the default rather than on the gate**: it is `{ SFM_DEDUP: '1', LFM_DEDUP: '0' }` now, which is the same claim with teeth. Mutation-tested both ways, anchor asserted as matching exactly once: gate reverted to default-OFF fails §2 twice; `withGate(false)` left as `delete` fails §3 twice (`daily=0`, `queries=1` — the trap, reproduced). The Stats.fm harness is a **no-op** for the default and does not cover it.
+          - **(THE ORIGINAL DECISION, kept as the record.) WHY OFF, and this is the whole of the decision.** The Chartsfy dedup shipped ON only after `?overlap=1` sized it (40 of 40 twins, median 1s, widest 6s). **No equivalent measurement can be taken for this pair while the key is refused**, because the offsets come from Last.fm plays we cannot read. Dropping on an unmeasured tolerance is the one direction that cannot be undone: a deleted real play is afterwards indistinguishable from a play that never happened. So the wiring lands now and the arithmetic waits for the number — the same order, and the same reasoning, as `CHARTSFY_ENABLED`.
+          - **THE EXPOSED POPULATION IS 11 FANS, NOT 184 — and I had called this "the pair with the most fans behind it", which was inferred from the Last.fm count without checking the extension's.** Measured read-only (`2026_12_probe_lastfm_ext_overlap.sql`): 184 fans have Last.fm linked, but **only 12 run the extension at all**, and **11 of those 12 also have Last.fm** (5 active in the last 7 days). Small in people, large in plays: those 11 run **91 Spotify accounts between them, one of them 56 on its own**.
+            - **That 56 is the danger, not a detail.** `extensionTimesByTrack` filters on `app_user_id` only, so matching pools every account the fan runs — at 56 accounts a Last.fm play will almost certainly find *some* extension play of the same song within 15s whether or not it is the same event. The same unscoped-density problem CLAUDE.md already records on the Chartsfy side, an order of magnitude worse. **Measure before widening, and scope before measuring.**
+          - **THE ORDER MATTERS AND IS THE OPPOSITE OF THE OBVIOUS ONE.** Asked: *"So i need to activate the pro first?"* No. (1) ship this gated off — changes nothing today; (2) buy Pro, which starts counting within one run because `lfmKeyRefused` is per-run and never persisted; (3) measure the offsets, only possible once Last.fm answers; (4) set `LFM_DEDUP=1`, which needs a **COMMIT, not the redeploy button**.
+            - **The gap between (2) and (4) cannot be engineered away** and is live double counting. Day and week are **recoverable** (raw plays sit in `extension_scrobbles`, Last.fm re-reads on request). **All-time is not**: both sources add into `totalPlays`, so Last.fm's own authoritative all-time lands on top of extension plays it already contains — and that is the badge number. Keep the gap short, or open at a deliberately tight tolerance (under-dedup over-counts, which is recoverable) and widen once measured.
+              - **THAT SENTENCE IS BACKWARDS, AND THE CORRECTION CHANGES WHEN TO BUY PRO.** Read off the code 2026-12-28, after it was about to be quoted to the owner as a reason the all-time figures were the urgent part. **The day and week figures are HIGH-WATER MARKS**, so an inflated one can never be lowered:
+
+                ```js
+                api/cron-scrobbles.js:3035  todayCounts[t.id] = Math.max(todayCounts[t.id] || 0, _prev[`daily_${t.id}`] || 0);
+                api/cron-scrobbles.js:3038  weekCounts[t.id]  = Math.max(weekCounts[t.id]  || 0, _prev[`weekly_${t.id}`] || 0);
+                api/cron-scrobbles.js:3894  const total = Math.max(goalTotal, prevTotal);
+                ```
+
+                And `user_daily_counts` — the durable store the voting board, the badges history and `/api/user-week` all read — is written max-merged from both the cron and the client. So **every day inside the gap keeps its inflated floor for good**, which is the one genuinely irreversible cost of switching Last.fm back on before the dedups are ready.
+              - **All-time, by contrast, self-corrects**, which is the opposite of what the line above says. It is recomputed from source on every refresh and is **not** floored (the `Math.max` guards are on daily/weekly/goal only), so the next run after a dedup lands publishes the right figure. **Badges are derived from the live figure, not stored**, so an inflated badge disappears with it.
+              - **Checked and ruled out, because it would have made this urgent:** the `bu_src_base_v1` baseline cannot bank the inflation. It is `Math.max(0, published − new)`, measured **once** per row and only on a run where every source answered — so a double-counted run makes `new` *larger* and the baseline comes out *smaller*, or zero. It fails in the safe direction.
+                - **THE OTHER DIRECTION IS NOT SAFE, AND IT IS THE ONE A DEDUP CREATES.** An over-dedup makes `new` *smaller*, so `base` comes out *larger* — and `if (!base && sourcesComplete)` measures it **once** and adds it for ever, so that row's all-time is permanently inflated. This is the mirror image of the note above and does **not** follow from it: *a bug's shape is not evidence about its neighbour*, which this file records costing a reverted commit. The exposure is narrow (only a row that has never had a baseline measured, and only on its first complete run after a gate opens) and, unlike a floored daily figure, **recoverable** — the baseline lives in its own key, so deleting `bu_src_base_v1` re-measures it. Check whether a row already holds one before reading a bad all-time as this.
+              - **What my dedup does NOT cover, said plainly:** it runs at the `countByTrack` sites, i.e. **day and week only**. All-time still double counts for every both-linked fan, and that one cannot be repaired by re-deriving — Last.fm hands us a single `userplaycount` integer with no breakdown, so there is nothing to subtract without knowing which Spotify account feeds which Last.fm account. The same missing binding as the Chartsfy case.
+          - **Where it goes, and the two bugs that placing it created.** The dedup runs at the `countByTrack` call sites, because **the Last.fm cache stores COUNTS, not plays**: whatever is counted in the delta path is added onto `cached.d`/`cached.w` and can never be revisited. Only the full-week path re-derives both figures, so that is the self-healing one — a delta run that deduped against extension rows which had not arrived yet is corrected next time it runs.
+            - **THE WATERMARK MUST ADVANCE OVER WHAT WAS READ, NOT WHAT WAS COUNTED.** Replacing `fresh` with the deduped list silently left `seenTs` behind a dropped newest play, so the next delta re-reads it — and if *that* run's extension read fails, the dedup passes it through and it is counted after all. **A dedup that leaks on a later run's luck is worse than none, because the leak is invisible.** Same for the newest-BLACKPINK stamp: a play already counted via the extension is still a play the fan made, and reading `lastScrobbleAt` off the deduped list makes an actively streaming fan look **idle** — which is the gate deciding whether next run reads anything at all, so that one compounds.
+            - **`lfmTrackIdFor` is now ONE resolver shared by the dedup and the counting.** Two copies could disagree about which song a scrobble is, dropping a play as a twin of one song while counting it toward another — a figure short by a few with nothing anywhere to say so. The Chartsfy side has `cfyTrackIdFor` for exactly this reason, and this file records four title matchers that drifted apart.
+            - **`dropExtensionTwins` took an optional `msOf` accessor** rather than gaining a second copy per shape: Last.fm states a time as `date.uts` (Unix **seconds**, as a string), Chartsfy as an ISO `playedAt`. The default is unchanged, so every existing call behaves identically. **Seconds passed to the millisecond reader asks about 1970, finds nothing, and looks exactly like "this fan has no twins"** — asserted off the query the reader really sent, not trusted to review.
+          - **A FALSE JUSTIFICATION WAS WRITTEN INTO THE SOURCE AND CAUGHT BY ITS OWN TEST.** The single week-wide pass was explained as preventing one extension row being claimed twice, "once by a week pass and once by a day pass". Worked through: today is a **subset** of the week and the two buckets are counted independently, so a row re-claimed by a day pass drops the same play the week pass already dropped and **both designs agree on every figure**. The one-to-one rule is load-bearing only *within* a bucket. One pass is still right — half the work, and one definition of which plays survived — and the comment now says so, with the wrong reason recorded next to it. Found because the test fixture built to prove the claim failed against correct code.
+          - **THE MEASUREMENT IT IS GATED ON NOW EXISTS AND IS ONE DISPATCH AWAY — `/api/cron-scrobbles?overlap=1&user=…`, via `probe-lastfm-ext-overlap.yml`, 2026-12-28.** Built so the gap between buying Pro and switching the dedup on is minutes rather than however long before somebody remembers. Read-only, aggregates only (counts, percentages, second-offsets — never a title, an artist, a timestamp or any handle but the one asked for), and **outside the refresh lock**: a diagnostic that can block the hourly refresh, or answer *"another refresh is already running"* to a question about data, is one nobody can use at the moment they need it.
+            - **IT MEASURES THE REAL PAIRING RULE.** `dropExtensionTwins` gained an `offsets` array and the probe calls it with the production accessor and production resolver, rather than reimplementing the pairing. **A mirrored rule cannot detect a change to the rule it mirrors**, and the number this produces is the one a tolerance gets tuned against — it has to transfer to the live path or it is worth nothing.
+            - **IT SWEEPS 5 / 15 / 45 / 90s rather than reporting one figure.** One run says "90% matched"; the sweep says whether the remaining 10% sit at 16s or at ten minutes — the difference between a tolerance that needs widening and a population that is not twins at all. **A fresh candidate map per tolerance**, because claims are one-to-one and a shared map would let an earlier pass shrink what a later one can match.
+            - **SEVEN REFUSALS, each because the alternative READS AS AN ANSWER**, and every one learned on the Chartsfy side: the key is Pro-gated (**named, never folded into "no plays"** — error 33 fires before the user lookup, so it says nothing even about whether a handle exists); either side empty; the Last.fm read hit its 12-page cap; the extension read failed; **several Spotify accounts pooled** (`ext_account` scopes it, and that parameter really filters the query rather than only silencing the warning); and a **window ending at `now`**, which cannot measure this at all because the newest minutes hold extension plays whose Last.fm twin has not arrived yet.
+            - **The one-fan-one-window caveat is in the RESPONSE BODY, not in a comment.** This file already records a measurement that *"became a quoted fact the moment it was summarised"* because its hedge lived where the reader never saw it.
+            - **TODAY IT ANSWERS `NO VERDICT` with `lastfmProGated: true`, and that is the probe working rather than failing.** It is also the only state observable before Pro, so it is the whole of the end-to-end confirmation available now.
+            - **Mutation-tested ten ways, and TWO PASSED AGAINST BROKEN CODE on the first pass — both my test's fault, both the same shape.** (1) The lock check compared SOURCE OFFSETS, so a probe that took the lock inside its own `if` condition passed with its position unchanged and its semantics inverted; it now asserts the probe block never references `CRON_LOCK_KEY` at all. (2) `lastfmProGated` is read two lines below where it is written, so deleting the ASSIGNMENT left the name in the file and a bare `.test()` passed; it counts the assignment now. **Both are this file's own rule — assert the anchor matched, and count it — broken while writing the test that enforces seven other rules.**
+          - **Mutation-tested seven ways, and the seventh exposed a test that proved nothing.** Gate defaulting ON (5 failures), watermark from the deduped list (3), seconds passed as ms (8), the `msOf` accessor dropped (6), day deduped separately (2), `countByTrack` given its own matcher again (2) — and **a failed extension read allowed to drop: 0 failures, a NO-OP mutation.** `dropExtensionTwins` guards `!extByTrack` itself, so the wrapper's guard changes no count; what it uniquely decides is whether the run **reports** the stand-down (`ran: false`), which is the difference between *"this fan had no twins"* and *"we never managed to ask"*. §5 now reads `lfmDedupLog` and asserts it, and the re-run mutation fails properly. **A guard duplicated downstream makes its upstream copy untestable by behaviour alone.**
+        - **STATS.FM ↔ LAST.FM IS THE BIGGEST PAIR ON THE BOARD, AND IT IS WIRED AND GATED OFF (`SFM_DEDUP`, default OFF), 2026-12-28 — `fc4a1bcd`.** Built second, and the ordering was wrong: **16 fans carry Stats.fm and Last.fm against 11 carrying the extension and Last.fm**, so the pair shipped first was the second biggest. Full board reach, measured (`2026_12_probe_source_pairs.sql`): lastfm 184 fans / 356 handles, statsfm 48/70, musicat 12/13, listenbrainz 9/10, chartsfy 5/8, librefm 4/4; paired against Last.fm — **statsfm 16**, extension 11, listenbrainz 7, musicat 5, chartsfy 4, librefm 3.
+          - **MY REASON FOR EXPECTING OTHERWISE WAS ALSO WRONG, and it is the kind that sounds safe:** *"Last.fm reaches 86% of the board, so any intersection is mostly that source's own size."* Only **16 of 48** Stats.fm fans have Last.fm at all. **Fans largely pick ONE scrobbler**, so these intersections are far smaller than reach suggests and have to be counted, never inferred from a percentage.
+          - **OFF for the same reason as `LFM_DEDUP`, and with its own dial (`SFM_DEDUP_TOL_S`, default 15).** The offsets between a Stats.fm play and its Last.fm scrobble have never been measured and cannot be while the key is Pro-refused, because half of every pair is a Last.fm play we cannot read. Three different clocks now (Stats.fm's import lag, Chartsfy's hourly re-read, a player-stamped scrobble), so three dials — sharing one would mean tuning an unmeasured pair silently retunes the measured one.
+            - **THE DIAL WAS THE WRONG QUESTION: THIS PAIR COMPARES AN END TIME TO A START TIME, SO AT ANY SMALL TOLERANCE IT DROPS NOTHING.** Asked by the owner 2026-12-28 — *"we need to understand WHEN the extension count as scrobbled and WHEN lastfm/other scrobbles count as scrobbled. Like what the time stamp represent?"* — and it is the question the three tolerances were hiding. Read off the code, every one:
+
+              | source | field | the instant it marks |
+              |---|---|---|
+              | extension | `listened_at` ← `startedAt = floor(now/1000) − leadIn` (`background.js:248`) | **play START** |
+              | Last.fm / Libre.fm | `date.uts` (`cron-scrobbles.js:2369`) | **play START** |
+              | Chartsfy | `playedAt`, read from Last.fm | **play START** |
+              | **Stats.fm** | **`Date.parse(p.endTime)`** (`statsfm.js:646`) | **play END** |
+
+              So a Stats.fm play and its Last.fm scrobble are separated by **however much of the song was played** — minutes, not seconds. `SFM_DEDUP_TOL_S = 15` would have matched essentially nothing, reported `ran: true` with zero twins, and read exactly like *"this fan has no overlap"*. Nothing is miscounted today only because the gate is shut.
+              - **THE FIX IS A CONVERSION, NOT A WIDER DIAL, and widening is the irreversible direction.** A ~4-minute window makes almost any two plays of the same song pair up, which deletes real plays. **`start = endTime − playedMs`**, and both fields are on every per-play item we already fetch — measured, in `probe-statsfm-play-resolution.yml`'s own header (`albumId, artistIds, contextId, endTime, id, importId, playedMs, trackId, trackName, userId`). Residual after converting: a **paused** play makes `endTime − playedMs` earlier than the true start, which is bounded jitter rather than a systematic bias.
+              - **THE LIVE DEDUP WAS NEVER AT RISK, AND ITS NUMBERS ARE THE PROOF OF THE TABLE.** Chartsfy↔extension is start against start, and that is why it measured a **1s median and a 6s widest** on a settled window. Those tiny offsets are independent empirical confirmation that both sides are start-stamped — far better evidence than Last.fm's API contract alone, which is all the `date.uts` row otherwise rests on.
+              - **AND THE MEASUREMENT IS NOT BLOCKED BY THE PRO GATE, which is the part that reorders the plan.** The extension stamps a start, so comparing extension `listened_at` against Stats.fm `endTime` on a fan carrying both **calibrates what Stats.fm's timestamp is, with no Last.fm in it at all** — the offset should sit at roughly one song length against `endTime` and near zero against `endTime − playedMs`. That is task #13's probe doing double duty, and it has to run **before** `SFM_DEDUP` could be flipped.
+              - **HAD THIS NOT BEEN ASKED, THE PLAN WOULD HAVE MEASURED THE OFFSETS THROUGH THE BROKEN COMPARISON AND BELIEVED THE RESULT.** Buy Pro, sweep 5/15/45/90s, find the median at ~3 minutes, and the obvious reading is *"the tolerance needs to be 3 minutes"* — fitting the dial to an artefact, in the one direction that cannot be undone. **A sweep cannot tell a wide tolerance from a wrong comparison**; only knowing what each field means can.
+          - **IT NEEDED A NEW CAPABILITY FIRST: `/api/statsfm?plays=<unix sec>` → `playTimes { <our track id>: [epoch ms, …] }`** (`74189d31`). Everything that endpoint returned was per-track TOTALS, and totals cannot be deduped — you cannot tell whether Stats.fm's 12 plays of JUMP are the same 12 the fan's Last.fm reports.
+            - **`/users/{id}/streams` IGNORES `&offset` AND `&page` — page two comes back as page one VERBATIM, all ids identical** (`probe-statsfm-streams-pagination.yml`, runs `52341995548` / `52342…`). `limit` is honoured well past 1000 and returns the window's true count: asked 4000, got **2513 distinct**. So: **one fat call, never a pager.** This is the same trap `api/statsfm.js` already records for `streams/recent`, where a pager re-counted one page ~10× and turned a real 19 into 110.
+              - **It matters asymmetrically, which is why the probe compares play IDS rather than counting items.** A truncated window yields fewer candidates, finds fewer twins and **over-counts — recoverable**. A repeated page makes one play look like several cancellable candidates and **deletes real plays — irreversible**, and afterwards indistinguishable from plays never made. The candidate map is keyed by each play's own id regardless.
+            - **A PER-PLAY ITEM CARRIES `trackName` AND `artistIds` — ARTIST IDS, NO NAMES — so `countTracks` cannot read it** (it looks at `i.track?.name` / `i.track?.artists`). **And the artist half cannot be dropped**: our prefixes include `go`, `flower`, `solo`, `rockstar`, `heaven` and `click`, so another artist's `Rockstar` becomes a false candidate and a false candidate cancels a real play. Resolved instead through `trackId` against the `top/tracks` lists the handler already fetches (they carry `track.id`, `track.name`, `track.artists[].name`), then run through **`countTracks` itself** — one copy of the rule, which the four drifted title matchers in this file are the argument for.
+              - Measured before being relied on (`probe-statsfm-play-resolution.yml`, run `52342797734`): **594 of 594 plays resolved, 17 of 17 distinct songs, 0 unresolved**, tracked songs coming out `jump=463, ddududu=12, shutdown=12, rockstar=11`. Live on the deployment (run `52343719356`): `playsRead 235 = playsResolved 199 + playsUntracked 36 + playsUnresolved 0`, `playsTruncated false` — **the arithmetic closing is the check that it partitions the plays rather than inventing any.**
+              - **That fan played 17 distinct songs against a 100-song `top/tracks` cap, so the TAIL IS UNTESTED.** A fan playing more than 100 distinct songs in the window leaves some plays unresolved. An unresolved play is **not** a candidate, so the cost is under-dedup, i.e. over-count — and campaign songs sit at the top of that list by construction, so they are the last to fall off.
+            - **`?plays=` IS IN THE CACHE KEY**, and the failure it prevents is worse than the two already there: without it a dedup caller is served a payload cached **without** the field, reads the absence as *"Stats.fm did not answer"*, stands the dedup down, and counts every shared play twice for 20 minutes at a time. **`playTimes` is `null` when NOT READ and `{}` when read-and-empty**, and the two decide opposite things.
+          - **THREE THINGS THE WIRING HAD TO SOLVE, each of which fails silently:**
+            - **ORDER.** `linkedAccounts` is walked in row order, so a Last.fm account can be reached **before** the Stats.fm account whose play times it needs. The alternatives were reordering a 200-line loop for a gated-off feature (and its order-independence is a claim nobody has checked) or fetching Stats.fm twice. Both the loop and the dedup now go through **one per-run memo**, probed with `.has()` and not `??` — with `??` a cached **failure** re-fetches on every look-up.
+            - **THE CANDIDATE MAP MUST BE A REAL `Map`.** `dropExtensionTwins` tests `instanceof Map` and returns the list **UNCHANGED** for anything else, so a plain object disables the dedup **silently** and reads exactly like *"this fan has no twins"*. Mutation: 11 failures.
+            - **A stand-down must be REPORTED.** `.lfmDedup` entries now carry `pair: 'extension' | 'statsfm'` — without it the two lines are told apart only by which field happens to be present, which is a shape to infer from rather than a fact to read, and this file records what inferring a label costs. `refresh-scrobbles.yml` prints each pair on its own line.
+          - **THE THREE-WAY RESIDUAL: PAIR RULES DO NOT COMPOSE, and it is 3 fans, counted** (`2026_12_probe_three_way_overlap.sql`, run `52341483456`): all three routes **3**, Last.fm+Stats.fm only **13**, Last.fm+extension only **8**, **Stats.fm+extension with no Last.fm 0**, single route 193. One play down three routes counts 3; dropping its single Last.fm copy leaves **2**, whichever pair drops it. `test_statsfm_lfm_dedup.mjs` §10 pins that as a **record of a limit, not a requirement** — when a third rule lands that section SHOULD fail, and the right response is to change the expectation.
+            - **THOSE 3 FANS ARE DOUBLE COUNTING TODAY, PRO GATE OR NOT**, because extension↔Stats.fm contains no Last.fm and both sources are live. One active this week, all three within 30 days, the heaviest carrying 156,601 extension plays — landing in daily rows the floors cannot lower. **Not built**, and it has a real design question: both sides contribute aggregate counts, so a play cannot simply be dropped from either; the likely shape is subtracting a per-track overlap count from one side's aggregate rather than recomputing a count from a possibly-truncated per-play list.
+              - **THAT SENTENCE OVERSTATES IT, AND "DOUBLE COUNTING" WAS INFERRED FROM LINKAGE.** The probe behind it counted who has both routes **linked**. A fan can run the extension on one Spotify account and have Stats.fm reading another; then the two sources report different listening, nothing is counted twice, and there is nothing to build. **Linkage is not overlap** — the same gap as reading `LastFMUser` 200 / `SpotifyUser` 404 as "Last.fm connected", and the same one that made the Chartsfy pair unverifiable for every fan but the owner.
+              - **MEASURED 2026-12-28 (`2026_12_probe_ext_statsfm_pair.sql`, run `52367567649`): 3 fans, 0 confirmed same-account, 3 UNDECIDED.** Aggregates only; the names are a commented-out block for the Supabase editor, because the Actions log is public.
+
+                | fan | ext plays | ext 7d | ext accounts | sfm accounts | handle match |
+                |---|---|---|---|---|---|
+                | 1 | 157,372 | **16,469** | **56** | 1 | no |
+                | 2 | 11,070 | 0 | 1 | 2 | no |
+                | 3 | 81 | 0 | 2 | 17 | no |
+
+                - **THE TEST IS ASYMMETRIC AND ITS SILENCE MEANS NOTHING.** Stats.fm signs in with Spotify, so a handle matching one of that fan's extension `spotify_account` values **proves** one account and a real double count. Stats.fm also allows a custom handle, so a non-match is **not** evidence of separate accounts. Zero matches therefore settles nothing in either direction — which is why the output says `undecided` rather than reporting a clean bill of health. **A probe that cannot distinguish its two answers must name the one it cannot reach**, or its silence is read as the reassuring one.
+                - **THE LIVE EXPOSURE IS ONE FAN, NOT THREE.** Fan 2 has recorded **no extension play in 7 days** and fan 3 has 81 plays in total — neither can be double counting much of anything this week, whatever their accounts are. Fan 1 is the whole of it, and is the 56-account fan the Chartsfy notes already name as the density problem.
+                - **SQL IS EXHAUSTED HERE.** Whether the two sources carry the same PLAYS needs timestamps from both sides — `/api/statsfm?plays=` on one, `extension_scrobbles.created_at` on the other — which is a probe endpoint, not a query. `?plays=` now exists, so that measurement is buildable; it is the Chartsfy `?overlap=1` shape with one source swapped.
+            - Reassuring half: `statsfm_extension_no_lastfm = 0` and 13+3=16 / 8+3=11 reconcile exactly with the pair table, so no population was hiding outside the Last.fm-paired set.
+          - **Mutation-tested 13 ways, and FOUR of those results were lessons about the test rather than the code.** Gate defaults ON (7), unread `playTimes` read as empty (4), Last.fm seconds not converted to ms (3), candidate map a plain object (11), `plays=` asked unconditionally (2), memo probed with `??` (1), week site dedups only the extension (9), `pair` label dropped (4), delta site dedups only the extension (2), tolerance shared with the extension pair (1), gate ignored inside the wrapper (1).
+            - **TWO SCORED ZERO BY CRASHING THE HARNESS, which prints no `FAIL` line** — so my mutation runner, which counted `FAIL` lines, read a crash as a clean pass. **That is this file's own rule** (*a run that asserts nothing looks exactly like a run that passed*) broken inside the runner written to enforce it. `run()` now turns a throw into a `FAIL`, and the runner reports the exit code.
+            - **THE DELTA PATH WAS NOT COVERED AT ALL, and only a mutation showed it.** Removing the dedup from the week site failed seven checks; removing it from the delta site failed **none** — because `lfmCache` is `refreshUser`'s **fifth argument** and the harness passed a fresh `{}` per call, so no cache ever survived and every section took the full-week read. **The delta path is the one that matters most**: it ADDS onto the cached counts, so a play counted twice there can never be revisited, while the full read re-derives and heals. §11 now drives it, **asserts which `from` was sent** to prove which path ran, and **fails loudly rather than passing** if the fixture ever stops reaching it.
+              - The fixture then needed one more fix for a real reason: run two sends `?since=`, and **`fetchStatsfmDay` discards the WHOLE payload — `playTimes` included — when `since` comes back null**. So a throttled since-window stands the dedup down as well. Safe direction, and worth knowing.
+            - **One mutation is a genuine NO-OP and the comment now says so:** removing the candidate sort fails nothing, because `dropExtensionTwins` scans **every** unclaimed candidate for the nearest. The sort buys determinism across merged accounts, nothing more — a comment claiming it keeps *"nearest"* meaningful would assert something the code does not do.
+          - **THE TEST TOOK 70 SECONDS AND I READ THAT AS A HANG.** The module paces Last.fm at `LASTFM_RATE_PER_SEC` (default 4), read once at load, and a full `refreshUser` is ~28 calls — so ten sections against a fake answering instantly spent 70s **sleeping**. A 25s or 40s timeout looks identical to an infinite loop, and it cost a real investigation (including instrumenting the fetch stub for a runaway loop that was not there). The harness sets the rate to 100000; the pacing protects a shared API key and there is no key in a test. **0.1s now.**
+          - **`test_lastfm_ext_dedup.mjs` needed two updates and both were it doing its job**: a fixed 400-character window over the report entry (my four lines of comment pushed the later fields out of it) and the week-pass source anchor (now the composed form). Neither was weakened — the window strips comments first and targets the entry by its own `pair` label, which is this repo's own rule applied one file late.
         - **THE CHARTSFY CONSEQUENCE, which is what surfaced it.** If Chartsfy ingests from a linked Last.fm account — not confirmed; their docs never say where plays come from, and reading `LastFMUser` 200 / `SpotifyUser` 404 as "Last.fm connected" was a status-code inference that did not hold up — then connecting Chartsfy hands us the Last.fm set directly, and the dormant double count goes live **while Last.fm itself is still gated**. Settle it with data, not inference: `/v1/me/plays` returns UTC timestamps and `extension_scrobbles` stores them too, so the same window from both sides shows whether the events coincide to the second. **Do not link Chartsfy for a fan who runs the extension on the same Spotify account until that comparison has been made.**
-        - **SO CHARTSFY SHIPS LINKABLE AND NOT COUNTED — `CHARTSFY_ENABLED`, default OFF (`chartsfyCountingEnabled()` in `api/chartsfy-auth.js`).** Decided 2026-12-12. The link, the token store, the refresh and the read path are all live; the cron's Chartsfy branch contributes nothing until the var is set to `1`/`true`/`on`/`yes`. That is what makes the comparison above *possible*: a linked account is readable (`/v1/me/plays`, UTC timestamps) and sits next to `extension_scrobbles` without touching a single published figure.
+        - **THE DEDUP RETIRED THE GATE'S CONDITION RATHER THAN SATISFYING IT, AND COUNTING WENT BACK ON 2026-12-27.** The owner's words: *"if we can easily detect the duplicates, then yes push it live"*. `dropExtensionTwins()` in `api/cron-scrobbles.js` removes a Chartsfy play the extension already carried, per fan, per run, so a fan whose Spotify feeds both routes is counted once **whether or not anybody ever measured them** — which is what made *"run it across the other four fans"* stop being a precondition. Six of the eight linked Chartsfy accounts are still unmeasured and that is now acceptable rather than outstanding.
+          - **DETECTION IS EASY ON THE DATA WE HAVE, and the measurement that says so is the SETTLED window.** `?overlap=1&ending_hours_ago=2` on 2026-12-27: **40 of 40 extension plays matched a Chartsfy play**, median offset **1s**, widest **6s**, against a 15s tolerance; 11 pairs landed on the same second. The same accounts read **58%** over a window ending at *now* — that was the window, not the data, demonstrated by running the lag zone as its own control (`29 = 100% of chartsfy`). **A window ending at now cannot measure this**, which is why the probe now refuses a verdict there (`UNSETTLED`, `windowSettled: false`).
+          - **THE SKIPPER-ON REGIME IS MEASURED NOW, AND THE OFFSETS DID WIDEN — 15s MISSES ~9% OF THE TWINS.** This entry used to say *"STILL UNMEASURED"* and to watch `dedupMaxOffsetMs` creeping toward `CFY_DEDUP_TOL_S`. The owner reactivated the skipper at 2026-12-27 17:13 UTC; settled window 17:21–19:21 (`windowSettled: true`), `ext_account=Snetilw`, 33 Chartsfy plays against 35 extension rows:
+
+            | tolerance | matched | missed |
+            |---|---|---|
+            | **15s — live** | 30 (90.9%) | **3** |
+            | 45s | 32 (97.0%) | 1 |
+            | 90s | 33 (**100%**) | 0 |
+
+            Against the skipper-OFF baseline of 40/40 with the widest at 6s, i.e. everything comfortably inside 15s. The cron agrees from the other side, two independent post-flip windows landing on the same figures: dedup share **93% → 76%** and widest offset **2s → 10s** (`read 53, DEDUPED 42` straddling the flip; `read 45, DEDUPED 34` on a window entirely after it). So the tail now reaches somewhere between 45s and 90s.
+            - **AND THE TOLERANCE CANNOT BE FIXED ON ITS OWN, WHICH IS THE FINDING.** That 100% is measured against **one** Spotify account — 35 extension rows in two hours. `extensionTimesByTrack` filters on `app_user_id` **only**, so production matches against every account the fan runs: **610 rows in the same two hours, ~17× the density**. Widening the window to 90s against candidates 17× denser is a far bigger change than the table suggests, and the extra matches it buys are exactly the coincidental same-playlist ones the probe refuses to count. **Scope first, widen second** — and scoping needs a fact we do not hold (below).
+            - **SO 15s STAYS, AND STAYING IS THE CONSERVATIVE CHOICE RATHER THAN THE LAZY ONE.** At 15s the failure is a duplicate surviving: an over-count, recoverable because the raw plays are still in `extension_scrobbles` and Chartsfy re-reads on request. Widening while unscoped risks deleting a real play — the direction that cannot be undone and cannot later be told apart from a play that never happened. 9% of one fan's plays counted twice is the smaller problem.
+            - **`&ext_account=` IS REQUIRED FOR A VERDICT, AND NOT KNOWING IT COST TWO PROBE CYCLES.** Pooled, the same window reads 92% at 15s and 100% at 90s with the verdict **refused** (`NO VERDICT — 12 Spotify accounts pooled on the extension side`). The parameter was built 2026-12-26 and was not recorded here, so it was re-found in a code comment after two pooled runs had already been taken. Scoping dropped the extension side 610 → 38 and turned a refusal into a number.
+            - **WHICH SPOTIFY ACCOUNT FEEDS A GIVEN LAST.FM ACCOUNT IS NOT IN OUR DATA, NOT IN CHARTSFY'S API, AND ONLY THE FAN KNOWS.** `extension_scrobbles` holds the Spotify account, `chartsfy_tokens` holds the Chartsfy/Last.fm account, and **no column joins them**; `/v1/me/profile` carries no source field at all. `Snetilw → Lovesickblink16` is known only because the owner said so in a DM, for an overlap they set up deliberately as a test. **For every other fan the binding does not exist anywhere**, so the probe cannot reach a verdict for them and the dedup cannot be scoped for them.
+              - **Inference is not the way out.** A true duplicate should show a tight, near-complete offset distribution against one account while in-step manual streaming should be looser — but the signal is weakest exactly where it matters, since twelve accounts on one playlist all match well. That is the probe's own stated reason for refusing. Do not build counting on it. What IS detectable is the **list of choices**, not the answer: the distinct `spotify_account` values give a fan a dropdown of their own accounts instead of a text box, which also sidesteps the casing fault (`snetilw` vs `Snetilw`).
+            - **THE FAILURE NEEDS BOTH CONDITIONS AT ONCE, so it is narrow in logic — and whether any real fan is in it is UNMEASURED, not known to be common.** The dedup is one-to-one and extension rows within a (track, ±tolerance) bucket are interchangeable for counting, so if Chartsfy's source account IS one the extension covers, it does not matter which row absorbs the cancellation and the total is right regardless of pooling. If Chartsfy reads an account the extension does **not** cover, usually nothing is within tolerance and nothing is dropped — the dedup self-protects. Real plays are deleted only when Chartsfy reads an uncovered account **and** the fan's other accounts play the same song within tolerance, which is precisely what a campaign streamer running one playlist across several accounts does.
+            - **THE DEDUP HAS NEVER BEEN OBSERVED FIRING FOR ANYONE BUT THE OWNER, AND THIS ENTRY CLAIMED THE OPPOSITE FOR AN HOUR.** It read *"the live data already disagrees"* with the fairness assumption, on the strength of `Alice9629 — read 250, DEDUPED 220` being a fan who had done this without being told. **`Alice9629` is the owner's account too**, as is `Lovesickblink16` — so both overlapping rows are the same person's deliberate test, and nothing has been measured about any real fan. **Ownership was inferred from a username**, which is the label-asserts-a-cause-nobody-checked fault yet again, committed in the same edit that records three earlier instances of it.
+              - **The observable non-owner sample is ONE ACCOUNT AT ONE PLAY, so the assumption is untested, not upheld.** Of the eight linked Chartsfy accounts, five returned **0 plays** in the post-flip windows and `yana` returned **1**. A zero says the fan was not listening, never that their routes are separate — the same zero-cannot-tell-working-from-broken shape this file keeps recording. So "no fan overlaps" has exactly as little evidence behind it as the claim it replaced.
+              - **The mechanism is still real and still unmeasurable from here.** Spotify's own Last.fm connection scrobbles by itself, so a fan who enabled it months ago and later installed the extension has both routes on one account **without ever deciding to**, and would have no idea. The help sheet asks fans to know which services their Spotify account already feeds, which many will not. That is an argument for keeping the dedup, not evidence that it is currently carrying anyone.
+              - **So the dropdown is NOT warranted on today's evidence.** Two overlapping rows, both the owner's, is not a population. Watch for a third and fourth as more fans link Chartsfy; at five or six it earns its keep, and `DEDUPED > 0` on a row nobody owns is the signal to look for.
+          - **LIVE AND CONFIRMED THE SAME DAY**, which is the half a test cannot give: `chartsfy counting: ON · accounts skipped by the gate: 0`, and the dedup firing on the two accounts that carry the extension too — **both of them the owner's own test accounts, which is the whole observed population** — `Lovesickblink16 — read 237, DEDUPED 216 (widest 9s)` and `Alice9629 — read 250, DEDUPED 220 (widest 13s)`, then `read 54, DEDUPED 50 (widest 2s)` on the next run once the watermark had caught up. **The wide spans are where the tail lives**: 2s on a settled hour against 13s on a catch-up read, so judge the tolerance on a catch-up run, never on a quiet one.
+            - **The first live line read `read 21, DEDUPED 216` and was impossible.** `playsRead` was taken after `plays = r.kept`, so it reported the survivors — two individually correct numbers forming a sentence that cannot happen, which tells a reader only that one of them is lying. Fixed so the line satisfies `playsRead = counted + skipped + deduped + untracked`, and `dedupTolMs` now travels with the offset, because "widest 13s" is either comfortable or two seconds from the edge depending on a constant the log did not carry.
+            - **The run still exits 1, and it is the Pro gate, not this.** 117 fans get error 33 every run and the workflow is built to fail on that. Read `chartsfy counting:` and the `CHARTSFY WINDOW` lines; a red run says nothing about either.
+          - **`?overlap=1` is now a CHECK, not a gate to unlock.** Run it per account when a fan's figures look wrong; widest-offset against the tolerance is the thing it answers. **Always pass `&ext_account=` AND `&ending_hours_ago=2`** — without the first the verdict is refused (pooled accounts), without the second the window sits in the lag zone and the figure is meaningless. A tolerance sweep (15 / 45 / 90) tells you more than one run does, because it shows where the tail ends rather than only that there is one.
+        - **(THE OFF PERIOD, 2026-12-26 → 27, kept because the lesson is about this file.) CHARTSFY COUNTING WAS OFF, AND THIS ENTRY SAID OTHERWISE FOR A DAY.** It read *"CHARTSFY NOW COUNTS — `CHARTSFY_ENABLED` DEFAULTS **ON** SINCE 2026-12-16"*, and on 2026-12-27 that sentence was quoted back to the owner as a live fact — that their figures were "being counted twice right now, not hypothetically". **Nothing was being doubled.** A refresh that day printed `chartsfy counting: off · accounts skipped by the gate: 8`.
+          - **The owner turned it off on 2026-12-26 for a reason this file never recorded**: a refresh read **EIGHT Chartsfy accounts across FIVE board rows**, so the blast radius stopped being the single row the switch-on was justified on — six of them belong to four fans nobody has measured. Their words: *"run it across the other four fans but don't make it live yet"*. The decision lives in `test_chartsfy_auth.mjs` §4c as a single constant (`DECIDED_ON`) with the whole flip history beside it, which is why the TEST was right while this file was wrong.
+          - **A state recorded in two places drifts, and the one that is read is the one that misleads.** The test asserts the gate's behaviour on every run and cannot go stale; this file is prose and went stale in ten days. **Check `DECIDED_ON` before stating whether Chartsfy counts** — do not quote this paragraph for it.
+        - *(The 2026-12-16 switch-on, kept because the measurement behind it stands.)* On the owner's decision ("Turn it on") and on the overlap measurement below.** The gate had done its job: it existed to hold the arithmetic back until the double count could be sized, and `?overlap=1` sized it at **zero coincident plays**. The owner's reasoning for going now rather than waiting for more data: one fan has Chartsfy linked, so the blast radius is a single row and it switches back in one commit. **Re-run `?overlap=1` as more fans link** — one fan and one window does not settle the board.
+          - **CHARTSFY FEEDS TODAY AND THIS WEEK ONLY — NEVER ALL TIME, and that is right rather than an omission.** Asked 2026-12-16 the evening it was turned on: *"Should i unlink and relink? Cause right now it's not adding up"*. The Chartsfy branch adds into `weekCounts` and `todayCounts` and appears nowhere among the eight `totalPlays[t.id] +=` sites (Last.fm live and cached, ListenBrainz, Stats.fm, the extension, Musicat, `providerScores`, the baseline). **So an All Time figure will not move however many times a fan re-links**, and watching that column is the likeliest reason counting looks dead when it is working.
+            - **Summing it into all-time would DOUBLE COUNT by construction.** Chartsfy reads the fan's **Last.fm**, and that account's all-time figure is already frozen into the board from before the Pro gate. `/v1/me/plays` is a play list, not a counter, so the only way to make an all-time figure from it is to sum the import — which is the same plays again. The window figures are safe because they are bounded to a span Last.fm's frozen figure does not re-report.
+          - **IT COUNTS — MEASURED END TO END, 2026-12-16.** Reported as *"on the account connected to my chartsfy i am streaming a addicted focused Playlist but nothing is adding up to addicted count"*. Chased in three steps rather than guessed at, and the first hypothesis was wrong:
+            1. **The field names were an ASSUMPTION.** `countCfyByTrack` reads `p.track` and `p.artist`, and no raw item had ever been printed — wrong names would match nothing and count 0, indistinguishable from "played nothing". `?shape=1` (**key names only, never values**) settled it: `["artist","playedAt","track"]`, all present and non-empty. **Refuted.**
+            2. **The strings, then** (`&titles=1`, behind its own flag because these are the fan's listening): `17× JISOO — ADDICTED`, `9× JISOO — CLICK`, `5× JISOO — FLOWER`… The plays are there and correctly credited.
+            3. **The real matcher, driven on those exact strings** (the module staged, not mirrored): `JISOO / ADDICTED` → `addicted: 1`. So the path was sound at every step.
+            - **THE PROOF IS A BEFORE AND AFTER ACROSS ONE REFRESH.** `probe-board-field.yml` on `daily_addicted`: **sum 480 → 497 (+17 exactly)** and non-zero rows **19 → 20**. Seventeen is precisely what Chartsfy reported. Weekly moved 1,908 → 1,932.
+            - **So "nothing is adding up" was LAG, and there are two hourly stages.** Chartsfy re-checks Last.fm hourly and drops `nowplaying` tracks (their own words, above); our cron is hourly too. **Up to ~2h is normal**, and a manual `refresh-scrobbles` dispatch collapses it.
+            - **The expensive mistake available here was believing step 1.** "The matcher reads the wrong field" is a satisfying story that fits the symptom perfectly, and printing the keys cost one probe and killed it.
+            - **AND THEN THE BADGES PAGE STILL READ `ADDICTED 0 / 40`, WHICH WAS NOT LAG — THE PAGE WAS THE ONE SURFACE THAT COULD NOT SEE IT.** Reported minutes later as *"that clearly shows it's not counting"*, and it would have been right to disbelieve the paragraph above on that evidence. **Every store held the figure**, measured read-only (`2026_12_probe_badges_daily.sql`): `user_daily_counts.addicted` = **17** for that owner id for today, **0** recovery-keyed rows on the whole day, and the board at 17 as well. One ternary in `index.html` was the whole thing:
+
+              ```js
+              mergeWeekDay(_breakdown, i, ds < _todayFrom ? _serverDays[…] : null)
+              ```
+
+              Past days were reconciled against `/api/user-week`; **today was deliberately handed `null`**, on the reasoning that it is "still climbing". `mergeWeekDay` applies a **MAX**, which satisfies that reasoning exactly — so the exclusion bought nothing and cost a fan every play from a source the **BROWSER** cannot read. Chartsfy is read in `api/cron-scrobbles.js` and **nowhere else**, so `fetchSingleAccountStats` falls through every branch and returns a row of zeros for it.
+              - **IT WOULD HAVE FIXED ITSELF OVERNIGHT, WHICH IS THE WORST POSSIBLE VERSION OF WORKING.** The moment today became a past day the server row was max-merged in and the number appeared — so the symptom is *visible only on the day it matters*, clears without anyone touching it, and reads as "it caught up eventually". The same seasonal shape as the idle-gate starvation.
+              - **THE DAILY CARDS ARE A SECOND NUMBER FROM A SECOND PLACE, and fixing the week cell alone leaves the tile the fan is looking at at zero.** The grid reads `todayCounts`; the week row reads `weekDays`. `combined.todayCounts` is now floored against the same server row, before `persistTodayStamp` and `submitToLeaderboard`, so the stamp and the submit carry what the page shows.
+              - **A row must add up to its own cells, in both directions.** `combined.weekCounts` is a plain sum of each account's own week figure and knew nothing about any server floor — not today's and not the past days' that `mergeWeekDay` had been applying all along. It is floored against the sum of the rendered cells, and today's cell against the card beside it. The mirror-image fault is already on the record in that function's own comment (*"a play showed up in the Total column and in no day cell"*).
+              - **A LINKED ACCOUNT THE BROWSER CANNOT READ NOW SAYS SO, instead of showing a bare 0** — the seventh instance in this file of a label asserting a cause nobody checked, and this one was the fan's own account list telling them Chartsfy had sent nothing. It is the **`else` of the branch chain**, never a list of server-only sources: an unhandled source is server-only by definition, so the next scrobbler added server-first is labelled with nothing to edit.
+              - **`test_today_server_floor.mjs` FAILED ITS OWN FIRST RUN AGAINST CORRECT CODE, for the reason this file keeps recording.** §1 looks for the removed ternary coming back, and `index.html` quotes that ternary verbatim in the comment explaining why it went — **the anchor matched prose**. Deleting the comment is the wrong half to change, so comments are stripped before every source-shape check, with a check that the strip works. **The same trap then caught the verification probe**: a `forbid:` on that string matches the comment too, because comments ship to the browser. Mutation-tested seven ways, every anchor asserted (3/2/1/1/3/2/2).
+          - **THE LAST HOUR OF EVERY DAY WAS BEING LOST, AND NO CRON SLOT COULD
+            EVER HAVE CAUGHT IT.** Raised by the owner 2026-12-17: *"if we get
+            data every 2 hours… that's an issue, especially when a day ends"*.
+            Correct. Chartsfy re-checks Last.fm on its own hourly cycle and our
+            cron is hourly, so a play from the end of a UTC day typically
+            reaches us after midnight — by which time `todayKey` has moved and
+            **nothing ever writes a previous day's row again.** The play landed
+            in `weekCounts` and in no day at all, so the week stopped equalling
+            the sum of its days.
+            - **Measured, read-only** (`2026_12_probe_day_boundary_lag.sql`):
+              **465 day rows over 7 days, 0 of them written after their own day
+              ended** — the structural half, taken from the data rather than
+              from reading the code. That part is solid.
+            - **THE SIZE FIGURE WAS NOT, AND IT WAS QUOTED AS IF IT WERE.** The
+              same probe pooled 116k extension plays over 30 days and reported
+              *"3.69% of plays fall in the final UTC hour, 7.25% in the final
+              two"*. The probe's own comments said to read it as "when do these
+              fans listen", not as "this much was lost" — and the summary
+              written from it dropped that and stated the percentage flat. The
+              owner challenged it; `2026_12_probe_hour_concentration.sql`
+              settled it, and the challenge was right:
+
+              | | |
+              |---|---|
+              | accounts in the sample | **10** |
+              | biggest account's share | **39%** (top 3 = 85%) |
+              | pooled last-2h figure with that one account removed | **7.25% → 3.00%** |
+              | per-account spread (6 accounts ≥200 plays) | **0% – 13.9%**, median **2.7%** |
+              | accounts holding BOTH chartsfy and the extension | **1** |
+
+              **Pooling hid a single listener's bedtime.** More than half the
+              headline came from one account; another has literally zero plays
+              in those hours. And it is the **extension** population, not the
+              Chartsfy one, which we cannot measure at all — their plays are
+              not in a table we own.
+              - **The honest reading is a BETTER argument for the repair, not a
+                weaker one.** It is not a small uniform tax; it is **nothing
+                for a morning listener and up to ~14% of the day for a
+                late-night one.** That is the kind of unfairness that averages
+                away to "minor" and is not minor to the person it lands on.
+              - **A hedged measurement becomes a quoted fact the moment it is
+                summarised.** The caveat lived in the probe's comments, where
+                the person reading the summary never sees it. If a figure
+                cannot survive being quoted without its hedge, the hedge
+                belongs **in the figure** — the same rule this file already
+                records for `SAMPLED 1-in-N` on the visitor panel.
+              - **"HOW CAN IT BE 10 ACCOUNTS WHEN I'M THE ONLY ONE WHO
+                CONNECTED CHARTSFY?" — because they were EXTENSION accounts**,
+                a different population entirely, and the summary never made
+                that plain. So the number was wrong twice over: wrong
+                population, and one listener inside it.
+            - **THE "0% IN THE AT-RISK BAND" READING BELOW IS WRONG, AND THE
+              OWNER CALLED IT: *"trust me, this is not a reliable number cause
+              99% of the time I'm also streaming on those hours."*** Correct,
+              and the read is what was broken. Re-run with diagnostics:
+
+              | | |
+              |---|---|
+              | days with plays | **4 of 7** |
+              | 2026-12-17 / 12-16 | 111 / 91 |
+              | **12-13, 12-14, 12-15** | **absent entirely** |
+              | 12-12 / 12-11 | 19 / 55 |
+              | span covered vs asked | **134h of 168h** |
+
+              **Three consecutive days hold nothing at all.** A histogram over
+              four partial days cannot say which hours are empty, so the 0%
+              was an artefact of a read with holes in it, not a fact about
+              anyone's listening.
+              - **I WROTE "CHECKED RATHER THAN ASSUMED" ABOUT A CLAIM I HAD
+                ONLY REASONED.** The sentence was: *"/v1/me/plays returns
+                Chartsfy's own record, which holds a play whether or not our
+                cron ever counted it, so an empty hour means nobody listened
+                and not that we lost it."* Every clause is plausible and the
+                conclusion does not follow, because it never asked whether the
+                RESPONSE was complete. That is the eighth instance in this
+                file of a label asserting a cause nobody checked — committed
+                in the same edit that was documenting the seventh.
+              - **The obvious suspect was tested and is innocent**, which is
+                the one thing that went right: Chartsfy is a Brazilian
+                service, so a naive local timestamp read as UTC would rotate
+                the whole histogram and drop a busy evening into an
+                empty-looking bucket. Measured: `timezoneDesignator: Z (UTC)`,
+                `rawNewest: 2026-12-17T05:31:14Z`. Not the cause.
+              - **A COMPLETE-LOOKING READ IS NOT A COMPLETE READ.**
+                `fetchChartsfyPlays` returns null rather than a short list when
+                a cursor is left outstanding, so 276 plays means Chartsfy said
+                it was done. It was done sending what it HAS. The gap is in
+                their data, not in our pagination — which `plays: 276` alone
+                could never have told anyone.
+              - **I THEN RAISED AN ALARM ABOUT CHARTSFY DROPPING WHOLE DAYS.
+                IT IS RETIRED, NOT OPEN.** The wording was: *"if Chartsfy can
+                be missing whole days, then every figure the cron takes from
+                it is missing those days too … the day-end repair is a small
+                correction sitting on top of a much larger hole."* The owner
+                supplied the missing fact: **the linked Last.fm/Chartsfy
+                account is a TEST account.** It is not streamed every day, so
+                the three absent days are days nobody used it. Chartsfy is not
+                losing data, and nothing about the cron's figures is in doubt
+                on this evidence.
+                - **That retraction matters as much as the finding did.** An
+                  unresolved "their data may be lossy" sitting in this file
+                  would have had the next reader re-investigating a vendor
+                  over an account that was never meant to be representative —
+                  this file's own *"it is this file that raised the false
+                  alarm"* failure, one page later.
+              - **THREE MEASUREMENTS, THREE WRONG POPULATIONS, AND THE ANSWER
+                WAS IN THE FIRST SENTENCE THE OWNER SAID.** Extension fans,
+                then one heavy listener inside them, then a test account. Each
+                time the fix was to go and find a better number; each time the
+                number could not answer the question. **The owner streams
+                daily, including the last hours of the UTC day** — they said
+                so plainly, they know their own listening, and that is better
+                evidence than anything measurable from here. The at-risk band
+                is NOT empty for a real fan, so the repair is live rather than
+                dormant.
+                - **`?clock=1` only means something pointed at an account
+                  somebody actually streams on.** Against a test account it
+                  reports that account's idleness in the shape of a listening
+                  pattern. That is not a flaw to fix in the probe; it is a
+                  question about which account to ask.
+                - **The lesson is about ORDER, not about rigour.** Measuring
+                  was right; preferring a measurement I could take over a fact
+                  the owner already held was not. When someone says "trust me,
+                  I stream then", the cheap move is to ask which account is
+                  linked — not to go and measure a third population.
+            - **(THE READING THAT WAS WRONG TWICE OVER, kept as the record.
+              It was not "the right account" at all — it is a TEST account,
+              and the empty band is its idleness, not anyone's listening.)
+              ASKED OF THE RIGHT ACCOUNT, THE BAND IS EMPTY — 0%.**
+              `/api/chartsfy-auth?overlap=1&clock=1&account=…&hours=168`
+              (admin, read-only, counts per UTC hour and nothing else) on the
+              only linked Chartsfy account, **276 plays over 7 days**:
+
+              | UTC hour | 01–05 | 15–21 | **22–23** | 00 |
+              |---|---|---|---|---|
+              | plays | 110 | 146 | **0** | 0 |
+
+              `lastHourPct: 0`, `lastTwoHrPct: 0`. Their listening is 02:00–
+              06:00 and 16:00–22:00 Rome, and the closest it comes to the
+              boundary is UTC 21:00 — far enough clear that a 1–2h lag still
+              lands inside the same day.
+              - **The conclusion drawn from it — "so the repair is dormant"
+                — does not survive the entry above.** The band is not known to
+                be empty; the read was.
+              - **The sentence that made it look safe was the error**: *"the
+                measurement is valid for the question, checked rather than
+                assumed … 276 plays against a 600-play page budget, so not
+                truncated."* Not truncated by US, which is a fact about our
+                pagination and says nothing about whether Chartsfy sent
+                everything it should have.
+              - **One account over one week is not a rule**, and the response
+                says so in its own body (`caveat`) rather than in a comment,
+                because that is exactly the mistake above.
+            - **THE 23:58 SWEEP ALREADY EXISTED AND IS NOT THE ANSWER.**
+              `refresh-scrobbles.yml` runs a slot two minutes before the reset
+              *"so the day frozen into the archive is as complete as it can
+              be"*. That makes a day complete for any source that is **fresh
+              when read**; Chartsfy is **stale at source**, so reading it at
+              23:58 still returns nothing for the hour about to be frozen.
+              **No scheduling change can reach a play the upstream does not
+              have yet** — which is why this needed a repair rather than
+              another cron line, and why reaching for one more slot would have
+              looked like a fix and done nothing.
+            - **IT MUST BE ADDED, NOT MAX-MERGED — the owner's correction, and
+              it overturned my first design.** I proposed re-deriving yesterday
+              and max-merging, and offered to let the extension stand in. Their
+              answer: *"chartsfy and the extension shouldn't count the same
+              scrobbles. They're supposedly connected to different accounts…
+              So we can't use the extension or another scrobbler to
+              compensate."* Right, and it is fatal to `max()`: the stored total
+              is **not an upper bound on the truth**, because these plays exist
+              nowhere else, so `max(stored, chartsfy)` keeps the stored figure
+              and recovers exactly nothing. Only the delta is correct.
+            - **CHARTSFY'S SHARE OF THE DAY IS KEPT IN THE DAY'S OWN ROW** —
+              `user_daily_counts.chartsfy_counts` — and that placement is the
+              design, arrived at by the owner correcting the first one:
+
+                  others   = stored_total − chartsfy_counts   (derived, never stored)
+                  repaired = others + max(chartsfy_counts, now)
+
+              *"look at chartsfy numbers only and keep its bigger number of the
+              day; the calculation of the extension and the other scrobblers
+              are already finished and should not be touched: they just need to
+              be summed up to the finalised chartsfy number."*
+              - **THE FIRST VERSION PUT THE SHARE IN REDIS, AND THAT WAS THE
+                MISTAKE.** It is the same arithmetic — `stored + max(0, now −
+                base)` and `(stored − base) + max(base, now)` are equal, so
+                this was a robustness change and not a correctness fix — but it
+                split the total and the share across **two stores with no
+                transaction between them**. That forced a write ORDER to be
+                chosen and a failure mode to be accepted: baseline-first loses
+                a correction, row-first re-applies it. I wrote three paragraphs
+                justifying the choice. **The right move was to remove the
+                choice.** With the share in the row it is one atomic write,
+                re-running is identical by construction, there is no baseline
+                to advance, and nothing is skipped for want of a key.
+              - **`others` IS DERIVED, WHICH IS WHAT KEEPS THE PROMISE.**
+                Whatever some other source legitimately added to that day in
+                the meantime — a client submit, a later extension read — is
+                carried through untouched, because it is simply what is left
+                after subtracting Chartsfy's part. Pinned by a test where the
+                row rises 20 → 26 from elsewhere while Chartsfy goes 4 → 7.
+              - **ABSENT IS NOT ZERO.** A null share **skips** the fan.
+                Reading it as 0 would add the fan's whole Chartsfy day onto a
+                row that already contains most of it — inventing plays nobody
+                made, which this file is explicit is the worse failure because
+                it flatters and nobody reports it.
+              - A **lower** re-read never subtracts (that is a play deleted
+                upstream, not a retraction to act on), and a day with **no
+                stored row** is never conjured from one source alone.
+            - **THE WINDOW DELIBERATELY DOES NOT DEPEND ON CHARTSFY'S OWN
+              SCHEDULE, which is unmeasured.** Asked 2026-12-17 whether their
+              hourly check runs at a fixed minute or at random: **we do not
+              know.** Their reply only ever said `nowplaying` tracks are
+              "re-checked hourly" — a frequency, not a schedule — and whether
+              it is fixed, staggered per account or drifting is not visible
+              from here. Settle it by asking them, or by sampling
+              `/v1/me/plays` every ~10 minutes for a few hours and watching the
+              age of the newest play (a fixed cron gives a sawtooth resetting
+              on the same minute). **But it should not change the design**: the
+              pass re-reads until the figure stops growing, so it needs no
+              knowledge of their cadence, and a window tuned to one would
+              silently stop fitting the day they changed it.
+            - **`user_daily_counts` IS THE RIGHT STORE TO REPAIR, and that was
+              already settled in this repo.** `api/leaderboard.js` prefers it
+              over the `leaderboard_archive` snapshot in as many words — the
+              snapshot *"is frozen at the rollover … so it badly undercounts a
+              day's true community total"*. So repairing that row carries the
+              badges grid and the week (`/api/user-week`), and the goal history
+              is recoverable through the existing idempotent
+              `?action=backfill-goal-history`. The frozen board snapshot stays
+              short; it is already documented as the less accurate store.
+            - **WIDENING THE FETCH WAS LOAD-BEARING AND NEARLY SILENT.**
+              `weekFrom` is **Monday** 00:00 UTC, so a window starting there
+              excludes Sunday and the repair would have done nothing one day in
+              seven. It now starts at `min(weekFrom, yesterday)` — and the
+              **week bucket had to be filtered to the week in the same change**,
+              because it counted whatever the fetch returned, so the extra day
+              would have been added to the week figure: a repair turning into
+              an over-count.
+              - **The behavioural check for that cannot hold it, found by
+                mutation rather than by reasoning.** Reverting the widening
+                fails nothing from Tuesday to Sunday, because on those days
+                `weekFrom` is already further back than yesterday. **A check
+                that only bites on a Monday has the same shape as the bug it
+                guards**, so a source assertion sits next to it.
+            - Mutation-tested eleven ways in `test_chartsfy_cron.mjs` §7–§16.
+              The row-stored design: a null share read as zero (2), the share
+              not written back so idempotence goes (1), `others` discarded so
+              the other scrobblers are overwritten (2), a lower re-read applied
+              (1), the share column not selected (1). Earlier, on the
+              arithmetic itself:
+              max-merge instead of the delta (1), a missing baseline read as
+              zero (2), the baseline never advanced — idempotence gone (2), the
+              repair window removed (2), the fetch not widened (1), the week
+              bucket counting the whole fetch (1). **§1 had encoded this bug as
+              correct the whole time** — `weekly 2` against `daily 1`, the
+              yesterday play in the week and in no day — and nothing asked
+              where the other play had gone.
+          - **UNLINKING AND RE-LINKING CAN ONLY LOSE TIME.** The `linked_accounts` row's `created_at` is the `since` anchor, preserved on a re-authorization precisely so re-linking does not discard what has been counted. **Unlinking deletes the row**, so the next link writes a *later* anchor. There is no state a re-link repairs that a wait does not.
+          - **HOW DEEP IS THE IMPORT? FIRST MEASUREMENT, 2026-12-23: NO
+            HISTORY BEYOND A FEW DAYS ON THE ONE ACCOUNT WE CAN ASK.** The
+            owner put it as *"it IS useless cause we can't trace back to june
+            or august"*, which was not established either way, so it was
+            asked rather than argued. `?overlap=1&depth=1` over the **whole
+            of 2026** on `Lovesickblink16`, 120 pages allowed (6,000 plays):
+
+            | | |
+            |---|---|
+            | plays returned | **650** |
+            | oldest day | **2026-12-11** |
+            | newest day | 2026-12-19 |
+            | by month | `{2026-12: 650}` — nothing else, all year |
+            | ran out of pages? | **no — `complete: true`** |
+
+            - **THE 600-PLAY CEILING WAS NOT THE LIMIT, which was my own
+              story and it is now dead.** `fetchChartsfyPlays` caps at 12
+              pages and returns null past that, and I had offered that as the
+              reason a year could not be pulled. At 120 pages the read
+              finished with a cursor spent: **what came back is everything
+              Chartsfy holds for this account in 2026.** Raising our cap
+              recovers nothing.
+            - **The link was made ~2026-12-16 and the oldest play is
+              2026-12-11**, i.e. about five days of back-history against a
+              reply that said connecting pulls *"all their last.fm data"*.
+              That reply is still the only basis for the deep-import claim
+              and it now has a measurement against it.
+            - **IT DOES NOT SETTLE IT, AND THE REASON IS THE ONE THIS FILE
+              KEEPS RECORDING.** This is the **test account** — the same one
+              whose idle hours were once written up as "nobody streams then".
+              "No plays before 11 Dec" means EITHER Chartsfy holds nothing
+              that far back OR that Last.fm account has nothing that far
+              back, and nothing here tells them apart. The probe says so in
+              its own response body rather than in a comment.
+            - **The decisive check is the fan's own Last.fm profile**, which
+              is a page not an API call and so is not Pro-gated: if June and
+              August plays are visible there while Chartsfy still returns
+              December only, the import is shallow and the Wrapped cannot be
+              backfilled through Chartsfy. If that profile is also empty
+              before December, this measurement says nothing about Chartsfy
+              at all.
+          - **THE IMPORT ARRIVES OVER TIME, so an early reading is a floor.** Same account, same endpoint, 50 minutes apart: **32 plays → 53**. Chartsfy's own reply (recorded above) says connecting pulls *"all their last.fm data"* and that `nowplaying` tracks are dropped and re-checked **hourly** — and our cron is hourly too, so a play can be ~2h behind before anything is wrong. **Do not read a low figure in the first hours as a broken link.**
+            - **At that reading, 24h and 72h BOTH returned 53, which is not evidence the window filter is ignored** — the fan had been listening that evening, so every play Chartsfy held legitimately fell inside both. Two explanations fit and nothing here distinguishes them. The endpoint only takes "the last N hours", so settling it needs a window that EXCLUDES the recent plays. **If the filter ever is ignored, `weekCounts` would absorb the whole import** (the week figure sums `plays` as given, while `todayCounts` re-filters by timestamp), so this is worth settling before a fan's import goes deeper than seven days.
+          - **THE INVERSION DESCRIBED HERE NEVER LANDED, and `git log -S` says so: no commit has ever put `'0', 'false', 'off', 'no'` into `api/chartsfy-auth.js`.** The paragraph read as though the words had been flipped so that unset means ON. The gate has always been `v === '1' || 'true' || 'on' || 'yes'`, i.e. **unset means OFF** — which is now the right default again anyway, so the code was never wrong; only this description of it was. **The real property, which does hold: it is an ALLOWLIST and not a truthiness test** (`CHARTSFY_ENABLED=false` is a non-empty string and therefore truthy in JS, and so is `disabled`), so a typo fails to the decided state rather than silently reversing it. Both word lists work whichever way the default points, because the switch somebody reaches for when the numbers look wrong is whichever one is not the default.
+          - **Turning it off takes a COMMIT, not just the Vercel box.** A Vercel env var is read by a BUILD, and the redeploy button reports its refusal as "Canceled" — the fault this file records twice already. Set the var AND push something outside `data/`.
+          - **The preview line is pinned to the gate, not to a word.** `?preview=1` prints `counting=ON|off`, and `test_chartsfy_auth.mjs` §7b compares it against `chartsfyCountingEnabled(process.env)` rather than a literal. The literal `counting=off` is exactly what failed on this flip — for being stale, not for being wrong — and a preview that says one thing while the cron does another is the whole reason that check exists. Mutation-tested: reporting the opposite of what the gate reads fails it.
+        - **(THE ORIGINAL GATE, kept because the reasoning is what made the measurement possible.) CHARTSFY SHIPPED LINKABLE AND NOT COUNTED — `CHARTSFY_ENABLED`, default OFF (`chartsfyCountingEnabled()` in `api/chartsfy-auth.js`).** Decided 2026-12-12. The link, the token store, the refresh and the read path are all live; the cron's Chartsfy branch contributes nothing until the var is set to `1`/`true`/`on`/`yes`. That is what makes the comparison above *possible*: a linked account is readable (`/v1/me/plays`, UTC timestamps) and sits next to `extension_scrobbles` without touching a single published figure.
           - **AN ALLOWLIST, NOT A TRUTHINESS TEST.** `CHARTSFY_ENABLED=false` is a non-empty string and therefore truthy in JS; so is `enabled`, which is a plausible thing to type into a box with that name. Anything unrecognised reads as **off**, so a typo can only fail safe. Default-off matters on previews and on a fresh deploy too, where nobody has set it.
           - **GATED OFF MUST NOT MEAN "INCOMPLETE", and that is the half that is easy to get wrong.** "We chose not to read this" and "we tried and could not" are different facts and only the second may block a baseline. Marking the run incomplete would withhold every both-linked fan's source baseline for as long as the gate stayed off — a switch meant to change nothing quietly freezing the bookkeeping the dedup will be built on (the same shape as *"a throttled Stats.fm would bank its zero as permanent credit"*). The run reports `chartsfyCounting` and `chartsfyGated` instead, because **off** and **nobody has linked one** look identical from outside.
           - **Remember the env-var rule above: setting it needs a COMMIT, not a redeploy.** It has already cost two investigations.
@@ -374,9 +857,60 @@ mcp__github__actions_run_trigger
           - **The reader takes WHICH account, and refuses to guess.** `fetchChartsfyPlays` without `chartsfyUsername` returns **null (unread)** rather than "the first row for this fan" — a fallback that would read one Last.fm account's plays and file them under the other, silently, and that would look correct for every fan who has only one.
           - **The test needed a TWO-account fixture to be worth anything.** With one row the mock answers whichever filters are asked for, so a reader that had lost its account filter still gets the right row and every assertion passes. The §8 fixture holds two accounts on one fan and asserts the **query** (`sb.filters`), not the row that came back. Mutation-tested nine ways across `test_chartsfy_auth.mjs` and `test_chartsfy_cron.mjs`, 1–3 real failures each.
           - **THE GRANT IS SEPARATE FROM RLS AND WAS MISSING.** `chartsfy_tokens.sql` configured RLS exactly as intended and never granted `service_role`, which **bypasses RLS but not table grants** — so the whole read path would have been refused by Postgres on a table that looked correctly locked down. Supabase auto-grants Data API access to new public tables in some projects and not others, so it would have worked or not depending on the project. `test_sql_grants.mjs` caught it; nothing else would have, until a fan linked an account and nothing arrived.
+        - **THE LINK STORED ITS TOKENS AND NO `linked_accounts` ROW, FOR EVERY LINK, AND TOLD THE FAN IT HAD WORKED.** Reported 2026-12-16: *"I connected chartsfy account but it's not sending scrobbles and nowhere on our website says connected"*. The no-scrobbles half is **expected** — `CHARTSFY_ENABLED` is off by design. The other half was three stacked faults, measured read-only (`2026_12_probe_chartsfy_link.sql`): **1 `chartsfy_tokens` row with both tokens, 0 `linked_accounts` rows with `source='chartsfy'`**.
+          1. **`linked_accounts.source` carries a CHECK constraint and `'chartsfy'` was not in it**, so Postgres rejected the row (23514). The constraint had already been widened once, for librefm/musicat/statsfm — in a separate file, in SQL, that nothing in the JS half references.
+          2. **`onConflict: 'app_user_id,source,source_username'` names a constraint that does not exist.** The real uniqueness is `(source, lower(source_username))` — an **expression** index, which `ON CONFLICT` cannot be pointed at by column list at all (42P10). So even with the CHECK fixed it could never have worked, and the column list reads perfectly plausible.
+          3. **THE RESULT WAS NEVER READ.** A bare `await sb.from(...).upsert(...)` resolves on failure. That is why 1 and 2 survived: invisible from the browser, from the log, and from every test, with the fan redirected to *"Chartsfy connected"*.
+          - **An absent row and an unrendered row look identical from the browser**, which is why this needed the database and not the page. The account list renders whatever `linked_accounts` holds; it was holding nothing.
+          - **A duplicate is now decided on the error code, not assumed.** 23505 against the fan's **own** row is success and leaves `created_at` alone (it is the `since` anchor — re-linking must not discard every play counted since the first link), matched **case-insensitively** because the index is on `lower()`. 23505 against **another profile's** row gives the authorization back: keeping the tokens would have the cron read one Chartsfy account's plays for two fans, the exact double count the global unique index exists to prevent.
+          - **`test_linked_account_sources.mjs` compares the two lists** rather than trusting either — every `source` the server writes against the CHECK constraint in both the table definition (what a fresh project gets) and the migrations (what a live database gets). **A superseded migration is allowed to be narrower**; the first version demanded every file be current and failed `add_statsfm_source.sql` for not knowing about a scrobbler added after it, which would mean editing history on every release. Mutation-tested four ways each across it and `test_chartsfy_auth.mjs` (3/2/1/3 and 5/2/2/1).
+          - **The test cannot tell you the constraint was APPLIED.** It checks the repo is self-consistent; only `apply-sql` and the data say whether production took it. Both were done here.
+        - **THE OVERLAP COMPARISON HAS RUN FOR THE FIRST TIME — `?overlap=1`, 2026-12-16, and it found ZERO coincidence.** This is the measurement `CHARTSFY_ENABLED` has been waiting for since 2026-12-12. Admin-gated, read-only, **aggregates only** (counts, percentages, second-offsets — never a title, an artist or an individual timestamp). One linked account, `Lovesickblink16`, over 72 hours:
+
+          | | |
+          |---|---|
+          | Chartsfy plays | **32** (read complete) |
+          | extension plays | **5,768** (paged, not truncated) |
+          | matched within ±90s | **0** |
+          | matched within ±600s | **0** |
+          | same second | **0** |
+
+          - **The ±600s run is the one that carries the weight.** At 5,768 plays in 72h the extension rows average one every 45 seconds, so ten-minute windows cover most of the timeline — 32 timestamps drawn from the same listening would almost certainly find partners. Zero means the Chartsfy plays fall in stretches where the extension recorded nothing at all.
+          - **So for THIS fan the two sources are not reporting the same plays**, which is the case the gate exists to catch. It is **one fan and one window**, and which of their three Last.fm handles Chartsfy is bound to is not knowable from our side, so it does not settle the board. **Do not flip the gate on this alone.**
+          - **The first live run said LARGELY DISJOINT off a TRUNCATED READ, and that reading was worthless.** It returned exactly **1000** extension plays — PostgREST's default select cap — against 32 Chartsfy plays and 0 matches. An arbitrary unsorted slice of one side produces a zero that is indistinguishable from a real zero and supports the opposite conclusion, the same shape as reading a capped Actions log as a complete one. The read is ordered and paged now, `extensionTruncated` travels in the response, and hitting the cap **refuses the verdict**. The round number was the clue, exactly as it was for Cloudflare's sampling.
+          - **It refuses a verdict when either side is empty**, because no extension rows in the window gives `matched: 0`, which reads as "disjoint, safe to enable" and means "there was nothing to compare". An unread Chartsfy is reported as unread, never as zero plays.
+          - **The match is one-to-one and reported in both directions.** One extension play cannot absorb five Chartsfy plays, or a repeat listener reads as a perfect mirror; and 40 Chartsfy plays landing inside 200 extension plays is a *subset* — still a double count — which one percentage cannot express. `test_overlap_match.mjs`, mutation-tested four ways (2/3/1/1).
+          - **ADDRESSING THE ACCOUNT COST TWO PROBE CYCLES, because the page uppercases every name it draws.** The screenshot read `LOVESICKBLINKS`; the stored name is **`Lovesickblink16`** — 15 characters, and the "16" photographed as an "S". An exact compare refused it, a prefix match on the misread name correctly refused it too, and the masked diagnostic (`Lo*** (15)`) was not enough to recover it. The lookup is case-insensitive and accepts an unambiguous prefix now, and the SQL probe prints the owner's own stored spelling.
         - **`/v1/me/profile` DOES NOT SAY WHETHER A CHARTSFY ACCOUNT IS BACKED BY LAST.FM OR BY APPLE MUSIC.** Asked 2026-12-12. It returns `username`, `imageUrl`, `country`, `albumCount`, `trackCount`, `playCount`, `reviewCount` and nothing about the source. **Not detected**, decided 2026-12-12 by the owner: we have never excluded Apple Music from scrobbles — no platform gate exists anywhere in `cron-scrobbles.js`, `statsfm.js`, `ingest-scrobble.js` or `leaderboard.js`, the matchers take a title and an artist and nothing else — so the answer would not change whether a play counts. Apple plays reaching us through a fan's Last.fm have counted all along, and excluding them for Chartsfy would make the same play count or not depending on how the fan routed it, which is the fault `test_artist_credit_parity.mjs` exists to prevent.
           - **TWO CLAIMS WERE MADE HERE AND BOTH WERE WRONG.** (1) *"An Apple-backed account simply never collides during dedup"* — true only of the **extension**, which is Spotify-only by construction; it can still collide with the fan's own Last.fm row if they scrobble Apple→Last.fm. (2) The bigger one: **everything we know about Chartsfy's behaviour is LAST.FM-SCOPED and must not be generalised.** Their 2026-12-12 reply says plays are read by calling *"the last.fm API"*, that a connected Last.fm account is permanently bound and cannot be repointed, that tracks in Last.fm's `nowplaying` status are dropped and re-checked hourly, and that connecting pulls *"all their last.fm data"* — **but both questions asked were about Last.fm**, so the reply establishes the Last.fm path and nothing else. Whether an Apple-linked account returns plays at all, carries the same timestamps, imports history, or is equally locked is **unknown and unmeasured**. Reading that reply as "Chartsfy is a Last.fm mirror" is an answer generalised past its question — the same error as the `LastFMUser` 200 / `SpotifyUser` 404 inference, made again two notes below the record of it.
-        - **CLOUDFLARE CHALLENGES OUR SERVER, SO THE TOKEN EXCHANGE CAN NEVER COMPLETE — AND IT IS NOT OUR CREDENTIALS.** Settled 2026-12-13 with `probe-chartsfy-token.yml` (read-only, no secret sent), after Chartsfy fixed the `CreateBridgeCode` 401 and the first non-owner link got through their authorize screen and then failed at our server-to-server exchange.
+        - **LIFTED 2026-12-16 — CHARTSFY FIXED IT, AND IT IS MEASURED FROM VERCEL, NOT TAKEN ON TRUST.** They changed their Cloudflare rule and wrote "I tested it here and it seems it's working now" — which is exactly what a fix and no-change-for-us look like alike, since the block was never about the endpoint being down but about *our* client being refused. Re-run of both probes:
+
+          | from | POST /oauth/token | headers |
+          |---|---|---|
+          | GitHub runner (`probe-chartsfy-token.yml`) | **400** `{"error":"invalid_grant"}` | `server: Kestrel`, `via: 1.1 Caddy`, no `cf-ray` |
+          | **Vercel** (`/api/chartsfy-auth?probe=1`) | **400** `{"error":"invalid_grant"}` | `cfMitigated: null`, `cfRay: null`, `looksLikeChallenge: false` |
+
+          A never-issued code MUST draw a JSON OAuth error from a reachable
+          endpoint, and an HTML challenge page cannot carry one — so `400
+          invalid_grant` from `server: Kestrel` is proof the request reached
+          their application. `developers-api…/` answers **404 from Kestrel**
+          too. The Vercel row is the one that counts: that is where the
+          exchange runs.
+          - **`chartsfy.com.br` (the main site) still answers 403 from
+            Cloudflare with `cf-ray`.** Only the API host was exempted. We
+            never call the main site, so this costs nothing — but do not
+            read a 403 from that host as the block being back.
+          - **The integration is unblocked; `CHARTSFY_ENABLED` stays OFF.**
+            That gate is about double counting, not about reachability, and
+            nothing below it has been settled. What is now possible is the
+            comparison the gate was waiting for: a linked account can be
+            read via `/v1/me/plays` and its UTC timestamps lined up against
+            `extension_scrobbles` for the same window.
+          - The note below is kept as the record of what the block looked
+            like, and because the method — ask for something that *cannot*
+            succeed, then read which layer answers — is what settled it in
+            both directions.
+        - **(HISTORICAL, LIFTED 2026-12-16) CLOUDFLARE CHALLENGED OUR SERVER, SO THE TOKEN EXCHANGE COULD NEVER COMPLETE — AND IT WAS NOT OUR CREDENTIALS.** Settled 2026-12-13 with `probe-chartsfy-token.yml` (read-only, no secret sent), after Chartsfy fixed the `CreateBridgeCode` 401 and the first non-owner link got through their authorize screen and then failed at our server-to-server exchange.
 
           | asked | answer |
           |---|---|
@@ -388,7 +922,7 @@ mcp__github__actions_run_trigger
           - **`cf-mitigated: challenge` is the finding.** A browser runs the JavaScript and passes; a server-to-server client cannot, by construction. That is exactly why the fan's browser clears the authorize screen and Vercel's exchange is refused one step later: same site, different kind of client.
           - **WE NEVER REACHED THEIR APPLICATION**, which is what makes this conclusive rather than suggestive. The probe sent **no secret** and a code that was never issued — a reachable OAuth endpoint must still answer with *some* JSON error (`invalid_grant`, or a complaint about the missing secret). An HTML challenge instead means the request died at the edge, so credentials, the code and the redirect URI are all untested and all irrelevant.
           - **This blocks the WHOLE integration, not just linking.** The same host serves `/v1/me/plays` and `/v1/me/profile`, so even a token obtained some other way would read nothing. Note the link now also requires the profile lookup, so this would fail the link even if the exchange succeeded.
-          - **Nothing on our side fixes it** — same conclusion as libre.fm, reached the same way and for the same reason. Not the user-agent (that was the fixable suspect and it was tested and refuted on libre.fm), not headers, not retries. Only Chartsfy can exempt their OAuth and `/v1` paths from the bot challenge.
+          - **Nothing on our side fixed it** (true until 2026-12-16, when they exempted the API host) — same conclusion as libre.fm, reached the same way and for the same reason. Not the user-agent (that was the fixable suspect and it was tested and refuted on libre.fm), not headers, not retries. Only Chartsfy can exempt their OAuth and `/v1` paths from the bot challenge.
           - **The error message had to be fixed before this could even be seen.** `showChartsfyResult` collapsed every `chartsfy_token_*` into "Chartsfy refused the connection", so the server's own reason — already in the query string — was deleted before a human read it. The bracketed reason (`(403)`) is what pointed at the edge rather than at `invalid_client`. Fifth instance in this file of a label asserting a cause nobody checked.
         - **FIVE HARNESSES CRASHED FOR A MONTH'S WORTH OF A DAY AND IT DID NOT READ AS A FAILURE.** `api/cron-scrobbles.js` gained `import … from './chartsfy-auth.js'` — a **sibling module**, not an npm package — and the five harnesses that stage the module into a temp directory (`test_artist_credit_parity`, `test_track_spellings`, `test_statsfm_backfill`, `backfill_lastfm.mjs`, `backfill_statsfm_days.mjs`) could not resolve it. They threw `ERR_MODULE_NOT_FOUND` on load, so they printed **zero `FAIL` lines** and a Node stack trace: a run that tests nothing looks, to anything counting failures, exactly like a run that passes. The seven harnesses with an explicit `IMPORTS` guard said so loudly instead, which is what that guard is for. **Count what a harness asserted, not what it failed.**
           - **The gate is stubbed OPEN in every one of them**, with the reason written next to it: production defaults it closed, and a gate stubbed closed would let every assertion about that branch pass by never reaching it.
@@ -415,6 +949,381 @@ mcp__github__actions_run_trigger
       - Mutation-tested seven ways in `test_source_overlap.mjs` §4–§5: lifetime fallback on an unanswered window, window fetched but unused, `since` never sent, anchor ignored, baseline never applied, baseline from an incomplete run, baseline re-measured every run. **§3's tripwire fired on this change** — it asserted *"no such claim is made for Stats.fm; if this fails somebody has justified the sum, read it"* — which is the tripwire working; it is replaced by tests of the justification rather than an assertion of its absence.
       - **Why a test and not a probe:** `/api/redis-report?account=` returns only timestamps, so getting Last.fm's per-track contribution out of production would mean widening a diagnostic to print fans' play counts into a public log. The behaviour is deterministic, so the module answers it exactly and privately. The probe keeps the half a test cannot know: how many real rows carry both. (Its first run reported every Stats.fm figure as `?` because it asked `?username=` where `api/statsfm.js` reads `?user=` — **a missing figure must never be reported as an inconclusive measurement.**)
     - **Do not go looking for a code fix. There are three real options and two of them are not ours:** hold Pro on the `prettysavageice` account ($4.99/mo, $49.99/yr — **declined**), get an exemption (**email SENT 2026-12-05; no reply yet**), or move fans onto the scrobblers that still work, which the site-wide `lfm-notice.js` banner and the `/extension` page already do. The banner tells fans their streak freezes and **not** to unlink Last.fm.
+    - **THE RECRUITING BANNER WAS TELLING CHARTSFY FANS THEIR PLAYS DID NOT
+      COUNT — FOR EVER, ON EVERY VISIT.** Asked 2026-12-20 how to convince fans
+      to connect their Last.fm to Chartsfy, and the first thing found was the
+      opposite of persuasion: `WORKING_SOURCES` in `lfm-notice.js` was
+      `['statsfm','listenbrainz','musicat','extension']` — **no `chartsfy`** —
+      so the bar's dismissal logic treated a Chartsfy-connected fan as having
+      connected nothing. Chartsfy has counted since 2026-12-16 (measured end to
+      end: `daily_addicted` rose by exactly the 17 plays Chartsfy reported), so
+      these fans had done the thing being asked and were told, every visit,
+      that their plays would not add to the daily goal until they did it.
+      - **A recruiting surface calling the newest recruit's choice a failure is
+        worse than no surface**, and it cannot be reported by anyone: the fan
+        sees a banner, concludes the link is broken, and the most likely
+        response is to **unlink** — the one action that actively costs them
+        time, since `linked_accounts.created_at` is the `since` anchor and
+        re-linking writes a later one.
+      - **It belongs there on exactly the terms the bar states.** Chartsfy
+        fills **today and this week** — the streak and the daily goal — which
+        are the two things that sentence promises to fix. It does **not** feed
+        all-time, and does not need to: the bar already says the all-time
+        numbers are safe, so all-time was never the thing at risk.
+      - **The pitch is "keep the account you have", and it was absent.** Every
+        other option on the bar asks a Last.fm user to **start** something — a
+        new app, a new import, a new habit — when their plays are already being
+        scrobbled perfectly well and are merely unreadable by us. Chartsfy is
+        the only route that asks them to change nothing about how they listen,
+        and the banner named it nowhere. It is now named first, with the
+        extension as the computer answer and the other three as "work on both".
+      - **THE MOBILE/PC SPLIT IS THE OWNER'S, AND IT IS ABOUT CAPS, NOT
+        PLATFORMS.** Chartsfy for phone streamers, the extension for PC: the
+        extension takes **unlimited accounts and unlimited scrobbles** because
+        plays come straight to us and never through Last.fm, while Chartsfy is
+        **one Chartsfy account per one Last.fm account** and Last.fm refuses
+        scrobbles past a daily cap, so a heavy streamer needs several Last.fm
+        accounts and a Chartsfy link for each. Both cards now say this in the
+        **same terms**, because a fan chooses between them and an advantage
+        printed on only one side reads as the other lacking it.
+      - **THE DAILY CAP IS REAL AND ITS NUMBER IS NOT OURS TO QUOTE.** Last.fm
+        documents the refusal — `track.scrobble` error **5**, *"Daily scrobble
+        limit exceeded"*, and Scrobbling 2.0 lists the same code as an ignore
+        filter — but **publishes no figure**. The ~2,800/day repeated in
+        streaming circles traces to a third-party tool's readme, so the copy
+        says "a daily limit of its own" and no number. Printing 2,800 as if we
+        had checked it is the label-asserts-a-cause-nobody-checked fault in its
+        cheapest form.
+      - **"WE ALREADY HAVE A MECHANISM THAT DETECTS DOUBLE STREAMS" IS TRUE AND
+        IS NOT A DEDUP.** `?overlap=1` is an **admin-run, read-only probe that
+        reports a collision afterwards**; `refreshUser` adds every source into
+        one total and nothing subtracts. So the different-accounts rule is
+        **load-bearing, not a nicety** — two routes carrying the same listening
+        really are counted twice, and the fan's own figures go wrong first.
+        Both cards say that nothing removes it automatically, because a rule
+        stated without its reason reads as fussiness and gets ignored.
+      - `test_linked_account_sources.mjs` compares `WORKING_SOURCES` against
+        the account page's own `ACCOUNT_SOURCE_LABELS` minus
+        `CANNOT_COUNT = ['lastfm','librefm']`, so **the next scrobbler added to
+        the account page fails this test until the bar learns about it** — the
+        omission cannot recur silently. Its first version compared against the
+        sources grepped out of the server (`chartsfy` alone) while its label
+        claimed "every countable source": **a check that covers one thing and
+        reports the class**, which is the shape this file keeps losing to.
+        Mutation-tested three ways (drop `chartsfy`: 1 failure naming it; add
+        `lastfm`: 1 on the exclusion check; rename `ACCOUNT_SOURCE_LABELS`: 2).
+        That third mutation is why the coverage check carries
+        `shouldCount.length >= 3` **in its condition** — with the list unread it
+        printed `covering ` and a green tick, passing on nothing.
+      - **AND THEN THE COPY SHIPPED IN A CLASS THAT IS 0.56rem AT 20% OPACITY.**
+        Reported from a phone the same day: *"this is barely visible. Make it a
+        pop up."* Five paragraphs of load-bearing explanation — which route
+        suits you, why All Time will not move, the overlap rule — all set in
+        `.settings-hint`, which is `font-size:0.56rem;color:rgba(245,240,240,0.2)`.
+        **Not small print, invisible print.** Moved into `.sb-*`, a bottom
+        sheet opened from either card (`openScrobblerHelp`), at **0.82rem /
+        86%**. The words did not change; only the place they are read.
+        - **THE CLASS WAS RIGHT FOR WHAT IT WAS BUILT FOR AND WRONG FOR THIS.**
+          `.settings-hint` carries one line under a field (*"no username, no
+          token to copy"*), where 20% is a deliberate whisper. Five paragraphs
+          of instruction in it is the same mistake as a caption carrying a
+          figure: the treatment was chosen for the old content and inherited by
+          the new.
+        - **THE CARD KEEPS ONE READABLE LINE, AND WHICH ONE IS THE DESIGN.**
+          Moving every word into a popup trades invisible text for unopened
+          text. What stays on the card is only what a fan can get **wrong** by
+          not reading it — which route suits them, and keeping the accounts
+          apart; the rest is theirs to open.
+        - **BOTH CARDS OPEN THE SAME SHEET**, scrolled to that route's section.
+          A fan reading either card is choosing **between** the two, so a sheet
+          describing only the one they tapped answers half the question.
+        - **THE FIX REPRODUCED THE FAULT ONE LEVEL DOWN, inside itself.** The
+          first version set `.sb-sheet h4` in `var(--muted)` (45%) at 0.62rem —
+          dimmer and smaller than every word beneath it, and those headings are
+          the sheet's whole navigation. Caught by rendering it, not by reading
+          it. **Render the thing whose complaint was visual.**
+        - **`--text` IS DEFINED NOWHERE IN `index.html`**, and `.breakdown-*`
+          (the sheet this one mirrors) sets `color: var(--text)` with no
+          fallback, so those colours silently inherit. 4 bare uses, 3 with a
+          fallback. Not fixed — noted so the next sheet does not copy it.
+          `.sb-*` uses `--white`.
+        - **`offsetTop` IS MEASURED FROM THE offsetParent, NOT THE SHEET.**
+          Nothing in `.sb-sheet` is positioned, so the deep-link scroll landed
+          short by however far the sheet sits down the page. Rect differences
+          are the only form that is right whatever the offsetParent is.
+          `scrollIntoView()` is wrong for a different reason: on mobile Safari
+          it scrolls the page **behind** the overlay too, so closing the sheet
+          leaves the account page somewhere the fan never scrolled to.
+        - **`test_scrobbler_help.mjs` PINS LEGIBILITY, NOT PRESENCE, because
+          presence is exactly what was true the whole time.** Every word was in
+          the file; any check asking "is this copy there?" was green while a
+          fan could not read it. It reads `font-size` and the alpha out of the
+          CSS for `.sb-sheet p`, `.sb-lede` **and `.settings-hint`**, and
+          requires ratios (**1.25× the size, 3× the opacity**) rather than
+          absolute numbers — so the two cannot quietly converge from either
+          direction. Plus: the headings are not `--muted`, both cards open the
+          sheet, and no load-bearing sentence is back inside a
+          `.settings-hint`. Mutation-tested four ways: overlap copy put back on
+          the card as a hint (1), sheet body dimmed to 0.56/20% (2), the
+          extension card's opener repointed (1), headings back to `--muted` (1).
+        - **AND THE FACE WAS THE THIRD AXIS — *"please change the font"*, the
+          same day, on copy that was now correctly sized and bright.**
+          `body { font-family: var(--mono) }`, so **every paragraph on this
+          site is monospaced unless it says otherwise**, and the sheet was
+          monospaced purely by inheriting. Right for figures, labels and the
+          terminal look of this site; prose in it is slower to read at any
+          size, and five paragraphs of it is a wall. **Nothing about the markup
+          looks wrong, which is why size and contrast were both fixed first
+          while the hardest-to-read property went untouched.**
+        - **`--sans` (IBM Plex Sans) WAS ALREADY BEING FETCHED and nothing in
+          the sheet used it.** The `<link>` at the top of `index.html` has
+          pulled it (400–700) all along for the NEW TRICK card and the
+          Wrapped's `WR_SANS`, so this cost **no new font request** — the face
+          was already paid for and simply never reached the body copy. Named as
+          a token now; those three older sites predate it and can adopt it when
+          next touched.
+        - **The labels stay mono on purpose** (`h4`, the help link): short
+          uppercase strings are what mono does well, and the contrast against
+          sans prose is the site's own voice rather than an inconsistency.
+        - **THE TEST RESOLVES THE TOKEN INSTEAD OF READING THE DECLARATION.**
+          `font-family: var(--sans)` satisfies any bare "is this monospace?"
+          check **however `--sans` is defined**, so the check would pass on a
+          promise rather than on a face. It looks the token up in `:root` and
+          tests what it holds; an unresolvable token fails rather than passing
+          through. It also requires the family to be **declared at all**, since
+          a missing declaration is precisely the original bug. Mutation-tested
+          three ways: declaration removed so it inherits `--mono` (3 failures),
+          **`--sans` redefined to `'DM Mono', monospace` with the declaration
+          untouched** (2 — the one the resolver exists for), the token deleted
+          (4).
+        - **The fallback is `system-ui, -apple-system, sans-serif`**, so a
+          device that never gets the webfont still renders prose in a
+          proportional face. The property being protected is "not monospace",
+          not "this exact face" — which is why no preload was added here and
+          why the Anton lesson does not transfer: HTML re-renders when a font
+          arrives, and only a canvas silently measures the wrong one.
+    - **NEW LAST.FM LINKS ARE REFUSED SINCE 2026-12-20, AND LAST.FM HAD BEEN
+      THE DEFAULT OPTION IN BOTH LINK FORMS.** Asked for as *"if people try to
+      connect a lastfm account, give them an error… Use chartsfy or the BU
+      extension"*. A handle linked today can never be read — the cron gets
+      error 33 and `api/lastfm.js`, the per-visitor **browser** proxy, uses the
+      same key, so the client path is refused too — and the row looks connected
+      while counting nothing, for ever, with nothing reporting it.
+      - **The worse half was not asked about and was found on the way: `lastfm`
+        was the FIRST `<option>` in both selects**, so a fan who never opened
+        the dropdown linked the one source that cannot work. It is last now,
+        labelled `Last.fm (n/a)`, and `statsfm` is the default.
+      - **The label is short because the select is 140px.** `Last.fm —
+        unavailable` measures 137px against **90.4px** of room and rendered as
+        `Last.fm — unav`; `Last.fm (n/a)` is 84.8px and fits. Measured in the
+        page, not guessed — and only the render showed the clip.
+      - **IT IS KEPT IN THE LIST RATHER THAN REMOVED OR `disabled`.** An option
+        nobody can select can never explain itself, and the explanation is the
+        valuable part: **Chartsfy reads the very account the fan was about to
+        type.** A refusal that does not say so sends away the fan holding
+        exactly what the campaign needs — so the message names Chartsfy, names
+        the extension, and says existing Last.fm links still count.
+      - **LIBRE.FM IS DELIBERATELY NOT BLOCKED, and making the two symmetrical
+        is the regression.** Last.fm is refused on **every** path. Libre.fm is
+        refused only from **datacenter IPs** (Cloudflare blocks Vercel and
+        every machine a session runs on) while the fan's own browser reads it
+        through `librefmFetch` — so those plays do reach the board when they
+        open the site. Partly working is not dead.
+      - **EXISTING ROWS ARE UNTOUCHED: the gate is on the INSERT only.** Their
+        all-time figures are frozen into the board from before the Pro gate and
+        still count, and the outage banner tells fans in as many words not to
+        unlink.
+      - **The settings form's status element was `.settings-hint`** — 0.56rem
+        at 20% — so the new refusal would have been unreadable in the one panel
+        that matters, the same fault as the scrobbler sheet, three days later
+        and in a different element. It is `error-msg` now, and the handler
+        picks the class per message because *"Checking your Stats.fm
+        username…"* is progress, not a failure, and in a red box reads as one.
+      - **CLIENT-SIDE ONLY, and that is proportionate rather than ideal.** Both
+        forms insert straight into Supabase under RLS, so devtools can still
+        write a `lastfm` row. It would count nothing, which is the status quo.
+        A database CHECK is **not** the obvious upgrade: existing rows already
+        carry `source='lastfm'` and would violate it on any later update.
+      - **`test_lastfm_link_blocked.mjs` DRIVES THE HANDLERS IN A BROWSER
+        rather than reading the source.** A source-shape check passes on a
+        guard placed *after* the insert, on a guard present in only one of the
+        two forms, and on a guard whose message is empty. Mutation-tested six
+        ways: gate removed from both (8 failures), **gate in one form only (4)
+        — the half-wired case**, Libre.fm blocked too (2), the message stripped
+        of Chartsfy and the extension (6), `lastfm` restored as the default
+        option (4), the refusal back in `.settings-hint` (1).
+      - **A FIXED SLEEP FAILED THE TEST AGAINST CORRECT CODE.** The page's
+        third-party scripts are unreachable from a sandboxed session and each
+        must **time out through the proxy** before the inline scripts below
+        them run, so 2.5s was not enough and the right number is
+        machine-dependent. It waits on `waitForFunction` now. Its first version
+        also added `page.route('**')` to abort third parties — which silently
+        aborted the **main document** too, leaving a 67-byte body on which
+        every check but the precondition would have passed. The other browser
+        tests here use no route filter; that is why.
+    - **THE HELP SHEET OPENS BY ITSELF ON HOME, LEADERBOARD AND BADGES —
+      2026-12-20, asked for in those words.** Four rules keep an auto-modal
+      from becoming a nag, and each fails silently in its own direction.
+      - **ONLY FANS WHO STILL NEED TELLING, and `window.lfmNoticeNeeded()` in
+        `lfm-notice.js` is the ONE definition of that** — the same one the
+        outage banner uses, so the two surfaces cannot disagree. A fan already
+        on Chartsfy or the extension IS counting, and a sheet explaining how
+        to start counting tells them their choice failed. **That exact fault
+        shipped in the banner four hours earlier**; in a modal it is far
+        louder. It is **required**, not optional: if the script did not load we
+        cannot tell who needs it, and an unwanted modal beats a missed one.
+      - **ONCE PER BROWSING SESSION.** Home → leaderboard → badges is one
+        ordinary visit, not three interruptions. Session-scoped rather than
+        permanent for `lfm-notice.js`'s own reason: closing it means "I have
+        read this", never "my plays are counting" — the permanent end
+        condition is connecting something that works, which clears it through
+        `lfmNoticeNeeded`.
+      - **NEVER ON TOP OF ANOTHER MODAL.** The tutorial, the guided tour and
+        the Recap takeover each own the screen on their own terms. The stamp
+        is written **only when the sheet really opens**, so a visit blocked by
+        the tutorial still gets told on the page after it.
+      - **A COLD LOAD OF `/` NEVER CALLS `showPage`**, so a hook only inside
+        it misses the commonest arrival on the site. `routeInitial` calls it
+        explicitly for home. (It returns before that line while the Recap
+        takeover is live — until **31 Dec 2026** a bare `/` renders the
+        teaser, so "on home" currently means *once a fan continues past it*.)
+      - **THE OVERLAY GUARD WAS WRONG BY A NAME AND ONLY THE BROWSER SHOWED
+        IT.** The first version treated anything matching `[class*="overlay"]`
+        as a modal — and the **home page carries a decorative `card-overlay`
+        that is permanently visible**, so the sheet silently never opened on
+        the one page most fans land on, with nothing reporting it. *"Owns the
+        screen" is a measurement, not a word in a class name*: fixed or
+        absolute, really visible, **≥50% of the viewport**. The class pattern
+        is kept only to keep the scan cheap on a 2MB document, and it is why a
+        new overlay needs no edit here.
+      - **`test_scrobbler_help_autoopen.mjs` drives all of it in a browser**,
+        because none of it is visible in the source: a grep for the page list
+        passes while the hook is never called, while it is called before the
+        overlay guard, and while the stamp is written whether or not the sheet
+        opened. Mutation-tested six ways: the needed-check removed (1), no
+        session guard (1), no overlay guard (1), **the name-only overlay test
+        restored — which reproduces the home-page bug exactly (1)**, the stamp
+        written when blocked (1), the page list widened (4).
+      - **TWO OF THOSE SIX FIRST REPORTED `FAILURES: 0` AGAINST BROKEN CODE,
+        AND THE CAUSE WAS MY OWN `perl` DELIMITER.** The batch used
+        `s|…|…|` on a pattern containing `||`, so the substitution never
+        applied and an unmutated file reported green — this file's own rule,
+        *assert the anchor matched before believing a mutation*, ignored while
+        writing the test that enforces four other rules. Re-run with `{}`
+        delimiters and a `before → after` count asserted, both fail properly.
+      - Two test-harness notes worth keeping: the **badges and leaderboard
+        cold loads navigate** shortly after load (an auth re-sync), which
+        destroys the evaluation context mid-check, so the overlay section is
+        driven from `/streams` — a page that never auto-opens, hence no stamp
+        to interfere. And the **tutorial legitimately blocks the sheet on a
+        genuinely first visit**, so every other section marks it seen or it
+        measures the tutorial instead of this feature.
+      - **THAT "NAVIGATES SHORTLY AFTER LOAD" IS THE SERVICE WORKER
+        RELOADING THE PAGE, AND IT WAS EATING THE SHEET.** Written up above
+        as a harness quirk to work around; it is a product event, on every
+        page, for every fan. `index.html` reloads itself on the service
+        worker's `controllerchange` (skipWaiting + clients.claim in `sw.js`),
+        which on a **fresh build** lands one to two seconds after load — the
+        same window the auto-open's 1200ms timer waits out. Measured on home
+        with `framenavigated`: two real `load` events, the sheet opening at
+        **~1800ms** and the document torn down at **~2200ms**.
+        - **The stamp was written just BEFORE opening, so it outlived the
+          sheet.** `sessionStorage` survives a reload; the overlay does not.
+          The fan was marked as told and then never told — **for the rest of
+          the session, on all three pages**. Reported as *"i don't see the
+          pop up on the pages i told you"*.
+        - **IT IS A RACE, WHICH IS THE WORST SHAPE.** Two identical runs:
+          one opened and stayed, one did not. So the report arrives against a
+          green test, and the obvious next move — re-running the test — says
+          the code is fine. It is also worst exactly **after a deploy**,
+          which is when anyone checks a new feature.
+        - **Dismissal is the only moment we know a fan had it in front of
+          them**, so the stamp moved into `closeScrobblerHelp`. Nothing else
+          needs to stamp: a sheet left alone stays up across SPA navigation,
+          and the open guard already refuses to re-open one that is showing.
+          A reload before anyone reads it now costs nothing — the next
+          document opens it again.
+        - **A HALF FIX PASSES EVERY BEHAVIOURAL CHECK BUT ONE.** Stamping at
+          open *and* on close still loses the sheet to the reload; the test
+          catches it only because §7 asserts the stamp is **absent** after a
+          reload nobody dismissed, not merely that the sheet reopened.
+        - **MY OWN FIXED SLEEP THEN REPORTED HOME BROKEN AGAINST CORRECT
+          CODE.** `settle(2200ms)` was tuned to the first document, and the
+          open that counts on `/` is the **second** one's, ~3.1s in. The
+          repo's own rule — wait on the condition, never sleep — written into
+          this very test file and then broken two sections below it.
+          `waitOpen()` also survives the navigation, which `page.evaluate`
+          does not.
+        - Mutation-tested six ways: gate restored (1 failure), stamp back at
+          open (2), stamp at both ends (2), nothing stamps ever (2), page
+          list widened (2), overlay guard removed (1).
+      - **THE COVERAGE GATE IS GONE — EVERY FAN, EVERY SESSION, 2026-12-21.**
+        Asked for as *"show it for everyone, every time they log in until we
+        get everyone on at least one of the two options"*. `lfmNoticeNeeded()`
+        is false the moment any working scrobbler is linked, so the sheet was
+        invisible to everyone running the campaign, which is how a shipped
+        feature went a day without anyone being able to look at it.
+        - **The reasoning the gate was built on was too narrow, not wrong.**
+          "A fan already counting does not need telling" holds for the outage
+          *banner*, whose whole message is "connect something". The sheet also
+          carries **Chartsfy vs the extension** and the **don't-double-count**
+          rule — so a fan with only the extension is "covered" while being
+          exactly who still needs the phone-streaming half.
+        - **It is a campaign push with an end condition**, not permanent site
+          behaviour: it comes off when the fandom is on one of the two.
+          `window.lfmNoticeNeeded` is **kept, uncalled**, with a comment
+          saying so — restoring the gate is one `if`. If that comment ever
+          stops matching `index.html`, the comment is the half that is wrong.
+        - **The test section was INVERTED rather than deleted, and it asserts
+          both halves**: a covered fan is shown the sheet, **and** the banner
+          still reports that fan as needing no telling. Without the second
+          half the check passes if `lfmNoticeNeeded` quietly starts returning
+          true for an unrelated reason, which proves nothing about the gate.
+      - **ONCE PER PAGE, NOT ONCE PER SESSION — 2026-12-21, and the old rule
+        was answering a different question from the one that was asked.**
+        Reported the moment the gate came off: *"i only saw it on the homepage,
+        but not on my badges and on the leaderboard"*. Nothing was broken. One
+        showing per **session** means whichever of the three listed pages a fan
+        reaches first is the only one that ever delivers — while the feature
+        was asked for as *"the pop up should already appear when you go on
+        home, leaderboard and my badge pages"*, which names three.
+        - **A rule that is defensible on its own terms can still be the wrong
+          rule.** "Home → leaderboard → badges is one visit, not three
+          interruptions" is true and was never the ask. The owner's decision:
+          once per page, **three at most in a visit**, then quiet until the
+          next one.
+        - **The stamp holds the LIST of pages dismissed** (`SB_HELP_SEEN_KEY`,
+          `bu_sb_help_seen_pages_v1`), which is what caps it at three however
+          many times a fan goes back and forth — a counter or a flag cannot do
+          both halves.
+        - **`sbHelpOpenedFor` exists because `closeScrobblerHelp` cannot
+          otherwise know which page to stamp.** An open sheet rides across SPA
+          navigation, so a fan can carry it from home to badges to the
+          leaderboard before dismissing it; the page it **opened for** is the
+          one that has had its showing, and the two it merely travelled
+          through get their own later.
+        - **Still written on dismissal only**, so the service-worker reload
+          still cannot consume a showing nobody read. That is the one property
+          this change had to not break, and the mutation that moves the stamp
+          back to open time fails §7 exactly as before.
+        - **A manual open from the account cards stamps nothing**, because it
+          sets no page. Deliberate while this is a campaign push: it errs
+          toward one more showing rather than one fewer.
+        - **New key name on purpose.** The old one stored `'1'`, which parses
+          as a page list of `["1"]` and matches nothing — so the two cannot be
+          confused by anything reading the data, and a fan mid-session gets one
+          extra showing, which is the direction this change goes in anyway.
+        - **§5 asserts BOTH halves and either alone is worthless**: *"it
+          reopens on the next page"* passes on a sheet with no stamp at all,
+          i.e. a modal on every navigation; *"it stops eventually"* passes on
+          the behaviour being replaced. Mutation-tested seven ways — one flag
+          for the session (4 failures), nothing stamped (3), the opened-for
+          page not recorded (3), stamped at open time (2), close marks every
+          page (3), page list widened (3), overlay guard removed (1).
+        - **The first live probe failed because the deploy had not landed**,
+          one minute after the push. The page was 2,107,796 bytes then and
+          2,109,799 after — **the byte count is what told the two apart**, and
+          a probe run too early reads exactly like a broken change.
 - **HOW MANY VISITORS A DAY — TWO COUNTERS RUN AT ONCE, ON PURPOSE AND NOT FOR EVER.** Asked 2026-12-03 ("Is there a way to count how many visitors we have daily?"), then **"Let's try to go only with cloudflare"**. Cloudflare is the destination; ours is still here because the one thing that decides whether it can go has not been measured yet (below).
   - **Ours: `bu_visits_v1:<UTC day>` in `api/proxy-image.js`** (`?visit=ping`, public; `?visit=stats`, admin-only via `x-admin-secret`). A **HyperLogLog** — `PFADD`/`PFCOUNT`, a fixed ~12 KB sketch per day at ~0.81% standard error, 400-day TTL. It counts **unique browsers per UTC day**, not people and not page views: one person on a phone and a laptop is two, a shared computer is one, and the client pings **once per browser per day**, which is what keeps the bill at pennies. Alongside it, `bu_visit_pages_v1` / `bu_visit_refs_v1` / `bu_visit_geo_v1` (country from `x-vercel-ip-country`) give the top pages, referrers and countries. Read with `probe-visitors.yml`, or on the site in the admin panel's **👣 VISITORS** tile.
     - **A HyperLogLog cannot un-count**, so the write-path self test's synthetic visitors are permanent. `bu_visit_adjust_v1` holds a per-day offset that the stats read subtracts and reports as `adjustedAway` — the only way to take a known-synthetic visit back off a day.
@@ -494,12 +1403,724 @@ mcp__github__actions_run_trigger
 
 ## Campaign Track IDs
 
-| Track | Spotify ID |
-|-------|-----------|
-| JUMP | `5H1sKFMzDeMtXwND3V6hRY` |
-| Shut Down | `6tCd8bPvYnceDG7W9M1RMk` |
-| DDU-DU DDU-DU | `69BIczdH6QMnFx7dsSssN8` |
-| GO | `0mYa3o6tlUN5HRippmKmwH` |
+**EIGHT SINCE 2026-12-15, IN TWO TIERS, AND ALL EIGHT ARE TRACKED SONGS AGAIN
+SINCE 2026-12-16.** For one day the four new ones were targets ONLY — counted
+on /streams, earning no badge and moving no daily goal — and this file pinned
+that distinction because it had never existed before. The owner asked on
+2026-12-16 for them to count, so the six-files-and-a-column job was done and
+the distinction is gone again.
+- **It is still a real distinction, and the next target will be on the wrong
+  side of it the day it ships.** `SPOTIFY_TRACKS` (the /streams targets) and
+  `TRACKS` (the badge/scrobble list) are separate lists, and adding to the
+  first does nothing for the second.
+- **THE DANGEROUS STATE IS HALF-WIRED, not target-only.** Doing this on
+  2026-12-16 needed **TWELVE** sites, and five of them were missed on the
+  first pass and caught only by tests: the client-side per-member counting
+  branch in `index.html` (caught by `test_track_wiring.mjs`, the Playwright
+  one — the text-parsing `test_scrobbler_track_lists.mjs` passed throughout),
+  the nightly recompute sum in `api/cron-scrobbles.js` (caught by
+  `test_community_goal_ids.mjs`), `api/user-week.js`'s tolerant query and
+  day object (caught by `test_daily_count_columns.mjs`), and **the
+  leaderboard sub-tab** (caught by `test_lb_song_labels.mjs`). A half-wired
+  track shows on the page and counts in one place while vanishing in another,
+  with no error anywhere.
+  - **THE SUB-TAB IS THE TWELFTH AND IT FAILS IN ITS OWN DIRECTION: the
+    ranking EXISTS AND IS UNREACHABLE.** `rankTids()`, both `TIDS` lists and
+    `empty()` all carried the four, so `/api/leaderboard` was ranking them
+    from the hour they were promoted — with no button on `/leaderboard` to
+    open the board. Nothing about that reads as broken from either end: the
+    endpoint is complete and the page is tidy. `test_lb_song_labels.mjs`'s
+    last section is the guard, and it checks the pairing in **both**
+    directions — every `switchLbSong()` id resolves to a track *and* every
+    track has a tab. Only the second half caught this.
+  - Labels are free: `LB_SONG_TITLE` is `Object.fromEntries(TRACKS.map(…))`,
+    so a tab needs no hand-written title. That is the fix for the 2026-10-25
+    bug where five hand-written ternary chains made the whole PRESS PLAY EP
+    announce itself as LESS THAN A LOVER — do not reintroduce a label map.
+  - **A new tab ships VISIBLE only if the song is out.** The `display:none` +
+    `xxxLive()` treatment on NEW TRICK, SOMEONE TO HOLD, LEAVE WITH ME, POWER
+    TRIP, SUN SHOWERS and CHRISTMAS CAME EARLY exists because a tab for a
+    board that cannot hold a single play invites a click onto an empty list.
+    These four are 2018–2024 catalogue singles, so they ship visible.
+  - **I BLAMED THE PRO GATE FOR AN EMPTY BOARD AND WROTE "DO NOT INVESTIGATE
+    THIS" INTO THIS FILE. IT WAS A REAL BUG, AND A FAN FOUND IT.** The note
+    below is kept verbatim as the record. Everything it *measured* was true;
+    the sentence it ended on was a cause nobody had checked, and it is the
+    sixth instance in this file of exactly that. The reasoning went: the
+    prefixes are right, `missingTracks` is empty, 117 of 213 fans are
+    Pro-gated — therefore an empty board is expected. The step that was never
+    taken was asking the module what it *publishes* for a fan who played the
+    song. Two faults were sitting there (next section), and the file was
+    telling the next reader to walk past them.
+    - **"Nothing is wrong, and here is a measurement" is the most expensive
+      sentence in this file.** It does not merely fail to fix a bug, it
+      spends the next reader's willingness to look. Reported by the owner on
+      2026-12-16 from three of their own accounts on one playlist, which is
+      a far more expensive way to find it than a test.
+  - **The boards start near-empty all the same, and that is the Pro gate, not
+    the wiring.** *(WRONG — see above. Kept as the record.)* Measured on the
+    live board right after the tabs shipped:
+    `daily_*`, `weekly_*` and `overall_*` all exist as keys for all four (so
+    the cron is writing them), and exactly **one** fan carried a non-zero
+    figure — all-time only, `flower` 8,002 · `rockstar` 2,985 · `ttte` 2,897
+    · `solo` 1,613 — with every `daily_*`/`weekly_*` at 0. The 04:51 UTC run
+    that day read `refreshed: 58 · failed: 117`, all 117 error 33. So 117
+    fans cannot contribute to these boards at all until Last.fm clears, and
+    the all-time column for the rest is the windowed-from-link-date figure
+    the 2026-12-03 overlap decision left them with. **Do not read an empty
+    new board as a broken matcher** — the prefixes were checked
+    (`flower`/`solo`/`toxic till the end`/`rockstar`, lowercase, ROSÉ in NFC)
+    and the run reported `missingTracks: []`.
+- **THE REAL CAUSE: `undefined + n` IS NaN, AND `|| 0` LAUNDERS IT INTO A
+  CONFIDENT ZERO.** Found 2026-12-16 from the owner's report — same playlist,
+  same extension, three accounts, and only the one account that had opened the
+  site showed anything for the four. Two faults in `api/cron-scrobbles.js`,
+  both silent, fixed in `96c33a04`.
+  - **1. The accumulators were hand-written and stopped at `ccety`.** Every
+    source does `todayCounts[t.id] += n` over TRACKS. A key the literal lacks
+    makes that `undefined + n` = **NaN**, NaN survives every later `+=`, and
+    the publish line's `|| 0` writes a clean **0**. No throw, no log, no
+    missing field — a song reading "nobody played this" while the scrobbler
+    reported real plays. Four literals: `totalPlays`, `todayCounts`,
+    `weekCounts`, and `empty()` inside `extensionCountsForUsers` (where the
+    damage was different and worse — `if (!(id in out.total)) continue;` meant
+    the extension's plays of those songs were **dropped before counting**).
+  - **2. `overall_*` and `weekly_*` were never published for the four.** Three
+    ~24-line hand-written field lists in the publish object; only `daily_` was
+    updated when the targets were promoted. **An absent field is not visibly
+    different from a zero one** at any consumer — the board, the badges grid
+    and the share card all read `s.overall_x || 0` — and because the published
+    `scores` object REPLACES the row, each cron run also wiped whatever the
+    client had posted. That is why All Time read a real 8,002 in the morning
+    and 0 by the afternoon.
+  - **ONE ACCOUNT LOOKED FINE, WHICH IS WHY IT READ AS AN ACCOUNT PROBLEM.**
+    The registered-value floor (`Math.max(todayCounts[t.id] || 0, _prev[...])`)
+    turns `Math.max(NaN || 0, 70)` into 70, so a fan whose **browser** had
+    posted its own scores kept their daily count while every cron-computed one
+    collapsed. The one working account was the one being looked at.
+  - **BOTH LISTS ARE NOW DERIVED FROM `TRACKS`** — `zeroCounts()` and three
+    `...Object.fromEntries(TRACKS.map(...))` spreads — so adding a song to
+    TRACKS adds its accumulator keys and all three published fields at once.
+    `srcZero()` is deliberately left as a 5-key literal: it is the
+    per-scrobbler split for the history calendar, its fill sites **assign**
+    rather than `+=`, and five is a subset somebody chose. (It is inconsistent
+    — the Stats.fm row gets five keys, the extension row gets all of TRACKS —
+    which is a calendar display question, not this bug.)
+  - **EVERY EXISTING TEST PASSED THROUGHOUT, because they all compare LISTS to
+    LISTS** — `test_scrobbler_track_lists` (five matchers),
+    `test_community_goal_ids` (the goal sum), `test_daily_count_columns` (the
+    Supabase columns), `test_lb_song_labels` (the tabs). Every list did contain
+    the four. **Not one of them asked what the module publishes for a fan who
+    played the song.** `test_published_score_fields.mjs` is that question: feed
+    one source reporting plays for every track, assert each comes back non-zero
+    on all three windows. Mutation-tested against the real broken code —
+    restoring the accumulator literal fails 5 checks *naming the four songs*,
+    restoring the hand-written publish lists fails 6.
+  - **No data was lost.** `extension_scrobbles` holds the raw plays and
+    Stats.fm re-reads on request, so the next refresh recomputed all three
+    windows from source. Verified live: daily and all-time filled on the first
+    post-fix run (`overall_flower` up to 1,006 across 14 fans — a field that
+    had never been published at all), **weekly on the second** (flower 8 fans,
+    ttte 7, rockstar 6, solo 4).
+    - **Why weekly needed a second run is NOT established.** Two candidates,
+      neither confirmed: `/api/statsfm`'s response cache is keyed
+      `sfmcache:v3:<user>:<dayKey>:w<weekTag>:s<sinceTag>` with **no TRACKS
+      signature**, so a payload computed before a new track existed is served
+      as fresh for 20 minutes and as a last-good fallback for 7 days; or the
+      weekly floor simply had nothing to carry forward on the first run. Do
+      not write either up as the reason. The cache's missing track signature
+      is real either way and is the same shape as `trackSig` on the Last.fm
+      cache, which exists precisely because a new release would otherwise be
+      served to every idle fan as a cached 0.
+- **THE OTHER SCROBBLERS DO COUNT THEM — verified by feeding a scrobble in,
+  not by comparing lists.** Asked 2026-12-16 (*"check the other scrobblers are
+  counting them too"*). All four paths match all four songs onto their own id
+  and no other: `cron-scrobbles` `countByTrack` (Last.fm/Libre.fm/ListenBrainz),
+  the badges page in a real browser, the extension's `matchTrack`, and a
+  Stats.fm entry whose prefix really prefixes the title under a matching
+  artist.
+  - **No existing test could have answered that question.**
+    `test_scrobbler_track_lists` compares lists to lists (zero references to
+    any matcher), and `test_artist_credit_parity` checks only that the four
+    paths **AGREE** — and four matchers unanimously returning "no match" is
+    perfect parity. The common failure (a song in every list, matched by
+    nobody) was invisible to all of it. A new section in the parity test now
+    walks `TRACKS` and asks each path *"given this song's own canonical title
+    and artist, do you say it is this song?"*, so tomorrow's release is
+    covered with no list to forget. Mutation-tested: dropping `flower` from
+    the extension and typo-ing the `ttte` prefix each fail one named check.
+  - **`test_artist_credit_parity` WAS CRASHING, SO IT ASSERTED NOTHING.**
+    `api/ingest-scrobble.js` gained an `@upstash/redis` import that its
+    staging block never stripped; the staged copy could not resolve it and the
+    dynamic import threw uncaught on load. Now stripped, `Redis` stubbed, and
+    a load failure is a FAILED CHECK rather than a dead run — the sixth
+    harness in this file to hit that, and the reason the rule is **count what
+    a harness asserted, not what it failed**.
+  - **THE STATS.FM CHECK IS ABOUT OUR ENTRY, NOT THEIR DATA.** It proves the
+    prefix *can* match our own canonical title; it says nothing about the
+    strings Stats.fm actually returns. `probe-statsfm-title.yml` is still the
+    only thing that answers that, and `LiSA` is the standing reminder of why.
+- **THE EXTENSION'S OWN HISTORY IS A SEPARATE, OLDER GAP — 10,962 plays, and
+  the same one the ADDICTED backfill repaired.** `ingest-scrobble.js` decides
+  a `track_id` **at ingest time**, so a play that arrived before a song's
+  matcher entry existed was filed by `classifyArtist()` under the generic
+  `solo_<member>` bucket: counted toward the fan's "Solo Scrobbles" and
+  toward nothing else. Measured by `2026_12_backfill_targets_preview.sql`:
+
+  | target | bucket | plays | fans | since |
+  |---|---|---|---|---|
+  | `ttte` | `solo_rose` | 4,959 | 7 | 2026-08-23 |
+  | `flower` | `solo_jisoo` | 4,846 | 6 | 2026-08-23 |
+  | `rockstar` | `solo_lisa` | 981 | 6 | 2026-08-23 |
+  | `solo` | `solo_jennie` | 176 | 4 | 2026-09-02 |
+
+  Against the **911** those four currently carry. Near misses: **0** — exactly
+  four canonical artist/title pairs match.
+  - **APPLIED 2026-12-16 on the owner's go-ahead — `UPDATE 10962`, and the
+    arithmetic conserves exactly.** Every song gained precisely what its
+    bucket lost, which is the check that it moved counts rather than inventing
+    them: `ttte` 175 → 5,134 while `solo_rose` 7,992 → 3,033; `flower`
+    311 → 5,157 / `solo_jisoo` 8,598 → 3,752; `rockstar` 214 → 1,195 /
+    `solo_lisa` 3,771 → 2,790; `solo` 217 → 393 / `solo_jennie` 2,002 → 1,826.
+  - **ALL FOUR REACHED THE BOARD. THE "ttte IS MISSING" INVESTIGATION WAS
+    CHASING MY OWN BROKEN PROBE.** Measured with `probe-board-field.yml`:
+    `overall_ttte` max **2,923**, sum 10,794 — against `overall_flower` max
+    3,011, sum 10,526. In line, as it should be. Nothing was ever wrong.
+    - **THE READING THAT STARTED IT WAS AN ARTEFACT OF THE LOG, NOT THE
+      BOARD.** `probe-page.yml`'s `match:` prints every hit as its own
+      `::notice`, and GitHub **caps and collapses** them. A 213-row board came
+      back as five surviving lines — `127 · 125 · 102 · 16 · 10` — which I
+      read as "only five fans have a figure, and the top is 127". **"Five fans
+      have one" and "five notices survived the cap" are indistinguishable from
+      that log and support opposite conclusions.**
+    - **I EVEN "RULED OUT" TRUNCATION — BY RE-RUNNING THE SAME CAPPED
+      PROBE.** Asking for `ttte` alone returned the same five figures, which I
+      took as proof the output was complete. It proves only that the cap is
+      deterministic. **A second reading through the same broken instrument is
+      not a second measurement**, and that is the whole lesson here.
+    - It cost two false hypotheses, each built on the artefact and each
+      disproved by real data: the Pro-gate all-dead guard (refuted — ttte's
+      holders have *more* working sources than flower's, 3 Stats.fm to 2), and
+      a refresh gap (refuted — fan `539382` holds flower 3,012 / solo 173 /
+      rockstar 663 / ttte 1,874 and the board matched the first three to the
+      digit, so their row plainly refreshed).
+    - **`probe-board-field.yml` exists so this cannot recur.** It COMPUTES —
+      rows / non-zero / max / sum per field, via jq — instead of dumping hits
+      into a capped channel. Reach for it over `match:` for anything counted
+      across the board.
+  - **THE ONE REAL RESIDUAL: the four fields are on ~57 of 213 rows**, against
+    `overall_jump`'s 175. **An absent field reads as 0 at every consumer**, so
+    those four boards show only a quarter of the fandom.
+    - **AND IT IS NOT SELF-CORRECTING, which I said first and had to take
+      back.** The obvious reading is "the rotating cursor has not reached the
+      rest yet", and a second measurement an hour later killed it: the
+      per-fan figures climbed hard (`overall_flower` max 3,011 → 9,393, ttte
+      2,923 → 5,210) while **`rows` moved 58 → 57**. Coverage is not
+      spreading; it is pinned.
+    - **57 IS THE PRO GATE, EXACTLY.** The 2026-12-16 runs read `refreshed:
+      58 · failed: 117 · dead: 38 · unverified: 1` — and 58 is precisely the
+      population that can be refreshed at all. A field is only written when a
+      row is republished, and a Last.fm-only fan frozen by error 33 keeps a
+      last-known row that predates these four columns entirely. **So the four
+      boards will stay at ~57 rows until Last.fm clears**, and no amount of
+      waiting or extra refreshes changes that.
+    - The older tracks look fuller (`overall_jump` 175 rows) only because
+      their fields were written back when those rows last refreshed — before
+      1 December. Field coverage is a fossil of when a row was last written,
+      not a measure of who plays what.
+  - **THIS IS NOW A STANDING STEP, missed twice.** Any song added to
+    `ingest-scrobble.js` after fans have already been playing it has bucketed
+    history behind it. Run the preview the day the matcher entry lands —
+    `probe-extension-coverage.yml` exists for the per-account version.
+- **`api/user-week.js` WAS ALREADY MISSING `ccety`** — its column had been
+  added and written since 2026-12-04 while nothing ever read it back, so the
+  badges grid showed a flat zero for it whatever a fan played.
+  `test_daily_count_columns.mjs` had been failing on exactly that the whole
+  time and the failure was being carried as known. Fixed in the same pass.
+- **NO `also:` SPELLING LIST EXISTS FOR THE FOUR, and that is the open gap.**
+  `audit-track-spellings.yml` needs the Last.fm key, which is Pro-gated. These
+  are catalogue singles with years of scrobbles, so splits are likely — Power
+  Trip was 46% short from exactly this. Run the audit for all four the day the
+  key works; the fingerprint meanwhile is all-time low while daily looks right.
+- **The daily community goal is now summed over four more songs, and the bar
+  STAYS AT 15,000 — decided by the owner 2026-12-17.** It was set when the sum
+  counted twenty songs and it counts twenty-four now, so the same bar is
+  easier to clear than it was before 2026-12-16. `GOAL_PRIMARY` is 15,000 in
+  `api/leaderboard.js` and `api/cron-scrobbles.js`, and
+  `COMMUNITY_GOAL_TIERS[0]` in `index.html`; all three must move together or
+  the page and the history disagree about what was reached.
+  - **So a day either side of 2026-12-16 is NOT comparable on difficulty**,
+    and `GOAL_HISTORY_KEY` records only days that crossed the bar — it stores
+    no total for a near miss, so there is no way to re-judge an older day
+    against the wider sum. A run of newly-reached days after this date is
+    partly the wider list, not only more listening. Same trap as reading a
+    `derived: true` 4-track day against the same bar.
+
+| Tier | Track | Artist | Spotify ID | Goal | Badge list? |
+|---|---|---|---|---|---|
+| Primary | JUMP | BLACKPINK | `5H1sKFMzDeMtXwND3V6hRY` | 1B | yes |
+| Primary | FLOWER | JISOO | `69CrOS7vEHIrhC2ILyEi0s` | 1B | yes |
+| Primary | SOLO | JENNIE | `2wVDWtLKXunswWecARNILj` | 1B | yes |
+| Primary | toxic till the end | ROSÉ | `1z5ebC9238uGoBgzYyvGpQ` | 1B | yes |
+| Primary | Rockstar | LISA | `65ZihkVQO3KqPj7ZKxmcev` | 1B | yes |
+| Secondary | Shut Down | BLACKPINK | `6tCd8bPvYnceDG7W9M1RMk` | 1B | yes |
+| Secondary | DDU-DU DDU-DU | BLACKPINK | `69BIczdH6QMnFx7dsSssN8` | 1B | yes |
+| Secondary | GO | BLACKPINK | `0mYa3o6tlUN5HRippmKmwH` | 200M | yes |
+
+- **THE SHARE CARD LOST ITS COMBINED-STREAMS HEADLINE AND GAINED TWO
+  MILESTONE COLUMNS, 2026-12-16.** Asked for by a fan in the team DM ("should we
+  add shutdown as well? and i think remove the 'combined streams', i think we
+  could make all font bigger and more visible? or another column for 'days to
+  next milestones'"), and confirmed by the owner, who asked for **both**
+  milestone columns rather than one. Shut Down was re-tiered `secondary` →
+  `primary` rather than special-cased on the card, which costs the primary tier
+  its "BLACKPINK + one song per member" shape.
+  - **THIS REVERSED AN EARLIER DECISION OF THE OWNER'S, with their say-so**, so
+    the reasoning it overturned is kept in the source rather than deleted: the
+    headline was the DAY and not the all-time pile, because a campaign card is
+    read as "how did we do" and 5.3 billion is the same number tomorrow. Still
+    true; it lost to the table needing the room.
+  - **The one thing the headline did that nothing else does** is say when the
+    day column is short a song. That moved to its own line under the goal bar
+    (`DAY FIGURES FOR N OF M SONGS`), **drawn only when true** — a caveat that is
+    always there says nothing.
+  - **BOTH PROJECTIONS COME FROM THE SEVEN-DAY SPAN RATE, never from yesterday.**
+    `avgDailyRecent()` → `daysToGoal()`, with three outcomes rendered
+    differently: `—` is "we cannot say", `DONE` is past the goal, a number is a
+    number. Folding null into 0 is how a song with no history announces that it
+    has arrived. The single-day rate this file measured 16% high on Magnetic is
+    worth ~27 days on a 1B projection, which is most of the NEXT 50M column.
+  - **FIVE NUMERIC COLUMNS AT 1080 WIDE IS THE BINDING CONSTRAINT, AND ONLY THE
+    RENDER EVER SHOWED IT.** Every collision in this round was invisible in the
+    code and obvious in the PNG: the credit printed through the day figure (row
+    type grew 20 → 26, so nine monospace characters grew 36px); `ALL TIME TO
+    1BNEXT 50M` run together (columns sized to their VALUES — "3.8y" — when the
+    HEADER "TO 1B" is wider); `TOXIC TILL THE E…` truncated, the exact fault a
+    fan had reported; and the change figure drawn through
+    `2,318,046,991` — **thirteen characters, and only the ALL-TARGETS card holds
+    that row, so rendering the primary scope alone missed it**. Render both
+    orientations AND both scopes, and look at them.
+  - **The portrait figures went 17 → 18 → 17 in one afternoon.** The extra point
+    was taken back to buy the gaps; two figures five pixels apart read as one
+    longer figure and no caption fixes that. The type the team asked to enlarge
+    is the song titles (20 → 26), which is where the headline's room went.
+  - **AND THEN THE BAR AND THE GOAL LINE WENT TOO** — *"obviously % must be
+    gone too"*. The first pass kept them, reasoning that they are the
+    PROJECT's position rather than a daily figure. **That missed what the ask
+    was about: a combined total and a share of a combined goal ARE the
+    combined streams, arranged as a sentence, and the progress bar is the same
+    percentage drawn.** Removing the number and leaving its picture would have
+    been a cosmetic answer to a real request. **Every figure on the card is now
+    per song**, so nothing on it can be quoted as a project-wide number the
+    card never checked. The test was inverted rather than deleted, because the
+    hazard returns the moment anyone reinstates a percentage — it has already
+    come back once in a different costume (headline → goal line).
+  - **"NEXT 50M" WAS UNREADABLE AND SHIPPED ANYWAY** — *"next to 50m what the
+    hell does it mean"*. Two sentences fit that header ("next **to** 50M", "the
+    next 50M") and **neither of them says DAYS**, which is what the column
+    holds. Now `TO +50M`, parallel with `TO 1B` beside it, plus a legend under
+    the table: `DAYS AT THE LAST 7 DAYS' PACE · +50M = THE NEXT 50M MARK`.
+    - **The rate basis had been written down only in a source comment**, which
+      is a fact nobody reading the card has — the same "recorded where it
+      cannot be found" fault this file keeps hitting. A fan quoting a
+      projection should be able to see what is behind it.
+    - **A header at eleven pixels cannot carry an explanation**, so it stopped
+      trying. The test pins the GUARANTEE (both columns labelled so they pair,
+      the unit stated, the seven-day window named, the milestone explained)
+      rather than the wording, so the copy can change and the promise cannot.
+  - **The credit now stops growing before the title does** (`min(rowSize, 22)`),
+    which **inverted a test** that had demanded the opposite. Both bounds are
+    pinned now: at least 80% of the title (it was once a 12px watermark) and
+    never larger (that is what ate the title column). Mutation-tested three ways
+    — headline back: 2 failures; disclosure unconditional: 1; credit unclamped:
+    1; goal line back: 2; "NEXT 50M" restored: 2; legend dropped: 3; legend
+    saying "recent pace" instead of seven days: 1.
+  - **"TOXIC TILL THE END" WAS CUT OFF A THIRD TIME, AND THE COLUMN WAS NEVER
+    THE PROBLEM. A CANVAS DOES NOT PULL A WEBFONT IN.** Reported 2026-12-17
+    ("toxic till the end got cut off again") on a card where the title had
+    room: rendered with Anton loaded it measures **183px into 219px**. What
+    differed was the FACE. Measured off the reported card against the same
+    strings rendered here, **every string drawn in Anton — all six titles AND
+    the headline — came out ~1.4× wider**, while the DM Mono columns sat at
+    identical positions. `wrapNone` measures whatever is active, so it cut the
+    title to fit. Confirmed in the renderer: Anton 165.5px vs fallback 239.6px
+    on that string — **1.45×**, the ratio read off the screenshot.
+    - **A FACE IS FETCHED WHEN SOMETHING USES IT, AND `ctx.font` IS NOT A USE.**
+      **`Anton` appears in no CSS rule on this page** — grep it: every other
+      mention is a `ctx.font` string — so nothing ever requests it, and
+      `document.fonts.ready` resolves having waited for nothing. Asserted
+      directly rather than reasoned: after `fonts.ready`,
+      `document.fonts.check('24px "Anton"')` is **false** while
+      `'500 14px "DM Mono"'` is **true**, because the PAGE uses DM Mono.
+    - **That is why it "came back" twice.** Whether Anton happens to be there
+      at draw time depends on what else the session did first, so the card is
+      right on one load and clipped on the next, with nothing in any log. Three
+      other cards in this file (Cinzel, Angkor, IBM Plex) already do the
+      explicit `document.fonts.load()`; the targets card did not.
+    - **The fix is the preload; the shrink is the belt to its braces.** A
+      device that *cannot* get the font is not helped by asking earlier, so the
+      row size is now derived from what the ACTIVE font measures and only below
+      **72% of the row size** does the ellipsis come back. A slightly smaller
+      full title beats a confident "TOXIC TILL TH…", which reads as the song
+      being called that.
+    - **PORTRAIT STILL CLIPS WITH NO WEBFONT AT ALL**, and that is stated
+      rather than papered over: at 1080 wide the 8-row card hits the 72% floor
+      and `wrapNone` takes over. Landscape got 52px of the measured dead band
+      between the credit and the first number (`artX` 300 → 352); portrait has
+      no such band, so it was left alone.
+    - **TWO CHECKS "PASSED" AGAINST A RENDER THAT HAD THE FONT.** The §10
+      precondition is what caught both. (1) Routing the font hosts on a page of
+      the shared browser let the stylesheet come back from the HTTP cache
+      without touching the network — its own `chromium.launch()` now. (2)
+      **`document.fonts.check()` says the opposite of what it looks like when
+      the stylesheet is blocked**: with no `@font-face` there is nothing to
+      load, so it returns **true**. The precondition is measured instead —
+      the same string in `"Anton", sans-serif` against plain `sans-serif`,
+      equal widths meaning it fell back, which needs no `@font-face` and no
+      magic number.
+    - `test_targets.mjs` §9–§10, mutation-tested four ways: preload removed
+      (5 failures, including `anton after open=false` live), shrink reverted to
+      plain clipping (3), shrink floor removed (1), landscape widening reverted
+      (1). The over-long-title check had to be **calibrated** — the first probe
+      title was past the floor and clipped on correct code, and the second
+      collided with ROSÉ's own title on a loose prefix.
+  - **SHUT DOWN SITS SECOND, under JUMP** (2026-12-17, *"put shut down under
+    jump"*): the two BLACKPINK songs together, then the four solos in member
+    order. **It is the /streams card order too**, because the share card is
+    generated from the page's own list rather than carrying a running order of
+    its own — which is the same property that made re-tiering the right move
+    rather than special-casing the card.
+  - **BOTH PROJECTIONS SAY DAYS, AND THE OLD REASONING HAD IT BACKWARDS.**
+    *"the estimate time, put it in days instead of 1.5y"* (2026-12-17). Over a
+    year used to render as `1.5y`, on the stated grounds that four digits of
+    days is a number nobody converts in their head. **The two columns sit side
+    by side and are the same kind of figure**, so `1.5y` next to `24d` forced
+    exactly the conversion that reasoning was trying to spare — 548 against 24
+    is a comparison, `1.5y` against `24d` is arithmetic. `/streams` had been
+    saying days with a separator all along; the card was the odd one out.
+    - **NO THOUSANDS SEPARATOR, and the render is what decided it.** The first
+      version had one, and in portrait `1,663d` is six monospace characters
+      against a 70px column: it cleared `647,409,739` by **nine pixels** on
+      four of eight rows and read as one figure. The width had nowhere else to
+      come from — ALL TIME is sized for a thirteen-character figure and sits
+      15px off its neighbour already, and the alternative was shrinking the
+      numbers the team had asked to enlarge.
+  - **THE COLUMN HEADERS WERE 0.32 ALPHA AT 11px**, i.e. the faintest and
+    smallest type on a card whose entire job is the five figures they label
+    (*"the columns names, could you please make it more visible?"*, same
+    message). Now 0.68 at 13/15px. **Most of the fix is the alpha on purpose**:
+    contrast costs no width, and every point of type size has to come out of
+    the gutter to the column on its left.
+  - **AND THEN THE FIGURES THEMSELVES — "make all this data more visible",
+    same day, after the headers.** They were **14px in landscape** on a 1200px
+    card, at 0.9 alpha, with the projections at 0.75. Now **18px landscape /
+    17px portrait, drawn at full strength**, with the projections at 0.92.
+    - **THE CONSTANTS COULD NOT SIMPLY BE GROWN, and measuring said why.** DM
+      Mono's advance is **exactly 0.6em** (measured in the renderer, not
+      assumed), so at 14px the thirteen characters of `2,318,046,991` already
+      needed 109px of the 130px ALL TIME had: that column's ceiling was
+      **15.1px** and landscape could not reach 16. Meanwhile TO +50M held
+      **100px for a four-character value needing 34**. The width was never
+      missing — it was in the wrong columns.
+    - **So the columns are DERIVED from the type size now**, each asking for
+      what its own worst case needs (`colW(valueChars, headerChars)`), and the
+      leftovers fall where they are useful. **A HEADER IS CONTENT**: the first
+      version measured values only, and at 18px `TO +50M` is 76 tracked pixels
+      against a 44px `351d`, so the render read `TO 1B TO +50M` as one string —
+      the same fault the five-column layout had already produced once as
+      `ALL TIME TO 1BNEXT 50M`.
+    - **20px between figures, 22 between headers, both measured rather than
+      chosen.** 13 was tried and the render refused it twice. The 20 is the
+      same bound §11 enforces, so the constant and the test move together.
+    - **PORTRAIT PAID FOR IT OUT OF THE ARTWORK AND THE CREDIT, not out of the
+      numbers.** 1080 wide had no spare band, and `BLACKPINK 397,544` came out
+      **9px apart** — same face, same weight, one string. The sleeve is capped
+      (66 → 56), the credit column moved left (`artX` 322 → 300) and its cap
+      went 22 → 17. **Shrinking the credit alone would have taken it to 14px**
+      to find the same clearance; the artwork is decoration on a table of
+      figures, so it gave way first.
+  - **`test_targets.mjs` §11 NOW CHECKS THE GEOMETRY INSTEAD OF TRUSTING THE
+    EYE.** It intercepts every `fillText`, measures the box each string really
+    occupies in the font and alignment active at the time, and refuses (a) any
+    two that overlap on a baseline and (b) any two neighbours closer than
+    **20px**. That second rule has now been wrong twice and is recorded here as
+    it stood — **it said "same-face neighbours", and the entry below is how
+    that failed in turn.** The first version was narrower still: it held only
+    figures to the gutter,
+    reasoning that a title and its credit are different kinds of thing the eye
+    separates on its own. True of the title (Anton against DM Mono) and **false
+    of the credit, which is DM Mono exactly like the figures beside it** — so
+    `BLACKPINK 397,544` rendered as one run at 15px apart and the check said
+    nothing. It is general: it costs nothing per future column and catches the
+    class rather than the instance.
+    - **§11 CANNOT SPEAK FOR THE FIGURES BEING LEGIBLE AT ALL**: a card whose
+      numbers shrink back to 14px and dim to 0.72 has no overlaps whatever.
+      Shrinking `numSize` and dimming the all-time fill each passed every check
+      in the file until §12 gained floors for both. **Every one of those
+      anchors asserts it matched exactly once**, which immediately caught
+      `ctx.fillStyle = r.total ? …` matching the TITLE as well as ALL TIME —
+      the same ambiguity that had already made the header check measure a
+      different card's header.
+    - **Three of these checks passed against broken code before they worked**,
+      every one for a reason this file already records. (1) §11 set **every**
+      total past the goal to force the thirteen-character figure, so every
+      projection read `DONE` and the four-digit day figures it exists to check
+      were not on the card — *a fixture that removes the case is worse than no
+      fixture*; one row gets the big number now. (2) §12 filtered day strings
+      with `/^\d+d$/`, which a separated `1,663d` fails, so restoring the
+      separator **emptied the set the next check inspects**. (3) The header
+      check's regex was unanchored and matched a different canvas header
+      earlier in `index.html`, reporting `alpha 0.45, 12px/15px` for a block
+      that reads 0.68/13/15 — it is anchored on `ctx.fillText('CHANGE', gainX,
+      y)` now. Mutation-tested four ways: years back (1), separator back (3,
+      including the 9px gutter), faint headers back (2), portrait credit column
+      pushed into the numbers (2).
+  - **THE FACE WAS THE WIDTH BUDGET ALL ALONG, AND I HAD BEEN REPORTING IT AS
+    PHYSICS.** Three rounds of this card were spent moving twenty pixels
+    between five columns, and the last one ended with a measurement dressed up
+    as a ceiling: *"DM Mono's advance is exactly 0.6em, so at 14px the thirteen
+    characters of `2,318,046,991` need 109px of the 130px ALL TIME had — that
+    column's ceiling was 15.1px."* Every number in that sentence is correct and
+    the conclusion does not follow: it is a fact about **DM Mono**, and DM Mono
+    was a choice nobody had revisited. Owner, 2026-12-17: *"if the limit is the
+    font, you can change it"*. **A constraint that comes from a decision is not
+    a constraint, and measuring it precisely is what made it look like one.**
+    - **MEASURED ACROSS THIRTEEN CANDIDATES, and the hard filter is DIGIT
+      SPREAD, not width.** The metric is the width of `2,318,046,991` per em;
+      the filter is the difference between the widest and narrowest digit,
+      which must be **zero**. A column of right-aligned figures whose `1` is
+      narrower than its `8` stops lining up digit-for-digit between rows, which
+      is the whole reason a table of numbers uses tabular figures. That filter
+      is what disqualified every obvious candidate: **Oswald (0.152), Barlow
+      Condensed (0.181) and Anton itself (0.164) are all narrower than Bebas
+      and all proportional.** Picking on width alone would have shipped a
+      ragged table that looks fine in one screenshot.
+
+      | face | 13 chars/em | spread | digit height |
+      |---|---|---|---|
+      | DM Mono (was) | 7.80 | 0 | 0.74 |
+      | Roboto Condensed | 5.67 | 0 | 0.74 |
+      | Archivo Narrow | 5.24 | 0 | 0.72 |
+      | **Bebas Neue** | **4.56** | **0** | 0.72 |
+
+    - **Bebas Neue is 1.71x narrower at the same cap height, and it was already
+      this site's `--display` face** — 220 elements use it, and it already
+      draws the big figures on another share card in this same file. So the
+      choice is the existing design language, not an import, and it costs no
+      new font request. Glyph coverage was **probed, not assumed**, for every
+      character this card draws: the digits, the comma, `+`, U+2212 MINUS,
+      U+00B1 and the em dash.
+    - **The figures went 18 → 28px landscape and 17 → 25px portrait, and the
+      ten-digit total now occupies 127.8px where it took 140.4px at 18px** —
+      bigger type in less room. They had been **smaller than the song title
+      beside them** (24/26px) on a card whose subject is the figures.
+    - **THE COLUMNS ARE MEASURED IN THE FONT THAT WILL ACTUALLY DRAW THEM**,
+      not derived from a per-em constant times a character count. That
+      arithmetic had to be re-reasoned on every change, it silently
+      over-reserved for commas, and it goes stale the moment the face moves.
+      Measuring also makes the layout **self-correcting when the webfont never
+      arrives**: verified by blocking the font hosts, the columns measure the
+      wider fallback and the same shrink spends the room on fewer points of
+      type (28 → 18 landscape) instead of clipping.
+    - **Portrait's 25 is a RESULT, not a tuned constant.** It asks for
+      `rowSize + 4` and comes down until the block clears the credit column.
+      It is credit-bound, not figure-bound — and the shrink loop is
+      load-bearing: removing it puts `BLACKPINK` through the day figure.
+    - **The old worst case did not reserve the PER DAY column at all.** It
+      placed four right edges and let the day figure extend left unbounded; the
+      gutter this file recorded as "25px, measured" was a property of the
+      render, not of the layout. A seven-digit daily — which a release day
+      reaches — would have collided. All five columns are reserved now, which
+      costs ~3px of type in portrait and is the reason to do it.
+  - **§11's "same face" RULE WAS RIGHT FOR EXACTLY AS LONG AS THE FIGURES AND
+    THE CREDIT SHARED A FACE, AND MOVING THE FIGURES SILENTLY EXEMPTED THE ONE
+    PAIR IT EXISTS FOR.** The entry above records the first version holding only
+    *figures* to the gutter and missing `BLACKPINK 397,544` at 15px because the
+    credit is set in the figures' own face; the fix was "same face only". Then
+    the figures became Bebas and the credit stayed DM Mono — different faces,
+    skipped, no failure. **A test whose scope is defined by a property of
+    today's design stops covering the thing it was written for the moment that
+    property moves, and says nothing when it does.** It is now **one 20px floor
+    for every pair on a baseline, with no exemption to be wrong about**;
+    `nameW` reserves 20 rather than 18 so the title/credit pair needs no
+    special case.
+    - **Proved rather than asserted, and it took two tries.** The obvious
+      mutations (relaxing the shrink loop) could not fail, because the real
+      geometry has 49–74px of slack — the binding pair on this card is the
+      *header* row at 22px. The fault that lands in the 0–20px band is a
+      **measure/draw drift**: measure the credit at 12px, draw it at 17. That
+      fails 2 checks naming `"BLACKPINK"(DM Mono)|"1,234,567"(Bebas Neue) 16px`
+      — and **passes** with the same-face exemption put back.
+    - **That mutation only bites because the fixture gained a seven-digit
+      day.** §11 rendered six-digit dailies while the layout reserves nine
+      characters, so it was measuring strings ~40px narrower than the widest
+      the column can hold and reporting the gutter as clear. Same lesson as the
+      `DONE` fixture one entry up: *a fixture that removes the case is worse
+      than no fixture*, and here the case was the worst case.
+  - **THE SIZE CHECK IS READ OFF THE RENDER NOW, because it stopped being a
+    constant.** A source anchor on `const numSize = landscape ? N : M` would
+    have reported "0 matches" — which reads as a broken test rather than as the
+    answer having moved. It asserts the face is Bebas and the size clears a
+    floor well under what ships, i.e. the *promise* (the figures are no smaller
+    than the song title) rather than the arithmetic. It is taken on the
+    fonts-loaded path only: a floor asserted against the blocked-font path
+    would fail for the one reason it must not.
+  - **The Bebas preload is a GUARANTEE, not today's fix, and that is said out
+    loud in the test.** Removing it breaks nothing right now because the page's
+    own CSS loads Bebas — unlike Anton, which appears in no CSS rule and was
+    the whole of the previous round. So the behavioural checks all pass with it
+    deleted, and a **source assertion sits next to them**: the card must not
+    depend on some unrelated element still using `--display`. Mutation-tested
+    by removing the preload *and* the CSS use together (5 failures).
+  - Mutation-tested six ways in all: face reverted to DM Mono (4), preload and
+    `--display` both removed (5), shrink-to-fit removed (2), header width
+    ignored (4), a proportional-figure face (4), credit measure/draw drift (2).
+  - **ENLARGING THE FIGURES BROKE THE HEADER ROW TWO WAYS AT ONCE, AND NEITHER
+    WAS VISIBLE TO ANY CHECK IN THE FILE.** Reported immediately: *"the column
+    names are now less visible and their sitting right on top of the first
+    line (especially in the landscape)"*. Both halves were right.
+    - **A BASELINE DISTANCE IS NOT A GAP.** The header-to-first-row distance
+      was a hardcoded 24px landscape, set when a row held an 18px figure. At
+      28px the row's ascenders grew straight up into it and the header ended
+      **2.0px** clear of the glyph tops below (measured). The fix derives it
+      from the type: the header's descender depth, plus the tallest ascender in
+      the row beneath, plus 14px of air. Landscape 2.0 → 13.0px, and portrait
+      lands on the same 13 instead of its own separate constant.
+      - **This is the THIRD constant on this card that was right once** — after
+        the per-em column arithmetic and the row size itself. The pattern is
+        always the same: a number measured correctly against one set of sizes,
+        written down, and then outliving them.
+      - **`avail` uses the gap's UPPER BOUND, which breaks a real circle**: the
+        gap depends on the row size, the row size on the step, the step on
+        `avail`. The bound is the gap at the largest sizes the orientation can
+        produce, so the real gap is never bigger than the room reserved and the
+        rows cannot overflow the legend.
+      - **The `max(titleAscent, figureAscent)` is DEFENSIVE, not load-bearing,
+        and a mutation says so**: dropping the figure's ascent fails nothing,
+        because the 24px Anton title and the 28px Bebas figure land within
+        ~0.2px and the title is the taller. It would matter the moment
+        `numSize` gained on `rowSize`. Recorded as defensive rather than
+        written up as proven.
+    - **"LESS VISIBLE" WAS TRUE WITH NOTHING ABOUT THEM CHANGED.** The headers
+      were 0.68 alpha at 13px before and after. What moved was everything
+      around them. **Legibility on this card is relative, not absolute**, so a
+      value pinned once — and passed by a check written at the time — stops
+      being the right value when its neighbours change weight. 0.68 → 0.82,
+      13/15 → 15/16; the test's floor went 0.55 → 0.75 for the same reason.
+      The alpha does most of it again because it costs no width, and width here
+      comes out of the figures: two of the five columns are header-sized, so
+      portrait paid one point (25 → 24px).
+    - **§11 COULD NOT SEE ANY OF IT: it compares only strings sharing a
+      baseline.** It skips every pair more than 4px apart in y — which is
+      exactly the pairs that stack — so a header printing into the row below
+      was outside its reach by construction, with all four of its assertions
+      green. It now also measures the vertical extent of every string and
+      requires 8px between rows stacked above each other.
+      - **SCOPED TO THE TABLE, FROM THE HEADER ROW DOWN, and the first version
+        was not**: it flagged the kicker 7px above the headline, which is a
+        kicker-and-headline relationship on purpose. That is a different kind
+        of adjacency — a label bound to the thing it introduces, versus two
+        rows that must read as two rows. **Loosening the threshold to 7 to make
+        it pass would have fitted the rule to the counter-example** and left
+        the real 2.0px fault only 5px from passing.
+      - Mutation-tested: the hardcoded gap restored reproduces the report
+        exactly (2 failures, naming `"ALL TIME"/"738,214,377" 4.0px` and the
+        day column at 2.0px); the 14px of air removed (4); headers back to 0.68
+        (1); headers back to 13/15 (1).
+    - **`hdrFont` was a SECOND COPY of the header font string** — one for
+      measuring the columns, one for drawing them. That is precisely the fault
+      §11 is mutation-tested against (measure the credit at 12px, draw it at
+      17), sitting in the file as two literals that have to be edited together.
+      Both now read `headRowFont`.
+- **DDU-DU DDU-DU IS ON THE 1 BILLION PROJECT CARD AND STILL A SECONDARY
+  TARGET ON THE PAGE — `cardScopes`, 2026-12-19.** Asked for in those terms:
+  *"in the sharing card can we also add d4? But on the website keep it in the
+  secondary target."* So a card scope and a tier are no longer the same set,
+  and that is the whole of this change.
+  - **IT IS THE CARD-ONLY EXCEPTION THE SHUT DOWN COMMENT REFUSED**, three
+    days after that comment was written, and the argument it made is still
+    correct: **the 1 Billion Project tab shows six songs while its own share
+    button draws seven.** That inconsistency is real and was chosen, not
+    missed. Shut Down was re-tiered to avoid exactly it; DDU-DU DDU-DU was
+    not, because the page is where it belongs and the card is where it is
+    wanted. Both notes are kept in the source rather than one overwriting the
+    other.
+  - **The heading is what makes it honest rather than a fudge.** The card
+    reads **1 BILLION PROJECT** and this song's goal IS 1B — at ~930M it is
+    the closest of all eight to getting there. A card with that title and
+    without that song was the odd arrangement.
+  - **`tier` still decides everything the page renders** — tab, number, chip,
+    pane — so /streams is byte-identical. `cardScopes: ['primary']` is read in
+    exactly one place, the `targetsCardRows` filter.
+  - **It appears on TWO cards (primary and secondary) and on `all` exactly
+    once.** `all` takes no passes, which is what keeps one card trustworthy as
+    the whole picture however many passes get handed out. Sharing both narrow
+    cards posts the song twice; nothing is double **counted**, because no card
+    has carried a combined total since 2026-12-16.
+  - **IT SITS THIRD, WITH THE OTHER BLACKPINK SONGS** (JUMP · SHUT DOWN ·
+    DDU-DU DDU-DU · FLOWER · SOLO · TOXIC TILL THE END · ROCKSTAR) — asked for
+    the same day, *"put ddududu third, next to the other blackpink songs"*,
+    and done by moving its entry up the array rather than by inventing a
+    per-card order. **There is still exactly one ordering and no second list
+    to keep in step**, which is the property worth protecting here.
+  - **SO `SPOTIFY_TRACKS` IS NOW A DISPLAY ORDER, NOT A TIER GROUPING, and the
+    `── PRIMARY ──` / `── SECONDARY ──` banners had to go with it.** A heading
+    that no longer describes what is under it is worse than none; `tier` is on
+    every entry and is the answer. **The page is unaffected** — the tabs filter
+    by `tier`, so a song moving past one of another tier changes nothing, and
+    the secondary tab still reads DDU-DU DDU-DU then GO.
+  - **I PREDICTED ONE TEST WOULD BREAK AND THREE DID.** This note named
+    `dom.paneFor` and said "three checks assume array order == tier grouping"
+    without listing them. The other two were the **sleeve** check and the
+    **Stream on Spotify link** check — both walking the cards in DOM order and
+    indexing `cfg.targets[i]`, which silently means "the i-th entry of the
+    array". With the array reordered they compared card 3's sleeve against
+    FLOWER's id and failed on correct code.
+    - **The shape is the one this file keeps recording**: a check whose
+      expectation is a *property of today's arrangement* rather than of the
+      behaviour. The DOM renders tier by tier — that is correct and was never
+      in question — so all three now index one shared `domTargets`, built
+      tier-grouped in the same place as the order check that always did it
+      right. **Naming the broken check without enumerating the others is how a
+      "doable, not free" estimate understates by 3×.**
+  - **TWO TEST INVARIANTS HAD TO BE REWRITTEN, AND NEITHER COULD BE DELETED.**
+    Both read `all === primary + secondary` — once on row count and total,
+    once on the day figure — and both **fail on correct code** the moment a
+    card and a tier differ, because the two narrow cards now overlap by one
+    song. The property they were really guarding is about **tiers**, not
+    cards, so each is asked of the tiers on the `all` card instead:
+    - every target sits in exactly one tier (the original "counted twice or
+      dropped" guard, now stated where it is still true);
+    - the combined card lists every target exactly once;
+    - **each narrow card is its tier PLUS exactly the declared passes** — new,
+      and the one that makes a stray pass or a filter that stopped honouring
+      `tier` visible, which the `all` check cannot see because `all` would
+      still be right;
+    - **no pass names a scope that does not exist.** A typo in `cardScopes`
+      matches nothing, the song keeps its tier, and the card looks exactly as
+      it did before anyone edited anything — a free-text key failing
+      invisibly, which this file records more than once.
+  - Rendered in both orientations and both scopes before shipping, per this
+    file's own rule: seven rows clear every gutter at 1200×675 and 1080×1080,
+    and `TOXIC TILL THE END` still fits.
+- **The tiers are a DISPLAY decision and the server does not know about them.**
+  `api/streams.js` fetches, caches and canary-gates every track identically, so
+  moving a song between tiers changes nothing but the page.
+- **Three files carry the per-target id** and a target missing from one fails
+  silently in its own way: `index.html` `SPOTIFY_TRACKS` (the cards, generated
+  from it — not hand-written markup any more), `api/streams.js` `TRACKS` (no
+  entry → the card reads "Loading…" for ever), `api/artwork.js` `TRACKS` (no
+  entry → the share card draws a blank sleeve). `test_targets.mjs` compares all
+  three and checks the ids MATCH, not merely that each id is present — a typo
+  gives a card a real, live, wrong number.
+- **The cost doubled with the list.** Each fan-out and each cron/force sweep is
+  one RapidAPI request per track, so 8 rather than 4 against 30 keys that
+  already exhaust on busy afternoons. The canary gate is what keeps the
+  *waiting* phase at one request however long this list gets.
+- **`test_wrapped_art.mjs` compares artwork against the UNION** of the badge
+  TRACKS list and SPOTIFY_TRACKS. It used to compare against the badge list
+  alone and would now demand that artwork.js drop the four target-only
+  entries — whose absence is a blank sleeve.
 
 ---
 
@@ -611,6 +2232,62 @@ the row's `note` ("catalog grew by N track(s); X of the delta is their back
 catalogue"). **A span rate across that day must subtract it or start after it** —
 same rule as a `merged_with` row. The falling direction was already refused
 loudly (the BABYMONSTER re-scope); this is the rising one.
+
+---
+
+## The /girl share cards — THE CARD IS THE BOARD THE READER SELECTED
+
+Reported 2026-12-20 as *"Share board should share the selected board"*, from the
+Road to 1B board in **Total days** order. Fixed in `girlgroups.html`
+(`_b1BFigures` + `share1BCard`).
+
+- **IT HONOURED THE GROUP FILTER AND THE SORT *ORDER* ALL ALONG, which is what
+  made it survive every check.** `share1BCard` filtered by `_bGroup` and sorted
+  by `SORTS[_bSort]`, so the right tracks came out in the right sequence — under
+  a headline number **hardcoded to days-left**. A board put in "Total days" order
+  posted as a days-left ranking that was not in days-left order; "Per day" posted
+  the same thing again. The rows were not wrong and the order was not wrong, so
+  nothing looked broken.
+  - **The page already had the rule and the card did not follow it.** `_bStats`'s
+    own comment: *"Each tab is a different question, so each tab leads with its
+    own answer. Sorting by one figure and then printing a different one first
+    makes the reader hunt for the number the order is based on."* The card is now
+    value = the sorted figure, note = the board's second figure.
+  - **"Per day" leads with the AVERAGE, not the page's last-observed day, and
+    that is deliberate.** `SORTS.daily` ranks on `t.rate` (the span average);
+    the page leads with the previous day's delta as an editorial choice. Heading
+    a ranking with a figure it was not ranked on is the same fault from the
+    other side, so the card takes the average and the caption carries the rest.
+- **THE BOARD'S STREAMING DAY IS NOT THE RACE'S, AND THE CARD WAS STAMPED WITH
+  THE WRONG ONE.** `_race.asOf` is **kworb's** day (`api/girlgroups.js` line
+  ~497, the last day in the group history); `_b.asOf` (~379) is computed from the
+  per-track series and *"the per-track board does not come from kworb at all"* —
+  this file's own words, in the stale-banner note. The two differ routinely, and
+  with the race fetch failed the board card carried no date at all. Now `_b.asOf`.
+- **Eight rows headed ROAD TO 1B read as the whole board.** It says `top 8 of 14`
+  when there is more behind it; silent when there is not, because a caveat that
+  is always there says nothing.
+- **A CANVAS CANNOT BE READ AS TEXT, so the test intercepts `fillText`** and
+  keeps the strings by ROLE — the value column is the right-aligned 38px run, the
+  note the 21px one, the subtitle the centred 24px lines. Indexing into the draw
+  order would break on any change to the frame and say nothing about what moved.
+  - **A caption-only check would have passed against the broken card.** The
+    picture and the caption are built from the same figures by **different code**
+    (`figs[0].s` vs `figs.map(f => f.l)`), so each needs its own assertion, and
+    the caption's expected text is spelled out in the test rather than derived
+    from the card's.
+  - **The fixture leads with a DIFFERENT track under each sort.** With one leader
+    for all three, a card that ignores the sort entirely still draws the expected
+    name and passes.
+  - **The font filter had to match on SIZE ALONE.** The canvas re-serialises
+    `font`, so the `400`/`700` written into it read back as `normal` (dropped)
+    and `bold`; a filter spelled the way the source spells it matched nothing,
+    and an empty selection failed every check under it for the wrong reason —
+    5 red checks that said nothing about the code.
+  - Mutation-tested six ways, every anchor asserted applied exactly once: value
+    hardcoded (3 failures), note hardcoded (3), race day restored (3), truncation
+    notice dropped (3), caption reverted (3), the sort ignored inside the helper
+    (4). `test_girlgroup_cards.mjs` is wired into `page-checks.yml`.
 
 ---
 
@@ -934,6 +2611,244 @@ minutes at the key's rate — a one-time job, not an ongoing load.
   songs — N; of which campaign tracks — M (x%)". The percentage is the
   interesting figure, and the phrasing makes the relationship impossible to
   misread.
+
+## The Wrapped's album chart — AN ALBUM IS WHAT THE SPOTIFY CATALOGUE SAYS IT IS
+
+Asked 2026-12-17: *"since we know what album a song belongs to, can't we just
+put the pieces of the puzzle together?"* Yes, and the pieces were further along
+than the answer first given. Then, having been shown a hand-made rule misfire:
+*"i think we should define albums like we have defined them in the spotify
+catalogue"* — which is the decision, and it is better than the rule it replaced.
+
+- **THE MAPPING IS ALREADY THERE AND ALREADY RIGHT.**
+  `fetch_artist_streams.py` has been writing `artist_tracks.album` and
+  `album_release_date` from Spotify's own metadata every day. Measured
+  (`2026_12_probe_album_coverage.sql`): **231 tracks, 100% carry an album AND a
+  release date, zero nulls**, across 69 releases. So this is a join, not a
+  thing to build.
+- **AND IT IS UNAMBIGUOUS, FOR A REASON WORTH KNOWING.** Not one normalised
+  title maps to two releases — `worst = 1`, 0%. That is not luck: `artist_tracks`
+  is `unique (artist_id, name)` with a `source_track_ids[]` array, so discovery
+  already folds the single, the album cut and the reissue into ONE canonical
+  row. **The "one song, several albums" problem was resolved upstream** — by a
+  rule chosen for counting streams, which is a different question, so it was
+  worth checking rather than assuming it transferred. It did.
+- **A MARKER LIST WAS WRITTEN AND WITHDRAWN WITHIN THE HOUR. It deleted
+  JENNIE's album of the year.** The first decision was "studio only, singles
+  kept", implemented as a regex over release names (`live|tour|jp ver|complete
+  collection|…`). It excluded **`Ruby (The Complete Collection)` — 21 tracks,
+  the biggest release in the catalogue — and there is no plain `Ruby` row to
+  absorb those plays.** Checked every JENNIE release: One of the Girls, like
+  JENNIE, Fallen Angel, Dracula, the singles. No standard Ruby. So the rule did
+  not demote her record, it erased it.
+  - **It was printed for review rather than applied, which is the only reason
+    this was caught.** 69 rows labelled with their reason, read in one screen.
+    A silent regex would have shipped a Wrapped with JENNIE's album missing and
+    nothing anywhere reporting it.
+  - **One trap WAS avoided, and only because the sibling rule was refused.**
+    `isDifferentRecording` treats `instrumental` as disqualifying — right for a
+    track title, wrong for a release: `Dracula (with JENNIE) + Instrumental` is
+    the studio single bundled with its instrumental, and reusing that list
+    would have dropped Dracula from JENNIE's chart, a song the Wrapped rules
+    say counts for her. *A bug's shape is not evidence about its neighbour*,
+    applied successfully for once.
+  - `2026_12_probe_album_scope.sql` is **SUPERSEDED** and kept only as the
+    record. Do not run it as a rule.
+- **"FIVE LIVE ALBUMS HOLD MORE TRACKS THAN BORN PINK, SO THEY WILL OUTRANK IT"
+  WAS READ OFF THE WRONG QUANTITY, AND IS WITHDRAWN.** The track-count table
+  does show the live records on top (OSAKA 15, THE SHOW 15, SEOUL 14, TOKYO
+  DOME 12, IN YOUR AREA JP 9, against THE ALBUM 8 and BORN PINK 8) — but
+  **plays drive the chart, not how many tracks a release holds.** A 15-track
+  live album nobody listens to scores zero. Same family as the other misreads
+  this file records: a measurement that did not answer the question asked.
+- **THE ONE REAL MECHANISM WAS MEASURED BEFORE THE LIST WAS DROPPED**
+  (`2026_12_probe_album_collision.sql`). A live cut titled *identically* to its
+  studio cut would collapse into one row carrying one album, and every studio
+  play of that song would resolve to whichever release survived — the only way
+  a live record could absorb plays nobody gave it. Measured:
+  - **0 collisions.** No normalised title on more than one release.
+  - **Every live/JP cut carries its own suffix** — `DDU-DU DDU-DU - Live`,
+    `DDU-DU DDU-DU - JP Ver./TOKYO DOME`, `BOOMBAYAH - Live`,
+    `WHISTLE - Acoustic Ver. Japanese Version`. They cannot collide.
+  - **Every famous song sits on exactly one release, and it is the right one**:
+    DDU-DU DDU-DU → SQUARE UP · How You Like That / Lovesick Girls / Pretty
+    Savage → THE ALBUM · BOOMBAYAH → SQUARE ONE · Kill This Love → KILL THIS
+    LOVE · Shut Down → BORN PINK · JUMP → DEADLINE.
+  So a live album can only chart if fans actually scrobbled titles ending
+  `- Live`, which is both rare and honest. **Spotify's own labelling is
+  sufficient; no exclusion list is needed.**
+- **STILL OPEN, AND IT IS THE ACTUAL CEILING: the resolution rate.** Everything
+  above measures the CATALOGUE. What fraction of a fan's *played* titles match
+  a row in it is untested — Chartsfy hands us **Last.fm's** spelling,
+  `artist_tracks.name` is **Spotify's**, and that join is the axis this repo
+  has the worst record on (Power Trip 46% short; `LiSA` casing zeroing eight
+  tracks; the `also:` lists; DDU‐DU's look-alike hyphen). Those were hand-tuned
+  for 20 campaign tracks; an album chart joins ~231 titles with no `also:` list
+  behind any of them. **Measure resolution on the test account before drawing a
+  single chart** — 95% resolving means sound, 70% means not.
+  - **MEASURED 2026-12-28: 100% ON 20 CANONICAL TITLES FROM ONE TEST ACCOUNT
+    OVER 24 HOURS.** That whole sentence is the figure. **A bare "100%" is the
+    most quotable wrong number this question can produce**, so the population is
+    written into the number rather than beside it — the rule this file already
+    carries for `SAMPLED 1-in-N` and for the hour-concentration figure that
+    *"became a quoted fact the moment it was summarised"*.
+    223 of 223 plays and 20 of 20 distinct pairs resolved, every one to a
+    sensible release (`JUMP → DEADLINE`, `Shut Down → BORN PINK`,
+    `DDU-DU DDU-DU → SQUARE UP`, `toxic till the end → rosie`,
+    `Rockstar → Alter Ego`). Catalogue side re-confirmed in the same run: 231
+    tracks, **0** without an album, 69 releases, 5 artists.
+    - **THE MECHANISM WORKS; THE RATE IS UNPROVEN, and the difference is the
+      whole entry.** This is the **test account streaming a campaign
+      playlist**, so every title it played is Spotify's own canonical spelling.
+      **Not one hard case appeared** — no suffixed credit
+      (`Power Trip (from GTAVI: The Album)`), no `LiSA` casing, no look-alike
+      hyphen, no remix, no live cut, no Japanese version. Those are precisely
+      what the 46%-short bug was made of. **A clean rate that never met the
+      failure mode is not evidence about the failure mode**, and this is the
+      same account whose idle hours and import depth both produced wrong
+      write-ups in this file.
+    - **What it DOES establish**, kept because it is the part that transfers:
+      the payload carries `artist`, `track`, `playedAt` on every sampled play;
+      the 20 pairs are the **complete** distinct set for the window (the
+      30-pair cap was not reached, so nothing was hidden inside it);
+      **`trackKey` handles the release-suffix case** —
+      `Sour Candy (with BLACKPINK)` and `Kiss and Make Up` both resolve, which
+      is the Power Trip mechanism working rather than luck; and
+      **non-campaign songs resolve** (Typa Girl, Pretty Savage, Fxxxboy,
+      Me and my, Champion, BOOMBAYAH), which is exactly what an artist/album
+      chart needs and what the 24 campaign columns throw away.
+    - **IT CANNOT BE IMPROVED ON TODAY.** What would settle it is a fan with
+      years of oddly-spelled Last.fm history — and Chartsfy's import measured
+      about **five days** deep, so no linked account holds one. Re-run as fans
+      link and accumulate; until then this is the best reading obtainable, not
+      a weak version of a better one.
+    - **THE WINDOW IS NARROW AND ITS FAILURE READS AS AN ANSWER.** `hours=336`
+      returned **`plays: null`** — the 12-page fetch cap, which is
+      indistinguishable from "this fan played nothing" unless you know the
+      field means *unread*; `hours=8` returned 0; `hours=24` returned 223. Ask
+      for a day, not a fortnight.
+    - Method: `/api/chartsfy-auth?overlap=1&shape=1&titles=1&account=…` for the
+      played side, `supabase/2026_12_probe_catalog_titles.sql` (read-only, no
+      fan data — Spotify metadata about songs) for the catalogue side, joined
+      with the repo's own `trackKey()` lifted out of `cron-scrobbles.js` rather
+      than a rule invented for the occasion.
+  - **THE "ZERO COLLISIONS" CLAIM ABOVE IS NORMALISATION-DEPENDENT, and under
+    `trackKey` there are 12.** Found by checking the join's own output rather
+    than reporting it clean: **231 catalogue rows collapse to 217 distinct
+    keys**, and 8 of the 12 colliding keys span *different albums*. Every one
+    is a live cut split between the two live records — `SOLO - Live`,
+    `BOOMBAYAH - Live` vs `- Live (2)`, `WHISTLE - Live (SEOUL)`,
+    `PLAYING WITH FIRE - Live (2)` — plus one remix
+    (`Kiss and Make Up (Remix) [Mixed]` → *Club Future Nostalgia*).
+    - **Studio songs are untouched**, which is why this qualifies the claim
+      rather than overturning it: `trackKey` keeps the dash suffix's letters
+      (`ddududdudulive` ≠ `ddududdudu`), so a scrobble of `DDU-DU DDU-DU`
+      resolves to SQUARE UP alone. What collides is `- Live` against
+      `- Live (2)`, because the brackets are stripped.
+    - **The whole collision set sits inside the EXCLUDED set** — live cuts and
+      remixes do not count, by the 2026-11-29 rule — so it costs nothing today
+      and would matter only to a chart that counted them.
+  - **NONE OF THIS IS RETAINED, which is the part with a date on it.** Verified
+    in the code, not inferred: `countCfyByTrack` increments one counter per
+    `TRACKS` id and **discards the play**; `extension_scrobbles` is the only
+    raw-play table and only `ingest-scrobble.js` writes it. So a Chartsfy fan's
+    Pink Venom play, member credit or album cut is read, unmatched and thrown
+    away, while an extension fan's survives (`classifyArtist()` files it under
+    `solo_<member>` and the row keeps its timestamp). **An artist or album
+    chart for a Chartsfy fan therefore has no source**, and a backfill cannot
+    repair it — Chartsfy holds ~5 days. Persisting the raw plays
+    (`artist`, `track`, `playedAt`) is what makes the 2027 recap possible for
+    those fans, and it has to be in place *before* the year it describes.
+    - **BUILT 2026-12-28 — `chartsfy_scrobbles`, written by
+      `storeChartsfyRawPlays()`.** Scoped in
+      `supabase/SCOPE_chartsfy_raw_plays.md` (seven decisions, the reasoning).
+      Three properties are the whole design and each fails invisibly:
+      - **Written BEFORE the dedup.** `dropExtensionTwins` is right for counting
+        and wrong for a permanent record — 15s knowingly misses ~9% of twins, so
+        storing deduped rows makes today's tolerance unfixable. **Moving the
+        write after it changes NO published figure**, which is why
+        `test_chartsfy_raw_store.mjs` §6 drives a play the dedup drops and
+        requires it in the store anyway.
+      - **`occurrence` is in the unique key.** Two plays of one song on one
+        second are real (Last.fm stamps are second-granular) and the counting
+        path keeps both, so a key without it would collapse the pair and make
+        this table **disagree with the campaign counters about the same fan's
+        same day** — the bug `test_chartsfy_cron.mjs` §7 already caught once on
+        the counting side. Assigned by grouping on the columns the constraint
+        names, so the 3h `CFY_OVERLAP_MS` re-read recomputes identical
+        occurrences and conflicts instead of doubling, **whatever order Chartsfy
+        returns**. `seen` could not serve this: keyed on the resolved track id
+        (`if (!id) continue`, so untracked plays get no key) and pruned at 50h.
+      - **Raw strings, nullable `track_id`.** `ingest-scrobble.js` resolving at
+        ingest is what cost 10,962 bucketed extension plays; here `track_id` is a
+        recomputable cache and NULL means *not a campaign track*, which is the
+        population the table exists for.
+      - **Verified: grant `t`, key order matches `onConflict`, `track_id` the
+        only nullable column** (`supabase/2026_12_probe_chartsfy_store.sql`,
+        read-only). **FIRST LIVE INSERT CONFIRMED 2026-12-28: 18 rows, 1
+        account, 1 fan, `same_second_duplicates: 0`, 05:11 → 05:58 UTC** — and
+        **2 of the 18 are untracked plays**, which is the whole point of the
+        table: songs outside the 24 campaign columns, the population the old
+        pipeline read and binned. The run that wrote them reported `read 18` for
+        `yana` with no `RAW STORE FAILED`.
+        - **The earlier run proved nothing and said so**: every account read 0
+          plays, and a `read 0` run never calls the insert, so it reports no
+          failure. `RAW STORE FAILED` is printed with its reason, because a
+          write nothing reads yet is a write nobody notices failing.
+      - Kill switch `CFY_STORE` (allowlist, unset = storing). Mutation-tested
+        seven ways.
+      - **`CHARTSFY_ENABLED` NO LONGER GOVERNS THE READ — IT SHIPPED GOVERNING
+        BOTH, AND THE IRREVERSIBLE HALF WAS RIDING ON THE REVERSIBLE ONE'S
+        SWITCH.** The store sat inside the read and the read sat inside the
+        counting gate, so flipping counting off — which the owner has done once
+        already, on 2026-12-26 — would also have stopped retention, silently.
+        **Counting is reversible**: switch it back on and the next run recomputes
+        every figure from source. **Retention is not**: Chartsfy holds ~5 days,
+        so a week with the gate shut was a week of plays gone for good, with no
+        backfill that reaches them and no published number moving to show it.
+        Decoupled 2026-12-28 — read and store always, count only when open.
+        - **Everything else the gate used to suppress stays suppressed**, which
+          is what keeps the change small enough to trust: no counts, no
+          `todayBySource` row, no `lastScrobbleAt`, and **no day-repair
+          baseline** — that one is gated deliberately, because the repair
+          *writes* `user_daily_counts.chartsfy_counts` and letting it run would
+          put Chartsfy's figures into the published day by the back door, which
+          is the one thing the gate exists to prevent.
+        - **An unread account blocks a baseline only while counting.** With the
+          gate shut it contributes nothing either way, so a failed read is not a
+          missing contribution; marking the run incomplete there would freeze
+          every both-linked fan's source baseline for as long as the gate stayed
+          shut — the trap the original gate was *written* to avoid, re-entered
+          from the other side.
+        - **The window log is pushed whether or not we are counting**, or a
+          store that starts failing while gated fails where nobody is looking.
+          It carries `counting`, and the refresh prints **`NOT COUNTED (gate
+          closed — read and stored only), matched N`** — because `counted` means
+          *matched a tracked song*, and a healthy-looking `counted: 40` under a
+          shut gate reads as a published figure.
+        - **The watermark advancing while gated is bounded and fine**: `fromMs`
+          is clamped to `now − CFY_MAX_LOOKBACK_H` (50h), so a gate shut for
+          more than ~2 days already loses the counting whichever way this is
+          wired. Nothing changed there.
+        - **TWO TESTS, NEITHER A SUPERSET.** `test_chartsfy_raw_store.mjs` §10
+          anchors WHERE the statements sit (read before the gate, counts and the
+          day repair inside it, log outside) — and **passes against an early
+          return that skips the branch**, measured: `if (!chartsfyCounting ||
+          !appUserId)` restores the old behaviour and fails nothing there.
+          `test_chartsfy_cron.mjs` §5 is the half that catches it, by driving
+          `refreshUser` with the gate shut and requiring the reader to be
+          called. **That section was INVERTED rather than deleted** — it used to
+          assert `cfyCalls.length === 0`, which was right for the code it was
+          written against — and it says so next to the assertion, so nobody
+          "fixes" it back. Mutation-tested seven ways (ternary read: 1; log
+          inside the gate: 1; ungated `sourcesComplete`: 2; `counting` dropped:
+          1; day repair escaping: 1; workflow line reverted: 1; the early
+          return: 1, in the cron test alone).
+- **Two display residuals, cosmetic not definitional:** `Ruby (The Complete
+  Collection)` and `Dua Lipa (Complete Edition)` are awkward names on a Wrapped
+  card, and `EYES CLOSED (with ZAYN) [BARE/UNVEILED]` / `[2X]` may be
+  alternate-cut bundles. Under this decision all three simply appear as Spotify
+  names them.
 
 ## Auto-discovery of new releases
 

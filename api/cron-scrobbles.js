@@ -65,9 +65,35 @@ const CRON_LOCK_TTL_S = 600;
 // up to 24h each while the fix sat deployed and ineffective. Starting the key
 // fresh costs one retry per affected row (~44 rows, ~1 call each) and only
 // genuine repeated 404s can accumulate again.
-const LFM_DEAD_KEY   = 'bu_lfm_dead_v2';
+// ── v3: KEYED ON THE ACCOUNT, NOT THE BOARD ROW ──────────────────────────────
+//
+// Every v2 entry was recorded under `entry.username` -- the board row -- while
+// the prune kept linked HANDLES, so for any fan whose display name differs from
+// their handle the record was deleted in the same run and `hits` never reached
+// DEAD_AFTER. That is why `dead: []` kept appearing beside ten real 404s.
+//
+// The obvious reading is "mis-keyed, make the prune keep the row key". That is
+// the WRONG fix, and the owner is the one who said why: ONE DISPLAY NAME CAN
+// HOLD MANY SCROBBLING ACCOUNTS (one row on this board carries 38 Last.fm
+// handles plus 2 Stats.fm accounts). Retiring a ROW means one dead handle
+// silences every working account on it -- which is exactly the blackpinkshazam
+// failure recorded at markMiss below, where a Libre.fm 403 on a different
+// handle took out a working Last.fm account, because isDead short-circuited the
+// whole fan before the account loop ever ran.
+//
+// So the broken prune was failing SAFE, by accident: nothing accumulated, so
+// nothing was wrongly retired. Retirement fired only where a row key happened
+// to equal its single handle -- the ~38 mistyped-handle rows -- i.e. only the
+// case that cannot do this damage.
+//
+// v3 keys on `type:handle`, skips the ACCOUNT and never the row, and reports
+// per account. The key is bumped rather than reused because a v2 entry is a row
+// name under the row rule and is not evidence about any handle; a stale one
+// could never match a `type:handle` key anyway, so leaving it would just be
+// dead weight nobody could read. Cost of starting fresh: one retry per handle.
+const LFM_DEAD_KEY   = 'bu_lfm_dead_v3';
 const DEAD_AFTER     = 3;                  // consecutive misses before skipping
-const DEAD_PROBE_MS  = 24 * 60 * 60 * 1000; // how often a skipped name is retried
+const DEAD_PROBE_MS  = 24 * 60 * 60 * 1000; // how often a skipped account is retried
 const GOAL_HISTORY_KEY = 'bu_goal_history_v1';
 const GOAL_PRIMARY   = 15000;
 const GOAL_SECONDARY = 20000;
@@ -93,7 +119,7 @@ function communityGoalTotal(users, todayDDMM) {
     // Whole campaign incl. the Fallen Angel EP — matches computeDailyCommunityTotal
     // (client) and the record-goal path in leaderboard.js so all three agree.
     return sum + (s.daily_jump || 0) + (s.daily_shutdown || 0) + (s.daily_ddududu || 0) + (s.daily_go || 0)
-      + (s.daily_ltal || 0) + (s.daily_fallenangel || 0) + (s.daily_heaven || 0) + (s.daily_sawadika || 0) + (s.daily_click || 0) + (s.daily_newtrick || 0) + (s.daily_v12 || 0) + (s.daily_cobra || 0) + (s.daily_tarantino || 0) + (s.daily_cutuoff || 0) + (s.daily_sweat || 0) + (s.daily_addicted || 0) + (s.daily_sth || 0) + (s.daily_lwm || 0) + (s.daily_powertrip || 0) + (s.daily_sunshowers || 0) + (s.daily_ccety || 0);
+      + (s.daily_ltal || 0) + (s.daily_fallenangel || 0) + (s.daily_heaven || 0) + (s.daily_sawadika || 0) + (s.daily_click || 0) + (s.daily_newtrick || 0) + (s.daily_v12 || 0) + (s.daily_cobra || 0) + (s.daily_tarantino || 0) + (s.daily_cutuoff || 0) + (s.daily_sweat || 0) + (s.daily_addicted || 0) + (s.daily_sth || 0) + (s.daily_lwm || 0) + (s.daily_powertrip || 0) + (s.daily_sunshowers || 0) + (s.daily_ccety || 0) + (s.daily_flower || 0) + (s.daily_solo || 0) + (s.daily_ttte || 0) + (s.daily_rockstar || 0);
   }, 0);
 }
 
@@ -298,7 +324,45 @@ const TRACKS = [
   // to look for, and unlike a parenthetical suffix trackKey() will NOT
   // collapse it, so if fans scrobble that form it needs its own `also` entry.
   { id: 'ccety',      artist: 'LISA',   track: 'Christmas Came Early' },
+  // THE FOUR 1 BILLION PROJECT TARGETS, promoted to tracked songs 2026-12-16
+  // at the owner's request so they count toward the daily and weekly goals.
+  // They were /streams targets only since 2026-12-15: their Spotify totals
+  // showed on the page and their share cards drew, but a fan scrobbling one
+  // earned nothing and moved no goal.
+  //
+  // `track` MUST stay byte-identical to index.html's TRACKS entry, as the
+  // notes on sunshowers and ccety above say. `artist: 'ROSÉ'` is NFC (one
+  // U+00C9), matching every other ROSÉ entry in this file.
+  //
+  // NO `also:` LIST YET, AND THAT IS A KNOWN GAP. audit-track-spellings.yml
+  // is what finds a song's other Last.fm spellings, and it needs the API key,
+  // which is Pro-gated (error 33). These are catalogue singles with years of
+  // scrobbles, so splits are likely -- Power Trip was 46% short from exactly
+  // this. Run the audit for all four the day the key works, and expect the
+  // fingerprint meanwhile: all-time low while daily looks right.
+  { id: 'flower',     artist: 'JISOO',  track: 'FLOWER' },
+  { id: 'solo',       artist: 'JENNIE', track: 'SOLO' },
+  { id: 'ttte',       artist: 'ROSÉ',   track: 'toxic till the end' },
+  { id: 'rockstar',   artist: 'LISA',   track: 'Rockstar' },
 ];
+
+// A fresh per-track accumulator, one key per TRACKS entry, all at 0.
+//
+// EVERY counting object in this file must come from here rather than be
+// written out, because the failure mode of a hand-written one is silent and
+// looks exactly like the truth. The accumulate sites are all `obj[t.id] += n`
+// over TRACKS; a missing key makes that `undefined + n` = NaN, NaN survives
+// every later `+=`, and the publish line's `|| 0` turns it into a clean,
+// plausible ZERO. No throw, no log, no missing field -- just a song reading
+// "nobody played this" while the scrobbler reported real plays.
+//
+// Measured 2026-12-16: FLOWER / SOLO / toxic till the end / Rockstar joined
+// TRACKS and not these literals, so every cron-written daily count for them
+// was 0. The only fans showing anything were the ones who had opened the site
+// that day, because the CLIENT posts its own scores and line ~1934's
+// Math.max(..., previous) preserved them -- which made it look like a
+// per-account problem rather than a server one.
+const zeroCounts = () => Object.fromEntries(TRACKS.map(t => [t.id, 0]));
 
 // Less Than a Lover leaves the campaign at the reset cutoff. Per-track ltal values
 // are still stored (each fan's profile keeps them), but the *_all ranking sums drop
@@ -334,6 +398,149 @@ function dayKey(unixSeconds) {
 }
 function fullDateLabel(date) {
   return `${String(date.getUTCDate()).padStart(2,'0')}/${String(date.getUTCMonth()+1).padStart(2,'0')}/${date.getUTCFullYear()}`;
+}
+
+// ── The Chartsfy day repair ────────────────────────────────────
+//
+// `user_daily_counts.chartsfy_counts` holds Chartsfy's per-track share of that
+// day, as of the last run that counted it, BESIDE that day's totals.
+//
+// THE SHARE LIVES IN THE ROW, NOT IN REDIS, AND THAT IS THE WHOLE DESIGN. The
+// first version kept it in a Redis key, which put the total and the share in
+// two stores with no transaction between them: whichever was written first, a
+// failure of the other either lost the correction or re-applied it on the next
+// run, so an ordering had to be chosen and a loss accepted. The owner's framing
+// removed the problem instead of managing it — keep Chartsfy's OWN day figure,
+// take the larger of successive readings, and leave every other scrobbler's
+// finished contribution alone:
+//
+//     others   = stored_total - chartsfy_counts      (derived, never stored)
+//     repaired = others + max(chartsfy_counts, now)
+//
+// Which is the same arithmetic the Redis version computed — this is a
+// robustness change, not a correctness fix — but now it is ONE atomic write,
+// re-running is identical by construction, there is no baseline to advance and
+// nothing to skip for want of a key. `others` is whatever is left after
+// subtracting Chartsfy's part, so anything that legitimately raised the day in
+// between (a client submit, a later extension read) is carried along untouched.
+//
+// Six hours past midnight, against a lag of ~1-2h. Generous on purpose: being
+// early costs one no-op pass, being late loses the day for good, and those are
+// not symmetrical. **It deliberately does not depend on Chartsfy's own
+// schedule**, which is unmeasured — whether their hourly check runs at a fixed
+// minute, staggered per account or drifting is not something we can see, and a
+// window tuned to it would silently stop fitting when they changed it. The pass
+// re-reads until the figure stops growing, which needs no such knowledge.
+const CFY_REPAIR_WINDOW_S = 6 * 3600;
+
+// Only Chartsfy fans, and written as its own upsert for the same reason
+// `by_source` is: a batch upsert must carry the same columns for every row, and
+// including this one for a fan who has no Chartsfy (or whose read failed this
+// run) would write NULL over a share we had recorded. Its failure modes are
+// both safe — the total is already written, and a missing share makes the next
+// repair skip rather than guess.
+async function storeChartsfyBaseline(sb, chartsfyByUser, dayFrom) {
+  if (!sb || !chartsfyByUser.size) return 0;
+  const k = dayKey(dayFrom);
+  const rows = [];
+  for (const [uid, c] of chartsfyByUser) {
+    if (!c.today) continue;          // unread: leave whatever is recorded alone
+    rows.push({ app_user_id: uid, day_key: k, chartsfy_counts: c.today });
+  }
+  if (!rows.length) return 0;
+  const { error } = await sb
+    .from('user_daily_counts')
+    .upsert(rows, { onConflict: 'app_user_id,day_key' });
+  if (error) throw error;
+  return rows.length;
+}
+
+// Adds (now - baseline) onto yesterday's stored row. Returns what it did, so a
+// run that repairs nothing can be told from one that was never asked to.
+async function repairYesterdayChartsfy(sb, chartsfyByUser, dayFrom) {
+  const out = { considered: 0, repaired: 0, noBaseline: 0, plays: 0, atHours: null };
+  if (!sb || !chartsfyByUser.size) return out;
+  // Outside the window there is nothing left to catch, and re-reading every
+  // fan's row all day would spend Supabase round trips to compute zero.
+  const sinceMidnight = Math.floor(Date.now() / 1000) - dayFrom;
+  if (sinceMidnight > CFY_REPAIR_WINDOW_S) return out;
+  // HOW LATE THIS RUN IS, reported on every pass that actually recovers
+  // something. This is the answer to "when can we stop looking", and it comes
+  // from our own operation rather than from guessing Chartsfy's schedule: a
+  // week of runs says what the real tail is, because a pass that recovers
+  // plays at +4.5h is direct evidence that stopping at +4 would have lost
+  // them. The 6h window was chosen without data; this is what will justify it
+  // or move it.
+  out.atHours = Math.round((sinceMidnight / 3600) * 10) / 10;
+
+  const yKey = dayKey(dayFrom - 86400);
+  const ids = [...chartsfyByUser.keys()].filter(id => chartsfyByUser.get(id).yesterday);
+  if (!ids.length) return out;
+  out.considered = ids.length;
+
+  // Only the columns a repair can touch — the tracked songs. Selected by name
+  // because a `select('*')` here would carry `by_source` and `updated_at` into
+  // an upsert that has no business rewriting them.
+  const cols = TRACKS.map(t => t.id);
+  const { data: existing, error } = await sb
+    .from('user_daily_counts')
+    .select(['app_user_id', ...cols, 'chartsfy_counts'].join(','))
+    .eq('day_key', yKey)
+    .in('app_user_id', ids);
+  if (error) throw error;
+  const exMap = new Map((existing || []).map(r => [r.app_user_id, r]));
+
+  const rows = [];
+  for (const id of ids) {
+    const now = chartsfyByUser.get(id).yesterday;
+    const stored = exMap.get(id);
+    // No row for that day means the fan was never counted then; there is
+    // nothing to add to, and inventing a row from one source alone would
+    // publish a day that never existed.
+    if (!stored) continue;
+
+    // ABSENT IS NOT ZERO. A null share means we never recorded what Chartsfy
+    // had contributed by the time the day closed; reading it as 0 would make
+    // the fan's whole Chartsfy day look new and add it on top of a row that
+    // already holds most of it. Skipped, and counted so the skip is visible.
+    const base = stored.chartsfy_counts;
+    if (!base || typeof base !== 'object') { out.noBaseline++; continue; }
+
+    // Chartsfy's own figure for that day, taking the larger of the two
+    // readings. It only grows as Chartsfy catches up; a SMALLER re-read is a
+    // play deleted upstream, not a retraction to act on, and subtracting would
+    // take away plays a different scrobbler contributed.
+    const merged = {};
+    let moved = 0;
+    for (const t of TRACKS) {
+      const b = base[t.id] || 0;
+      const n = now[t.id]  || 0;
+      merged[t.id] = Math.max(b, n);
+      moved += merged[t.id] - b;
+    }
+    if (!moved) continue;
+
+    // `others` is derived, never stored: whatever the row holds minus the part
+    // that was Chartsfy's. So a figure some OTHER source raised in the
+    // meantime is carried along untouched, which is the half that makes this
+    // safe to run repeatedly.
+    const row = { app_user_id: id, day_key: yKey, chartsfy_counts: merged };
+    for (const t of TRACKS) {
+      const others = (stored[t.id] || 0) - (base[t.id] || 0);
+      row[t.id] = Math.max(0, others) + merged[t.id];
+    }
+    rows.push(row);
+    out.plays += moved;
+  }
+
+  if (rows.length) {
+    const { error: upErr } = await sb
+      .from('user_daily_counts')
+      .upsert(rows, { onConflict: 'app_user_id,day_key' });
+    if (upErr) throw upErr;
+    out.repaired = rows.length;
+  }
+  return out;
 }
 
 // ── Past-leaderboard archive ───────────────────────────────────
@@ -392,6 +599,16 @@ async function persistStamp(sb, username, todayKey, stamps) {
 // does not resolve '@name' and answers with nothing, so that account silently
 // contributes zero. Trim and drop the '@'.
 const normHandle = (u) => String(u || '').trim().replace(/^@+/, '');
+
+// ONE BUILDER FOR AN ACCOUNT'S KEY -- the loop's duplicate check (every source)
+// and the skip list (lastfm/librefm only). Shared by the account loop and the
+// prune. Two hand-written copies is how v2 failed, and the first draft of v3
+// re-created it in a new costume: the prune spelled the handle
+// `.trim().toLowerCase()` and missed `normHandle`'s leading-@ strip, so a board
+// handle stored as `@hafsablink` -- there is one -- would be marked under
+// `lastfm:hafsablink` and pruned under `lastfm:@hafsablink`, deleting the
+// record in the run that wrote it. Silently, exactly as before.
+const acctKeyOf = (type, username) => `${type}:${normHandle(username).toLowerCase()}`;
 
 // ── Last.fm helpers ───────────────────────────────────────────
 // The spelling TRACKS currently uses, as one string. A cache entry records the
@@ -478,6 +695,40 @@ let deadAccounts = [];
 // account itself — see the note at the push site. Reported under their own
 // heading so a reader is never invited to go and "fix" a handle that is fine.
 let proAccounts = [];
+
+// ── THE SKIP LIST'S EVIDENCE, COLLECTED PER ACCOUNT ──────────────────────────
+//
+// refreshUser isolates each account and does NOT rethrow for a fan who still
+// has something readable, so the only place the handler used to learn of a 404
+// was the all-dead rethrow -- a second reason `hits` almost never accumulated.
+// These carry the per-account outcome out to the handler, which owns deadList.
+//
+// Keys are `type:handle`, matching `acctKey` in the loop, so the mark, the
+// skip and the prune all speak one language. Applied ONCE after the user loop
+// rather than per fan: fans refresh three at a time, and draining a shared
+// array mid-flight would hand one fan's marks to another's drain.
+let lfmAcctFail = [];    // failed this run, with the real error text
+let lfmAcctAlive = [];   // read successfully this run
+let lfmAcctSkipped = []; // on the skip list, not asked this run
+// Set by the handler, which is where deadList lives. Defaults to "nothing is
+// dead" so refreshUser behaves normally for any caller that never sets it --
+// a test harness, or a future second entry point.
+let lfmAcctIsDead = () => false;
+
+// One line per Chartsfy account the watermark read this run. Module-level and
+// surfaced in the response, following deadAccounts/proAccounts, because a value
+// returned only from refreshUser never reaches the run log -- and the 600-play
+// ceiling this replaced was live for days with nothing but a console.warn to
+// say so. A diagnostic nobody can read is the fault this file keeps recording.
+let chartsfyWindowLog = [];
+
+// THE LAST.FM <-> EXTENSION DEDUP, REPORTED THE SAME WAY AND FOR THE SAME
+// REASON. It ships gated OFF, so the field that matters most is the one saying
+// it did not run: a reader seeing nothing cannot tell "no twins" from "never
+// asked", and this file records that confusion four times over. `ran` is true
+// only when the gate was open AND the extension read succeeded, so a zero under
+// `ran: true` really does mean this fan had no twins.
+let lfmDedupLog = [];
 
 // WHY THERE IS A RATE GATE HERE AT ALL — the scrobble outage of early November
 // 2026, reported as "no están contando mis reproducciones desde hace días".
@@ -852,25 +1103,36 @@ function trackMatches(name, artist, t) {
       && deAccent(artist).includes(deAccent(t.artist));
 }
 
+// WHICH tracked song a Last.fm/Libre.fm/ListenBrainz scrobble is, or null.
+//
+// Factored out of countByTrack so the DEDUP and the COUNTING cannot disagree
+// about what a scrobble is. They must be the same rule or a play can be dropped
+// as a twin of one song while being counted toward another -- a mismatch that
+// shows up as a figure that is short by a few, with nothing anywhere to say so.
+// The Chartsfy side has `cfyTrackIdFor` for exactly this reason.
+export function lfmTrackIdFor(s) {
+  const name   = (s?.name || '').toLowerCase();
+  // `|| s.artist` FELL THROUGH TO THE OBJECT and threw -- see the note that
+  // used to live here, now below in countByTrack's caller history: Last.fm
+  // sends { '#text': '…' }, and an EMPTY '#text' is falsy, so `||` handed back
+  // the object and .toLowerCase() blew up, failing that fan's whole refresh.
+  const artist = String(s?.artist?.['#text'] ?? s?.artist ?? '').toLowerCase();
+  for (const t of TRACKS) if (trackMatches(name, artist, t)) return t.id;
+  return null;
+}
+
 function countByTrack(scrobbles) {
   const counts = {};
   for (const t of TRACKS) counts[t.id] = 0;
+  // ONE RULE, shared with the dedup -- see lfmTrackIdFor above, which also
+  // carries the `?? ` / String() hardening that a malformed credit needs (an
+  // empty '#text' is falsy, so `||` once handed back the object itself and
+  // .toLowerCase() threw, failing that fan's whole refresh with nothing in any
+  // log; found by test_artist_credit_parity feeding the matchers an empty
+  // credit).
   for (const s of scrobbles) {
-    const name   = (s.name || '').toLowerCase();
-    // `|| s.artist` FELL THROUGH TO THE OBJECT and threw. Last.fm sends the
-    // artist as { '#text': '…' }, so when '#text' is an EMPTY STRING — falsy —
-    // the || handed back the object itself and .toLowerCase() blew up with
-    // "is not a function", inside countByTrack, inside refreshUser: one
-    // malformed scrobble would fail that fan's entire refresh and they would
-    // keep their stale row with nothing in any log to say why.
-    //
-    // ?? instead of ||, so an empty '#text' stays the empty string, and
-    // String() so nothing non-string can reach .toLowerCase() again. Found by
-    // test_artist_credit_parity feeding the matchers an empty credit.
-    const artist = String(s.artist?.['#text'] ?? s.artist ?? '').toLowerCase();
-    for (const t of TRACKS) {
-      if (trackMatches(name, artist, t)) { counts[t.id]++; break; }
-    }
+    const id = lfmTrackIdFor(s);
+    if (id) counts[id]++;
   }
   return counts;
 }
@@ -938,16 +1200,789 @@ function countLbByTrack(listens) {
 // `DDU-DU DDU-DU (Remix)` toward the campaign track for a month while Last.fm
 // fans did not -- the same number meaning two different things depending on
 // how a fan listened. Nothing new to keep in step is the whole point.
+// WHICH tracked song is this play, or none. Split out of countCfyByTrack
+// rather than copied beside it: the watermark below needs a play's track id to
+// key its dedup entry, and a second copy of the matching rule is exactly the
+// drift the comment above is about. countCfyByTrack now calls this, so there is
+// still one Chartsfy matcher and it is still trackMatches.
+function cfyTrackIdFor(p) {
+  const name   = (p?.track  || '').toLowerCase().trim();
+  const artist = (p?.artist || '').toLowerCase();
+  for (const t of TRACKS) {
+    if (trackMatches(name, artist, t)) return t.id;
+  }
+  return null;
+}
+
 function countCfyByTrack(plays) {
   const counts = {}; for (const t of TRACKS) counts[t.id] = 0;
   for (const p of plays) {
-    const name   = (p.track  || '').toLowerCase().trim();
-    const artist = (p.artist || '').toLowerCase();
-    for (const t of TRACKS) {
-      if (trackMatches(name, artist, t)) { counts[t.id]++; break; }
-    }
+    const id = cfyTrackIdFor(p);
+    if (id) counts[id]++;
   }
   return counts;
+}
+
+// ── THE CHARTSFY WATERMARK ──────────────────────────────────────
+//
+// WHY THE WHOLE-WINDOW READ HAD TO GO. This branch used to ask Chartsfy for
+// min(weekFrom, yesterday) -> now on EVERY hourly run: 2 days on a Monday, 7 by
+// Sunday. Measured 2026-12-24/25 against a real account at ~395 plays/day, that
+// is ~2,800 plays by Sunday; Chartsfy pages at 50 and CAPS there whatever we
+// ask (asked 200, got 50); and every page costs PACE_MS = 1100 because their
+// 429 carries `retry-after: 1`. So a Sunday read is 56 pages = 62 SECONDS for
+// ONE account, against SCROBBLE_RUN_BUDGET_MS = 240s for the whole 213-row
+// board -- and fetchChartsfyPlays rightly returns null rather than a short
+// week, so the fan counted ZERO. Every run, every day, reported by nothing but
+// one console.warn.
+//
+// IT FAILED IN THE WORST DIRECTION: a light account fits under the cap and a
+// heavy one never does, so Chartsfy "worked" for a 650-plays-a-YEAR test
+// account and was dead for exactly the fans a streaming campaign runs on.
+//
+// Raising the cap cannot fix it and neither can going faster -- both measured,
+// both written up in api/chartsfy-auth.js. The budget is per client_id, shared
+// across every fan, so ~200 linked accounts cost ~200 SEQUENTIAL pages at any
+// pace. Only asking for less fixes it.
+//
+// SO: READ ONLY WHAT IS NEW. Runs are an hour apart and only the last hour is
+// ever new -- one page. Same lever that took Last.fm from ~32 calls a fan to
+// ~4, and the same hazard it carried: a figure that ACCUMULATES can drift,
+// where one re-derived from scratch every run is self-correcting. Three things
+// bound that here, and none is optional:
+//
+//  1. PER-DAY BUCKETS, NOT A RUNNING TOTAL. Every window the callers want
+//     (today, yesterday, this week) is day-aligned, because getDayBounds and
+//     dayKey are both UTC midnight. So the cache stores a count per UTC day and
+//     each figure is SUMMED from those buckets on every run. A wrong bucket can
+//     only ever be wrong for its own day; it cannot leak into the others, and
+//     nothing is carried forward as an opaque total.
+//
+//  2. DEDUP BY PLAY, so a re-read is free. Chartsfy re-checks Last.fm hourly
+//     and drops `nowplaying` tracks, so a play can ARRIVE LATE carrying an
+//     earlier timestamp -- after our watermark has already passed it. The read
+//     therefore starts CFY_OVERLAP_MS before the watermark and every counted
+//     play is keyed `<playedAt>|<trackId>`; a key we already hold is skipped.
+//     Without the overlap those late plays are lost; without the dedup the
+//     overlap counts them twice.
+//
+//  3. THE READ CAN NEVER OUTRUN THE DEDUP WINDOW. Both the read floor and the
+//     `seen` pruning use CFY_MAX_LOOKBACK_H, so every play a read can possibly
+//     return is one whose key is still held. Widen one without the other and a
+//     re-read silently double counts -- which is the one failure mode here that
+//     INFLATES, and this repo is explicit that inflation is the worse kind
+//     because it flatters and nobody reports it.
+//
+// A gap longer than the lookback loses whatever fell in it, for good. That is
+// recorded (`gapAt`) rather than smoothed over, so a short week reads as a
+// known hole instead of a quiet wrong number.
+const CFY_WINDOW_KEY     = 'bu_cfy_window_v1';
+const CFY_OVERLAP_MS     = 3 * 3600_000;   // re-read this far behind the watermark
+// 50, NOT A ROUND NUMBER PICKED FOR FEEL: the repair below needs YESTERDAY, and
+// at 23:59 today yesterday 00:00 is 48 hours behind. Anything under 48 leaves a
+// cold start holding a partial yesterday depending on the hour it ran, which is
+// a figure that is wrong only sometimes -- the hardest kind to notice. 50 is 48
+// plus slack. The first version was 30 and §7 caught it.
+const CFY_MAX_LOOKBACK_H = 50;             // the hard ceiling on any one read
+const CFY_COLD_PAGES     = 30;            // only ever spent on a cold/stale start
+const CFY_KEEP_DAYS      = 10;             // the week plus yesterday, with slack
+const CFY_TTL_S          = 60 * 60 * 24 * 40;
+
+// ── THE CHARTSFY/EXTENSION DEDUP ────────────────────────────────
+//
+// MEASURED 2026-12-27, not assumed. The owner wired one Spotify account
+// through BOTH routes -- the BU extension straight to us, and Web Scrobbler ->
+// Last.fm -> Chartsfy -> us -- and asked whether the two sides carry the same
+// plays. Over a settled two-hour window: Chartsfy 44, extension 40, MATCHED
+// 40. That is 100% of the extension's plays, median offset ONE SECOND, max 6s,
+// eleven of them on the same second. Every one of those plays was being added
+// into todayCounts and weekCounts twice.
+//
+// (An earlier read of the same pair said 58%. That window ended at `now` and
+// Chartsfy lags Last.fm by ~33 minutes, so its tail was simply missing. The
+// figure was the window, not the data -- see &ending_hours_ago= in
+// chartsfy-auth.js.)
+//
+// THE DANGEROUS CASE IS NOT THE ONE THIS FIXES, and it is why the rule below
+// is as narrow as it is. Campaign streamers run the SAME PLAYLIST ON SEVERAL
+// SPOTIFY ACCOUNTS AT ONCE. If account A feeds the extension and account B
+// feeds Last.fm, their plays also land within seconds of each other -- and
+// those are TWO REAL STREAMS, two royalties, two plays the fan earned. A dedup
+// that collapses them deletes work somebody did, which is worse than the
+// over-count it is fixing: an inflated number annoys, a deleted play drives a
+// fan off. Timestamps alone CANNOT tell the two situations apart, so three
+// things narrow it instead:
+//
+//   1. THE TRACK MUST MATCH. A Chartsfy play of JUMP can only ever cancel an
+//      extension play of JUMP. On its own this does not separate the two cases
+//      (parallel accounts play the same song too), but it removes every
+//      accidental collision with an ADJACENT, different track -- which with the
+//      skipper running is a play every 90 seconds.
+//   2. THE TOLERANCE IS TIGHT. The measured same-event offset was 0-6s, so 15
+//      covers it with margin while staying far below any realistic gap between
+//      two separately-started streams. Two tabs a fan opened by hand are
+//      seconds to minutes apart and drift from there.
+//   3. ONE TO ONE. An extension play cancels at most ONE Chartsfy play, so a
+//      single row can never wipe a run of them.
+//
+// Still not proof, and it is not claimed as proof: a fan who starts two
+// accounts within fifteen seconds on the same song loses one. `CFY_DEDUP_TOL_S`
+// exists so that can be tightened without a deploy, and every run reports what
+// it dropped and the widest offset it dropped at, so the figure is tunable
+// against data rather than against this paragraph.
+const CFY_DEDUP_TOL_MS = Math.max(0, Math.min(120,
+  Number(process.env.CFY_DEDUP_TOL_S || 15) || 15)) * 1000;
+
+// AN ALLOWLIST, NOT A TRUTHINESS TEST -- the same shape as
+// chartsfyCountingEnabled, and for the same reason: `CFY_DEDUP=false` is a
+// non-empty string and therefore truthy in JS, and so is `disabled`, which is
+// a plausible thing to type into a box with that name. The recognised words
+// turn it OFF, so a typo fails to the decided state (deduping) rather than
+// silently restoring the double count.
+function cfyDedupEnabled(env = process.env) {
+  const raw = String(env.CFY_DEDUP ?? '').trim().toLowerCase();
+  return !['0', 'false', 'off', 'no'].includes(raw);
+}
+
+// LAST.FM <-> EXTENSION. Shipped defaulting **OFF** on 2026-12-28 and flipped
+// **ON** the same day; it now matches cfyDedupEnabled above, and SFM_DEDUP
+// below is the only one still off.
+//
+// The extension sends every qualifying Spotify play straight to us; its only
+// gate is `profile.enabled === false`. So a fan whose Spotify ALSO scrobbles to
+// Last.fm -- Spotify's own connection, Pano, Web Scrobbler -- has one listen
+// arriving twice, and until this nothing subtracted that pair. It is invisible
+// today only because the Pro gate (error 33) means Last.fm contributes nothing;
+// buying Pro switches it on with no deploy, because `lfmKeyRefused` is per-run
+// and never persisted.
+//
+// ON SINCE 2026-12-28, AND THE UNLOCK CONDITION BELOW WAS SATISFIED BY A
+// MEASUREMENT ALREADY TAKEN -- not by a new one. Kept verbatim is why it was
+// off: the Chartsfy dedup shipped ON only after `?overlap=1` sized it (40 of 40
+// twins, median 1s, widest 6s), and this pair was held back because "no such
+// measurement exists for this pair and none can be taken while the key is
+// refused, because the offsets come from Last.fm plays we cannot read".
+//
+// THAT LAST CLAUSE IS FALSE, and the timestamp audit is what showed it.
+// CHARTSFY'S `playedAt` IS LAST.FM'S `date.uts` RELAYED -- Chartsfy reads the
+// fan's Last.fm -- so the 40-of-40 run WAS a measurement of this very clock
+// pair: a Last.fm-stamped play time against an extension-stamped one. What
+// Chartsfy adds is latency in handing us the play, not an offset inside the
+// timestamp. Both sides stamp the play's START (extension `startedAt`, Last.fm
+// `date.uts`), so 1s median / 6s widest against a 15s tolerance is this pair's
+// number, obtained without the key. The caveat that belongs with it: those were
+// the owner's own test accounts, and a clock offset is a property of the two
+// sources rather than of the fan, so it transfers -- the density caveat on
+// `?overlap=1` applies to the MATCHING, not to the offset.
+//
+// So the reasoning that held it back ("dropping on an unmeasured tolerance is
+// the one direction that cannot be undone") still stands; the tolerance simply
+// is not unmeasured. Re-measure directly once the key works -- that is a
+// confirmation, not a precondition.
+//
+// LANDED BEFORE PRO ON PURPOSE, which is the whole reason it could go in blind.
+// While the key is refused there are no Last.fm plays to dedup against, so this
+// flip is a NO-OP today and becomes live the moment the key works, in the same
+// run -- `lfmKeyRefused` is per-run and never persisted. Flipping it afterwards
+// instead would race a deploy against the first refresh that succeeds, and an
+// inflated DAY keeps its floor for good (the Math.max guards below), so the gap
+// is the one cost here that cannot be taken back.
+//
+// NOT FIXED BY THIS, said plainly: the dedup runs at the day/week counting
+// sites only. All-time still double counts for a both-linked fan, because
+// Last.fm hands us one `userplaycount` integer with no breakdown and there is
+// nothing to subtract from it.
+//
+// An OFF-allowlist, so a typo fails to the decided state (ON) rather than
+// silently reversing it: `LFM_DEDUP=disabled` is a non-empty string and would
+// read as truthy under any truthiness test. Turning it off takes a COMMIT, not
+// the redeploy button -- a Vercel env var is read by a BUILD.
+function lfmDedupEnabled(env = process.env) {
+  const raw = String(env.LFM_DEDUP ?? '').trim().toLowerCase();
+  return !['0', 'false', 'off', 'no'].includes(raw);
+}
+
+// Its own dial, NOT shared with CFY_DEDUP_TOL_S. The two pairs have different
+// upstreams and measured differently: Chartsfy re-reads Last.fm hourly and
+// batches, while a Last.fm scrobble is stamped by the player at play time, so
+// there is no reason to expect one number to fit both. Sharing a constant would
+// also mean tuning this pair silently retunes the measured one.
+const LFM_DEDUP_TOL_S  = Number(process.env.LFM_DEDUP_TOL_S || 15);
+const LFM_DEDUP_TOL_MS = Math.max(0, LFM_DEDUP_TOL_S) * 1000;
+
+// ── STATS.FM <-> LAST.FM: the BIGGEST pair on the board, and its own gate ────
+//
+// Measured 2026-12-28 rather than guessed at, which overturned the ordering
+// this work was started on: 16 fans carry both Stats.fm and Last.fm against 11
+// carrying the extension and Last.fm, so the extension pair shipped first was
+// the SECOND biggest. The reasoning that picked it -- "Last.fm reaches 86% of
+// the board, so any intersection is mostly that source's own size" -- is also
+// wrong: only 16 of 48 Stats.fm fans have Last.fm at all. Fans largely pick one
+// scrobbler, so these intersections are far smaller than the reach suggests and
+// have to be counted, not inferred.
+//
+// Both sources read the fan's Spotify, so a fan running both reports the same
+// listening twice, exactly as the extension pair does.
+//
+// OFF FOR THE SAME REASON AS LFM_DEDUP, and it is not caution for its own
+// sake: the offsets between a Stats.fm play and the matching Last.fm scrobble
+// have never been measured, and they CANNOT be while the key is Pro-refused,
+// because half of every pair is a Last.fm play we cannot read. Over-dedup
+// deletes a real play and is afterwards indistinguishable from a play never
+// made; under-dedup over-counts and is recoverable. So the wiring lands now
+// and the arithmetic waits for the number.
+//
+// UNLOCK CONDITION: once the key works, measure the offsets for a fan carrying
+// both, read the widest against SFM_DEDUP_TOL_S, then set SFM_DEDUP=1 -- with a
+// COMMIT, not the redeploy button.
+//
+// WHAT THIS PAIR DOES NOT FIX, stated here because it is invisible from the
+// code: 3 fans carry Last.fm AND Stats.fm AND the extension. Per-pair rules do
+// not compose. One play down three routes counts 3; dropping its single
+// Last.fm copy leaves 2, whichever pair drops it. Closing that needs an
+// extension<->Stats.fm rule, which has no Last.fm in it and so is double
+// counting TODAY, Pro gate or not.
+function sfmDedupEnabled(env = process.env) {
+  const raw = String(env.SFM_DEDUP ?? '').trim().toLowerCase();
+  return ['1', 'true', 'on', 'yes'].includes(raw);
+}
+
+// A third dial, not shared with either of the other two. Stats.fm is an import
+// pipeline with its own lag, Chartsfy re-reads Last.fm hourly, and a Last.fm
+// scrobble is stamped by the player at play time -- three different clocks,
+// and no reason one number fits all three. Sharing would also mean tuning this
+// pair silently retunes the one that was actually measured.
+const SFM_DEDUP_TOL_S  = Number(process.env.SFM_DEDUP_TOL_S || 15);
+const SFM_DEDUP_TOL_MS = Math.max(0, SFM_DEDUP_TOL_S) * 1000;
+
+// Same allowlist shape again, for the same reason. OFF stops the raw store and
+// leaves every published figure untouched -- the counters do not read this
+// table.
+function cfyStoreEnabled(env = process.env) {
+  const raw = String(env.CFY_STORE ?? '').trim().toLowerCase();
+  return !['0', 'false', 'off', 'no'].includes(raw);
+}
+
+const CFY_STORE_CHUNK = 500;
+
+// ── KEEP THE PLAYS, NOT JUST THE TALLY ─────────────────────────────────────
+//
+// Called BEFORE the dedup, deliberately. `dropExtensionTwins` is right for
+// counting and wrong for a permanent record: its tolerance is knowingly
+// imperfect (measured 2026-12-27 under the skipper, 15s matched 30 of 33 twins
+// and the tail runs between 45s and 90s), so baking today's figure into stored
+// rows would make it unfixable. Stored raw, a better tolerance can be applied
+// at read time; the campaign counters still see the deduped list.
+//
+// A FAILURE HERE MUST NOT COST A COUNT. The counting path is proven and this
+// write is new, so every error is caught and reported rather than thrown: the
+// worst case is a gap in a table nothing published depends on yet.
+async function storeChartsfyRawPlays(sb, appUserId, chartsfyUsername, plays) {
+  if (!cfyStoreEnabled()) return { stored: false, rows: 0, reason: 'off' };
+  if (!sb || !appUserId || !chartsfyUsername) return { stored: false, rows: 0, reason: 'no-client' };
+
+  // OCCURRENCE IS GROUPED BY THE COLUMNS THE CONSTRAINT NAMES, exactly, and on
+  // the stored strings rather than a lowercased form of them -- Postgres
+  // compares the text case-sensitively, so a key that normalised here would
+  // assign occurrences the constraint disagrees with, and the re-read would
+  // stop being a no-op.
+  const nth = new Map();
+  const rows = [];
+  for (const p of plays) {
+    const ms = Date.parse(p?.playedAt);
+    if (!Number.isFinite(ms)) continue;              // same guard as the tally
+    const artist = String(p?.artist ?? '').trim();
+    const track  = String(p?.track  ?? '').trim();
+    if (!artist || !track) continue;                 // both are NOT NULL
+    const played_at = new Date(ms).toISOString();
+    const k = `${played_at}|${artist}|${track}`;
+    const n = nth.get(k) || 0;
+    nth.set(k, n + 1);
+    rows.push({
+      app_user_id: appUserId,
+      chartsfy_username: chartsfyUsername,
+      artist, track, played_at,
+      occurrence: n,
+      // A CACHE, never the identity. Null for an untracked play, which is the
+      // population this table exists for -- re-derivable from the strings when
+      // the matcher improves.
+      track_id: cfyTrackIdFor(p),
+    });
+  }
+  if (!rows.length) return { stored: true, rows: 0 };
+
+  let written = 0;
+  for (let i = 0; i < rows.length; i += CFY_STORE_CHUNK) {
+    const chunk = rows.slice(i, i + CFY_STORE_CHUNK);
+    try {
+      // ignoreDuplicates => ON CONFLICT DO NOTHING, which is what makes the 3h
+      // overlap re-read free instead of doubling.
+      const { error } = await sb.from('chartsfy_scrobbles').upsert(chunk, {
+        onConflict: 'app_user_id,chartsfy_username,played_at,artist,track,occurrence',
+        ignoreDuplicates: true,
+      });
+      if (error) return { stored: false, rows: written, reason: error.message || 'insert failed' };
+      written += chunk.length;
+    } catch (e) {
+      return { stored: false, rows: written, reason: e?.message || 'insert threw' };
+    }
+  }
+  return { stored: true, rows: written };
+}
+
+// The fan's extension plays over the same span, as track -> sorted timestamps.
+// null means UNREAD, which is NOT the same as "they have none": an unread
+// extension side must leave Chartsfy's plays alone, because dropping on a
+// failed read would delete plays nobody could see had gone.
+// `spotifyAccount` is OPTIONAL and is only ever passed by the probe. Production
+// deliberately pools every account a fan runs, because the dedup is one-to-one
+// and rows in a (track, +/-tolerance) bucket are interchangeable for counting.
+// A MEASUREMENT cannot pool them: one exposed fan runs 56 accounts, and at that
+// density a play finds SOME same-song neighbour whether or not it is the same
+// event, so an unscoped match rate is not evidence about the tolerance.
+async function extensionTimesByTrack(sb, appUserId, fromMs, toMs, spotifyAccount = null) {
+  if (!sb || !appUserId) return null;
+  const PAGE = 1000, CAP = 20000;
+  const out = new Map();
+  try {
+    for (let off = 0; off < CAP; off += PAGE) {
+      // PAGED: PostgREST silently caps a select at 1000 rows and returns a
+      // complete-looking result. A truncated read here would under-dedup, i.e.
+      // fail toward the status quo -- but silently, which is the part that
+      // matters.
+      let sel = sb.from('extension_scrobbles')
+        .select('listened_at, track_id')
+        .eq('app_user_id', appUserId);
+      if (spotifyAccount) sel = sel.eq('spotify_account', spotifyAccount);
+      const { data, error } = await sel
+        .gte('listened_at', new Date(fromMs).toISOString())
+        .lt('listened_at', new Date(toMs).toISOString())
+        .order('listened_at', { ascending: true })
+        .range(off, off + PAGE - 1);
+      if (error) return null;
+      if (!data || !data.length) break;
+      for (const r of data) {
+        const ms = Date.parse(r?.listened_at);
+        if (!Number.isFinite(ms) || !r?.track_id) continue;
+        if (!out.has(r.track_id)) out.set(r.track_id, []);
+        out.get(r.track_id).push(ms);
+      }
+      if (data.length < PAGE) break;
+    }
+  } catch { return null; }
+  for (const arr of out.values()) arr.sort((x, y) => x - y);
+  return out;
+}
+
+// Drop each Chartsfy play that has an unclaimed extension play of the SAME
+// TRACK within the tolerance. Pure, so the rule can be driven directly by a
+// test instead of inferred from the cron's behaviour.
+//
+// NEAREST FIRST, and the reason is NOT the one first written here. That said
+// "a far play would claim the twin a nearer one needed, and the nearer one
+// would survive as a duplicate" -- which sounds right and is false. Worked
+// through: when nearest and first-in-range actually diverge, first-in-range
+// drops MORE, because pairing greedily across a wide gap frees a tight
+// candidate for the next play. It fails toward deleting plays, not toward
+// keeping them.
+//
+// What nearest-first really buys is that no pair is ever made across a wide
+// gap while a tight one is available. That matters twice: the drop stays the
+// conservative one when the pairing is ambiguous, and `maxOffsetMs` keeps
+// meaning "how far apart the same event looked" rather than an artefact of
+// iteration order -- which is the number the tolerance will be tuned against.
+// Sorting the Chartsfy plays by time then keeps the pairing stable run to run.
+//
+// `msOf` DEFAULTS TO CHARTSFY'S SHAPE so every existing call is unchanged, and
+// exists because Last.fm states a play's time as `date.uts` (Unix SECONDS, as a
+// string) while Chartsfy sends an ISO `playedAt`. Taking an accessor keeps one
+// pairing rule for every source instead of a second copy per shape -- and a
+// second copy is what this file records going wrong four times over, as four
+// title matchers that drifted.
+export function dropExtensionTwins(plays, extByTrack, idOf, tolMs,
+                                   msOf = (p) => Date.parse(p?.playedAt)) {
+  if (!extByTrack || !(extByTrack instanceof Map) || !extByTrack.size) {
+    return { kept: plays, dropped: 0, maxOffsetMs: 0, offsets: [] };
+  }
+  const used = new Map();                       // track -> Set of claimed indices
+  const timed = plays.map((p, i) => ({ p, i, ms: msOf(p) }))
+    .sort((a, b) => (a.ms - b.ms) || (a.i - b.i));
+  // `offsets` EXISTS FOR THE PROBE, and it is why the probe measures the real
+  // rule instead of a copy of it. A mirrored pairing cannot detect a change to
+  // the branch it mirrors -- so the number that a tolerance gets tuned against
+  // has to come out of this function, not out of a second implementation that
+  // happens to agree with it today.
+  const drop = new Set();
+  let dropped = 0, maxOffsetMs = 0;
+  const offsets = [];
+  for (const { p, i, ms } of timed) {
+    if (!Number.isFinite(ms)) continue;
+    const id = idOf(p);
+    if (!id) continue;                          // untracked plays are not counted anyway
+    const times = extByTrack.get(id);
+    if (!times || !times.length) continue;
+    if (!used.has(id)) used.set(id, new Set());
+    const claimed = used.get(id);
+    let best = -1, bestD = Infinity;
+    for (let j = 0; j < times.length; j++) {
+      if (claimed.has(j)) continue;
+      const d = Math.abs(times[j] - ms);
+      if (d > tolMs) continue;
+      if (d < bestD) { bestD = d; best = j; }
+    }
+    if (best < 0) continue;
+    claimed.add(best);                          // ONE TO ONE
+    drop.add(i);
+    dropped++;
+    offsets.push(bestD);
+    if (bestD > maxOffsetMs) maxOffsetMs = bestD;
+  }
+  return { kept: plays.filter((_, i) => !drop.has(i)), dropped, maxOffsetMs, offsets };
+}
+
+// ── THE OFFSET PROBE: how far apart do the SAME listen's two reports land? ──
+//
+// This is the measurement `LFM_DEDUP` is gated on. The Chartsfy dedup was
+// switched on only after `?overlap=1` sized it (40 of 40 twins, median 1s,
+// widest 6s); this pair has no such number because the Pro gate refuses the
+// key, and dropping on an unmeasured tolerance is the one direction that
+// cannot be undone.
+//
+// IT MEASURES THE REAL PAIRING RULE. `dropExtensionTwins` is called with the
+// production accessor and production resolver and its `offsets` are read back,
+// rather than a second implementation that agrees with it today. The number
+// has to transfer to the live path or it is worth nothing.
+//
+// AGGREGATES ONLY. The repository is public, so Actions logs are public: this
+// returns counts, percentages and second-offsets, and never a title, an artist,
+// a username other than the one asked for, or an individual timestamp.
+//
+// FOUR WAYS IT REFUSES A VERDICT, each because the alternative reads as an
+// answer. Every one of these was learned on the Chartsfy side:
+//   - the key is refused (error 33). A Pro-gated read returns NO plays, which
+//     is identical to "this fan listened to nothing" and supports the opposite
+//     conclusion. This is the state the whole repo is in today.
+//   - either side is empty. `matched: 0` out of nothing reads as "disjoint,
+//     safe to enable" and means "there was nothing to compare".
+//   - the extension read hit its cap. An arbitrary slice of one side produces a
+//     zero indistinguishable from a real zero.
+//   - several Spotify accounts are pooled on the extension side. One exposed
+//     fan here runs 56; at that density a play will find SOME same-song
+//     neighbour whether or not it is the same event, so a high match rate stops
+//     being evidence. `ext_account` scopes it.
+async function lastfmExtOverlap({ sb, handle, appUserId, endingHoursAgo, hours,
+                                  extAccount = null, tolSweepS = [5, 15, 45, 90] }) {
+  const out = {
+    handle, hours, endingHoursAgo,
+    windowSettled: endingHoursAgo >= 1,
+    extAccount: extAccount || null,
+    verdict: null, refusedBecause: [],
+  };
+  // A WINDOW ENDING AT `now` CANNOT MEASURE THIS. Spotify's own Last.fm
+  // connection and the third-party scrobblers all lag, so the newest minutes
+  // hold extension plays whose Last.fm twin has not arrived yet and every one
+  // of them reads as "not a duplicate". The Chartsfy probe measured 58% in that
+  // zone against 100% one window back.
+  if (!out.windowSettled) out.refusedBecause.push('window ends too recently (pass ending_hours_ago>=1)');
+
+  const toMs   = Date.now() - endingHoursAgo * 3600_000;
+  const fromMs = toMs - hours * 3600_000;
+  out.windowFrom = new Date(fromMs).toISOString();
+  out.windowTo   = new Date(toMs).toISOString();
+
+  // ── the Last.fm side ──
+  let scrobbles = null;
+  try {
+    scrobbles = await fetchRecentScrobbles(
+      handle, Math.floor(fromMs / 1000), Math.floor(toMs / 1000), 12, lfmFetch);
+  } catch (e) {
+    const msg = String(e?.message || e);
+    out.lastfmError = msg;
+    // NAMED, not folded into "no plays". Error 33 is a fact about the KEY and
+    // says nothing whatever about this fan -- the Pro gate fires before the
+    // user lookup, so even a username that cannot exist answers 33.
+    out.lastfmProGated = /error 33|Pro Required/i.test(msg) || /HTTP 403/.test(msg);
+    out.refusedBecause.push(out.lastfmProGated
+      ? 'Last.fm key is Pro-gated (error 33) -- this says nothing about the fan'
+      : `Last.fm read failed: ${msg}`);
+  }
+  if (scrobbles) {
+    // Only the tracked songs can pair at all: the extension side is keyed by
+    // track_id, so an untracked play has nothing to match against.
+    const tracked = scrobbles.filter(s => !!lfmTrackIdFor(s));
+    out.lastfmPlays        = scrobbles.length;
+    out.lastfmTrackedPlays = tracked.length;
+    out.lastfmTruncated    = scrobbles.length >= 12 * 200;
+    if (out.lastfmTruncated) out.refusedBecause.push('Last.fm read hit the 12-page cap');
+    if (!tracked.length) out.refusedBecause.push('no tracked Last.fm plays in this window');
+    scrobbles = tracked;
+  }
+
+  // ── the extension side ──
+  const extByTrack = await extensionTimesByTrack(
+    sb, appUserId, fromMs - 120_000, toMs + 120_000, extAccount || null);
+  if (!extByTrack) {
+    out.extensionRead = false;
+    out.refusedBecause.push('extension read failed');
+  } else {
+    out.extensionRead  = true;
+    out.extensionPlays = [...extByTrack.values()].reduce((n, a) => n + a.length, 0);
+    if (!out.extensionPlays) out.refusedBecause.push('no extension plays in this window');
+  }
+
+  // HOW MANY SPOTIFY ACCOUNTS ARE POOLED, asked separately because
+  // extensionTimesByTrack filters on app_user_id ALONE and cannot answer it.
+  if (sb && appUserId) {
+    try {
+      const { data } = await sb.from('extension_scrobbles')
+        .select('spotify_account')
+        .eq('app_user_id', appUserId)
+        .gte('listened_at', new Date(fromMs - 120_000).toISOString())
+        .lt('listened_at',  new Date(toMs + 120_000).toISOString())
+        .limit(5000);
+      const accts = new Set((data || []).map(r => r.spotify_account).filter(Boolean));
+      out.extensionAccounts = accts.size;
+      if (accts.size > 1 && !extAccount) {
+        out.refusedBecause.push(
+          `${accts.size} Spotify accounts pooled on the extension side -- pass ext_account to scope it`);
+      }
+    } catch { out.extensionAccounts = null; }
+  }
+
+  // ── the sweep ──
+  // Run at each tolerance so the answer shows where the TAIL ENDS rather than
+  // only that there is one. A single run says "90% matched"; the sweep says
+  // whether the other 10% sit at 16s or at 10 minutes, which is the difference
+  // between a tolerance that needs widening and a population that is not twins.
+  if (scrobbles?.length && extByTrack && out.extensionPlays) {
+    const msOf = (s) => parseInt(s?.date?.uts || '0', 10) * 1000;
+    out.sweep = tolSweepS.map((tolS) => {
+      // A FRESH extension map per tolerance: dropExtensionTwins claims rows
+      // one-to-one, and a shared map would let an earlier pass' claims shrink
+      // what a later one can match, so each row would be measured against a
+      // different candidate set.
+      const fresh = new Map([...extByTrack].map(([k, v]) => [k, [...v]]));
+      const r = dropExtensionTwins(scrobbles, fresh, lfmTrackIdFor, tolS * 1000, msOf);
+      const sorted = [...r.offsets].sort((a, b) => a - b);
+      return {
+        toleranceS: tolS,
+        matched:    r.dropped,
+        ofTracked:  scrobbles.length,
+        matchedPct: Math.round((r.dropped / scrobbles.length) * 1000) / 10,
+        medianOffsetMs: sorted.length ? sorted[Math.floor(sorted.length / 2)] : null,
+        maxOffsetMs:    r.maxOffsetMs,
+        unmatched:  scrobbles.length - r.dropped,
+      };
+    });
+    const live = out.sweep.find(x => x.toleranceS === Math.round(LFM_DEDUP_TOL_MS / 1000));
+    if (live) out.atLiveTolerance = live;
+  }
+
+  out.verdict = out.refusedBecause.length ? 'NO VERDICT' : 'SETTLED';
+  // Said in the body, never only in a comment: a hedge that lives beside the
+  // figure survives being quoted, and this file records a measurement that
+  // "became a quoted fact the moment it was summarised".
+  out.caveat = 'One fan, one window. The tolerance is a decision about every '
+    + 'fan, so read the sweep across several accounts and several windows '
+    + 'before changing LFM_DEDUP_TOL_S.';
+  return out;
+}
+
+async function chartsfyWindowCounts({ sb, redis, appUserId, chartsfyUsername,
+                                      dayFrom, weekFrom, nowMs = Date.now() }) {
+  const key = `${CFY_WINDOW_KEY}:${appUserId}:${String(chartsfyUsername || '').toLowerCase()}`;
+  let cache = null;
+  try { cache = await redis.get(key); } catch { cache = null; }
+  // A cache we cannot read the shape of is treated as absent, not patched up:
+  // a half-understood watermark is how plays get skipped.
+  if (!cache || cache.v !== 1 || typeof cache.days !== 'object' || !cache.days
+      || !Number.isFinite(cache.upTo)) {
+    cache = null;
+  }
+
+  const floorMs = nowMs - CFY_MAX_LOOKBACK_H * 3600_000;
+  // Cold is "we have no usable watermark, or it is older than we can safely
+  // re-read". Both take the same bounded window -- asking for the real gap
+  // would be the overflowing read this whole function exists to retire.
+  const cold = !cache || cache.upTo < floorMs;
+  let fromMs = cold ? floorMs : Math.max(floorMs, cache.upTo - CFY_OVERLAP_MS);
+
+  let plays = await fetchChartsfyPlays({
+    sb, redis, appUserId, chartsfyUsername,
+    fromISO: new Date(fromMs).toISOString(),
+    toISO:   new Date(nowMs).toISOString(),
+    maxPages: cold ? CFY_COLD_PAGES : 12,
+  });
+
+  // A COLD START MUST NOT BE ABLE TO FAIL FOR EVER, which is the trap the old
+  // code fell into: an account heavy enough to overflow the budget counted zero
+  // on every run, permanently. 50 hours at ~400 plays/day is ~17 pages and fits
+  // CFY_COLD_PAGES, but a heavier fan overflows even that -- and if the cold
+  // read is the only attempt, they are back to the original bug.
+  //
+  // So fall back to the smallest useful window: start the watermark at roughly
+  // now and accumulate forward from there. The fan counts from this run on,
+  // which is the thing that matters; the price is that their earlier plays
+  // today, and yesterday, are never back-filled. That is recorded in
+  // `coverageFrom`, not left to be discovered as a quiet shortfall.
+  let coldTruncated = false;
+  if (!plays && cold) {
+    coldTruncated = true;
+    fromMs = nowMs - CFY_OVERLAP_MS;
+    plays = await fetchChartsfyPlays({
+      sb, redis, appUserId, chartsfyUsername,
+      fromISO: new Date(fromMs).toISOString(),
+      toISO:   new Date(nowMs).toISOString(),
+      maxPages: 12,
+    });
+  }
+
+  // UNREAD LEAVES THE CACHE UNTOUCHED. Advancing the watermark past a span we
+  // failed to read would skip it for ever, and the cache would look healthy
+  // while being permanently short.
+  if (!plays) return null;
+
+  // ── DEDUP AGAINST THE EXTENSION ──
+  // Before the tally, so the cached day buckets hold deduped counts and a
+  // dropped play is never written in the first place.
+  //
+  // THE LAG WORKS IN OUR FAVOUR HERE. Chartsfy runs ~33 minutes behind the
+  // extension, so by the time a play reaches this branch its extension twin has
+  // long since been stored -- the dedup is looking BACKWARDS at a settled side,
+  // not racing it. The reverse (a Chartsfy play arriving before its twin) would
+  // survive this run and cannot be withdrawn later, because `seen` only ever
+  // adds. That is the deliberate direction: a missed duplicate over-counts,
+  // which is recoverable, while a retroactive subtraction could not tell its
+  // own correction from a real play.
+  // WHAT CHARTSFY RETURNED, taken BEFORE the dedup shortens `plays`. The first
+  // live run reported `read 21, DEDUPED 216` because this was read off the
+  // kept list afterwards -- a line saying we dropped ten times more plays than
+  // we read, which is arithmetically impossible and therefore tells the reader
+  // nothing except that one of the two numbers is lying. `read` has to be the
+  // figure the other three are subtracted FROM:
+  //     playsRead = counted + skipped + deduped + untracked
+  const playsFetched = plays.length;
+
+  // Raw store, BEFORE the dedup shortens `plays`. See storeChartsfyRawPlays.
+  const rawStore = await storeChartsfyRawPlays(sb, appUserId, chartsfyUsername, plays);
+
+  let deduped = 0, dedupMaxOffsetMs = 0, dedupRead = false;
+  if (cfyDedupEnabled()) {
+    const extByTrack = await extensionTimesByTrack(sb, appUserId, fromMs - CFY_DEDUP_TOL_MS,
+                                                   nowMs + CFY_DEDUP_TOL_MS);
+    dedupRead = extByTrack !== null;
+    if (extByTrack) {
+      const r = dropExtensionTwins(plays, extByTrack, cfyTrackIdFor, CFY_DEDUP_TOL_MS);
+      plays = r.kept; deduped = r.dropped; dedupMaxOffsetMs = r.maxOffsetMs;
+    }
+  }
+
+  const days = { ...(cache?.days || {}) };
+  const seen = { ...(cache?.seen || {}) };
+  let newest = cache?.newest || null;
+  let counted = 0, skipped = 0;
+
+  // TALLY THE READ FIRST, THEN DIFF IT AGAINST WHAT IS RECORDED. The first
+  // version deduped on EXISTENCE -- `if (seen[k]) skip` -- which silently threw
+  // away a real play whenever two shared a timestamp and a track. Not
+  // hypothetical: Last.fm stamps are second-granular, an import or a re-scrobble
+  // can put two on the same second, and the §7 fixture feeds exactly that. A
+  // dedup that loses real plays is the same class of fault as one that doubles
+  // them, just quieter. So `seen` holds a COUNT and only the plays beyond the
+  // count already recorded are new.
+  const batch = new Map();
+  for (const p of plays) {
+    const ms = Date.parse(p?.playedAt);
+    if (!Number.isFinite(ms)) continue;
+    const iso = new Date(ms).toISOString();
+    // Tracked or not, a play proves the fan is active, so `newest` is taken
+    // from all of them -- the same reason the ListenBrainz branch feeds
+    // lastScrobbleAt. Only tracked plays need a bucket or a dedup key.
+    if (!newest || iso > newest) newest = iso;
+
+    const id = cfyTrackIdFor(p);
+    if (!id) continue;
+    const k = `${iso}|${id}`;
+    const cur = batch.get(k);
+    if (cur) cur.n++; else batch.set(k, { id, ms, n: 1 });
+  }
+
+  for (const [k, b] of batch) {
+    const had = Number(seen[k]) || 0;
+    // ONLY EVER ADDS. A read covering less of the span than an earlier one
+    // returns a smaller tally for an older key, and treating that as a
+    // correction would subtract plays that really happened -- the same rule the
+    // day repair follows for a lower re-read.
+    const add = b.n - had;
+    if (add <= 0) { skipped += b.n; continue; }
+    seen[k] = b.n;
+    const dk = dayKey(Math.floor(b.ms / 1000));
+    if (!days[dk]) days[dk] = {};
+    days[dk][b.id] = (days[dk][b.id] || 0) + add;
+    counted += add;
+  }
+
+  // Pruned against the SAME floor the read is clamped to (point 3 above). The
+  // timestamp comes out of the key itself, so the value stays a bare number:
+  // this repo bills Upstash by the command and the byte, and a cache that grows
+  // without bound is how the 10 GB went.
+  for (const k of Object.keys(seen)) {
+    const t = Date.parse(k.slice(0, k.indexOf('|')));
+    if (!Number.isFinite(t) || t < floorMs) delete seen[k];
+  }
+  const keepBefore = dayKey(Math.floor(nowMs / 1000) - CFY_KEEP_DAYS * 86400);
+  for (const k of Object.keys(days)) {
+    if (k < keepBefore) delete days[k];
+  }
+
+  const next = {
+    v: 1, upTo: nowMs, days, seen, newest,
+    coverageFrom: Math.min(cache?.coverageFrom ?? fromMs, fromMs),
+    gapAt: (cold && cache) ? cache.upTo : (cache?.gapAt ?? null),
+  };
+  // A FAILED WRITE IS SAFE HERE, and that is a property of the design rather
+  // than luck: `days` is rebuilt from the cache every run, never from the
+  // figure we published, so if this write is lost the next run starts from the
+  // old buckets and the overlap re-adds the same plays to them. Correct, not
+  // doubled.
+  let stored = true;
+  try { await redis.set(key, next, { ex: CFY_TTL_S }); }
+  catch { stored = false; }
+
+  const today = zeroCounts(), yesterday = zeroCounts(), week = zeroCounts();
+  const todayKey = dayKey(dayFrom);
+  const yestKey  = dayKey(dayFrom - 86400);
+  for (const t of TRACKS) {
+    today[t.id]     = (days[todayKey] || {})[t.id] || 0;
+    yesterday[t.id] = (days[yestKey]  || {})[t.id] || 0;
+  }
+  // weekFrom and dayFrom are both UTC midnights, so stepping a day at a time
+  // lands exactly on bucket keys and the last step is today.
+  for (let s = weekFrom; s <= dayFrom; s += 86400) {
+    const b = days[dayKey(s)] || {};
+    for (const t of TRACKS) week[t.id] += b[t.id] || 0;
+  }
+
+  return {
+    today, yesterday, week, newest,
+    cold, coldTruncated, counted, skipped, stored,
+    // THE TOLERANCE TRAVELS WITH THE OFFSET IT IS JUDGED AGAINST. "widest 13s"
+    // means nothing on its own and everything next to the budget it spent, and
+    // a reader who has to know `CFY_DEDUP_TOL_S` to read the line will use
+    // whatever number they remember -- which is this repo's own
+    // recorded-in-two-places fault, in the one line built to tune that dial.
+    deduped, dedupMaxOffsetMs, dedupRead, dedupTolMs: CFY_DEDUP_TOL_MS,
+    playsRead: playsFetched,
+    // THE RAW STORE REPORTS, because a write nothing reads yet is a write
+    // nobody notices failing -- and it would be noticed a year later, as an
+    // empty recap. `rawStored: false` with a reason is the whole point; a
+    // silent catch would have this table quietly stay empty while every
+    // published figure looked perfect.
+    rawStored: rawStore.stored, rawRows: rawStore.rows,
+    ...(rawStore.reason ? { rawReason: rawStore.reason } : {}),
+    coverageFrom: next.coverageFrom,
+    gapAt: next.gapAt,
+  };
 }
 
 // ── Extension (blinksunited-direct) plays ─────────────────────
@@ -960,7 +1995,15 @@ async function extensionCountsForUsers(sb, appUserIds, dayFrom, dayTo, weekFrom,
   // Includes the Fallen Angel EP ids so the extension's per-song plays fold into
   // overall_fallenangel / overall_heaven (the EP boards). They're excluded from
   // campaignTotal / *_all above, so this never inflates the campaign totals.
-  const empty = () => ({ jump: 0, shutdown: 0, ddududu: 0, ltal: 0, go: 0, sawadika: 0, click: 0, fallenangel: 0, heaven: 0, newtrick: 0, v12: 0, cobra: 0, tarantino: 0, cutuoff: 0, sweat: 0, addicted: 0, sth: 0, lwm: 0, powertrip: 0, sunshowers: 0, ccety: 0 });
+  // DERIVED FROM TRACKS, never hand-written. Every caller does
+  // `counts[t.id] += n` over TRACKS, so a key this literal is missing is
+  // `undefined + n` = NaN, and the publish line's `|| 0` then writes a
+  // confident ZERO for a song the fan really played. That is not a
+  // hypothetical: the four 1 Billion Project targets were added to TRACKS on
+  // 2026-12-16 and not to this literal, and every cron-written daily count
+  // for them was forced to 0 for a day. A zero is indistinguishable from
+  // "nobody played it", which is why nothing reported it.
+  const empty = () => zeroCounts();
   const out = { total: empty(), week: empty(), today: empty() };
   if (!sb || !appUserIds || !appUserIds.length) return out;
   // Counted in the database (see supabase/extension_counts_fn.sql) so it scales
@@ -1005,12 +2048,24 @@ async function extensionCountsForUsers(sb, appUserIds, dayFrom, dayTo, weekFrom,
 // one value and the two cannot drift apart. Swapping it at one site and not
 // the other would leave the subtraction cancelling a figure that was never
 // added, which is the paired-site bug this file keeps meeting.
-async function fetchStatsfmDay(host, username, weekFromSec, dayKey = null, sinceMs = null) {
+// `playsFromSec` asks the endpoint for PER-PLAY TIMESTAMPS over that window
+// (`playTimes`), which is the only thing a cross-source dedup can work with —
+// per-track totals cannot tell you whether Stats.fm's 12 plays of JUMP are the
+// same 12 the fan's Last.fm reports. SECONDS, like weekFromSec and unlike
+// sinceMs; the endpoint range-checks it, and the two adjacent params being in
+// different units is why this one deliberately matches its neighbour.
+//
+// It is part of the endpoint's CACHE KEY, so this is not a free addition: a
+// call with it and a call without it are different cache entries, and asking
+// for it only sometimes buys a second upstream round trip for the same fan.
+// That is why the gate decides it once per run and every call for a fan agrees.
+async function fetchStatsfmDay(host, username, weekFromSec, dayKey = null, sinceMs = null, playsFromSec = null) {
   if (!host) return null;
   const qs = new URLSearchParams({ user: username });
   if (dayKey) qs.set('day', dayKey);
   if (weekFromSec) qs.set('weekFrom', String(weekFromSec));
   if (sinceMs) qs.set('since', String(Math.floor(sinceMs)));
+  if (playsFromSec) qs.set('plays', String(Math.floor(playsFromSec)));
   try {
     const r = await fetch(`https://${host}/api/statsfm?${qs}`, { headers: { Accept: 'application/json' } });
     if (!r.ok) return null;
@@ -1145,15 +2200,45 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
   const dayWindowKey  = dayKey(dayFrom);
   const weekWindowKey = dayKey(weekFrom);
 
-  const totalPlays  = { jump: 0, shutdown: 0, ddududu: 0, ltal: 0, go: 0, sawadika: 0, click: 0, fallenangel: 0, heaven: 0, newtrick: 0, v12: 0, cobra: 0, tarantino: 0, cutuoff: 0, sweat: 0, addicted: 0, sth: 0, lwm: 0, powertrip: 0, sunshowers: 0, ccety: 0 };
+  // All three DERIVED FROM TRACKS — see the note on zeroCounts(). A missing
+  // key here does not throw and does not log; it turns into NaN on the first
+  // `+=` and is published as 0.
+  const totalPlays  = zeroCounts();
   let artistPlays   = 0;
-  const todayCounts = { jump: 0, shutdown: 0, ddududu: 0, ltal: 0, go: 0, sawadika: 0, click: 0, fallenangel: 0, heaven: 0, newtrick: 0, v12: 0, cobra: 0, tarantino: 0, cutuoff: 0, sweat: 0, addicted: 0, sth: 0, lwm: 0, powertrip: 0, sunshowers: 0, ccety: 0 };
-  const weekCounts  = { jump: 0, shutdown: 0, ddududu: 0, ltal: 0, go: 0, sawadika: 0, click: 0, fallenangel: 0, heaven: 0, newtrick: 0, v12: 0, cobra: 0, tarantino: 0, cutuoff: 0, sweat: 0, addicted: 0, sth: 0, lwm: 0, powertrip: 0, sunshowers: 0, ccety: 0 };
+  const todayCounts = zeroCounts();
+  const weekCounts  = zeroCounts();
   let lastScrobbleAt = entry.lastScrobbleAt || null;
   // Per-scrobbler split of TODAY's counts, for the personal history calendar. Each
   // key is a human label ("Last.fm · Alice9629", "BU Extension", "Musicat / Stats.fm")
   // → {jump,shutdown,ddududu,ltal,go}. Frozen into the day's row at the 00:00 UTC reset.
   const todayBySource = {};
+  // CHARTSFY'S OWN CONTRIBUTION TO TODAY AND TO YESTERDAY, kept apart from the
+  // totals above because a day has to be REPAIRABLE after it closes.
+  //
+  // Chartsfy re-checks Last.fm on its own hourly cycle, so a play from the last
+  // hour of a UTC day typically reaches Chartsfy after midnight -- by which time
+  // `todayKey` has moved on and nothing ever writes a previous day's row again
+  // (465 day rows in the last 7 days, 0 written after their own day ended).
+  // The play lands in `weekCounts` and in no day at all, so the week stops
+  // equalling the sum of its days. Measured: 3.69% of this fandom's plays fall
+  // in the final UTC hour, 7.25% in the final two.
+  //
+  // THE 23:58 END-OF-DAY SWEEP CANNOT FIX THIS, which is the whole reason the
+  // repair has to exist. That slot makes the day complete for any source that
+  // is fresh WHEN READ; Chartsfy is stale AT SOURCE, so reading it two minutes
+  // before midnight still returns nothing for the hour about to be frozen. No
+  // amount of scheduling reaches a play the upstream does not have yet.
+  //
+  // AND IT MUST BE ADDED, NOT MAX-MERGED. A fan's Chartsfy account and their
+  // extension are different accounts carrying different listening, so no other
+  // scrobbler's figure can stand in for these plays: `max(stored, chartsfy)`
+  // keeps the stored total and recovers nothing. The repair below adds the
+  // DELTA against this baseline, which is why the baseline has to be kept.
+  // `chartsfySeen` separates "read Chartsfy, it had nothing" from "this fan has
+  // no Chartsfy" -- see the return below for why a zero is not safe there.
+  let chartsfySeen = false;
+  const chartsfyToday     = zeroCounts();
+  const chartsfyYesterday = zeroCounts();
   const srcZero = () => ({ jump: 0, shutdown: 0, ddududu: 0, ltal: 0, go: 0 });
   // Stats.fm handles this run actually fetched and counted server-side, with
   // the payload kept so the providerScores block at the bottom can roll them
@@ -1184,8 +2269,153 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
   // failed still fails the whole refresh, so their row keeps its last-known
   // numbers instead of being published as a fresh zero. See the check below.
   let lfmAccounts = 0, lfmAccountsDead = 0, lastDeadError = null;
+  // ── THE EXTENSION SIDE, FETCHED ONCE PER FAN ────────────────────────────
+  //
+  // Shared by every Last.fm/Libre.fm handle on the row: a fan with two handles
+  // would otherwise pay the same paged read twice. Lazy, so a fan with the gate
+  // off, with nothing scrobbled, or with no extension costs nothing.
+  //
+  // SECONDS TO MILLISECONDS. `dayFrom`/`weekFrom`/`dayTo` are Unix SECONDS here
+  // (Last.fm's own `from`/`to` units, and what `s.date.uts` is compared
+  // against), while extensionTimesByTrack takes MILLISECONDS. Passing seconds
+  // asks about 1970, finds no rows, and under-dedups in silence -- which looks
+  // exactly like "this fan has no twins". Asserted in the test rather than
+  // trusted to review.
+  //
+  // Padded by the tolerance at both ends so a twin that sits just outside the
+  // window is still available to claim the play just inside it.
+  let lfmExtCache;                      // undefined = not read, null = unread, Map = read
+  const lfmExtTimes = async () => {
+    if (lfmExtCache === undefined) {
+      lfmExtCache = await extensionTimesByTrack(
+        sb, appUserId,
+        weekFrom * 1000 - LFM_DEDUP_TOL_MS,
+        dayTo    * 1000 + LFM_DEDUP_TOL_MS,
+      );
+    }
+    return lfmExtCache;
+  };
+  // Drop the Last.fm scrobbles the extension already sent us. Returns the list
+  // unchanged when the gate is off, when the extension read failed (`null`,
+  // never an empty Map -- dropping on a failed read would delete plays nobody
+  // could see had gone, the same rule the Chartsfy side states), or when the
+  // fan has no extension rows at all.
+  // ── STATS.FM, THE SECOND CANDIDATE SOURCE ────────────────────────────────
+  //
+  // ORDER IS THE PROBLEM THIS MEMO SOLVES. `linkedAccounts` is walked in
+  // whatever order the fan's rows come back, so a Last.fm account can be
+  // reached BEFORE the Stats.fm account whose play times it needs to dedup
+  // against. The alternatives were to reorder the loop (a 200-line blast
+  // radius for a gated-off feature, and order-independence there is a claim
+  // nobody has checked) or to fetch Stats.fm twice. Instead both the loop and
+  // the dedup go through one per-run memo, so whichever arrives first pays for
+  // the call and the other reads it.
+  //
+  // The memo also holds `null` for an account that FAILED, which is why it is
+  // probed with `.has()` and not `??` -- a cached failure re-fetched on every
+  // look-up would hammer a throttled upstream and, worse, could answer
+  // differently within one run.
+  const sfmPayloads = new Map();
+  const sfmPayloadFor = async (acct) => {
+    const u = normHandle(acct.username);
+    const key = u.toLowerCase();
+    if (sfmPayloads.has(key)) return sfmPayloads.get(key);
+    const sinceAt = acctSinceMs(acct, lfmFrozenAt);
+    // The per-play window is asked for ONLY when the gate is on. It is part of
+    // the endpoint's cache key, so asking when nothing will read it would cost
+    // every Stats.fm fan a second cache entry and a second upstream fetch.
+    const d = await fetchStatsfmDay(
+      host, u, weekFrom, null, sinceAt,
+      sfmDedupEnabled() ? weekFrom : null,
+    );
+    sfmPayloads.set(key, d);
+    return d;
+  };
+  // The fan's Stats.fm plays, merged across their Stats.fm accounts and keyed
+  // by OUR track id. A Map, not an object: dropExtensionTwins requires
+  // `instanceof Map` and returns the list UNCHANGED for anything else, so a
+  // plain object here would disable the dedup silently and read exactly like
+  // "this fan has no twins".
+  //
+  // undefined = not built yet · null = nothing readable · Map = built.
+  // null covers both "this fan has no Stats.fm account" and "every Stats.fm
+  // read failed", and the two are distinguished in the report rather than here
+  // -- but never by an empty Map, because an empty Map would be a claim that
+  // the fan played nothing, which a failed read cannot support.
+  let sfmTimesCache;
+  let sfmAccountsRead = 0, sfmAccountsUnread = 0;
+  const sfmPlayTimes = async () => {
+    if (sfmTimesCache !== undefined) return sfmTimesCache;
+    const accts = linkedAccounts.filter(a => a.type === 'statsfm' && normHandle(a.username));
+    if (!accts.length) { sfmTimesCache = null; return null; }
+    const merged = new Map();
+    for (const a of accts) {
+      const d = await sfmPayloadFor(a);
+      // playTimes is null when NOT READ -- not asked for, or that one upstream
+      // call was throttled -- and {} when read and the fan played none of the
+      // tracked songs. Treating the first as the second is what would make a
+      // throttled call look like a clean "no twins" and count every shared
+      // play twice.
+      if (!d || d.playTimes == null) { sfmAccountsUnread++; continue; }
+      sfmAccountsRead++;
+      for (const [tid, times] of Object.entries(d.playTimes)) {
+        if (!Array.isArray(times) || !times.length) continue;
+        if (!merged.has(tid)) merged.set(tid, []);
+        merged.get(tid).push(...times);
+      }
+    }
+    if (!sfmAccountsRead) { sfmTimesCache = null; return null; }
+    // DEFENSIVE, NOT LOAD-BEARING, and that is stated rather than guessed:
+    // removing this sort fails nothing, verified by mutation. The pairing
+    // search inside dropExtensionTwins scans EVERY unclaimed candidate for the
+    // nearest one, so order cannot change which play is claimed. What the sort
+    // buys is a deterministic merged list across accounts that arrived in
+    // arbitrary order, which is worth keeping for the offsets a probe reads
+    // back -- but a comment claiming it keeps "nearest" meaningful would be
+    // asserting something the code does not do.
+    for (const times of merged.values()) times.sort((x, y) => x - y);
+    sfmTimesCache = merged;
+    return merged;
+  };
+  // Drop the Last.fm scrobbles Stats.fm already reported. Same shape and same
+  // refusals as the extension wrapper below it: unchanged when the gate is
+  // off, when nothing was readable, or when there is nothing to filter.
+  let sfmDeduped = 0, sfmDedupMaxOffsetMs = 0, sfmDedupRan = false;
+  const lfmDropSfmTwins = async (scrobbles) => {
+    if (!sfmDedupEnabled() || !scrobbles.length) return scrobbles;
+    const byTrack = await sfmPlayTimes();
+    if (!byTrack) return scrobbles;
+    sfmDedupRan = true;
+    const r = dropExtensionTwins(
+      scrobbles, byTrack, lfmTrackIdFor, SFM_DEDUP_TOL_MS,
+      // Last.fm states a play time as `date.uts`, Unix SECONDS as a string.
+      // The default accessor reads an ISO `playedAt`; passing seconds to a
+      // millisecond reader asks about 1970, finds nothing, and looks exactly
+      // like a fan with no twins. Same accessor as the extension wrapper, for
+      // the same reason, and asserted in the test rather than reviewed.
+      (s) => parseInt(s?.date?.uts || '0', 10) * 1000,
+    );
+    sfmDeduped += r.dropped;
+    if (r.maxOffsetMs > sfmDedupMaxOffsetMs) sfmDedupMaxOffsetMs = r.maxOffsetMs;
+    return r.kept;
+  };
+
+  let lfmDeduped = 0, lfmDedupMaxOffsetMs = 0, lfmDedupRan = false;
+  const lfmDropExtTwins = async (scrobbles) => {
+    if (!lfmDedupEnabled() || !scrobbles.length) return scrobbles;
+    const extByTrack = await lfmExtTimes();
+    if (!extByTrack) return scrobbles;
+    lfmDedupRan = true;
+    const r = dropExtensionTwins(
+      scrobbles, extByTrack, lfmTrackIdFor, LFM_DEDUP_TOL_MS,
+      (s) => parseInt(s?.date?.uts || '0', 10) * 1000,
+    );
+    lfmDeduped += r.dropped;
+    if (r.maxOffsetMs > lfmDedupMaxOffsetMs) lfmDedupMaxOffsetMs = r.maxOffsetMs;
+    return r.kept;
+  };
   for (const acct of linkedAccounts) {
-    const acctKey = `${acct.type}:${normHandle(acct.username).toLowerCase()}`;
+    const acctKey = acctKeyOf(acct.type, acct.username);
     if (!normHandle(acct.username) || seenAccounts.has(acctKey)) {
       if (seenAccounts.has(acctKey)) duplicateAccounts.push(`${entry.username}: ${acct.type}/${acct.username}`);
       continue;
@@ -1193,6 +2423,12 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
     seenAccounts.add(acctKey);
     if (acct.type === 'lastfm' || acct.type === 'librefm') {
       const u = acct.username;
+      // SKIP THE ACCOUNT, NEVER THE FAN. This is the whole of the v3 change:
+      // the budget saving that the old row-level short-circuit was built for
+      // still happens here (no call, no time off the run's clock), but the
+      // fan's other accounts are still read, so one retired handle can no
+      // longer silence a row -- see LFM_DEAD_KEY.
+      if (lfmAcctIsDead(acctKey)) { lfmAcctSkipped.push(`${entry.username}: ${acct.type}/${u}`); continue; }
       const fetchFn = acct.type === 'librefm' ? librefmFetch : lfmFetch;
       // ── HOW MANY REQUESTS THIS ACCOUNT COSTS ────────────────────────────
       //
@@ -1321,7 +2557,17 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
         // Last.fm documents `from` as "only display scrobbles AFTER this time",
         // but the boundary row is filtered here anyway so the watermark scrobble
         // cannot be counted twice under either reading of that sentence.
-        const fresh = since.filter(s => parseInt(s.date?.uts || '0', 10) > seenTs);
+        const freshRaw = since.filter(s => parseInt(s.date?.uts || '0', 10) > seenTs);
+        // DEDUP BEFORE COUNTING, because the cache stores COUNTS, not plays:
+        // whatever is counted here is added onto `cached.d`/`cached.w` and can
+        // never be revisited by a later delta. Only the full read below, which
+        // re-derives the whole week, can correct a past run.
+        // BOTH candidate sources, composed. Each wrapper drops at most one
+        // Last.fm play per twin it finds, so a play the extension and Stats.fm
+        // BOTH carry still loses only its single Last.fm copy and ends up
+        // counted twice -- the known three-way residual, which no pair-by-pair
+        // rule can close. It is 3 fans, counted, not assumed.
+        const fresh = await lfmDropSfmTwins(await lfmDropExtTwins(freshRaw));
         const addWeek = countByTrack(fresh);
         const addDay  = countByTrack(fresh.filter(s => {
           const ts = parseInt(s.date?.uts || '0', 10);
@@ -1374,14 +2620,26 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
         // titles is not a complete read, and claiming it is would let the
         // delta path keep trusting figures that are older than it thinks.
         if (touched.length === TRACKS.length) fullAt = Date.now();
-        for (const s of fresh) {
+        // FROM WHAT WAS READ, NOT WHAT WAS COUNTED. The watermark means "I have
+        // already looked at everything up to here", so a scrobble dropped as an
+        // extension twin still advances it. Advancing from `fresh` instead
+        // leaves the mark behind a dropped newest play, so the next delta
+        // re-reads it -- and if that run's extension read fails, the dedup
+        // passes it through and it is counted after all. A dedup that leaks on
+        // a later run's luck is worse than none, because the leak is invisible.
+        for (const s of freshRaw) {
           const ts = parseInt(s.date?.uts || '0', 10);
           if (ts > seenTs) seenTs = ts;
         }
         // Left null when the delta holds no BLACKPINK play: lastScrobbleAt only
         // ever climbs and entry.lastScrobbleAt already carries the old one, so
         // there is nothing to carry forward by hand.
-        const bpEntry = fresh.find(s => {
+        // ALSO FROM WHAT WAS READ. A play already counted via the extension is
+        // still a play the fan made, so it must still move "last scrobbled at".
+        // Reading this off the deduped list would make an actively streaming fan
+        // look idle -- and `idle` is the gate that decides whether next run
+        // reads anything at all, so that mistake compounds.
+        const bpEntry = freshRaw.find(s => {
           const a = (s.artist?.['#text'] || '').toLowerCase();
           return (a.includes('blackpink') || a.includes('jennie')) && s.date?.uts;
         });
@@ -1414,12 +2672,37 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
         // and the most recent BLACKPINK scrobble can all be derived from one
         // paginated range instead of re-fetching/re-paginating once per day.
         const weekSc  = await fetchRecentScrobbles(u, weekFrom, dayTo, 50, fetchFn);
-        const todaySc = weekSc.filter(s => {
+        // THE WHOLE WEEK, DEDUPED IN ONE PASS, and today taken out of the
+        // result.
+        //
+        // NOT for the reason first written here, which was wrong and is worth
+        // recording as such: it claimed that deduping the week and the day
+        // separately would let one extension play be claimed twice, "because
+        // dropExtensionTwins is one-to-one only WITHIN a call". Worked through,
+        // that changes no count. Today's plays are a SUBSET of the week's and
+        // the two buckets are counted independently, so a row re-claimed by the
+        // day pass drops the same play the week pass already dropped and both
+        // designs agree on every figure. The one-to-one rule is load-bearing
+        // only WITHIN a bucket.
+        //
+        // The real reasons are plainer: it is half the work, and it leaves ONE
+        // definition of which plays survived, so a later edit cannot derive the
+        // day and the week from two different survivor sets.
+        //
+        // This path is the self-healing one: it re-derives both figures from
+        // the full week, so a delta run that deduped against extension rows
+        // that had not arrived yet is corrected the next time it runs.
+        // Both sources, same composition and same residual as the delta path.
+        // Keeping the two paths' survivor sets built the same way is the point
+        // of the paragraph above: derive them differently and the week stops
+        // being the sum of its days.
+        const weekKept = await lfmDropSfmTwins(await lfmDropExtTwins(weekSc));
+        const todaySc = weekKept.filter(s => {
           const ts = parseInt(s.date?.uts || '0', 10);
           return ts >= dayFrom && ts < dayTo;
         });
         dayBy  = countByTrack(todaySc);
-        weekBy = countByTrack(weekSc);
+        weekBy = countByTrack(weekKept);
         // The watermark the next delta reads forward from. Rebuilt from this
         // window rather than carried over: the windows may have just rolled,
         // and a stale `ts` from the previous week would make the next delta
@@ -1467,6 +2750,10 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
       // lastScrobbleAt only ever climbs, so an idle account needs no update:
       // entry.lastScrobbleAt already carries its newest play.
       if (newestBp && (!lastScrobbleAt || newestBp > lastScrobbleAt)) lastScrobbleAt = newestBp;
+      // Read without throwing, so whatever this account had recorded against it
+      // is cleared. The mark is per ACCOUNT, so a fan's working handle clearing
+      // itself says nothing about their broken one, and vice versa.
+      lfmAcctAlive.push(acctKey);
       } catch (e) {
         // ── A DEAD ACCOUNT MUST NOT TAKE THE FAN'S WORKING ONES WITH IT ─────
         //
@@ -1514,6 +2801,21 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
           proAccounts.push(`${entry.username}: ${acct.type}/${u}`);
         } else {
           deadAccounts.push(`${entry.username}: ${acct.type}/${u}`);
+          // THE SKIP LIST'S ONLY EVIDENCE. The REAL message travels with it,
+          // never a synthetic one: markMiss owns the 404-only rule and tests
+          // the text, so re-testing here and passing a tidy 'HTTP 404' along
+          // would put a second copy of that rule in the file and hand the
+          // first copy a string built to satisfy it. The mirror image of the
+          // all-dead rethrow, which must likewise carry the ORIGINAL error --
+          // a message of our own wording silently stopped matching and the
+          // list stopped accumulating.
+          //
+          // So a 403 is pushed here too and markMiss declines it: refused is
+          // not absent (a private profile, or libre.fm's Cloudflare block
+          // refusing our whole datacenter IP). The Pro gate never reaches this
+          // branch at all -- error 33 fires BEFORE the user lookup, so it says
+          // nothing about the handle, not even whether it exists.
+          lfmAcctFail.push({ key: acctKey, msg: String(e?.message || '') });
         }
         // Carry this account's ALL-TIME totals forward from its own cache.
         // They are cumulative and only ever climb, so the last figure read is
@@ -1609,64 +2911,140 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
       // Last.fm is Pro-gated the all-time figure is frozen either way, while
       // the daily count is what the community goal, the streak and the badges
       // all run on -- so this is the whole of the value, not a first slice.
-      if (!chartsfyCountingEnabled()) {
-        // GATED OFF: contribute nothing, and leave `sourcesComplete` ALONE.
-        //
-        // That second half is the part worth stating. "We chose not to read
-        // this" and "we tried and could not" are different facts, and only the
-        // second may block a baseline. Marking the run incomplete here would
-        // stop every both-linked fan's source baseline from ever being taken
-        // (CLAUDE.md: "a throttled Stats.fm would bank its zero as permanent
-        // credit"), so a gate meant to change nothing would quietly freeze the
-        // overlap bookkeeping for as long as it stayed off.
-        chartsfyGated++;
-      } else if (!appUserId) {
-        // No profile to look the tokens up against. Not a failure of theirs,
-        // but we cannot read them, so the run must not bank a baseline on it.
-        sourcesComplete = false;
+      // THE GATE GOVERNS THE ARITHMETIC, NOT THE READING -- and that split is
+      // the whole point of this branch's shape.
+      //
+      // `chartsfyCountingEnabled` is named for what it decides: whether these
+      // plays are ADDED to the day and the week. It used to decide whether
+      // Chartsfy was read at all, and the raw store sits inside the read, so
+      // one switch silently governed RETENTION too. Those two are not the same
+      // kind of decision. Counting can be switched off and back on freely --
+      // nothing is lost, because every figure is recomputed from source on the
+      // next run. Retention cannot: Chartsfy holds about five days, so a week
+      // with the gate off would mean a week of plays gone for good, with no
+      // backfill that reaches them and nothing anywhere reporting it. The
+      // irreversible half must not ride on the reversible one's switch.
+      //
+      // So: read and store ALWAYS; count only when the gate is open. Every
+      // other effect this branch used to have while gated off stays exactly as
+      // it was -- no counts, no day-repair baseline, no `todayBySource` row,
+      // no `lastScrobbleAt`. The gate's behaviour is unchanged apart from the
+      // plays now being kept.
+      const chartsfyCounting = chartsfyCountingEnabled();
+      if (!chartsfyCounting) chartsfyGated++;
+
+      if (!appUserId) {
+        // No profile to look the tokens up against, so there is nothing to
+        // read and nothing to store. Not a failure of theirs, but we cannot
+        // read them, so a run that was counting must not bank a baseline on
+        // it. While gated off nothing is being counted, so there is no
+        // baseline at stake -- see the `!w` case below for why that matters.
+        if (chartsfyCounting) sourcesComplete = false;
       } else {
-        const plays = await fetchChartsfyPlays({
+        // THE WHOLE WINDOW IS NO LONGER ASKED FOR. See chartsfyWindowCounts:
+        // this used to request min(weekFrom, yesterday) -> now every hourly
+        // run, which grows to seven days by Sunday, overflows Chartsfy's 50-per
+        // -page walk, comes back null and counted the fan ZERO. The three
+        // windows below are now summed from per-day buckets the watermark
+        // maintains, so the request is one page of whatever is new.
+        //
+        // WHICH account, not just which fan: a Chartsfy account carries one
+        // Last.fm (or Apple) account, so a fan with two handles links two, and
+        // omitting it would read one account's plays under the other's name --
+        // silently, since both answer. The cache key carries it for the same
+        // reason, or a fan's second account would inherit the first's
+        // watermark and skip everything before it.
+        const w = await chartsfyWindowCounts({
           sb, redis, appUserId,
-          // WHICH account, not just which fan. A Chartsfy account carries one
-          // Last.fm (or Apple) account, so a fan with two handles links two,
-          // and omitting this would read one account's plays under the other's
-          // name -- silently, since both answer.
           chartsfyUsername: acct.username,
-          fromISO: new Date(weekFrom * 1000).toISOString(),
-          toISO:   new Date(dayTo    * 1000).toISOString(),
+          dayFrom, weekFrom,
         });
-        // null means UNREAD -- an expired link, a failed page, a partial
-        // walk. An empty array is a real answer ("played nothing this week")
-        // and the two must not be confused: one is a measurement and the
-        // other is its absence.
-        if (!plays) {
-          sourcesComplete = false;
+        // null still means UNREAD -- an expired link, a failed page, a walk
+        // that outran its pages. An empty read is a real answer ("played
+        // nothing") and the two must not be confused: one is a measurement and
+        // the other is its absence.
+        if (!w) {
+          // UNREAD blocks a baseline only when we were actually counting. With
+          // the gate off this account contributes nothing either way, so a
+          // failed read is not a missing contribution and must not mark the
+          // run incomplete: doing so would freeze every both-linked fan's
+          // source baseline for as long as the gate stayed off (CLAUDE.md: "a
+          // throttled Stats.fm would bank its zero as permanent credit"), which
+          // is the exact trap the original gate was written to avoid. The
+          // warning still prints, because an unreadable link is worth seeing
+          // whether or not we are counting it.
+          if (chartsfyCounting) sourcesComplete = false;
           console.warn(`Chartsfy unread for ${acct.username || appUserId}`);
         } else {
-          const cfyWeek = countCfyByTrack(plays);
-          for (const t of TRACKS) weekCounts[t.id] += cfyWeek[t.id] || 0;
+          if (chartsfyCounting) {
+            for (const t of TRACKS) {
+              weekCounts[t.id]  += w.week[t.id]  || 0;
+              todayCounts[t.id] += w.today[t.id] || 0;
+            }
 
-          // Filtered by timestamp rather than by trusting the order the API
-          // returned: their docs promise a window, not a sort.
-          const todayPlays = plays.filter(pl => {
-            const ms = Date.parse(pl.playedAt);
-            return Number.isFinite(ms) && ms >= dayFrom * 1000 && ms < dayTo * 1000;
-          });
-          const cfyToday = countCfyByTrack(todayPlays);
-          for (const t of TRACKS) todayCounts[t.id] += cfyToday[t.id] || 0;
-          todayBySource[`Chartsfy · ${acct.username || ''}`.trim()] = {
-            jump: cfyToday.jump || 0, shutdown: cfyToday.shutdown || 0,
-            ddududu: cfyToday.ddududu || 0, ltal: cfyToday.ltal || 0, go: cfyToday.go || 0,
-          };
+            // Yesterday, for the post-midnight repair. Summed ACROSS accounts: a
+            // fan with two Chartsfy links has two of these branches, and the
+            // baseline the repair diffs against has to describe all of them or
+            // the second account's plays read as a delta every single run.
+            //
+            // GATED with the counts, deliberately: the repair WRITES
+            // `user_daily_counts.chartsfy_counts`, so letting it run while the
+            // gate is off would put Chartsfy's figures into the published day
+            // by the back door -- the one thing the gate exists to prevent.
+            chartsfySeen = true;
+            for (const t of TRACKS) {
+              chartsfyToday[t.id]     += w.today[t.id]     || 0;
+              chartsfyYesterday[t.id] += w.yesterday[t.id] || 0;
+            }
+            todayBySource[`Chartsfy · ${acct.username || ''}`.trim()] = {
+              jump: w.today.jump || 0, shutdown: w.today.shutdown || 0,
+              ddududu: w.today.ddududu || 0, ltal: w.today.ltal || 0, go: w.today.go || 0,
+            };
 
-          // Keeps a Chartsfy-only fan from drifting toward a false "inactive"
-          // label, the same reason the ListenBrainz branch above feeds this.
-          for (const pl of plays) {
-            const ms = Date.parse(pl.playedAt);
-            if (!Number.isFinite(ms)) continue;
-            const ts = new Date(ms).toISOString();
-            if (!lastScrobbleAt || ts > lastScrobbleAt) lastScrobbleAt = ts;
+            // Keeps a Chartsfy-only fan from drifting toward a false "inactive"
+            // label, the same reason the ListenBrainz branch above feeds this.
+            // Taken from the watermark's own `newest`, which is kept across runs:
+            // a delta read that returns nothing new must not read as "this fan
+            // has never scrobbled", which is what taking it from THIS run's
+            // plays alone would now mean.
+            if (w.newest && (!lastScrobbleAt || w.newest > lastScrobbleAt)) {
+              lastScrobbleAt = w.newest;
+            }
           }
+
+          // Reported so a short week is legible as a known hole rather than a
+          // quiet wrong number: `cold` is a bounded start, `gapAt` is a stretch
+          // longer than the lookback that nothing can recover, `skipped` is the
+          // dedup doing its job on the overlap.
+          //
+          // PUSHED WHETHER OR NOT WE ARE COUNTING, and that is the point of the
+          // decoupling: the raw store runs while the gate is off, so a store
+          // that starts failing then has to be visible then. A write nothing
+          // reads yet is a write nobody notices failing.
+          chartsfyWindowLog.push({
+            fan: entry.username || null,
+            account: acct.username || null,
+            cold: w.cold, coldTruncated: w.coldTruncated,
+            // `counted` is plays MATCHED to a tracked song, which is not the
+            // same as plays that reached the board: with `counting: false` the
+            // read and the raw store happened and nothing was added to anyone's
+            // day. Reported so a healthy-looking `counted: 40` under a closed
+            // gate cannot be read as a published figure.
+            counting: chartsfyCounting,
+            counted: w.counted, skipped: w.skipped,
+            // `deduped` is plays that reached us twice and were counted once.
+            // `dedupRead: false` means the extension side could not be read, so
+            // NOTHING was dropped -- which reads identically to "nothing to
+            // drop" unless it is reported.
+            deduped: w.deduped, dedupMaxOffsetMs: w.dedupMaxOffsetMs,
+            dedupTolMs: w.dedupTolMs,
+            dedupRead: w.dedupRead,
+            stored: w.stored, playsRead: w.playsRead,
+            rawStored: w.rawStored, rawRows: w.rawRows,
+            ...(w.rawReason ? { rawReason: w.rawReason } : {}),
+            coverageFrom: w.coverageFrom ? new Date(w.coverageFrom).toISOString() : null,
+            gapAt: w.gapAt ? new Date(w.gapAt).toISOString() : null,
+          });
         }
       }
     } else if (acct.type === 'statsfm') {
@@ -1707,8 +3085,11 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
       //
       // A fan with no Last.fm at all has no frozen figure to overlap, so
       // there is no floor and their real connect date stands.
-      const sinceAt = acctSinceMs(acct, lfmFrozenAt);
-      const sfm = await fetchStatsfmDay(host, u, weekFrom, null, sinceAt);
+      // Through the per-run memo, so this call and the dedup's candidate-map
+      // loader share one upstream fetch whichever of them runs first. The
+      // `since` anchor is computed inside it, from the same acctSinceMs the
+      // long note above describes.
+      const sfm = await sfmPayloadFor(acct);
       // Null is "Stats.fm did not answer", never "no plays": throttled, or the
       // since-window was refused. Either way this run's total is short by
       // whatever that account holds, so the baseline must not be measured
@@ -1773,6 +3154,45 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
   if (lfmAccounts > 0 && lfmAccountsDead === lfmAccounts && lastDeadError
       && !linkedAccounts.some(a => a.username && a.type !== 'lastfm' && a.type !== 'librefm')) {
     throw lastDeadError;
+  }
+
+  // REPORTED ONLY WHEN THERE IS SOMETHING TO SAY. Two cases, and the second is
+  // the one that would otherwise be silent: twins were dropped, or the
+  // extension read FAILED (`null`, not an empty Map) so the dedup stood down
+  // and this fan may be double counted this run. 184 fans with nothing to
+  // report would bury both -- the "317 identical lines" fault.
+  if (lfmDedupEnabled() && (lfmDeduped > 0 || lfmExtCache === null)) {
+    lfmDedupLog.push({
+      // Named, now that a second pair writes into this list. Without it the
+      // two are told apart only by which of `extensionRead`/`statsfmRead`
+      // happens to be present, which is a shape to infer from rather than a
+      // fact to read -- and this file records what inferring a label costs.
+      pair: 'extension',
+      user: entry.username,
+      ran: lfmDedupRan,
+      extensionRead: lfmExtCache !== null,
+      deduped: lfmDeduped,
+      maxOffsetMs: lfmDedupMaxOffsetMs,
+      tolMs: LFM_DEDUP_TOL_MS,
+    });
+  }
+  // The Stats.fm pair reports on the same terms and into the same list, with a
+  // `pair` field so one line can never be read as the other's. The stand-down
+  // case is `sfmTimesCache === null` AFTER the loader ran -- which is why it is
+  // paired with `sfmAccountsUnread`: a fan with no Stats.fm account at all also
+  // caches null and has nothing to report, while a fan whose Stats.fm read
+  // FAILED may be double counted this run and must not be silent.
+  if (sfmDedupEnabled() && (sfmDeduped > 0 || sfmAccountsUnread > 0)) {
+    lfmDedupLog.push({
+      pair: 'statsfm',
+      user: entry.username,
+      ran: sfmDedupRan,
+      statsfmRead: sfmAccountsRead,
+      statsfmUnread: sfmAccountsUnread,
+      deduped: sfmDeduped,
+      maxOffsetMs: sfmDedupMaxOffsetMs,
+      tolMs: SFM_DEDUP_TOL_MS,
+    });
   }
 
   // Add this profile's extension (blinksunited-direct) plays on top.
@@ -1907,7 +3327,7 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
   // week. Last.fm, ListenBrainz and especially the Stats.fm/Musicat slice can
   // transiently come back smaller than a moment ago; without this the hourly cron
   // overwrites a higher registered value (e.g. a live 1039) with a lower one (920).
-  // Counts only ever climb until the 2am-Rome reset. OVERALL is intentionally left
+  // Counts only ever climb until the 00:00 UTC reset. OVERALL is intentionally left
   // un-floored so disconnecting a scrobbler can still legitimately reduce it.
   const _prev = entry.scores || {};
   if (_prev.daily_date === todayLabel) {
@@ -2001,75 +3421,28 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
     providerScores: entry.providerScores || null,
     // Per-scrobbler split of today's counts, for the personal history calendar.
     todayBySource,
+    // Chartsfy's own share of today and of yesterday, for the day repair.
+    // `null` when this fan has no readable Chartsfy account, which the repair
+    // treats as "nothing to say about this fan" rather than as a zero — a zero
+    // would be a claim that Chartsfy contributed nothing, and writing it as a
+    // baseline would make the next run's delta the fan's whole day.
+    chartsfyToday:     chartsfySeen ? chartsfyToday     : null,
+    chartsfyYesterday: chartsfySeen ? chartsfyYesterday : null,
     scores: {
       overall_all:      campaignTotal,
-      overall_jump:     totalPlays.jump,
-      overall_shutdown: totalPlays.shutdown,
-      overall_ddududu:  totalPlays.ddududu,
-      overall_ltal:     totalPlays.ltal,
-      overall_go:       totalPlays.go,
-      overall_sawadika: totalPlays.sawadika,
-      overall_click:    totalPlays.click,
-      overall_fallenangel: totalPlays.fallenangel,
-      overall_heaven:      totalPlays.heaven,
-      overall_newtrick:    totalPlays.newtrick,
-      overall_v12:    totalPlays.v12,
-      overall_cobra:    totalPlays.cobra,
-      overall_tarantino:    totalPlays.tarantino,
-      overall_cutuoff:    totalPlays.cutuoff,
-      overall_sweat:    totalPlays.sweat,
-      overall_addicted: totalPlays.addicted,
-      overall_sth:      totalPlays.sth,
-      overall_lwm:      totalPlays.lwm,
-      overall_powertrip: totalPlays.powertrip,
-      overall_sunshowers: totalPlays.sunshowers,
-      overall_ccety:    totalPlays.ccety,
+      // DERIVED, not written out -- see zeroCounts(). Three lists of ~24
+      // hand-written fields are three chances to add a track to TRACKS and
+      // publish nothing for it. That is exactly what happened on
+      // 2026-12-16: the four targets got their daily_* lines and NEITHER
+      // overall_* NOR weekly_*, so /leaderboard's All Time and This Week
+      // boards read 0 for all 213 fans with nothing anywhere saying why.
+      ...Object.fromEntries(TRACKS.map(t => [`overall_${t.id}`, totalPlays[t.id] || 0])),
       overall_artist:   artistPlays,
       daily_all:        sumTracks(todayCounts),
-      daily_jump:       todayCounts.jump     || 0,
-      daily_shutdown:   todayCounts.shutdown || 0,
-      daily_ddududu:    todayCounts.ddududu  || 0,
-      daily_ltal:       todayCounts.ltal     || 0,
-      daily_go:         todayCounts.go       || 0,
-      daily_sawadika:   todayCounts.sawadika || 0,
-      daily_click:      todayCounts.click    || 0,
-      daily_fallenangel: todayCounts.fallenangel || 0,
-      daily_heaven:      todayCounts.heaven      || 0,
-      daily_newtrick:    todayCounts.newtrick    || 0,
-      daily_v12:    todayCounts.v12    || 0,
-      daily_cobra:    todayCounts.cobra    || 0,
-      daily_tarantino:    todayCounts.tarantino    || 0,
-      daily_cutuoff:    todayCounts.cutuoff    || 0,
-      daily_sweat:    todayCounts.sweat    || 0,
-      daily_addicted: todayCounts.addicted || 0,
-      daily_sth:      todayCounts.sth      || 0,
-      daily_lwm:      todayCounts.lwm      || 0,
-      daily_powertrip: todayCounts.powertrip || 0,
-      daily_sunshowers: todayCounts.sunshowers || 0,
-      daily_ccety:    todayCounts.ccety    || 0,
+      ...Object.fromEntries(TRACKS.map(t => [`daily_${t.id}`, todayCounts[t.id] || 0])),
       daily_date:       todayLabel,
       weekly_all:       sumTracks(weekCounts),
-      weekly_jump:      weekCounts.jump     || 0,
-      weekly_shutdown:  weekCounts.shutdown || 0,
-      weekly_ddududu:   weekCounts.ddududu  || 0,
-      weekly_ltal:      weekCounts.ltal     || 0,
-      weekly_go:        weekCounts.go       || 0,
-      weekly_sawadika:  weekCounts.sawadika || 0,
-      weekly_click:     weekCounts.click    || 0,
-      weekly_fallenangel: weekCounts.fallenangel || 0,
-      weekly_heaven:      weekCounts.heaven      || 0,
-      weekly_newtrick:    weekCounts.newtrick    || 0,
-      weekly_v12:    weekCounts.v12    || 0,
-      weekly_cobra:    weekCounts.cobra    || 0,
-      weekly_tarantino:    weekCounts.tarantino    || 0,
-      weekly_cutuoff:    weekCounts.cutuoff    || 0,
-      weekly_sweat:    weekCounts.sweat    || 0,
-      weekly_addicted: weekCounts.addicted || 0,
-      weekly_sth:      weekCounts.sth      || 0,
-      weekly_lwm:      weekCounts.lwm      || 0,
-      weekly_powertrip: weekCounts.powertrip || 0,
-      weekly_sunshowers: weekCounts.sunshowers || 0,
-      weekly_ccety:    weekCounts.ccety    || 0,
+      ...Object.fromEntries(TRACKS.map(t => [`weekly_${t.id}`, weekCounts[t.id] || 0])),
       weekly_start:     weekStartLabel,
     },
   };
@@ -2116,6 +3489,82 @@ export default async function handler(req, res) {
   // without an expiry would then wedge the refresh permanently — which is a
   // worse outage than the one it prevents. The TTL is well over the observed
   // ~4 minute run and under the hourly cadence.
+  // ── THE OFFSET PROBE, BEFORE THE LOCK ───────────────────────────────────
+  //
+  // Read-only, and deliberately outside the refresh lock: a diagnostic that can
+  // block the hourly refresh (or be blocked BY it, and answer "another refresh
+  // is already running" to a question about data) is a diagnostic nobody can
+  // use at the moment they need it.
+  //
+  // This is what `LFM_DEDUP` is gated on. Run it per account after Last.fm Pro
+  // lands, read the sweep, then set the tolerance -- and remember that the env
+  // var needs a COMMIT, not the redeploy button.
+  if (req.query?.overlap === '1') {
+    const q = req.query || {};
+    const who = normHandle(q.user || q.handle || '');
+    if (!who) {
+      return res.status(400).json({ error: 'pass ?overlap=1&user=<board row or Last.fm handle>' });
+    }
+    const board = await redis.get(LB_KEY);
+    const rows  = Object.values(board?.users || {});
+    // Matched on the BOARD ROW or on any linked Last.fm handle, case-insensitively
+    // and as an unambiguous prefix. Addressing a Chartsfy account by name cost
+    // two probe cycles once because the page uppercases every name it draws, so
+    // an exact compare refused the real spelling.
+    const lc = who.toLowerCase();
+    const hit = rows.find(e =>
+      String(e.username || '').toLowerCase() === lc ||
+      (e.linkedAccounts || []).some(a =>
+        (a.type === 'lastfm' || a.type === 'librefm') &&
+        normHandle(a.username).toLowerCase() === lc))
+      || rows.find(e =>
+        String(e.username || '').toLowerCase().startsWith(lc) ||
+        (e.linkedAccounts || []).some(a =>
+          (a.type === 'lastfm' || a.type === 'librefm') &&
+          normHandle(a.username).toLowerCase().startsWith(lc)));
+    if (!hit) return res.status(404).json({ error: 'no board row or linked Last.fm handle matches', asked: who });
+    if (!hit.appUserId) {
+      return res.status(200).json({
+        verdict: 'NO VERDICT',
+        refusedBecause: ['that row carries no appUserId, so its extension plays cannot be found'],
+      });
+    }
+    const handles = (hit.linkedAccounts || [])
+      .filter(a => a.type === 'lastfm' || a.type === 'librefm')
+      .map(a => normHandle(a.username)).filter(Boolean);
+    if (!handles.length) {
+      return res.status(200).json({
+        verdict: 'NO VERDICT',
+        refusedBecause: ['that row has no Last.fm/Libre.fm handle, so there is no second source to compare'],
+      });
+    }
+    const endingHoursAgo = Number(q.ending_hours_ago ?? 2);
+    const hours          = Math.min(Number(q.hours ?? 6), 48);
+    // ITS OWN CLIENT. The handler's `sb` is declared further down, so reaching
+    // for it here is a temporal-dead-zone crash that `node --check` cannot see
+    // and that only a live call reveals.
+    const probeSb = supabase();
+    if (!probeSb) {
+      return res.status(200).json({
+        verdict: 'NO VERDICT',
+        refusedBecause: ['no Supabase client -- the extension side cannot be read at all'],
+      });
+    }
+    const results = [];
+    for (const h of handles) {
+      results.push(await lastfmExtOverlap({
+        sb: probeSb, handle: h, appUserId: hit.appUserId,
+        endingHoursAgo, hours, extAccount: q.ext_account || null,
+      }));
+    }
+    return res.status(200).json({
+      ok: true,
+      dedupEnabled: lfmDedupEnabled(),
+      liveToleranceS: LFM_DEDUP_TOL_MS / 1000,
+      accounts: results,
+    });
+  }
+
   let haveLock = false;
   try {
     haveLock = !!(await redis.set(CRON_LOCK_KEY, new Date().toISOString(), { nx: true, ex: CRON_LOCK_TTL_S }));
@@ -2386,6 +3835,10 @@ export default async function handler(req, res) {
   };
   const markAlive = (name) => { delete deadList[String(name || '').toLowerCase()]; };
 
+  // Hand the per-account check to refreshUser, which owns the loop but not
+  // deadList. Set here, next to the list it reads, so the two cannot drift.
+  lfmAcctIsDead = isDead;
+
   // Stop cleanly rather than being killed mid-write. Whatever is left becomes
   // the next run's starting point, which is the whole point of the rotation.
   // 240s, raised from 180s. At LASTFM_RATE_PER_SEC=4 the budget IS the call
@@ -2445,6 +3898,11 @@ export default async function handler(req, res) {
   duplicateAccounts = [];
   deadAccounts = [];
   proAccounts = [];
+  lfmAcctFail = [];
+  lfmAcctAlive = [];
+  lfmAcctSkipped = [];
+  chartsfyWindowLog = [];
+  lfmDedupLog = [];
   // Reset EVERY run, so the key is re-probed once per run and recovery is
   // automatic. Do not move this, and do not persist it anywhere.
   lfmKeyRefused = false;
@@ -2453,9 +3911,17 @@ export default async function handler(req, res) {
   const ok        = [];
   const failed    = [];
   const unverified = [];
-  // Names skipped this run because Last.fm does not have them. Reported so
-  // the list is visible rather than silently growing — a skip list nobody
-  // can see is how a real blink disappears off the board for good.
+  // ACCOUNTS skipped this run because Last.fm repeatedly answered 404 for them
+  // — `<row>: <type>/<handle>`, never a bare row name. Reported so the list is
+  // visible rather than silently growing: a skip list nobody can see is how a
+  // real blink disappears off the board for good.
+  //
+  // It held ROW names until v3, and the label that went with it said "ROW
+  // SKIPPED THIS RUN", which was at least honest about what it was. A row is
+  // no longer skippable: its owner is always refreshed from whatever else they
+  // have linked, and only the dead handle is passed over. Filled from
+  // lfmAcctSkipped after the loop, because the skip now happens inside
+  // refreshUser where the accounts are.
   const dead       = [];
   // Per-user floored daily counts captured this run, keyed by owner id, for the
   // durable per-day archive (user_daily_counts). This is the store that makes
@@ -2465,6 +3931,8 @@ export default async function handler(req, res) {
   // overwrite the previous day, and Musicat/Stats.fm history (which the client
   // can't re-derive for past days) is frozen here while it was still "today".
   const dailyByUser = new Map();
+  // Chartsfy's share of today and yesterday per fan, for the day repair below.
+  const chartsfyByUser = new Map();
 
   const batchSize = 3;
   for (let i = 0; i < users.length; i += batchSize) {
@@ -2478,10 +3946,13 @@ export default async function handler(req, res) {
       // no call, no time off the run's budget, and the row is left exactly as
       // it is. That budget is the point — the slot this frees goes to a real
       // blink further down the board.
-      if (isDead(entry.username)) { dead.push(entry.username); return; }
+      // NO ROW-LEVEL SKIP ANY MORE. This used to be
+      // `if (isDead(entry.username)) { dead.push(entry.username); return; }`,
+      // which returned BEFORE the account loop and so silenced every working
+      // account on the row -- see LFM_DEAD_KEY. The skip now lives inside the
+      // loop, per account, and keeps the same budget saving.
       try {
         const refreshed = await refreshUser(entry, sb, linkedMap, nameInfo, lfmCache, selfHost, baseCache);
-        markAlive(entry.username);
         // Key by displayName (lowercased) so linked-account rows consolidate
         data.users[refreshed.displayName.toLowerCase()] = refreshed;
         // Remove the old key if the display name differs from the raw username
@@ -2499,6 +3970,12 @@ export default async function handler(req, res) {
         // confusion that caused earlier mislabels.
         const duKey = refreshed.appUserId
           || (refreshed.displayName ? `user_${refreshed.displayName.toLowerCase()}` : null);
+        if (duKey && refreshed.chartsfyYesterday) {
+          chartsfyByUser.set(duKey, {
+            today:     refreshed.chartsfyToday,
+            yesterday: refreshed.chartsfyYesterday,
+          });
+        }
         if (duKey) {
           const s = refreshed.scores || {};
           const bySrc = refreshed.todayBySource || {};
@@ -2527,6 +4004,10 @@ export default async function handler(req, res) {
             powertrip: s.daily_powertrip || 0,
             sunshowers: s.daily_sunshowers || 0,
             ccety:    s.daily_ccety    || 0,
+            flower: s.daily_flower || 0,
+            solo: s.daily_solo || 0,
+            ttte: s.daily_ttte || 0,
+            rockstar: s.daily_rockstar || 0,
             by_source: Object.keys(bySrc).length ? bySrc : null,
           });
         }
@@ -2537,8 +4018,15 @@ export default async function handler(req, res) {
         // three in a row (see LFM_DEAD_KEY). This is also the line that closes
         // the probe: a retried name that fails again records a fresh `probed`,
         // so it goes quiet for another day instead of being tried every run.
-        markMiss(entry.username, e.message);
-        markProbed(entry.username);
+        // NOTHING IS MARKED FROM HERE. The row-level mark was the v2 bug:
+        // `markMiss(entry.username, …)` filed under the board row, which the
+        // prune then deleted, and which -- had it survived -- would have
+        // retired every account on the row. The evidence now comes from the
+        // account loop itself (lfmAcctFail), which knows WHICH handle answered
+        // 404. This catch only runs when refreshUser rethrows, i.e. when the
+        // fan has nothing readable left, and that is not extra evidence about
+        // any one account: the per-account marks for this fan were already
+        // recorded on the way through.
         // A seed that can't be refreshed (e.g. Last.fm 404/403 on that account)
         // must not linger as a 0-score skeleton — drop it so the board stays clean.
         if (seededKeys.has(entry.username.toLowerCase())) {
@@ -2607,7 +4095,7 @@ export default async function handler(req, res) {
 
   // ── Fallen Angel EP first-24h auto-snapshots ───────────────────────────────
   // Capture the community scrobble total of the NEW drop (Fallen Angel + Heaven)
-  // at the 2am-Rome Spotify reset and again at the 24h mark, so the release card
+  // at the 00:00 UTC Spotify reset and again at the 24h mark, so the release card
   // can show "at Spotify reset: X · at 24h: Y" once the first day closes. Stored on
   // the board object (persisted below) and read client-side in loadLtalStreamsGoal.
   try {
@@ -2649,6 +4137,21 @@ export default async function handler(req, res) {
     }
   } catch (e) { console.warn('FAEP snapshot failed:', e.message); }
 
+  // ── APPLY THE SKIP LIST'S EVIDENCE, ONCE, PER ACCOUNT ───────────────────────
+  //
+  // After the whole loop rather than per fan: fans refresh three at a time, so
+  // draining a shared array mid-flight would apply one fan's marks under
+  // another's name. Applied before the prune below, or a handle marked this run
+  // would be pruned before it was ever written.
+  //
+  // Alive first, then misses, so an account that somehow appears in both ends
+  // up counted as a miss rather than silently cleared. It cannot appear in both
+  // today (one account gets one outcome per run), but the ordering costs
+  // nothing and the failure it prevents is a retirement that never happens.
+  for (const k of lfmAcctAlive) markAlive(k);
+  for (const f of lfmAcctFail) { markMiss(f.key, f.msg); markProbed(f.key); }
+  for (const s of lfmAcctSkipped) dead.push(s);
+
   data.lastUpdated = new Date().toISOString();
   updateLeaderStreak(data);
   await redis.set(LB_KEY, data);
@@ -2679,15 +4182,29 @@ export default async function handler(req, res) {
     }
   } catch (e) { console.error('lastfm cache write failed:', e.message || e); }
 
-  // The skip list, written the same way and pruned the same way: a name that
-  // has left the board stops being tracked here too, so this key follows the
-  // board rather than growing forever.
+  // The skip list, written the same way and pruned the same way: an account
+  // that has left the board stops being tracked here too, so this key follows
+  // the board rather than growing forever.
+  //
+  // KEYED `type:handle`, MATCHING acctKey AND markMiss. The cache prune above
+  // keys on the bare handle because lfmCache is keyed that way; this one must
+  // NOT copy it. That difference IS the v2 bug: the marks went in under the
+  // board row, the prune kept handles, and the record was deleted in the same
+  // run it was written -- so `hits` never reached DEAD_AFTER and `dead: []`
+  // appeared beside ten real 404s. The two prunes look like duplicated code
+  // and are deliberately not the same.
+  //
+  // Only lastfm/librefm accounts are tracked, because only the Last.fm path
+  // calls markMiss; including the others would hold the skip list open for
+  // keys nothing ever writes.
   try {
     if (deadList) {
       const live = new Set();
       for (const e of Object.values(data.users)) {
-        for (const a of (e.linkedAccounts || [{ username: e.username }])) {
-          if (a.username) live.add(a.username.toLowerCase());
+        for (const a of (e.linkedAccounts || [{ type: 'lastfm', username: e.username }])) {
+          if (a.username && (a.type === 'lastfm' || a.type === 'librefm')) {
+            live.add(acctKeyOf(a.type, a.username));
+          }
         }
       }
       for (const k of Object.keys(deadList)) if (!live.has(k)) delete deadList[k];
@@ -2741,6 +4258,9 @@ export default async function handler(req, res) {
   // made durable and device-independent. Wrapped so a missing table (before the
   // one-time migration is applied) degrades to a no-op instead of failing the run.
   let dailyArchived = 0;
+  // What the yesterday repair did. Reported rather than logged: a repair that
+  // silently does nothing and one that was never asked to run look identical.
+  let chartsfyRepair = null;
   if (sb && dailyByUser.size) {
     try {
       const ids = [...dailyByUser.keys()];
@@ -2777,6 +4297,48 @@ export default async function handler(req, res) {
         .upsert(rows, { onConflict: 'app_user_id,day_key' });
       if (upErr) throw upErr;
       dailyArchived = rows.length;
+
+      // ── REPAIR YESTERDAY, for the plays Chartsfy handed us after it closed ──
+      //
+      // See the note at `chartsfyToday` for why this is needed at all and why
+      // no scheduling change can replace it. The arithmetic:
+      //
+      //     stored_row  already contains Chartsfy's share AS OF ITS LAST WRITE
+      //     baseline    is exactly that share, kept per (fan, day)
+      //     now         is Chartsfy's share re-read, after it caught up
+      //     repaired    = stored_row + (now - baseline)
+      //
+      // ADDED, NEVER MAX-MERGED. The fan's Chartsfy account and their extension
+      // are different accounts carrying different listening, so the stored
+      // total is not an upper bound on the truth and `max()` would recover
+      // nothing. The delta is the only operation that is right here.
+      //
+      // IDEMPOTENT BY CONSTRUCTION: the baseline is advanced to `now` in the
+      // same pass, so a second run in the same window computes a delta of zero.
+      // That is what makes it safe to run on every slot in the window rather
+      // than exactly once, which nothing here could guarantee anyway.
+      //
+      // A MISSING BASELINE SKIPS THE FAN — it does not treat it as zero. Absent
+      // means "we never recorded what Chartsfy had contributed by then", and
+      // the difference between that and zero is the fan's entire day counted
+      // twice. The baseline is written for TODAY on every run below, so it is
+      // present for any day this cron actually counted.
+      try {
+        chartsfyRepair = await repairYesterdayChartsfy(sb, chartsfyByUser, dayFrom);
+      } catch (eRep) {
+        console.error('chartsfy day repair failed:', eRep.message || eRep);
+        chartsfyRepair = { error: String(eRep.message || eRep) };
+      }
+      // Today's share, for tomorrow's repair to subtract. AFTER the repair:
+      // the repair reads YESTERDAY's row and this writes TODAY's, so the order
+      // cannot matter for correctness — but running it second keeps a thrown
+      // repair from being masked by a share write that succeeded, which is the
+      // sort of thing that makes a log lie.
+      try {
+        await storeChartsfyBaseline(sb, chartsfyByUser, dayFrom);
+      } catch (eBase) {
+        console.error('chartsfy baseline write failed:', eBase.message || eBase);
+      }
 
       // Per-scrobbler breakdown, written SEPARATELY so a missing by_source column
       // (before its migration is applied) can't fail the totals write above. Only
@@ -3064,7 +4626,15 @@ export default async function handler(req, res) {
     // Chartsfy accounts this run read nothing from BY CHOICE -- not a failure,
     // and deliberately not counted as one.
     chartsfyCounting: chartsfyCountingEnabled(),
+    chartsfyRepair,
     chartsfyGated,
+    // The two Last.fm dedup gates, reported for the reason the Chartsfy gate's
+    // state drifted in CLAUDE.md for ten days: NOTHING PRINTED IT. `.lfmDedup`
+    // is empty both when a gate is shut and when there was simply nothing to
+    // drop -- and while the key is Pro-refused that is every run -- so absence
+    // cannot tell the two apart. Read these, never the prose.
+    lfmDedupEnabled: lfmDedupEnabled(),
+    sfmDedupEnabled: sfmDedupEnabled(),
     // Same account linked twice on one row (e.g. 'name' and '@name').
     duplicateAccounts,
     // Linked Last.fm/Libre.fm accounts that answered 404/403 — not there. The
@@ -3079,6 +4649,14 @@ export default async function handler(req, res) {
     // nonexistent username gets error 33 too. Nothing here is a handle to go
     // and correct, and the list empties by itself the moment the key works.
     proRequiredAccounts: proAccounts,
+    // What the Chartsfy watermark did, per account. `cold` is a bounded first
+    // or stale start; `coldTruncated` is one that had to fall back to a narrow
+    // window; `counted` is plays newly bucketed and `skipped` is the overlap
+    // dedup working; `gapAt` is a stretch longer than the lookback whose plays
+    // nothing can recover. Null when no fan on this run had Chartsfy linked --
+    // which is different from a run where it was read and had nothing.
+    chartsfyWindows: chartsfyWindowLog.length ? chartsfyWindowLog : null,
+    lfmDedup: lfmDedupLog.length ? lfmDedupLog : null,
     // Titles Last.fm answered "Track not found" for. Expected and transient on
     // a release day; a title still listed here a day later is OUR spelling
     // being wrong, and its all-time figure is reading 0 for everybody.

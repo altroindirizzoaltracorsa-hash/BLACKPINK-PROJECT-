@@ -190,7 +190,15 @@ export default async function handler(request) {
   // this fan linked us" would be served a copy cached for a different window
   // — silently, and looking exactly like a real answer.
   const sinceTag = searchParams.get('since') || '0';
-  const cacheKey = `sfmcache:v3:${username.toLowerCase()}:${win.dayKey || 'today'}:w${weekTag}:s${sinceTag}`;
+  // ?plays= IS PART OF THE KEY FOR THE SAME REASON, and the failure it
+  // prevents is worse than the two above. Without it, a caller asking for
+  // per-play timestamps would be served a payload cached WITHOUT them —
+  // playTimes absent, which reads as "Stats.fm did not answer" — so the dedup
+  // would stand down for 20 minutes at a time, silently, and every shared play
+  // in that window would be counted twice. An absent field cannot be told from
+  // a field nobody asked for unless the question is in the key.
+  const playsTag = searchParams.get('plays') || '0';
+  const cacheKey = `sfmcache:v3:${username.toLowerCase()}:${win.dayKey || 'today'}:w${weekTag}:s${sinceTag}:p${playsTag}`;
   const cached = debug ? null : await cacheGet(cacheKey);
   // A finished day is final — serve it from cache for as long as we hold it.
   // Today is still moving, so it keeps the 20-minute freshness.
@@ -268,7 +276,41 @@ export default async function handler(request) {
     const sinceMs = Number.isFinite(sinceParam) && sinceParam > SFM_EPOCH && sinceParam < Date.now()
       ? sinceParam
       : null;
-    const [tr, ar, ttr, wkr, snr] = await Promise.all([
+    // ── ?plays=<unix SECONDS>: per-play TIMESTAMPS, for cross-source dedup ──
+    //
+    // Everything above returns per-track TOTALS, which cannot be deduped
+    // against another source: you cannot tell whether Stats.fm's 12 plays of
+    // JUMP are the same 12 the fan's Last.fm also reports. This window returns
+    // the individual plays, so a scrobble within a few seconds of one of them
+    // can be recognised as the same play and counted once.
+    //
+    // SECONDS, like weekFrom and unlike since — it sits beside weekFrom in
+    // every caller, and two adjacent params in different units is how a window
+    // lands in 1970 and sweeps a whole history. Range-checked rather than
+    // trusted: a window that does not land inside the last 400 days is refused.
+    const playsParam = parseInt(searchParams.get('plays') || '', 10);
+    const PLAYS_FLOOR_S = Math.floor((Date.now() - 400 * 86400 * 1000) / 1000);
+    const playsFromMs = Number.isFinite(playsParam)
+      && playsParam > PLAYS_FLOOR_S
+      && playsParam * 1000 < Date.now()
+      ? playsParam * 1000
+      : null;
+    // ONE CALL, NEVER A PAGER. Measured 2026-12-28 (probe-statsfm-streams-
+    // pagination.yml, runs 52341995548 / 52342... ): on /users/{id}/streams
+    // BOTH `&offset=` and `&page=` are IGNORED — page two comes back as page
+    // one verbatim, all 50 ids identical — while `limit` is honoured well past
+    // 1000 and returns the window's true count (asked 4000, got 2513 distinct).
+    // This is the same trap api/statsfm.js already records for streams/recent,
+    // where a pager re-counted one page ~10x and turned a real 19 into 110.
+    //
+    // It matters asymmetrically here. A truncated window yields FEWER
+    // candidates, finds fewer twins and over-counts, which is recoverable
+    // because the plays are still at both sources. A repeated page would make
+    // one play look like several cancellable candidates and would DELETE REAL
+    // PLAYS, which afterwards cannot be told from plays never made. So: one
+    // fat call, and the map is keyed by each play's own id regardless.
+    const PLAYS_LIMIT = 4000;
+    const [tr, ar, ttr, wkr, snr, plr] = await Promise.all([
       fetch(`${SFM}/users/${encodeURIComponent(customId)}/top/tracks?range=lifetime&limit=100`, { headers: SFM_H }),
       fetch(`${SFM}/users/${encodeURIComponent(customId)}/top/artists?range=lifetime&limit=50`, { headers: SFM_H }),
       fetch(`${SFM}/users/${encodeURIComponent(customId)}/top/tracks?after=${afterMs}&before=${nowMs}&limit=100`, { headers: SFM_H }),
@@ -277,6 +319,9 @@ export default async function handler(request) {
         : Promise.resolve(null),
       sinceMs
         ? fetch(`${SFM}/users/${encodeURIComponent(customId)}/top/tracks?after=${sinceMs}&before=${Date.now()}&limit=100`, { headers: SFM_H })
+        : Promise.resolve(null),
+      playsFromMs
+        ? fetch(`${SFM}/users/${encodeURIComponent(customId)}/streams?after=${playsFromMs}&before=${Date.now()}&limit=${PLAYS_LIMIT}`, { headers: SFM_H })
         : Promise.resolve(null),
     ]);
 
@@ -298,6 +343,12 @@ export default async function handler(request) {
     // answer" from "no plays since they connected". Writing 0 for the first
     // case is how this provider erased people before.
     const sinceItems = snr && snr.ok ? ((await snr.json()).items ?? []) : null;
+    // null, never [] — same contract again, and it carries more weight here
+    // than anywhere else above. A caller that read "Stats.fm did not answer"
+    // as "this fan has no plays in the window" would find NO twins and count
+    // every shared play twice; one that read it as "every play is a twin"
+    // would delete them. Absent has to stay distinguishable from empty.
+    const playItems = plr && plr.ok ? ((await plr.json()).items ?? []) : null;
 
     const items = td.items ?? [];
     const adItems = ad.items ?? [];
@@ -471,6 +522,14 @@ export default async function handler(request) {
       // Year" or a soundtrack attribution is caught without this list
       // carrying it — the broadest of the four matchers, deliberately.
       { id: 'ccety',       prefix: 'christmas came early', artist: 'LISA' },
+      // The four 1 Billion Project targets, promoted 2026-12-16. This is the
+      // broadest of the four matchers (startsWith), which is what catches a
+      // release-name suffix without listing it -- and isDifferentRecording()
+      // is what still keeps remixes and live cuts out.
+      { id: 'flower',      prefix: 'flower',               artist: 'JISOO' },
+      { id: 'solo',        prefix: 'solo',                 artist: 'JENNIE' },
+      { id: 'ttte',        prefix: 'toxic till the end',   artist: 'ROSÉ' },
+      { id: 'rockstar',    prefix: 'rockstar',             artist: 'LISA' },
     ];
 
     function countTracks(list) {
@@ -528,6 +587,71 @@ export default async function handler(request) {
     const tracks = countTracks(items);
     const tracksToday = countTracks(todayItems);
 
+    // ── PER-PLAY TIMESTAMPS, GROUPED BY TRACK (for cross-source dedup) ───────
+    //
+    // A play from /users/{id}/streams carries `trackName` and `artistIds` —
+    // artist IDS, WITH NO NAMES — so countTracks cannot read it: it looks at
+    // `i.track?.name` and `i.track?.artists`. And the artist half cannot
+    // simply be dropped, because our prefixes include `go`, `flower`, `solo`,
+    // `rockstar`, `heaven` and `click`. Another artist's `Rockstar` would
+    // become a false candidate, and a false candidate CANCELS A REAL PLAY on
+    // the other source — the one direction that cannot be undone afterwards.
+    //
+    // So a play is resolved to its full record through `trackId`, against the
+    // top/tracks lists this handler already fetched (they carry `track.id`,
+    // `track.name` and `track.artists[].name`), and the record is then run
+    // through countTracks ITSELF. Measured before being relied on
+    // (probe-statsfm-play-resolution.yml, run 52342797734): 594 of 594 plays
+    // resolved, 17 of 17 distinct songs, 0 unresolved, with the tracked songs
+    // coming out as jump=463, ddududu=12, shutdown=12, rockstar=11.
+    //
+    // CALLED THROUGH countTracks ON PURPOSE, one synthetic item at a time,
+    // rather than lifting its predicate out into a second function. There is
+    // then exactly ONE copy of the rule and it cannot drift. This repo already
+    // has the other version of that story: four title matchers that agreed
+    // when written and silently disagreed a month later, so that the same play
+    // counted or not depending on how the fan listened.
+    const idToRecord = new Map();
+    for (const list of [items, todayItems, weekItems, sinceItems]) {
+      for (const i of (list || [])) {
+        const rec = (i && typeof i.track === 'object' && i.track) ? i.track : i;
+        if (rec && rec.id != null && !idToRecord.has(rec.id)) idToRecord.set(rec.id, rec);
+      }
+    }
+    // Which tracked song is this record, if any. `streams: 1` makes the count
+    // land on exactly the matching id, so the answer is read off countTracks'
+    // own output instead of re-deciding it here.
+    const trackIdOfRecord = (rec) => {
+      const counted = countTracks([{ track: rec, streams: 1 }]);
+      for (const t of TRACKS) if ((counted[t.id] || 0) > 0) return t.id;
+      return null;
+    };
+    let playsResolved = 0, playsUnresolved = 0, playsUntracked = 0;
+    const playTimes = playItems === null ? null : (() => {
+      const out = {};
+      // Keyed by each play's OWN id first. offset/page are ignored upstream so
+      // one call cannot repeat itself today, but a repeated play presenting as
+      // two cancellable candidates is the irreversible failure, and this costs
+      // nothing. A play with no id of its own is dropped rather than keyed on
+      // its timestamp: two real plays CAN share a second.
+      const seen = new Set();
+      for (const p of playItems) {
+        const pid = p?.id ?? p?.streamId;
+        if (pid == null || seen.has(pid)) continue;
+        seen.add(pid);
+        const rec = idToRecord.get(p?.trackId);
+        if (!rec) { playsUnresolved++; continue; }
+        const tid = trackIdOfRecord(rec);
+        if (!tid) { playsUntracked++; continue; }
+        const ms = Date.parse(p?.endTime);
+        if (!Number.isFinite(ms)) { playsUnresolved++; continue; }
+        (out[tid] ||= []).push(ms);
+        playsResolved++;
+      }
+      for (const k of Object.keys(out)) out[k].sort((a, b) => a - b);
+      return out;
+    })();
+
     const payload = {
       customId, displayName,
       playcount: artistPlays || Object.values(tracks).reduce((s, v) => s + v, 0),
@@ -555,6 +679,30 @@ export default async function handler(request) {
       // asked for rather than assuming, the way `day` works above.
       since: sinceItems ? countTracks(sinceItems) : null,
       sinceFrom: sinceMs ? new Date(sinceMs).toISOString() : null,
+      // ── per-play timestamps, null unless ?plays= was given ────────────────
+      // { <our track id>: [epoch ms, ...] }, ascending. null means NOT READ —
+      // not asked for, or that one call was throttled. {} means read and this
+      // fan played none of the tracked songs in the window. A dedup must treat
+      // those two differently or it either counts every shared play twice or
+      // deletes plays nobody can get back.
+      playTimes,
+      playsFrom: playsFromMs ? new Date(playsFromMs).toISOString() : null,
+      // How the window went, so a caller never has to infer it from the shape
+      // of playTimes. `playsRead` is what Stats.fm returned, `playsResolved`
+      // what became a usable candidate, `playsUntracked` what resolved to a
+      // song we do not track (expected and fine), `playsUnresolved` what could
+      // not be identified at all — the number that turns a dedup into an
+      // over-count, so it is reported rather than left to be guessed.
+      playsRead: playItems === null ? null : playItems.length,
+      playsResolved: playItems === null ? null : playsResolved,
+      playsUntracked: playItems === null ? null : playsUntracked,
+      playsUnresolved: playItems === null ? null : playsUnresolved,
+      // The window may hold more plays than one call can return. Truncation
+      // finds FEWER twins and therefore over-counts, which is recoverable, so
+      // this does not refuse anything — but a caller reading a suspiciously
+      // low dedup rate should see it rather than hunt for it. Measured as
+      // "came back exactly full", which is the only signal the API gives.
+      playsTruncated: playItems === null ? null : playItems.length >= PLAYS_LIMIT,
     };
     if (!debug) await cacheSet(cacheKey, { payload, at: Date.now() });
     return json(payload);

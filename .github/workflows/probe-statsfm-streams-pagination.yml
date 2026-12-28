@@ -1,0 +1,156 @@
+name: Does Stats.fm /streams paginate? (read-only)
+
+# THE ONE QUESTION THAT HAS TO BE ANSWERED BEFORE A STATS.FM DEDUP EXISTS.
+#
+# api/statsfm.js carries this warning, from a bug that already shipped once:
+#
+#     "stats.fm's streams/recent endpoint has NO working pagination -- every
+#      page returns the same newest 50 regardless of before/after/offset/page
+#      -- so the old manual pager re-counted that one page ~10x and massively
+#      inflated today (e.g. a real 19 showed as 110)."
+#
+# A dedup uses these plays as a CANDIDATE MAP: a Last.fm scrobble within the
+# tolerance of a candidate is treated as the same play and dropped. So the two
+# ways this can go wrong are not symmetric, and only one of them is survivable:
+#
+#   TRUNCATED page  -> fewer candidates -> fewer twins found -> OVER-COUNT.
+#                      Recoverable: the plays are still at both sources.
+#   REPEATED page   -> the same play appears as several candidates -> several
+#                      distinct scrobbles each cancel against a copy of ONE
+#                      play -> OVER-DEDUP, which DELETES REAL PLAYS and is
+#                      afterwards indistinguishable from plays never made.
+#
+# So this probe exists to refuse the second outcome. It does not ask "how many
+# plays are there"; it asks whether a second page is a DIFFERENT page, by
+# comparing play ids across requests. If the answer is no, the dedup must take
+# one page only and accept the under-count, and must never loop.
+#
+# Already settled by run 52337656409 and NOT re-asked here: /streams honours
+# after/before (a 2-day window returned only in-window dates, while
+# /streams/recent returned dates outside it), and it answers for a FREE account
+# (isPlus=False).
+#
+# READ-ONLY: GETs api.stats.fm. Writes nothing.
+# Prints counts, id-overlap and key names. Never a track title, an artist, a
+# timestamp, or any handle not typed in as an input.
+on:
+  workflow_dispatch:
+    inputs:
+      handle:
+        description: 'Stats.fm handle to test with (no @) -- pick a HEAVY listener'
+        required: true
+      hours:
+        description: 'Window size in hours, ending now'
+        required: false
+        default: '720'
+      limit:
+        description: 'Page size to ask for'
+        required: false
+        default: '50'
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Ask for the same window twice, at two offsets
+        env:
+          H: '${{ github.event.inputs.handle }}'
+          HOURS: '${{ github.event.inputs.hours }}'
+          LIM: '${{ github.event.inputs.limit }}'
+        run: |
+          set -uo pipefail
+          python3 -I - <<'PY'
+          import json, os, urllib.request, urllib.parse, urllib.error, time
+          SFM='https://api.stats.fm/api/v1'
+          UA={'User-Agent':'blinks-united-probe','Accept':'application/json'}
+          h=os.environ['H'].strip().lstrip('@')
+          hours=int(os.environ.get('HOURS') or 720)
+          lim=int(os.environ.get('LIM') or 50)
+          now=int(time.time()*1000); A=now-hours*3600*1000; B=now
+
+          def get(u):
+              try:
+                  with urllib.request.urlopen(urllib.request.Request(u,headers=UA),timeout=40) as r:
+                      return r.status, json.loads(r.read().decode())
+              except urllib.error.HTTPError as e:
+                  return e.code, {'__body': e.read().decode()[:200]}
+              except Exception as e:
+                  return 0, {'__err': str(e)[:160]}
+
+          st,ud=get(f"{SFM}/users/{urllib.parse.quote(h)}")
+          if st!=200:
+              print(f"user lookup HTTP {st}"); raise SystemExit(1)
+          u=(ud.get('item') or ud) if isinstance(ud,dict) else {}
+          cid=u.get('customId') or u.get('id') or h
+          print(f"handle={h}  isPlus={u.get('isPlus')}  window={hours}h  limit={lim}\n")
+
+          base=f"{SFM}/users/{urllib.parse.quote(str(cid))}/streams?after={A}&before={B}&limit={lim}"
+
+          def ids(items):
+              # Each play's own identity, whatever the field is called. If none
+              # of these exist the probe says so rather than inventing one from
+              # the timestamp -- two real plays CAN share a second.
+              out=[]
+              for i in items:
+                  k=i.get('id') or i.get('streamId')
+                  out.append(k)
+              return out
+
+          print("== page 1 ==")
+          s1,d1=get(base)
+          it1=(d1.get('items') if isinstance(d1,dict) else None) or []
+          print(f"   HTTP {s1}  items={len(it1)}")
+          if not it1:
+              print("   NOTHING IN THE WINDOW -- this proves nothing about pagination.")
+              print("   Re-run with a wider --hours or a busier handle.")
+              raise SystemExit(0)
+          print(f"   keys: {sorted(it1[0].keys())}")
+          i1=ids(it1)
+          if any(k is None for k in i1):
+              print("   !! some items carry NO id/streamId -- cannot compare pages by identity")
+              raise SystemExit(0)
+          print(f"   distinct ids on page 1: {len(set(i1))} of {len(i1)}")
+
+          # The two spellings a page-2 might take. Both are asked; whichever the
+          # API honours (if either) is what a pager would have to use.
+          for label,url in (('offset', f"{base}&offset={lim}"),
+                            ('page',   f"{base}&page=2")):
+              print(f"\n== page 2 via &{label} ==")
+              s2,d2=get(url)
+              it2=(d2.get('items') if isinstance(d2,dict) else None) or []
+              print(f"   HTTP {s2}  items={len(it2)}")
+              if not it2:
+                  print("   empty -> either the window is exhausted, or this spelling is ignored")
+                  continue
+              i2=ids(it2)
+              if any(k is None for k in i2):
+                  print("   !! page 2 items carry no id -- cannot compare"); continue
+              same=len(set(i1) & set(i2))
+              print(f"   overlap with page 1: {same} of {len(set(i2))} distinct ids")
+              if same == len(set(i2)) and same == len(set(i1)):
+                  print(f"   VERDICT: &{label} IS IGNORED -- page 2 is page 1 verbatim.")
+                  print("            A pager here would multiply every play. DO NOT LOOP.")
+              elif same == 0:
+                  print(f"   VERDICT: &{label} WORKS -- page 2 is disjoint from page 1.")
+              else:
+                  print(f"   VERDICT: &{label} PARTIALLY overlaps. Treat as broken:")
+                  print("            a candidate map built from it would hold duplicates.")
+
+          print("\n== does limit go above the page size? ==")
+          s3,d3=get(f"{SFM}/users/{urllib.parse.quote(str(cid))}/streams?after={A}&before={B}&limit={lim*4}")
+          it3=(d3.get('items') if isinstance(d3,dict) else None) or []
+          print(f"   asked {lim*4}  HTTP {s3}  items={len(it3)}  distinct={len(set(ids(it3)))}")
+          if len(it3) > len(it1):
+              print(f"   -> a bigger limit returns more. One fat call beats paging.")
+          elif len(it3) == len(it1):
+              print(f"   -> capped at {len(it1)}. That cap is the dedup's reach per call.")
+
+          print("""
+          READING THIS. The dedup may loop ONLY if a page-2 spelling came back
+          disjoint. Otherwise it takes the single biggest page the API will
+          give and accepts that a busier window is under-covered -- which
+          under-dedups, i.e. over-counts, which is the recoverable direction.
+          Either way the candidate map is keyed by play id, so a repeated play
+          can never present itself as two cancellable candidates.""")
+          PY

@@ -80,10 +80,88 @@ def sb(method, path, **kwargs):
     return r.json() if r.content else None
 
 
+def tracked_video_ids():
+    """Every video_id already in youtube_videos.
+
+    ONCE TRACKED, ALWAYS TRACKED -- see keep_videos. Returns an empty set if the
+    read fails, which degrades to the old floor-only behaviour rather than
+    refusing to run: a snapshot that records the big videos is worth far more
+    than one that records nothing."""
+    ids, page = set(), 0
+    try:
+        while True:
+            rows = sb("GET", "/youtube_videos", params={
+                "select": "video_id", "limit": "1000",
+                "offset": str(page * 1000)}) or []
+            ids.update(x["video_id"] for x in rows if x.get("video_id"))
+            # PAGED, because PostgREST silently caps a select at 1000 rows and
+            # returns a complete-looking result. That exact cap had the board
+            # computing its 7-day averages over 8 days of history for months.
+            if len(rows) < 1000 or page > 60:
+                break
+            page += 1
+    except Exception as e:                       # noqa: BLE001 - see docstring
+        print(f"  could not read tracked ids ({e}); "
+              f"falling back to the floor alone", file=sys.stderr)
+        return set()
+    return ids
+
+
+def keep_videos(videos, tracked):
+    """The floor decides what JOINS the catalogue. It must not decide what stays.
+
+    REPORTED 2026-12-27: JISOO's ADDICTED and its dance performance video had
+    vanished from the board. Both were tracked, both had the right kind, and
+    both simply stopped being read -- ADDICTED's last reading was 28 November,
+    29 days after it came out.
+
+    The catalog keeps a video when `views >= min OR published within
+    fresh_days`, so a release under the 50M floor is tracked for its first 30
+    days and then ABANDONED. The board drops it 7 days later as stale, and
+    nothing anywhere reports that a video it was showing has gone.
+
+    That is worse than never tracking it: the history is started, shown, and
+    then orphaned mid-climb, and YouTube serves no past so the gap can never be
+    filled. Anything already in youtube_videos is therefore kept whatever its
+    views, and the floor only governs what is new.
+
+    This does not reach a video that was never recorded (JISOO's Your Love at
+    28M, the earthquake dance performance at 39M) -- those need the floor
+    itself lowered, which is a separate decision about scope."""
+    out, readmitted = [], []
+    for v in videos:
+        views = v.get("views") or 0
+        if views >= MIN_VIEWS:
+            out.append(v)
+            continue
+        published = v.get("publishedAt")
+        fresh = False
+        if published:
+            try:
+                age = (datetime.now(timezone.utc)
+                       - datetime.fromisoformat(published.replace("Z", "+00:00"))).days
+                fresh = age <= FRESH_DAYS
+            except ValueError:
+                fresh = False
+        if fresh:
+            out.append(v)
+        elif v.get("id") in tracked:
+            out.append(v)
+            readmitted.append(v)
+    if readmitted:
+        print(f"kept {len(readmitted)} tracked video(s) below the "
+              f"{MIN_VIEWS:,} floor (once tracked, always tracked):")
+        for v in sorted(readmitted, key=lambda x: -(x.get("views") or 0))[:12]:
+            print(f"  {v.get('views', 0):>12,}  {v.get('kind', ''):<11} {v['title'][:52]}")
+    return out
+
+
 def fetch_catalog():
-    """Every video above the floor OR published in the last FRESH_DAYS days, of
-    every kind — filtering is the board's job."""
-    url = f"{BASE}/api/youtube-catalog?min={MIN_VIEWS}&kinds=all&fresh_days={FRESH_DAYS}"
+    """EVERY upload, unfiltered -- the keep rule is keep_videos, here in the
+    repo, where it can be tested. min=0 costs no extra YouTube quota: the
+    endpoint fetches statistics for every upload and then filters, so asking it
+    not to filter only changes the size of the response."""
+    url = f"{BASE}/api/youtube-catalog?min=0&kinds=all&fresh_days={FRESH_DAYS}"
     r = httpx.get(url, headers={"x-admin-secret": ADMIN_KEY},
                   timeout=180, follow_redirects=True)   # the apex 308-redirects
     r.raise_for_status()
@@ -269,9 +347,15 @@ def main():
         return 1
 
     d = fetch_catalog()
-    videos = d.get("videos") or []
+    all_videos = d.get("videos") or []
+    # A DRY_RUN with no Supabase credentials reads no tracked ids and says so,
+    # rather than failing: it is for proving the catalog half.
+    tracked = tracked_video_ids() if (SUPABASE_URL and SUPABASE_KEY) else set()
+    videos = keep_videos(all_videos, tracked)
     report_fresh(videos)
-    print(f"catalog: {len(videos)} video(s) at or above {MIN_VIEWS:,} views, "
+    print(f"catalog: {len(all_videos)} upload(s) seen, {len(videos)} kept "
+          f"({MIN_VIEWS:,} floor, {FRESH_DAYS}d fresh window, "
+          f"{len(tracked)} already tracked), "
           f"across {len(d.get('channels') or [])} channel(s)")
     for c in d.get("channels") or []:
         flag = "  [TRUNCATED]" if c.get("truncated") else ""

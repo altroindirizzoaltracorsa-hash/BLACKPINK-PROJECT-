@@ -38,6 +38,9 @@ on:
       - 'middleware.js'
       - 'vercel.json'
       - '.github/scripts/test_*.mjs'
+      - '.github/scripts/test_*.py'
+      - '.github/scripts/snapshot_youtube.py'
+      - 'api/youtube-snapshot.js'
       # The extension's version check needs these, or bumping the manifest
       # alone never runs the test that exists to catch a stale bump.
       - 'scrobbler-multi/**'
@@ -199,6 +202,40 @@ jobs:
         if: always()
         run: node .github/scripts/test_vote_mma.mjs
 
+      # The YouTube cards are checked by DRIVING the page, not by grepping it:
+      # a Share button wired to nothing renders identically to a working one,
+      # and the square toggle re-enters through the redraw dispatcher rather
+      # than through the opener, so a missing branch there blanks the canvas
+      # with every piece of markup still present. It reads pixels off the
+      # canvas for that reason. The per-video button must also be ABSENT on a
+      # video still short of its first 100M -- prevMilestone floors to 0 there,
+      # and the first version of this card announced "HAS PASSED 0 MILLION
+      # VIEWS" on the one video a fan would most want to post.
+      - name: The YouTube milestone cards draw, and follow the artist filter
+        if: always()
+        run: node .github/scripts/test_yt_cards.mjs
+
+      # Crossing detection has two ways to lie and both claim something
+      # happened that did not: a video's FIRST reading is not a crossing (one
+      # added to the board at 2.4B has every milestone below it behind it
+      # already), and a YouTube recount taking a total back down through a
+      # boundary is not one either. Driven directly, because real data will not
+      # reliably contain a recount on the day you need to check.
+      - name: Milestone crossings are real crossings
+        if: always()
+        run: node .github/scripts/test_yt_crossings.mjs
+
+      # The popup's rules are all invisible in the source: a grep finds its
+      # markup whether or not it ever opens, opens twice, or opens on top of
+      # the tutorial. The load-bearing one is that it is stamped as seen on
+      # DISMISSAL and never on open -- index.html reloads itself when the
+      # service worker takes over, a second or two after load, which is exactly
+      # this popup's window, so stamping at open time leaves a fan marked as
+      # told and then never told.
+      - name: The milestone popup opens once, for one crossing
+        if: always()
+        run: node .github/scripts/test_yt_milestone_pop.mjs
+
       - name: The front door
         if: always()
         run: node .github/scripts/test_awards_page.mjs
@@ -248,6 +285,43 @@ jobs:
         if: always()
         run: node .github/scripts/test_sql_grants.mjs
 
+      # A `source` the server writes that the CHECK constraint refuses is
+      # rejected by Postgres and invisible everywhere above it. That is how
+      # every Chartsfy link stored its tokens and no linked_accounts row until
+      # 2026-12-16, with the fan told "connected" either way.
+      - name: Every linked-account source the server writes is one the database allows
+        if: always()
+        run: node .github/scripts/test_linked_account_sources.mjs
+
+      # Last.fm's API is Pro-only, so a handle linked today can never be read:
+      # the row looks connected and counts nothing, for ever. It used to be
+      # the DEFAULT option in both link forms.
+      - name: A new Last.fm link is refused, and points the fan at Chartsfy
+        if: always()
+        run: node .github/scripts/test_lastfm_link_blocked.mjs
+
+      # An auto-opening modal is the most intrusive thing a page can do. It
+      # must stay on its three pages, skip fans who are already counting,
+      # fire once a session, and never stack on the tutorial or the takeover.
+      - name: The scrobbler help sheet auto-opens on exactly three pages
+        if: always()
+        run: node .github/scripts/test_scrobbler_help_autoopen.mjs
+
+      # The scrobbler explanation shipped once as five `.settings-hint`
+      # paragraphs -- 0.56rem at 20% opacity -- and was reported from a phone
+      # as "barely visible". Every word was present, so nothing caught it.
+      # This checks the copy is LEGIBLE and reachable, not that it exists.
+      - name: The scrobbler help is readable and reachable from both cards
+        if: always()
+        run: node .github/scripts/test_scrobbler_help.mjs
+
+      # The matcher behind ?overlap=1 decides whether CHARTSFY_ENABLED can ever
+      # be turned on. Too eager and it keeps a working source off for ever; too
+      # strict and it licenses a double count. Both produce plausible numbers.
+      - name: The Chartsfy/extension overlap matcher
+        if: always()
+        run: node .github/scripts/test_overlap_match.mjs
+
       # Two EP groups share the leaderboard tab row; pointing both at one
       # nested row shows the wrong tracks under a lit tab, silently.
       - name: The leaderboard EP tabs
@@ -262,6 +336,23 @@ jobs:
         if: always()
         run: node .github/scripts/test_track_wiring.mjs
 
+      # The /streams targets: eight of them since 2026-12-15, in two tiers,
+      # generated from one list instead of eight blocks of hand-written
+      # markup. Checks the list against api/streams.js and api/artwork.js,
+      # that each card carries the element ids the fetch loop writes into,
+      # and that the generated cards are actually PAINTED -- they carry
+      # `animate-in`, which starts at opacity 0 and is only ever undone by an
+      # observer that ran before they existed.
+      - name: The stream targets are wired and visible
+        if: always()
+        run: node .github/scripts/test_targets.mjs
+      - name: Every app route is revalidated (a frozen build is invisible)
+        if: always()
+        run: node .github/scripts/test_route_cache_headers.mjs
+      - name: No page's content escapes onto every route
+        if: always()
+        run: node .github/scripts/test_page_containment.mjs
+
       # The community goal's daily total is added up in three places — the bar,
       # the nightly recompute and the live read — and ADDICTED reached two of
       # them. Nothing failed: each copy is valid, each returns a plausible
@@ -271,6 +362,17 @@ jobs:
       - name: The community goal counts the same tracks everywhere
         if: always()
         run: node .github/scripts/test_community_goal_ids.mjs
+
+      # Every check above this one compares a LIST to a LIST, and on
+      # 2026-12-16 all of them passed while four songs published 0 on every
+      # window for all 213 fans: the lists were right and the accumulators
+      # that USE them were hand-written and short, so `undefined + n` = NaN
+      # and `|| 0` turned it into a confident zero. This one asks the other
+      # question -- feed the module a fan who played the song and read what
+      # comes out -- which is the only kind that could have caught it.
+      - name: A track in TRACKS is actually published on all three windows
+        if: always()
+        run: node .github/scripts/test_published_score_fields.mjs
 
       # A campaign can be registered with no goals and a mount that does not
       # exist, and nothing throws — the renderer returns early on both. PRESS
@@ -558,6 +660,40 @@ jobs:
         if: always()
         run: node .github/scripts/test_chartsfy_cron.mjs
 
+      # The dedup is narrow ON PURPOSE -- same track, 15s, one-to-one -- because
+      # campaign streamers run the same playlist on several Spotify accounts and
+      # those near-simultaneous plays are two REAL streams. Most of these checks
+      # fail when plays are being DESTROYED, not when duplicates survive.
+      - name: Chartsfy plays that already came via the extension are counted once
+        if: always()
+        run: node .github/scripts/test_chartsfy_dedup.mjs
+
+      # The raw play store. Chartsfy's non-campaign plays are the only source an
+      # artist or album chart can be built from, and nothing published reads
+      # this table yet -- so a write that silently stops working would surface a
+      # year later as an empty recap. It is also the one write that must happen
+      # BEFORE the dedup, which is invisible in every published figure.
+      - name: Raw Chartsfy plays are kept, before the dedup, without collapsing duplicates
+        if: always()
+        run: node .github/scripts/test_chartsfy_raw_store.mjs
+
+      # The Last.fm <-> extension dedup, which ships GATED OFF because the
+      # offsets cannot be measured while the Pro gate refuses the key. No other
+      # test could see this pair: a path that returns nothing agrees with every
+      # other path perfectly, so the double count has been invisible rather than
+      # absent. Drives both gate states; the off state is what production runs.
+      - name: Last.fm/extension twins are dropped once, and never on a failed read
+        if: always()
+        run: node .github/scripts/test_lastfm_ext_dedup.mjs
+
+      # The BIGGEST overlap on the board -- 16 fans against the extension
+      # pair's 11, measured rather than guessed. Same shape as the step above,
+      # plus the delta path (which adds onto a cache and can never be
+      # revisited) and the three-way residual that no pair rule can close.
+      - name: Last.fm/Stats.fm twins are dropped once, on both counting paths
+        if: always()
+        run: node .github/scripts/test_statsfm_lfm_dedup.mjs
+
       # Chartsfy must never appear in the typed-username dropdown: it is
       # OAuth, so a typed row would have no tokens behind it and the fan would
       # read as linked while being uncountable for ever.
@@ -669,6 +805,13 @@ jobs:
       - name: The Vercel YouTube snapshot builds the same rows as the Python one
         if: always()
         run: node .github/scripts/test_youtube_snapshot_port.mjs
+
+      # The keep rule, in the Python backstop. The Vercel copy is covered by
+      # the port check above; THERE ARE TWO IMPLEMENTATIONS and fixing one does
+      # nothing live, which is what the first attempt at this did.
+      - name: A tracked YouTube video is never abandoned
+        if: always()
+        run: python3 .github/scripts/test_youtube_keep_rule.py
 
       # /api/statsfm can be asked for ANY day. It always could — the windowed
       # call takes two arbitrary bounds — but it was only ever asked for today,
@@ -795,6 +938,16 @@ jobs:
       - name: Every per-day column is written, read and summed
         if: always()
         run: node .github/scripts/test_daily_count_columns.mjs
+
+      # The column existing and being read is not the same as the fan SEEING it.
+      # The badges page used to compute today from the scrobblers the BROWSER can
+      # read and exclude the server's own row, so a source only the cron reads
+      # (Chartsfy) showed 0 all day and appeared the next morning when today
+      # became a past day. Reported as "that clearly shows it's not counting"
+      # while both stores held the figure.
+      - name: Today is floored against the server's own per-day row
+        if: always()
+        run: node .github/scripts/test_today_server_floor.mjs
 
       # Two things about Sun Showers are NOT known: whether JISOO performs it,
       # and when it comes out. The card must claim neither. This site made the
