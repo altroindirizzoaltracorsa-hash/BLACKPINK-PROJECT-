@@ -1,0 +1,204 @@
+name: Do Stats.fm per-play items resolve to a track record? (read-only)
+
+# THE SECOND GATING QUESTION FOR A STATS.FM DEDUP, and the one that decides
+# whether the existing matcher can be reused or a fifth one gets written.
+#
+# A dedup needs to know WHICH SONG a per-play item is. The per-play shape from
+# /users/{id}/streams is:
+#
+#     albumId, artistIds, contextId, endTime, id, importId, playedMs,
+#     trackId, trackName, userId
+#
+# -- a title, and ARTIST IDS WITH NO NAMES. api/statsfm.js's countTracks reads
+# `i.track?.name ?? i.name` and `i.track?.artists`, so it cannot be pointed at
+# these items at all.
+#
+# MATCHING ON THE TITLE ALONE IS NOT AN OPTION. Our prefixes include `go`,
+# `flower`, `solo`, `rockstar`, `heaven`, `click` and `addicted` -- ordinary
+# song titles that other artists use. A play of somebody else's `Rockstar`
+# would become a false candidate, and a false candidate CANCELS A REAL
+# LAST.FM PLAY. That is the irreversible direction: afterwards a deleted play
+# cannot be told from one that never happened. The artist check in
+# countTracks is load-bearing and must survive.
+#
+# THE PROPOSED FIX, which this probe exists to test rather than assume:
+# api/statsfm.js already fetches top/tracks (lifetime, today, week, since),
+# whose items carry the full track record INCLUDING artist names. If those
+# items expose the same `trackId` the per-play items carry, then a per-play
+# item can be resolved to its record and run through the REAL countTracks
+# predicate -- one matcher, not two.
+#
+# So it asks:
+#   1. does a top/tracks item expose an id, and under which key,
+#   2. what fraction of per-play trackIds resolve against the union of those
+#      lists,
+#   3. and specifically, do the plays of OUR tracked songs resolve -- because
+#      an overall rate of 80% means nothing if the 20% is the campaign.
+#
+# An UNRESOLVED play must be treated as NOT A CANDIDATE, which finds fewer
+# twins, which over-counts, which is recoverable. So a low rate is a cost, not
+# a correctness problem; a WRONG resolution would be the correctness problem.
+#
+# READ-ONLY: GETs api.stats.fm. Writes nothing.
+# Prints key names, counts and percentages. Never a track title, an artist
+# name, a timestamp, or any handle not typed in as an input. Our own tracked
+# song ids are ours, not fan data, and are printed.
+on:
+  workflow_dispatch:
+    inputs:
+      handle:
+        description: 'Stats.fm handle to test with (no @)'
+        required: true
+      hours:
+        description: 'Window size in hours, ending now'
+        required: false
+        default: '168'
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resolve per-play items against the top/tracks lists
+        env:
+          H: '${{ github.event.inputs.handle }}'
+          HOURS: '${{ github.event.inputs.hours }}'
+        run: |
+          set -uo pipefail
+          python3 -I - <<'PY'
+          import json, os, re, urllib.request, urllib.parse, urllib.error, time
+          SFM='https://api.stats.fm/api/v1'
+          UA={'User-Agent':'blinks-united-probe','Accept':'application/json'}
+          h=os.environ['H'].strip().lstrip('@')
+          hours=int(os.environ.get('HOURS') or 168)
+          now=int(time.time()*1000); A=now-hours*3600*1000; B=now
+
+          # TRACKS parsed from the module, so the probe cannot drift from what
+          # the handler counts. Same approach as audit-track-spellings.yml.
+          src=open('api/statsfm.js').read()
+          # The array is INDENTED and ends `    ];`, not `]` at column 0 -- a
+          # pattern anchored at column 0 matches nothing and the per-track
+          # half below silently measures an empty list. Asserted, not trusted.
+          m=re.search(r'const TRACKS\s*=\s*\[(.*?)\n\s*\];', src, re.S)
+          TR=[]
+          if m:
+              for entry in re.finditer(r'\{([^{}]*)\}', m.group(1)):
+                  body=entry.group(1)
+                  def f(k):
+                      mm=re.search(k+r":\s*'((?:[^'\\]|\\.)*)'", body)
+                      return mm.group(1) if mm else None
+                  tid, pre, art = f('id'), f('prefix'), f('artist')
+                  if tid and pre and art:
+                      TR.append({'id':tid,'prefix':pre,'artist':art})
+          print(f"parsed {len(TR)} tracked songs from api/statsfm.js\n")
+          if len(TR) < 20:
+              print("!! parsed fewer than 20 tracked songs -- the regex has drifted from")
+              print("   the file. Section 3 measures an empty list and proves NOTHING.")
+              raise SystemExit(1)
+
+          def get(u):
+              try:
+                  with urllib.request.urlopen(urllib.request.Request(u,headers=UA),timeout=60) as r:
+                      return r.status, json.loads(r.read().decode())
+              except urllib.error.HTTPError as e:
+                  return e.code, {'__body': e.read().decode()[:200]}
+              except Exception as e:
+                  return 0, {'__err': str(e)[:160]}
+
+          st,ud=get(f"{SFM}/users/{urllib.parse.quote(h)}")
+          if st!=200:
+              print(f"user lookup HTTP {st}"); raise SystemExit(1)
+          u=(ud.get('item') or ud) if isinstance(ud,dict) else {}
+          cid=u.get('customId') or u.get('id') or h
+          print(f"handle={h}  isPlus={u.get('isPlus')}  window={hours}h\n")
+
+          print("== 1. what does a top/tracks item look like? ==")
+          s,d=get(f"{SFM}/users/{urllib.parse.quote(str(cid))}/top/tracks?after={A}&before={B}&limit=100")
+          top=(d.get('items') if isinstance(d,dict) else None) or []
+          print(f"   HTTP {s}  items={len(top)}")
+          if not top:
+              print("   no tracks in the window -- proves nothing. Widen --hours.")
+              raise SystemExit(0)
+          print(f"   item keys:  {sorted(top[0].keys())}")
+          trec = top[0].get('track') if isinstance(top[0].get('track'), dict) else None
+          if trec:
+              print(f"   track keys: {sorted(trec.keys())}")
+              print(f"   track.id present: {'id' in trec}")
+              arts = trec.get('artists') or []
+              print(f"   track.artists carries names: {bool(arts and isinstance(arts[0],dict) and 'name' in arts[0])}")
+          else:
+              print("   !! no nested `track` object -- countTracks reads i.track?.name, so")
+              print("      check which shape this list really is before reusing it")
+
+          # id -> record, from the window list (what a dedup would have)
+          idmap={}
+          for i in top:
+              t=i.get('track') if isinstance(i.get('track'),dict) else i
+              k=t.get('id')
+              if k is not None: idmap[k]=t
+          print(f"   built id->record for {len(idmap)} of {len(top)} items")
+
+          print("\n== 2. do per-play trackIds resolve against it? ==")
+          s2,d2=get(f"{SFM}/users/{urllib.parse.quote(str(cid))}/streams?after={A}&before={B}&limit=4000")
+          plays=(d2.get('items') if isinstance(d2,dict) else None) or []
+          print(f"   HTTP {s2}  plays={len(plays)}")
+          if not plays:
+              print("   no plays in the window -- proves nothing.")
+              raise SystemExit(0)
+          hit=sum(1 for p in plays if p.get('trackId') in idmap)
+          distinct=len({p.get('trackId') for p in plays})
+          dhit=len({p.get('trackId') for p in plays if p.get('trackId') in idmap})
+          print(f"   plays resolved:          {hit}/{len(plays)}  ({100*hit//max(1,len(plays))}%)")
+          print(f"   distinct songs resolved: {dhit}/{distinct}")
+          print("   (top/tracks is capped at 100 songs, so a fan who played more")
+          print("    than that in the window necessarily leaves a tail unresolved)")
+
+          print("\n== 3. THE HALF THAT MATTERS: do plays of OUR songs resolve? ==")
+          # Mirror of countTracks' own rule, deliberately applied to the
+          # RESOLVED record (not to trackName), which is the whole proposal.
+          MARK=('remix','live','ver.','version','instrumental','music video',
+                'dance performance','acoustic','sped up','karaoke')
+          def different(name):
+              n=name.lower()
+              for seg in re.findall(r'\(([^)]*)\)', n):
+                  if any(k in seg for k in MARK): return True
+              parts=n.split(' - ')
+              if len(parts)>1 and any(k in parts[-1] for k in MARK): return True
+              return False
+          def matches(rec, t):
+              name=(rec.get('name') or '').lower()
+              arts=[(a or {}).get('name') or '' for a in (rec.get('artists') or [])]
+              return (not different(name)
+                      and name.startswith(t['prefix'])
+                      and any(a.strip().lower()==t['artist'].strip().lower() for a in arts))
+          tracked_plays=0; tracked_resolved=0; per={}
+          for p in plays:
+              rec=idmap.get(p.get('trackId'))
+              if rec is None:
+                  # unresolved: cannot tell whether it was ours. Counted as a
+                  # miss on purpose -- that is the conservative reading.
+                  continue
+              for t in TR:
+                  if matches(rec,t):
+                      per[t['id']]=per.get(t['id'],0)+1
+                      tracked_resolved+=1
+                      break
+          # How many plays carry a trackId we could NOT resolve at all?
+          unresolved=[p for p in plays if p.get('trackId') not in idmap]
+          print(f"   plays resolving to a tracked song: {tracked_resolved}")
+          if per:
+              print("   by our own track id: " + ", ".join(f"{k}={v}" for k,v in sorted(per.items())))
+          print(f"   plays that resolved to NOTHING:    {len(unresolved)}")
+          print("""
+          READING THIS.
+            · If track.id is present and the resolve rate is high, the dedup
+              resolves a per-play item through the EXISTING countTracks
+              predicate and no fifth matcher is written.
+            · Unresolved plays are NOT candidates. That under-dedups, i.e.
+              over-counts, which is the recoverable direction -- so a tail is
+              a cost, not a bug.
+            · A high overall rate with the campaign songs in the unresolved
+              tail would be the bad outcome. Section 3 is what shows that, and
+              it is the number to read, not section 2.""")
+          PY
