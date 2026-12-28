@@ -138,6 +138,26 @@ const REDIRECT_URI = 'https://blinksunited.com/api/chartsfy-auth';
 // grant a permission we cannot spend is a worse look than a short consent list.
 const SCOPES = 'plays.read profile.read';
 
+// ONE MATCHER FOR "WHICH ACCOUNT DID THEY MEAN", shared by every admin probe.
+// Exact first, then an UNAMBIGUOUS prefix and only unambiguous: a name read off
+// a screenshot loses trailing characters (`Lovesickblink16` photographed as
+// `LOVESICKBLINKS` cost two probe cycles), while a prefix matching two rows is
+// refused rather than guessed. Case-insensitive because the unique index is on
+// `lower(source_username)` and the page uppercases every name it draws, so the
+// spelling a reader copies is never the stored one. Compared in JS rather than
+// with `ilike` since `_` and `%` are LIKE wildcards and a username may hold one.
+// Factored out when the second probe needed it: two copies of a matcher drift,
+// and this file already records four title matchers that did.
+export function matchChartsfyAccount(rows, wantLower) {
+  const all = rows || [];
+  const exact = all.find(r => String(r.chartsfy_username || '').toLowerCase() === wantLower);
+  if (exact) return { row: exact };
+  const pre = all.filter(r => String(r.chartsfy_username || '').toLowerCase().startsWith(wantLower));
+  if (pre.length === 1) return { row: pre[0] };
+  if (pre.length > 1) return { ambiguous: pre.length };
+  return {};
+}
+
 // Their authorization code "expires after 10 minutes and works only once", so
 // the pending record has no reason to outlive it.
 const PENDING_TTL_S = 600;
@@ -356,6 +376,151 @@ export default async function handler(req, res) {
   // probe would otherwise walk into: no extension rows in the window gives
   // `matched: 0`, which reads exactly like "the sources are disjoint, safe to
   // turn on" and means "there was nothing to compare".
+  // ── DOES CHARTSFY EXPOSE ALL-TIME TOTALS? ────────────────────────────────
+  //
+  // THE QUESTION HAS A DEADLINE. From 2027-01-01 Last.fm is not read at all
+  // (the owner: "if we keep getting data from lastfm, then we will have to
+  // keep paying for it"), and Chartsfy feeds today and this week only -- so a
+  // Chartsfy-only fan's ALL TIME figure, the first number on their own page,
+  // stops moving. The fallback is a fan emailing a screenshot of their Last.fm
+  // profile. The owner named the condition that would retire that: "This IF
+  // chartsfy doesn't change things and allows us to see directly the all time
+  // scrobbles."
+  //
+  // AND WE ALREADY DECIDED NOT TO ASK. `library.read` is a documented Chartsfy
+  // scope that SCOPES deliberately omits, because on 2026-12-03 a fan's
+  // all-time library would have double counted against Last.fm's live totals.
+  // That reasoning was right and it expires on 1 January, when there are no
+  // live Last.fm totals to double count against.
+  //
+  // A SCOPE EXISTING IS NOT AN ENDPOINT EXISTING, which this file already
+  // records for `tracks.read` ("documented as a scope ... but no documented
+  // endpoint consumes it"). So this asks the server rather than the docs, by
+  // the method that settled libre.fm and the token block: ask for something
+  // that cannot succeed and read WHICH LAYER answers.
+  //
+  //   404 on a path  -> no such endpoint; the screenshot route stands.
+  //   403/401 naming a scope -> THE ENDPOINT EXISTS and only the grant is
+  //                             missing, which is one re-authorization away.
+  //
+  // THE NEGATIVE CONTROL IS WHAT MAKES EITHER READING MEAN ANYTHING. A server
+  // that answers 404 for everything and one that answers 403 for everything
+  // produce identical-looking tables, so a path that CANNOT exist is asked
+  // alongside the real ones, and the verdict is REFUSED when the control does
+  // not come back distinguishable.
+  //
+  // KEY NAMES ONLY, NEVER VALUES -- the `?shape=1` rule. A 200 here would be a
+  // fan's listening history, and this runs in a public Actions log.
+  if (url.searchParams.get('endpoints')) {
+    const admin = process.env.ADMIN_SECRET;
+    const given = req.headers['x-admin-secret'] || url.searchParams.get('key');
+    if (!admin || given !== admin) return res.status(401).json({ ok: false, error: 'unauthorized' });
+
+    const clientId = process.env.CHARTSFY_CLIENT_ID;
+    const secret   = process.env.CHARTSFY_CLIENT_SECRET;
+    if (!clientId || !secret) return res.status(500).json({ ok: false, error: 'chartsfy client not configured' });
+
+    const account = url.searchParams.get('account') || '';
+    if (!account) return res.status(400).json({ ok: false, error: 'account is required — a fan can hold several' });
+    const sb = supabase();
+    if (!sb) return res.status(500).json({ ok: false, error: 'supabase not configured' });
+
+    const { data: rows } = await sb.from('chartsfy_tokens')
+      .select('app_user_id, chartsfy_username, access_token, access_expires_at, refresh_token').limit(500);
+    const m = matchChartsfyAccount(rows, account.toLowerCase());
+    if (m.ambiguous) return res.status(409).json({
+      ok: false, error: `"${account}" is a prefix of ${m.ambiguous} accounts — give the full name`,
+    });
+    if (!m.row) return res.status(404).json({ ok: false, error: 'no chartsfy_tokens row for that account', rows: (rows || []).length });
+
+    const redis = Redis.fromEnv();
+    let access = m.row.access_token;
+    if (!m.row.access_expires_at || new Date(m.row.access_expires_at).getTime() - 60_000 < Date.now()) {
+      access = await refreshAccessToken(sb, redis, m.row, clientId, secret);
+    }
+    // UNREAD IS NOT ABSENT: without a token every path would answer 401 and the
+    // table would read as "Chartsfy exposes nothing", which is the opposite of
+    // what it would mean.
+    if (!access) return res.status(502).json({ ok: false, error: 'could not obtain an access token — nothing below would be measurable' });
+
+    // The two positive controls come first on purpose: if `profile` and `plays`
+    // do not answer 200, the token is the problem and every row under them is
+    // noise rather than evidence.
+    const CANDIDATES = [
+      ['profile (control: we HOLD this scope)', '/v1/me/profile'],
+      ['plays (control: we HOLD this scope)',   '/v1/me/plays?limit=1'],
+      ['library',                                '/v1/me/library'],
+      ['library/tracks',                         '/v1/me/library/tracks'],
+      ['library/artists',                        '/v1/me/library/artists'],
+      ['tracks',                                 '/v1/me/tracks'],
+      ['artists',                                '/v1/me/artists'],
+      ['albums',                                 '/v1/me/albums'],
+      ['top/tracks',                             '/v1/me/top/tracks'],
+      ['top/artists',                            '/v1/me/top/artists'],
+      ['scrobbles',                              '/v1/me/scrobbles'],
+      ['CONTROL: cannot exist',                  '/v1/me/bu-probe-no-such-endpoint'],
+    ];
+
+    const results = [];
+    for (const [name, path] of CANDIDATES) {
+      try {
+        const r = await paced(() => fetch(API_BASE + path, {
+          headers: { authorization: `Bearer ${access}`, accept: 'application/json' },
+        }));
+        const text = (await r.text()).slice(0, 600);
+        let keys = null;
+        try {
+          const j = JSON.parse(text);
+          if (Array.isArray(j)) keys = [`<array ${j.length}>`, ...(j[0] && typeof j[0] === 'object' ? Object.keys(j[0]).slice(0, 25) : [])];
+          else if (j && typeof j === 'object') keys = Object.keys(j).slice(0, 25);
+        } catch { /* not JSON, or truncated mid-object: keys stay null */ }
+        results.push({
+          name, path, status: r.status,
+          // The words that separate "you may not" from "there is no such
+          // thing". Matched on the BODY because the status alone does not
+          // say which, and a scope name in the text is the whole finding.
+          mentionsScope: /scope|insufficient|forbidden|permission/i.test(text),
+          contentType: r.headers.get('content-type'),
+          keys,
+        });
+      } catch (e) {
+        results.push({ name, path, error: String(e && e.message || e) });
+      }
+    }
+
+    const byName = (n) => results.find(x => x.name.startsWith(n));
+    const control = byName('CONTROL');
+    const profile = byName('profile');
+    const real = results.filter(x => !x.name.startsWith('CONTROL') && !x.name.includes('control:'));
+    const distinguishable = control && real.some(x => x.status !== control.status);
+    const found = real.filter(x => x.status && x.status !== 404 && x.status !== control?.status);
+
+    let verdict;
+    if (!profile || profile.status !== 200) {
+      verdict = 'NO VERDICT — the positive control did not answer 200, so the token is the problem and nothing below is evidence about Chartsfy';
+    } else if (!distinguishable) {
+      verdict = `NO VERDICT — every path answered ${control?.status}, the control included, so this cannot tell "no such endpoint" from "refused". Ask Chartsfy directly.`;
+    } else if (!found.length) {
+      verdict = 'NO ALL-TIME ENDPOINT FOUND — every candidate matched the impossible control. The screenshot route stands, OR the paths guessed here are simply not the ones they use: this probe guesses names and cannot prove absence.';
+    } else {
+      verdict = 'SOMETHING ANSWERS — see `found`. A 403 naming a scope means the endpoint EXISTS and only the grant is missing (one re-authorization); a 200 means we can read it with what we already hold.';
+    }
+
+    return res.status(200).json({
+      ok: true,
+      account: m.row.chartsfy_username,
+      scopesWeHold: SCOPES,
+      // Said in the body, not in a comment, because this is the sentence a
+      // reader needs and a caveat left in the source never reaches them.
+      caveat: 'Path names are GUESSED. A clean sweep of 404s is evidence about these twelve paths and NOT proof that Chartsfy exposes no all-time figure — only their docs or their team can settle that.',
+      controlStatus: control?.status ?? null,
+      distinguishable,
+      verdict,
+      found,
+      results,
+    });
+  }
+
   if (url.searchParams.get('overlap')) {
     const admin = process.env.ADMIN_SECRET;
     const given = req.headers['x-admin-secret'] || url.searchParams.get('key');
@@ -384,14 +549,11 @@ export default async function handler(req, res) {
     // screenshot gets the letters and loses any trailing character; a prefix
     // that matches exactly one row is the same account by any reading, and one
     // that matches two is refused rather than guessed.
-    let row = all.find(r => String(r.chartsfy_username || '').toLowerCase() === want);
-    if (!row) {
-      const pre = all.filter(r => String(r.chartsfy_username || '').toLowerCase().startsWith(want));
-      if (pre.length === 1) row = pre[0];
-      else if (pre.length > 1) return res.status(409).json({
-        ok: false, error: `"${account}" is a prefix of ${pre.length} accounts — give the full name`,
-      });
-    }
+    const hit = matchChartsfyAccount(all, want);
+    if (hit.ambiguous) return res.status(409).json({
+      ok: false, error: `"${account}" is a prefix of ${hit.ambiguous} accounts — give the full name`,
+    });
+    let row = hit.row;
     if (!row) return res.status(404).json({
       ok: false, error: 'no chartsfy_tokens row for that account',
       // Masked: enough to tell which name to ask for without printing fans'
