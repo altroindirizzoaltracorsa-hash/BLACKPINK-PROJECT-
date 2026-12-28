@@ -464,9 +464,14 @@ export default async function handler(req, res) {
     const results = [];
     for (const [name, path] of CANDIDATES) {
       try {
+        // SLOWER THAN THE CRON'S PACE on purpose. The first run answered 429 on
+        // the `plays` positive control, and a rate-limited control is a control
+        // that proves nothing -- twelve paths back to back is a burst the real
+        // caller never makes. 12 x 1.6s is twenty seconds, which a probe can
+        // afford and a refused control cannot.
         const r = await paced(() => fetch(API_BASE + path, {
           headers: { authorization: `Bearer ${access}`, accept: 'application/json' },
-        }));
+        }), 1600);
         const text = (await r.text()).slice(0, 600);
         let keys = null;
         try {
@@ -481,6 +486,18 @@ export default async function handler(req, res) {
           // say which, and a scope name in the text is the whole finding.
           mentionsScope: /scope|insufficient|forbidden|permission/i.test(text),
           contentType: r.headers.get('content-type'),
+          // WHICH LAYER ANSWERED. A 403 from Chartsfy's app ("insufficient
+          // scope") and a 403 from Cloudflare's bot challenge mean opposite
+          // things and look identical in a status column -- that exact pair
+          // cost this repo a wrong diagnosis once already, and `cf-mitigated`
+          // is what settled it. Cheap, so always collected.
+          server: r.headers.get('server'),
+          cfMitigated: r.headers.get('cf-mitigated'),
+          looksLikeChallenge: /just a moment|cdn-cgi\/challenge/i.test(text),
+          // NON-2xx ONLY. The whole finding lives in a refusal's wording, and
+          // a 200 body here is a fan's listening history going into a public
+          // Actions log. `keys` above already reports a success's shape.
+          body: r.status >= 300 ? text.slice(0, 200) : undefined,
           keys,
         });
       } catch (e) {
