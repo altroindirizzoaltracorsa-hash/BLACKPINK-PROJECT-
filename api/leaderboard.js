@@ -947,7 +947,7 @@ async function handlerInner(req, res) {
 
     // Registered-value floor: a submission must never lower a count already
     // registered for the current day/week (a partial/slow load can compute less).
-    // Counts only climb until the 2am-Rome reset; overall is left alone so a
+    // Counts only climb until the 00:00 UTC reset; overall is left alone so a
     // disconnected scrobbler can still reduce it. Mirrors the cron's floor.
     if (existingEntry?.scores && scores) {
       const ex = existingEntry.scores;

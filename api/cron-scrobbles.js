@@ -3300,7 +3300,7 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
   // week. Last.fm, ListenBrainz and especially the Stats.fm/Musicat slice can
   // transiently come back smaller than a moment ago; without this the hourly cron
   // overwrites a higher registered value (e.g. a live 1039) with a lower one (920).
-  // Counts only ever climb until the 2am-Rome reset. OVERALL is intentionally left
+  // Counts only ever climb until the 00:00 UTC reset. OVERALL is intentionally left
   // un-floored so disconnecting a scrobbler can still legitimately reduce it.
   const _prev = entry.scores || {};
   if (_prev.daily_date === todayLabel) {
@@ -4068,7 +4068,7 @@ export default async function handler(req, res) {
 
   // ── Fallen Angel EP first-24h auto-snapshots ───────────────────────────────
   // Capture the community scrobble total of the NEW drop (Fallen Angel + Heaven)
-  // at the 2am-Rome Spotify reset and again at the 24h mark, so the release card
+  // at the 00:00 UTC Spotify reset and again at the 24h mark, so the release card
   // can show "at Spotify reset: X · at 24h: Y" once the first day closes. Stored on
   // the board object (persisted below) and read client-side in loadLtalStreamsGoal.
   try {
