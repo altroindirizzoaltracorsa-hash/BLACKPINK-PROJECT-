@@ -339,11 +339,17 @@ console.log('\n--- 8. the run reports it, including when it stood down');
 
   // A reader seeing nothing cannot tell "no twins" from "never asked", which is
   // why `ran`/`extensionRead` travel with the count rather than the count alone.
-  const shape = readFileSync(root + 'api/cron-scrobbles.js', 'utf8');
+  // COMMENTS STRIPPED FIRST, and the window is anchored on the EXTENSION entry
+  // rather than on "the first push". A second pair (Stats.fm) now writes into
+  // the same list, and explanatory prose inside the entry pushed the later
+  // fields past a fixed 400-character window -- which failed four checks
+  // against correct code. The repo's own rule, applied one file late.
+  const shapeRaw = readFileSync(root + 'api/cron-scrobbles.js', 'utf8');
+  const shape = shapeRaw.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^[ \t]*\/\/.*$/gm, '');
+  const extPush = shape.indexOf("pair: 'extension'");
+  check(extPush > 0, 'the extension report entry is findable by its own pair label');
   for (const field of ['ran:', 'extensionRead:', 'deduped:', 'maxOffsetMs:', 'tolMs:']) {
-    const near = shape.includes('lfmDedupLog.push({') &&
-      shape.slice(shape.indexOf('lfmDedupLog.push({'),
-                  shape.indexOf('lfmDedupLog.push({') + 400).includes(field);
+    const near = extPush > 0 && shape.slice(extPush, extPush + 400).includes(field);
     check(near, `the per-fan report carries ${field.replace(':', '')}`);
   }
   check(/lfmDedup: lfmDedupLog\.length \? lfmDedupLog : null,/.test(shape),
@@ -379,7 +385,12 @@ console.log('\n--- 9. source shape: the parts no behavioural check can see');
 
   // ONE PASS. §6 covers it behaviourally; this is what stops the two being
   // split again by a refactor that keeps §6 passing through a shared cache.
-  one(/const weekKept = await lfmDropExtTwins\(weekSc\);/g, 'the single week-wide dedup');
+  // Updated when the Stats.fm pair landed: the week pass now composes BOTH
+  // dedups. The property being pinned is unchanged and is the reason this
+  // check exists -- ONE week-wide pass, with today taken out of its survivors,
+  // rather than a second pass over the day.
+  one(/const weekKept = await lfmDropSfmTwins\(await lfmDropExtTwins\(weekSc\)\);/g,
+      'the single week-wide dedup');
   one(/const todaySc = weekKept\.filter/g, "today taken OUT of the deduped week");
 
   // ONE RULE for which song a scrobble is. If the dedup and the counting ever

@@ -686,6 +686,14 @@ jobs:
         if: always()
         run: node .github/scripts/test_lastfm_ext_dedup.mjs
 
+      # The BIGGEST overlap on the board -- 16 fans against the extension
+      # pair's 11, measured rather than guessed. Same shape as the step above,
+      # plus the delta path (which adds onto a cache and can never be
+      # revisited) and the three-way residual that no pair rule can close.
+      - name: Last.fm/Stats.fm twins are dropped once, on both counting paths
+        if: always()
+        run: node .github/scripts/test_statsfm_lfm_dedup.mjs
+
       # Chartsfy must never appear in the typed-username dropdown: it is
       # OAuth, so a typed row would have no tokens behind it and the fan would
       # read as linked while being uncountable for ever.

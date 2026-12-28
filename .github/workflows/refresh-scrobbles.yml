@@ -94,7 +94,13 @@ jobs:
           # be double counted this run. `ran: false` is the one that matters
           # most while this ships gated off: a reader seeing nothing cannot tell
           # "no twins" from "never asked".
-          jq -r '.lfmDedup[]? | "  LAST.FM DEDUP: \(.user) — \(if .extensionRead == false then "EXTENSION SIDE UNREAD, dedup stood down — any play carried by both routes was counted TWICE" else "dropped \(.deduped) already counted via the extension (widest \((.maxOffsetMs // 0) / 1000)s of the \((.tolMs // 0) / 1000)s tolerance)" end)"' response.json || true
+          # Two pairs write into .lfmDedup now, named by .pair so neither line
+          # can be read as the other's. The stand-down branch is what this
+          # exists for in both cases: "dedup stood down" and "nothing to drop"
+          # look identical from outside, and only one of them means the fan was
+          # counted twice this run.
+          jq -r '.lfmDedup[]? | select(.pair == "extension" or .pair == null) | "  LAST.FM/EXTENSION DEDUP: \(.user) — \(if .extensionRead == false then "EXTENSION SIDE UNREAD, dedup stood down — any play carried by both routes was counted TWICE" else "dropped \(.deduped) already counted via the extension (widest \((.maxOffsetMs // 0) / 1000)s of the \((.tolMs // 0) / 1000)s tolerance)" end)"' response.json || true
+          jq -r '.lfmDedup[]? | select(.pair == "statsfm") | "  LAST.FM/STATS.FM DEDUP: \(.user) — \(if (.statsfmUnread // 0) > 0 then "\(.statsfmUnread) Stats.fm account(s) UNREAD, dedup stood down for them — any play carried by both routes was counted TWICE" else "dropped \(.deduped) already counted via Stats.fm across \(.statsfmRead) account(s) (widest \((.maxOffsetMs // 0) / 1000)s of the \((.tolMs // 0) / 1000)s tolerance)" end)"' response.json || true
           jq -r '.merged[]? | "  MERGED (dropped stale duplicate): \(.)"' response.json || true
           # Printed every run on purpose. A skip list that nobody ever reads is
           # how a real blink who renamed their Last.fm quietly stops counting.

@@ -1328,6 +1328,51 @@ function lfmDedupEnabled(env = process.env) {
 const LFM_DEDUP_TOL_S  = Number(process.env.LFM_DEDUP_TOL_S || 15);
 const LFM_DEDUP_TOL_MS = Math.max(0, LFM_DEDUP_TOL_S) * 1000;
 
+// ── STATS.FM <-> LAST.FM: the BIGGEST pair on the board, and its own gate ────
+//
+// Measured 2026-12-28 rather than guessed at, which overturned the ordering
+// this work was started on: 16 fans carry both Stats.fm and Last.fm against 11
+// carrying the extension and Last.fm, so the extension pair shipped first was
+// the SECOND biggest. The reasoning that picked it -- "Last.fm reaches 86% of
+// the board, so any intersection is mostly that source's own size" -- is also
+// wrong: only 16 of 48 Stats.fm fans have Last.fm at all. Fans largely pick one
+// scrobbler, so these intersections are far smaller than the reach suggests and
+// have to be counted, not inferred.
+//
+// Both sources read the fan's Spotify, so a fan running both reports the same
+// listening twice, exactly as the extension pair does.
+//
+// OFF FOR THE SAME REASON AS LFM_DEDUP, and it is not caution for its own
+// sake: the offsets between a Stats.fm play and the matching Last.fm scrobble
+// have never been measured, and they CANNOT be while the key is Pro-refused,
+// because half of every pair is a Last.fm play we cannot read. Over-dedup
+// deletes a real play and is afterwards indistinguishable from a play never
+// made; under-dedup over-counts and is recoverable. So the wiring lands now
+// and the arithmetic waits for the number.
+//
+// UNLOCK CONDITION: once the key works, measure the offsets for a fan carrying
+// both, read the widest against SFM_DEDUP_TOL_S, then set SFM_DEDUP=1 -- with a
+// COMMIT, not the redeploy button.
+//
+// WHAT THIS PAIR DOES NOT FIX, stated here because it is invisible from the
+// code: 3 fans carry Last.fm AND Stats.fm AND the extension. Per-pair rules do
+// not compose. One play down three routes counts 3; dropping its single
+// Last.fm copy leaves 2, whichever pair drops it. Closing that needs an
+// extension<->Stats.fm rule, which has no Last.fm in it and so is double
+// counting TODAY, Pro gate or not.
+function sfmDedupEnabled(env = process.env) {
+  const raw = String(env.SFM_DEDUP ?? '').trim().toLowerCase();
+  return ['1', 'true', 'on', 'yes'].includes(raw);
+}
+
+// A third dial, not shared with either of the other two. Stats.fm is an import
+// pipeline with its own lag, Chartsfy re-reads Last.fm hourly, and a Last.fm
+// scrobble is stamped by the player at play time -- three different clocks,
+// and no reason one number fits all three. Sharing would also mean tuning this
+// pair silently retunes the one that was actually measured.
+const SFM_DEDUP_TOL_S  = Number(process.env.SFM_DEDUP_TOL_S || 15);
+const SFM_DEDUP_TOL_MS = Math.max(0, SFM_DEDUP_TOL_S) * 1000;
+
 // Same allowlist shape again, for the same reason. OFF stops the raw store and
 // leaves every published figure untouched -- the counters do not read this
 // table.
@@ -1921,12 +1966,24 @@ async function extensionCountsForUsers(sb, appUserIds, dayFrom, dayTo, weekFrom,
 // one value and the two cannot drift apart. Swapping it at one site and not
 // the other would leave the subtraction cancelling a figure that was never
 // added, which is the paired-site bug this file keeps meeting.
-async function fetchStatsfmDay(host, username, weekFromSec, dayKey = null, sinceMs = null) {
+// `playsFromSec` asks the endpoint for PER-PLAY TIMESTAMPS over that window
+// (`playTimes`), which is the only thing a cross-source dedup can work with —
+// per-track totals cannot tell you whether Stats.fm's 12 plays of JUMP are the
+// same 12 the fan's Last.fm reports. SECONDS, like weekFromSec and unlike
+// sinceMs; the endpoint range-checks it, and the two adjacent params being in
+// different units is why this one deliberately matches its neighbour.
+//
+// It is part of the endpoint's CACHE KEY, so this is not a free addition: a
+// call with it and a call without it are different cache entries, and asking
+// for it only sometimes buys a second upstream round trip for the same fan.
+// That is why the gate decides it once per run and every call for a fan agrees.
+async function fetchStatsfmDay(host, username, weekFromSec, dayKey = null, sinceMs = null, playsFromSec = null) {
   if (!host) return null;
   const qs = new URLSearchParams({ user: username });
   if (dayKey) qs.set('day', dayKey);
   if (weekFromSec) qs.set('weekFrom', String(weekFromSec));
   if (sinceMs) qs.set('since', String(Math.floor(sinceMs)));
+  if (playsFromSec) qs.set('plays', String(Math.floor(playsFromSec)));
   try {
     const r = await fetch(`https://${host}/api/statsfm?${qs}`, { headers: { Accept: 'application/json' } });
     if (!r.ok) return null;
@@ -2161,6 +2218,106 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
   // never an empty Map -- dropping on a failed read would delete plays nobody
   // could see had gone, the same rule the Chartsfy side states), or when the
   // fan has no extension rows at all.
+  // ── STATS.FM, THE SECOND CANDIDATE SOURCE ────────────────────────────────
+  //
+  // ORDER IS THE PROBLEM THIS MEMO SOLVES. `linkedAccounts` is walked in
+  // whatever order the fan's rows come back, so a Last.fm account can be
+  // reached BEFORE the Stats.fm account whose play times it needs to dedup
+  // against. The alternatives were to reorder the loop (a 200-line blast
+  // radius for a gated-off feature, and order-independence there is a claim
+  // nobody has checked) or to fetch Stats.fm twice. Instead both the loop and
+  // the dedup go through one per-run memo, so whichever arrives first pays for
+  // the call and the other reads it.
+  //
+  // The memo also holds `null` for an account that FAILED, which is why it is
+  // probed with `.has()` and not `??` -- a cached failure re-fetched on every
+  // look-up would hammer a throttled upstream and, worse, could answer
+  // differently within one run.
+  const sfmPayloads = new Map();
+  const sfmPayloadFor = async (acct) => {
+    const u = normHandle(acct.username);
+    const key = u.toLowerCase();
+    if (sfmPayloads.has(key)) return sfmPayloads.get(key);
+    const sinceAt = acctSinceMs(acct, lfmFrozenAt);
+    // The per-play window is asked for ONLY when the gate is on. It is part of
+    // the endpoint's cache key, so asking when nothing will read it would cost
+    // every Stats.fm fan a second cache entry and a second upstream fetch.
+    const d = await fetchStatsfmDay(
+      host, u, weekFrom, null, sinceAt,
+      sfmDedupEnabled() ? weekFrom : null,
+    );
+    sfmPayloads.set(key, d);
+    return d;
+  };
+  // The fan's Stats.fm plays, merged across their Stats.fm accounts and keyed
+  // by OUR track id. A Map, not an object: dropExtensionTwins requires
+  // `instanceof Map` and returns the list UNCHANGED for anything else, so a
+  // plain object here would disable the dedup silently and read exactly like
+  // "this fan has no twins".
+  //
+  // undefined = not built yet · null = nothing readable · Map = built.
+  // null covers both "this fan has no Stats.fm account" and "every Stats.fm
+  // read failed", and the two are distinguished in the report rather than here
+  // -- but never by an empty Map, because an empty Map would be a claim that
+  // the fan played nothing, which a failed read cannot support.
+  let sfmTimesCache;
+  let sfmAccountsRead = 0, sfmAccountsUnread = 0;
+  const sfmPlayTimes = async () => {
+    if (sfmTimesCache !== undefined) return sfmTimesCache;
+    const accts = linkedAccounts.filter(a => a.type === 'statsfm' && normHandle(a.username));
+    if (!accts.length) { sfmTimesCache = null; return null; }
+    const merged = new Map();
+    for (const a of accts) {
+      const d = await sfmPayloadFor(a);
+      // playTimes is null when NOT READ -- not asked for, or that one upstream
+      // call was throttled -- and {} when read and the fan played none of the
+      // tracked songs. Treating the first as the second is what would make a
+      // throttled call look like a clean "no twins" and count every shared
+      // play twice.
+      if (!d || d.playTimes == null) { sfmAccountsUnread++; continue; }
+      sfmAccountsRead++;
+      for (const [tid, times] of Object.entries(d.playTimes)) {
+        if (!Array.isArray(times) || !times.length) continue;
+        if (!merged.has(tid)) merged.set(tid, []);
+        merged.get(tid).push(...times);
+      }
+    }
+    if (!sfmAccountsRead) { sfmTimesCache = null; return null; }
+    // DEFENSIVE, NOT LOAD-BEARING, and that is stated rather than guessed:
+    // removing this sort fails nothing, verified by mutation. The pairing
+    // search inside dropExtensionTwins scans EVERY unclaimed candidate for the
+    // nearest one, so order cannot change which play is claimed. What the sort
+    // buys is a deterministic merged list across accounts that arrived in
+    // arbitrary order, which is worth keeping for the offsets a probe reads
+    // back -- but a comment claiming it keeps "nearest" meaningful would be
+    // asserting something the code does not do.
+    for (const times of merged.values()) times.sort((x, y) => x - y);
+    sfmTimesCache = merged;
+    return merged;
+  };
+  // Drop the Last.fm scrobbles Stats.fm already reported. Same shape and same
+  // refusals as the extension wrapper below it: unchanged when the gate is
+  // off, when nothing was readable, or when there is nothing to filter.
+  let sfmDeduped = 0, sfmDedupMaxOffsetMs = 0, sfmDedupRan = false;
+  const lfmDropSfmTwins = async (scrobbles) => {
+    if (!sfmDedupEnabled() || !scrobbles.length) return scrobbles;
+    const byTrack = await sfmPlayTimes();
+    if (!byTrack) return scrobbles;
+    sfmDedupRan = true;
+    const r = dropExtensionTwins(
+      scrobbles, byTrack, lfmTrackIdFor, SFM_DEDUP_TOL_MS,
+      // Last.fm states a play time as `date.uts`, Unix SECONDS as a string.
+      // The default accessor reads an ISO `playedAt`; passing seconds to a
+      // millisecond reader asks about 1970, finds nothing, and looks exactly
+      // like a fan with no twins. Same accessor as the extension wrapper, for
+      // the same reason, and asserted in the test rather than reviewed.
+      (s) => parseInt(s?.date?.uts || '0', 10) * 1000,
+    );
+    sfmDeduped += r.dropped;
+    if (r.maxOffsetMs > sfmDedupMaxOffsetMs) sfmDedupMaxOffsetMs = r.maxOffsetMs;
+    return r.kept;
+  };
+
   let lfmDeduped = 0, lfmDedupMaxOffsetMs = 0, lfmDedupRan = false;
   const lfmDropExtTwins = async (scrobbles) => {
     if (!lfmDedupEnabled() || !scrobbles.length) return scrobbles;
@@ -2317,7 +2474,12 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
         // whatever is counted here is added onto `cached.d`/`cached.w` and can
         // never be revisited by a later delta. Only the full read below, which
         // re-derives the whole week, can correct a past run.
-        const fresh = await lfmDropExtTwins(freshRaw);
+        // BOTH candidate sources, composed. Each wrapper drops at most one
+        // Last.fm play per twin it finds, so a play the extension and Stats.fm
+        // BOTH carry still loses only its single Last.fm copy and ends up
+        // counted twice -- the known three-way residual, which no pair-by-pair
+        // rule can close. It is 3 fans, counted, not assumed.
+        const fresh = await lfmDropSfmTwins(await lfmDropExtTwins(freshRaw));
         const addWeek = countByTrack(fresh);
         const addDay  = countByTrack(fresh.filter(s => {
           const ts = parseInt(s.date?.uts || '0', 10);
@@ -2442,7 +2604,11 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
         // This path is the self-healing one: it re-derives both figures from
         // the full week, so a delta run that deduped against extension rows
         // that had not arrived yet is corrected the next time it runs.
-        const weekKept = await lfmDropExtTwins(weekSc);
+        // Both sources, same composition and same residual as the delta path.
+        // Keeping the two paths' survivor sets built the same way is the point
+        // of the paragraph above: derive them differently and the week stops
+        // being the sum of its days.
+        const weekKept = await lfmDropSfmTwins(await lfmDropExtTwins(weekSc));
         const todaySc = weekKept.filter(s => {
           const ts = parseInt(s.date?.uts || '0', 10);
           return ts >= dayFrom && ts < dayTo;
@@ -2812,8 +2978,11 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
       //
       // A fan with no Last.fm at all has no frozen figure to overlap, so
       // there is no floor and their real connect date stands.
-      const sinceAt = acctSinceMs(acct, lfmFrozenAt);
-      const sfm = await fetchStatsfmDay(host, u, weekFrom, null, sinceAt);
+      // Through the per-run memo, so this call and the dedup's candidate-map
+      // loader share one upstream fetch whichever of them runs first. The
+      // `since` anchor is computed inside it, from the same acctSinceMs the
+      // long note above describes.
+      const sfm = await sfmPayloadFor(acct);
       // Null is "Stats.fm did not answer", never "no plays": throttled, or the
       // since-window was refused. Either way this run's total is short by
       // whatever that account holds, so the baseline must not be measured
@@ -2887,12 +3056,35 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
   // report would bury both -- the "317 identical lines" fault.
   if (lfmDedupEnabled() && (lfmDeduped > 0 || lfmExtCache === null)) {
     lfmDedupLog.push({
+      // Named, now that a second pair writes into this list. Without it the
+      // two are told apart only by which of `extensionRead`/`statsfmRead`
+      // happens to be present, which is a shape to infer from rather than a
+      // fact to read -- and this file records what inferring a label costs.
+      pair: 'extension',
       user: entry.username,
       ran: lfmDedupRan,
       extensionRead: lfmExtCache !== null,
       deduped: lfmDeduped,
       maxOffsetMs: lfmDedupMaxOffsetMs,
       tolMs: LFM_DEDUP_TOL_MS,
+    });
+  }
+  // The Stats.fm pair reports on the same terms and into the same list, with a
+  // `pair` field so one line can never be read as the other's. The stand-down
+  // case is `sfmTimesCache === null` AFTER the loader ran -- which is why it is
+  // paired with `sfmAccountsUnread`: a fan with no Stats.fm account at all also
+  // caches null and has nothing to report, while a fan whose Stats.fm read
+  // FAILED may be double counted this run and must not be silent.
+  if (sfmDedupEnabled() && (sfmDeduped > 0 || sfmAccountsUnread > 0)) {
+    lfmDedupLog.push({
+      pair: 'statsfm',
+      user: entry.username,
+      ran: sfmDedupRan,
+      statsfmRead: sfmAccountsRead,
+      statsfmUnread: sfmAccountsUnread,
+      deduped: sfmDeduped,
+      maxOffsetMs: sfmDedupMaxOffsetMs,
+      tolMs: SFM_DEDUP_TOL_MS,
     });
   }
 
