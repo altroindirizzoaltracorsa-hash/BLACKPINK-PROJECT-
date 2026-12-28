@@ -1,6 +1,9 @@
 # SCOPE — persisting raw Chartsfy plays
 
-**Status: proposal. Nothing built. Decide, then build or drop it.**
+**Status: BUILT 2026-12-28.** `supabase/chartsfy_scrobbles.sql` +
+`storeChartsfyRawPlays()` in `api/cron-scrobbles.js`, test
+`test_chartsfy_raw_store.mjs`. Decision 3 went with option (b), the ordinal.
+This file is kept as the reasoning behind the shape, not as an open question.
 
 **Deadline: live before 1 January 2027, or 2027 has the hole 2026 has.**
 

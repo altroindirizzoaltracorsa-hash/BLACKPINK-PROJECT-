@@ -2628,18 +2628,39 @@ catalogue"* — which is the decision, and it is better than the rule it replace
     repair it — Chartsfy holds ~5 days. Persisting the raw plays
     (`artist`, `track`, `playedAt`) is what makes the 2027 recap possible for
     those fans, and it has to be in place *before* the year it describes.
-    - **SCOPED, NOT BUILT: `supabase/SCOPE_chartsfy_raw_plays.md`** (2026-12-28).
-      Seven decisions, six with a recommendation that follows from evidence
-      already in this repo. **The one with no clean answer is idempotence**, and
-      it is worth knowing before anyone starts: `CFY_OVERLAP_MS` re-reads 3h
-      every run, and the `seen` map cannot serve a raw table — it is keyed on
-      the **resolved track id** (`if (!id) continue`, so untracked plays, the
-      whole point of the table, get no key) and pruned at a 50h floor. The
-      obvious `unique (…, played_at, track)` reproduces a bug this repo already
-      fixed once: `seen` holds a **count** rather than testing existence because
-      two real plays can share a second, and `test_chartsfy_cron.mjs` §7 feeds
-      exactly that. Deciding it after the first insert means a migration over
-      live rows.
+    - **BUILT 2026-12-28 — `chartsfy_scrobbles`, written by
+      `storeChartsfyRawPlays()`.** Scoped in
+      `supabase/SCOPE_chartsfy_raw_plays.md` (seven decisions, the reasoning).
+      Three properties are the whole design and each fails invisibly:
+      - **Written BEFORE the dedup.** `dropExtensionTwins` is right for counting
+        and wrong for a permanent record — 15s knowingly misses ~9% of twins, so
+        storing deduped rows makes today's tolerance unfixable. **Moving the
+        write after it changes NO published figure**, which is why
+        `test_chartsfy_raw_store.mjs` §6 drives a play the dedup drops and
+        requires it in the store anyway.
+      - **`occurrence` is in the unique key.** Two plays of one song on one
+        second are real (Last.fm stamps are second-granular) and the counting
+        path keeps both, so a key without it would collapse the pair and make
+        this table **disagree with the campaign counters about the same fan's
+        same day** — the bug `test_chartsfy_cron.mjs` §7 already caught once on
+        the counting side. Assigned by grouping on the columns the constraint
+        names, so the 3h `CFY_OVERLAP_MS` re-read recomputes identical
+        occurrences and conflicts instead of doubling, **whatever order Chartsfy
+        returns**. `seen` could not serve this: keyed on the resolved track id
+        (`if (!id) continue`, so untracked plays get no key) and pruned at 50h.
+      - **Raw strings, nullable `track_id`.** `ingest-scrobble.js` resolving at
+        ingest is what cost 10,962 bucketed extension plays; here `track_id` is a
+        recomputable cache and NULL means *not a campaign track*, which is the
+        population the table exists for.
+      - **Verified: grant `t`, key order matches `onConflict`, `track_id` the
+        only nullable column** (`supabase/2026_12_probe_chartsfy_store.sql`,
+        read-only). **The live insert has NOT run yet** — every account read 0
+        plays that day, and a `read 0` run never calls the insert, so it reports
+        no failure and proves nothing. First run with plays should show
+        `rawRows`; `RAW STORE FAILED` is printed with its reason, because a write
+        nothing reads yet is a write nobody notices failing.
+      - Kill switch `CFY_STORE` (allowlist, unset = storing). Mutation-tested
+        seven ways.
 - **Two display residuals, cosmetic not definitional:** `Ruby (The Complete
   Collection)` and `Dua Lipa (Complete Edition)` are awkward names on a Wrapped
   card, and `EYES CLOSED (with ZAYN) [BARE/UNVEILED]` / `[2X]` may be
