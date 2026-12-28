@@ -29,7 +29,7 @@ from (
 ) x;
 
 \echo '== of those, who is actually still sending extension plays =='
-with both as (
+with exposed as (
   select app_user_id from linked_accounts where source = 'lastfm'
   intersect
   select distinct app_user_id from extension_scrobbles
@@ -41,12 +41,12 @@ select
 from (
   select e.app_user_id, max(e.listened_at) as last_seen
   from extension_scrobbles e
-  join both b on b.app_user_id = e.app_user_id
+  join exposed b on b.app_user_id = e.app_user_id
   group by e.app_user_id
 ) y;
 
 \echo '== how many Spotify accounts does an exposed fan run? (dedup density) =='
-with both as (
+with exposed as (
   select app_user_id from linked_accounts where source = 'lastfm'
   intersect
   select distinct app_user_id from extension_scrobbles
@@ -58,6 +58,6 @@ select
 from (
   select e.app_user_id, count(distinct e.spotify_account) as n_acct
   from extension_scrobbles e
-  join both b on b.app_user_id = e.app_user_id
+  join exposed b on b.app_user_id = e.app_user_id
   group by e.app_user_id
 ) z;
