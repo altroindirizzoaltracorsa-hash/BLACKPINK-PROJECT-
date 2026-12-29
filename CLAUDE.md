@@ -3504,6 +3504,78 @@ catalogue"* — which is the decision, and it is better than the rule it replace
   card, and `EYES CLOSED (with ZAYN) [BARE/UNVEILED]` / `[2X]` may be
   alternate-cut bundles. Under this decision all three simply appear as Spotify
   names them.
+- **SINGLES ARE OFF THE CHART SINCE 2026-12-29, AND COUNTING A RELEASE'S TRACKS
+  — THE OBVIOUS RULE — IS WRONG IN BOTH DIRECTIONS.** Reported as *"Jump, new
+  trick and click aren't albums"*. Last.fm reports whichever RELEASE a scrobble
+  carried and a single IS a release on Spotify, so `JUMP` arrived looking
+  exactly like `DEADLINE`. The owner's rule: *"they are already being counted
+  as tracks, so no need to include them among albums, especially since they are
+  just songs."*
+  - **`album_type` IS STORED NOWHERE** — not on `artist_tracks`, not read by
+    `fetch_artist_streams.py` — so Spotify's own single/album flag cannot be
+    consulted. It is also **not the fix it looks like**: Spotify files most EPs
+    as `single`, so a rule keyed on it would drop Fallen Angel and PRESS PLAY.
+  - **MEASURING IS WHAT STOPPED THE OBVIOUS RULE SHIPPING, and the owner caught
+    both defects before any code was written.** "A release the catalogue holds
+    several tracks for is an album" fails twice:
+    - **IT HOLLOWS OUT THE EPs.** `artist_tracks` is unique on
+      `(artist_id, name)` and discovery folds a re-release into the row it
+      already has, so a **LEAD SINGLE keeps its own name and never joins its
+      EP** — and the lead single is the track most likely to chart. Measured:
+      `Fallen Angel` holds **2 of 3** (`Fallen Angel`, `Heaven`; **Less than a
+      Lover** missing, charting separately at 87,719) and `PRESS PLAY` **5 of
+      6** (`Cobra`, `Cut U Off`, `Sweat`, `Tarantino`, `V12`; **SaWaDiKa**
+      missing at 96,195). CLAUDE.md already named *Less than a Lover* as this
+      exact case, one section up, and nobody had connected it.
+    - **IT PROMOTES VERSION PACKS.** `Rockstar` holds four rows and all four
+      are `Rockstar - Extended / Instrumental / Slowed Down / Sped Up`;
+      `like JENNIE` holds two Peggy Gou remixes. Neither is an album.
+  - **SO THE TEST IS WHETHER THE ROW'S NAME IS A SONG, AND THE ORDER IS THE
+    WHOLE RULE** (`wrAlbumsOnly`): ask the catalogue for a **release** (≥2
+    distinct track names) first, and only then for a **song**. `Fallen Angel`
+    and `CLICK` are both a song and a release name, and only the order tells
+    the EP from the single. `JUMP` is the mirror case — not a release in the
+    catalogue at all, only a song — so only the song check reaches it.
+  - **WHAT THE CATALOGUE DOES NOT RECOGNISE IS KEPT, and that is load-bearing.**
+    `Ruby` matches neither (the catalogue carries only `Ruby (The Complete
+    Collection)`), so a rule that dropped the unknown would **delete JENNIE's
+    album of the year** — the failure this file records a marker list causing
+    here once already. A single that slips through is a wrong label; a dropped
+    album is a missing record.
+  - **EDITIONS FOLD IN BEHIND AN ALLOWLIST** (`WR_EDITION_MARKER`), on the
+    owner's *"Ruby's streams are merged into ruby the complete edition"*. It
+    **cannot be a blanket loose-key merge**: `KILL THIS LOVE` and
+    `KILL THIS LOVE (JP Ver.)` share a loose key and are different recordings —
+    the pair this file already flags as the ambiguity the cover code refuses.
+    An allowlist fails harmlessly: an unlisted bracket merges nothing.
+  - **One function (`scrobbleCharts`) serves both panels**, so the fan's own
+    chart, the community chart, the panel and the story slides all follow one
+    rule. `CACHE_SHAPE` **v14 → v15**, because a stale payload holds the **OLD
+    CHART**, not a missing key, and would look exactly like a failed deploy.
+  - **LIVE 2026-12-29:** `albumShape {ran:true, droppedSingles:73, keptKnown:60,
+    keptUnknown:136, merged:12}`, `shape:"v15"`, chart reading AMORTAGE · Alter
+    Ego · BORN PINK · DEADLINE · Fallen Angel · ME · PRESS PLAY · Ruby · SQUARE
+    UP · THE ALBUM · rosie. **`ran` is reported first and separately**: a chart
+    with no singles and a chart whose filter never ran are identical from
+    outside, and the second is what a failed catalogue read produces.
+  - **KNOWN LIMIT, asserted positively rather than waved at:** a version pack
+    is still charted as an album, and `test_wrapped_charts.mjs` §20 **requires**
+    `Rockstar` to be kept. When a later rule can read real album membership
+    that check SHOULD go red, and the right response is to change the
+    expectation. The other residual: a two-track EP hollowed to one, **whose
+    name is also one of its songs**, would drop.
+  - **THE REAL FIX, NOT BUILT:** the catalogue's album membership is
+    systematically incomplete because it is derived from track rows rather than
+    from each album's tracklist. Fetching the ~69 albums' tracklists in
+    `fetch_artist_streams.py` would make all of this exact instead of inferred.
+  - Mutation-tested five ways (order flipped: 3 failures; unknown dropped:
+    crash; ≥2 threshold removed: 3; edition merge ungated: 2; no catalogue →
+    chart nothing: 1). **The unknown-dropped mutation first scored `fails=0`**
+    — it empties an earlier section's chart and throws there, printing a Node
+    stack and no `FAIL` line, so a runner counting failures read a crash as a
+    pass. `test_wrapped_charts.mjs` now reports a crash as a failure. Same rule
+    as the harness-load guard: **count what a run asserted, not what it
+    failed.**
 
 ## Auto-discovery of new releases
 
