@@ -1983,13 +1983,24 @@ async function statsfmCalibration({ sb, host, statsfmHandle, appUserId,
     plays.sort((a, b) => a.ms - b.ms);
     const r = dropExtensionTwins(plays, fresh, (p) => p.tid, tolS * 1000, (p) => p.ms);
     const sorted = [...r.offsets].sort((a, b) => a - b);
+    // SIGNED TOO. |offset| cannot tell a CLOCK SKEW from real jitter, and the
+    // two have opposite fixes: a skew is a constant to subtract, jitter is a
+    // tolerance to widen (or a reason not to dedup at all). The extension
+    // stamps with the fan's own browser clock while Stats.fm's instant derives
+    // from Spotify's, so a machine running fast shifts every pair the same way
+    // -- which reads as "this pair is loose" and is nothing of the kind.
+    // A signed median near the absolute one means skew; near zero with a large
+    // absolute median means spread. Read them together or neither says a thing.
+    const signedSorted = [...(r.signedOffsets || [])].sort((a, b) => a - b);
+    const med = (arr) => (arr.length ? arr[Math.floor(arr.length / 2)] : null);
     return {
       which: label,
       toleranceS: tolS,
       ofStatsfmPlays: plays.length,
       matched: r.dropped,
       matchedPct: plays.length ? Math.round((r.dropped / plays.length) * 1000) / 10 : null,
-      medianOffsetMs: sorted.length ? sorted[Math.floor(sorted.length / 2)] : null,
+      medianOffsetMs: med(sorted),
+      medianSignedOffsetMs: med(signedSorted),
       maxOffsetMs: r.maxOffsetMs,
     };
   });
