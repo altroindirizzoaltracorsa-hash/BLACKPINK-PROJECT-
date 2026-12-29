@@ -66,7 +66,11 @@ const GOAL_HISTORY_KEY = 'bu_goal_history_v1';
 // skip: the keys are OPTIONAL and the renderers already draw the card without
 // them, so a stale v13 payload renders a perfectly correct, picture-free page
 // for six hours and looks like the change never deployed.
-const CACHE_SHAPE      = 'v14';
+// v15: the album chart drops singles and folds editions, so a v14 payload is
+// not merely missing a key -- it holds the OLD CHART, with JUMP and CLICK on
+// it, and would serve that for six hours looking exactly like the change
+// never deployed.
+const CACHE_SHAPE      = 'v15';
 const CACHE_KEY        = `bu_wrapped_community_${CACHE_SHAPE}`;
 
 // The community aggregate walks the whole user_daily_counts table (~15.5k rows,
@@ -1029,6 +1033,129 @@ async function catalogAlbumArt(sb) {
   return _catalogArt;
 }
 
+// ── IS A CHART ROW AN ALBUM, OR A SINGLE NAMED AFTER ITS ONE SONG? ────────
+// Last.fm reports whichever RELEASE a scrobble carried, and on Spotify a
+// single is a release -- so `JUMP`, `CLICK` and `new trick` arrive looking
+// exactly like `DEADLINE`. The owner's rule for this chart, 2026-12-29:
+// "they are already being counted as tracks, so no need to include them among
+// albums, especially since they are just songs."
+//
+// `album_type` IS STORED NOWHERE in this project (not on artist_tracks, not in
+// fetch_artist_streams.py), so Spotify's own single/album flag cannot be read.
+// What the catalogue has is weaker, and MEASURING IT IS WHAT STOPPED THE
+// OBVIOUS RULE SHIPPING. "A release the catalogue holds several tracks for is
+// an album" is wrong in both directions:
+//
+//   * IT HOLLOWS OUT THE EPs. artist_tracks is unique on (artist_id, name) and
+//     discovery folds a re-release into the row it already has, so a LEAD
+//     SINGLE keeps the single's name and never joins its EP. Measured, and
+//     confirmed by the owner against both: `Fallen Angel` holds 2 of its 3
+//     tracks -- Less than a Lover is missing and charts separately at 87,719 --
+//     and `PRESS PLAY` holds 5 of its 6, SaWaDiKa missing at 96,195. The gap is
+//     the lead single both times, which is the one track most likely to chart.
+//   * IT PROMOTES VERSION PACKS. `Rockstar` holds four rows and every one is
+//     `Rockstar - Extended / Instrumental / Slowed Down / Sped Up`; `like
+//     JENNIE` holds two Peggy Gou remixes. Neither is an album.
+//
+// So the test is NOT how many tracks a release has. It is whether the chart
+// row's name is a SONG -- which is what a single release is, a release named
+// after its one song. The ORDER is the whole rule: ask the catalogue whether
+// it knows this name as a release first, and only then whether it knows it as
+// a song. `Fallen Angel` and `CLICK` are both songs AND release names, and
+// only the order tells the EP from the single.
+//
+// WHAT THE CATALOGUE DOES NOT RECOGNISE IS KEPT, and that is load-bearing
+// rather than cautious. `Ruby` matches neither -- the catalogue carries only
+// `Ruby (The Complete Collection)` -- so a rule that dropped the unknown would
+// delete JENNIE's album of the year, which is the exact failure CLAUDE.md
+// records a marker list causing here once already. Unknown is the safe
+// direction: a single that slips through is a wrong label, a dropped album is
+// a missing record.
+//
+// THE RESIDUAL, named rather than smoothed over: a two-track EP hollowed to
+// one track by the mechanism above, WHOSE NAME IS ALSO ONE OF ITS SONGS, drops.
+// `Fallen Angel` is exactly that shape and survives only because it still
+// holds two. `ME` holds two and would survive at one regardless, because `ME`
+// is not a song title and unknown names are kept.
+const WR_CATALOG_SHAPE_TTL_MS = 10 * 60 * 1000;
+let _catalogShape = null;
+
+async function catalogShape(sb) {
+  if (_catalogShape && Date.now() - _catalogShape.at < WR_CATALOG_SHAPE_TTL_MS) return _catalogShape;
+  // Read separately from catalogAlbumArt rather than widening it: that one
+  // filters to rows carrying a cover, and a release is no less a release for
+  // having no sleeve. Two small reads beat one read doing two jobs badly.
+  const read = await readPaged(() => sb.from('artist_tracks')
+    .select('album,name')
+    .order('album', { ascending: true }));
+  const perAlbum = new Map();
+  const songs = new Set();
+  for (const r of (read.rows || [])) {
+    if (r.name) songs.add(wrAlbumKey(r.name));
+    if (!r.album) continue;
+    const k = wrAlbumKey(r.album);
+    if (!perAlbum.has(k)) perAlbum.set(k, new Set());
+    perAlbum.get(k).add(wrAlbumKey(r.name || ''));
+  }
+  // DISTINCT TRACK NAMES, not row count: a release the catalogue knows one
+  // song for is a single however many ids that song has.
+  const releases = new Set();
+  for (const [k, names] of perAlbum) if (names.size >= 2) releases.add(k);
+  _catalogShape = { at: Date.now(), releases, songs,
+                    rows: (read.rows || []).length, complete: read.complete !== false };
+  return _catalogShape;
+}
+
+// EDITION MARKERS ARE AN ALLOWLIST, SO AN UNRECOGNISED BRACKET MERGES NOTHING.
+// The owner, 2026-12-29: "Ruby's streams are merged into ruby the complete
+// edition" -- Spotify's own merge, so the chart carrying `Ruby` (69,746) and
+// `Ruby (The Complete Collection)` (7,367) as two rows splits one record.
+// `wrAlbumKeyLoose` already collapses them for covers.
+//
+// IT CANNOT BE A BLANKET LOOSE MERGE. `KILL THIS LOVE` and `KILL THIS LOVE
+// (JP Ver.)` share a loose key and are DIFFERENT RECORDINGS -- CLAUDE.md flags
+// that exact pair as the ambiguity the cover code refuses to resolve. An
+// allowlist fails in the harmless direction: a bracket nobody listed is left
+// alone, so the cost of being wrong is two rows instead of a wrong total.
+const WR_EDITION_MARKER = /\b(complete|deluxe|special|expanded|anniversary|collector'?s)\b/i;
+
+function wrMergeEditions(rows) {
+  const byExact = new Map();
+  for (const r of rows) byExact.set(wrAlbumKey(r.album), r);
+  const out = [];
+  let merged = 0;
+  for (const r of rows) {
+    const bracket = String(r.album || '').match(/[([]([^)\]]*)[)\]]\s*$/);
+    const base = bracket && byExact.get(wrAlbumKeyLoose(r.album));
+    // `base !== r` guards a release whose own name ends in a bracket with no
+    // plainer sibling on the chart: its loose key finds itself, and merging a
+    // row into itself would double its figure.
+    if (bracket && base && base !== r && WR_EDITION_MARKER.test(bracket[1])) {
+      base.streams += r.streams;
+      merged++;
+      continue; // the shorter name is the album's name; the edition folds in
+    }
+    out.push(r);
+  }
+  return { rows: out, merged };
+}
+
+// Returns the rows to chart plus what it did, because a silent filter and a
+// filter that never ran look identical from outside -- and this one declines
+// to run whenever the catalogue could not be read.
+function wrAlbumsOnly(rows, shape) {
+  if (!shape) return { rows, ran: false, droppedSingles: 0, keptKnown: 0, keptUnknown: 0, merged: 0 };
+  let droppedSingles = 0, keptKnown = 0, keptUnknown = 0;
+  const kept = rows.filter(r => {
+    const k = wrAlbumKey(r.album);
+    if (shape.releases.has(k)) { keptKnown++; return true; }
+    if (shape.songs.has(k))    { droppedSingles++; return false; }
+    keptUnknown++; return true;
+  });
+  const e = wrMergeEditions(kept);
+  return { rows: e.rows, ran: true, droppedSingles, keptKnown, keptUnknown, merged: e.merged };
+}
+
 // iTunes still lists the singles Spotify's catalogue folded into later albums.
 // MATCHED ON BOTH NAMES, NEVER ON results[0]: a search for "Rose APT." answers
 // with `APT. (Minecraft Note Blocks) - Single` first and a knockoff
@@ -1288,10 +1415,27 @@ async function scrobbleCharts(sb, appUserId = null) {
   const memberRows = [...members.entries()]
     .map(([name, streams]) => ({ name, streams }))
     .sort((a, b) => b.streams - a.streams);
+  // SINGLES OUT BEFORE THE SLICE, OR THE CHART SHOWS FEWER THAN TWELVE.
+  // Filtering afterwards would take twelve rows and hand back eight, leaving
+  // four real albums off a chart that had room for them. The catalogue read
+  // cannot fail the chart: wrAlbumsOnly declines to run without it and every
+  // row is kept, which is the same safe direction as an unrecognised name.
+  let albumShape = { ran: false, droppedSingles: 0, keptKnown: 0, keptUnknown: 0, merged: 0 };
+  let albumPool = [...byAlbum.values()];
+  try {
+    const shaped = wrAlbumsOnly(albumPool, await catalogShape(sb));
+    albumPool = shaped.rows;
+    albumShape = { ran: shaped.ran, droppedSingles: shaped.droppedSingles,
+                   keptKnown: shaped.keptKnown, keptUnknown: shaped.keptUnknown,
+                   merged: shaped.merged };
+  } catch { /* report ran:false and chart everything */ }
+  // Re-sorted after the merge, because folding an edition into its album
+  // changes that album's figure and therefore its rank -- Ruby's two rows add
+  // to more than either of them.
   // No `tracks` key on an album, which is what wrScrobbleAlbums() in
   // index.html tests to tell a scrobble chart from the Spotify catalogue
   // shape it refuses to render.
-  const albumRows = [...byAlbum.values()].sort((a, b) => b.streams - a.streams).slice(0, WR_ALBUM_LIMIT);
+  const albumRows = albumPool.sort((a, b) => b.streams - a.streams).slice(0, WR_ALBUM_LIMIT);
 
   // Pictures last, over the sliced lists, so nothing is resolved for a row
   // that will not be drawn. Neither call can fail the chart: both swallow and
@@ -1322,6 +1466,13 @@ async function scrobbleCharts(sb, appUserId = null) {
       // is reported rather than the total. `fromItunes` climbing is the sign
       // that the catalogue has stopped carrying a release it used to.
       albumArt,
+      // THE SPLIT, NOT A TOTAL, AND `ran` FIRST. A chart with no singles on it
+      // and a chart whose filter never ran look identical from outside, and
+      // the second is what a failed catalogue read produces -- so `ran: false`
+      // has to be readable without inferring it from a zero. `keptUnknown`
+      // climbing means the catalogue has stopped recognising names it used to,
+      // which is the state in which a single slips back onto the chart.
+      albumShape,
       memberFaces: faces.size,
       // So a future reader can tell a complete read from a capped one without
       // having to notice that the row count is a round number.

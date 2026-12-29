@@ -94,15 +94,38 @@ writeFileSync(join(dir, 'cron-scrobbles.js'),
 // fixture for the rest of the run.
 writeFileSync(join(dir, 'wrapped.mjs'),
   stubs + strip(wrappedSrc, WRAPPED_IMPORTS, 'api/wrapped.js')
-  + '\nexport { scrobbleCharts, attachAlbumArt, memberFaces, wrAlbumKey, wrAlbumKeyLoose };\n'
-  + '\nexport function __resetArtMemos() { _catalogArt = null; _faces = null; }\n');
+  + '\nexport { scrobbleCharts, attachAlbumArt, memberFaces, wrAlbumKey, wrAlbumKeyLoose, wrAlbumsOnly, wrMergeEditions, catalogShape };\n'
+  + '\nexport function __resetArtMemos() { _catalogArt = null; _faces = null; _catalogShape = null; }\n');
+
+// A CRASH MUST PRINT A FAIL LINE. Node exits non-zero on an uncaught throw,
+// but it prints a stack and no `FAIL`, so a runner that counts FAIL lines --
+// which is how this repo mutation-tests -- scores a crash as a clean pass.
+// That is not hypothetical here: the mutation that drops unrecognised album
+// names empties an earlier section's chart and throws there, and the first
+// run of it reported `fails=0`. Same rule as the harness-load guard above:
+// count what a run asserted, not what it failed.
+for (const ev of ['uncaughtException', 'unhandledRejection']) {
+  process.on(ev, (e) => {
+    console.log(`  FAIL harness: the run CRASHED (${ev}), so everything after it asserted nothing.`);
+    console.log(`     ${e && e.stack ? String(e.stack).split('\n').slice(0, 3).join('\n     ') : e}`);
+    console.log('\nFAILURES: 1 (crash)');
+    process.exit(1);
+  });
+}
 
 const mod = await import(join(dir, 'wrapped.mjs'));
 const { wrCreditedTo, scrobbleCharts, attachAlbumArt, memberFaces,
-        wrAlbumKey, wrAlbumKeyLoose, __resetArtMemos } = mod;
+        wrAlbumKey, wrAlbumKeyLoose, __resetArtMemos,
+        wrAlbumsOnly, wrMergeEditions, catalogShape } = mod;
 check([attachAlbumArt, memberFaces, wrAlbumKey, wrAlbumKeyLoose, __resetArtMemos]
         .every(f => typeof f === 'function'),
       'harness: the picture helpers are reachable');
+// REACHABILITY IS ASSERTED, NOT ASSUMED. A missing export here throws a
+// ReferenceError deep in a section, which prints a Node stack and ZERO FAIL
+// lines -- so a runner counting failures scores a crash as a pass. That is
+// how this very section first "passed".
+check([wrAlbumsOnly, wrMergeEditions, catalogShape].every(f => typeof f === 'function'),
+      'harness: the album/single rule is reachable');
 check(typeof wrCreditedTo === 'function' && typeof scrobbleCharts === 'function',
       'harness: the module loaded and both functions are reachable');
 if (typeof wrCreditedTo !== 'function') process.exit(1);
@@ -708,6 +731,111 @@ console.log('\n--- 19. the pictures are reported, so a blank card can be explain
   check(charts.out.members[0].art, 'the member row carries a face', String(charts.out.members[0].art));
   check(charts.out.coverage.memberFaces === 1, 'and the face count is reported',
         String(charts.out.coverage.memberFaces));
+}
+
+
+// ── §20. AN ALBUM CHART HOLDS ALBUMS ──────────────────────────────────────
+// "Jump, new trick and click aren't albums" (owner, 2026-12-29). Last.fm
+// reports whichever RELEASE a scrobble carried and a single is a release, so
+// singles arrive looking exactly like albums.
+//
+// THE FIXTURE IS THE MEASURED CATALOGUE, not a tidy invention, because every
+// wrong rule considered here passes against tidy data. It carries the two
+// defects the live catalogue really has, both confirmed by the owner:
+//   * `Fallen Angel` holds 2 of its 3 tracks -- the lead single `Less than a
+//     Lover` kept its own name and never joined the EP, and charts separately.
+//   * `Rockstar` holds four rows and all four are versions of one song.
+// and the two shapes that break a naive rule: `Ruby`, which the catalogue
+// does not recognise at all, and `CLICK`, which is both a song and a release.
+{
+  const CAT = [
+    // the EP, one track short -- the shape that makes "count the tracks" wrong
+    { album: 'Fallen Angel', name: 'Fallen Angel' },
+    { album: 'Fallen Angel', name: 'Heaven' },
+    { album: 'DEADLINE', name: 'JUMP' }, { album: 'DEADLINE', name: 'GO' },
+    { album: 'BORN PINK', name: 'Shut Down' }, { album: 'BORN PINK', name: 'Typa Girl' },
+    // a version pack, which is not an album however many rows it holds
+    { album: 'Rockstar', name: 'Rockstar - Sped Up' },
+    { album: 'Rockstar', name: 'Rockstar - Instrumental' },
+    // genuine one-song releases
+    { album: 'CLICK', name: 'CLICK' },
+    { album: 'new trick', name: 'new trick' },
+    { album: 'Less than a Lover', name: 'Less than a Lover' },
+    // the edition the chart's plain `Ruby` folds into
+    { album: 'Ruby (The Complete Collection)', name: 'Zen' },
+    { album: 'Ruby (The Complete Collection)', name: 'ExtraLarge' },
+    // a different RECORDING, which must never fold into its base
+    { album: 'KILL THIS LOVE (JP Ver.)', name: 'Kill This Love - JP Ver.' },
+    { album: 'KILL THIS LOVE', name: 'Kill This Love' },
+    { album: 'KILL THIS LOVE', name: "Don't Know What To Do" },
+  ];
+  __resetArtMemos();
+  const shape = await catalogShape(sbWith([], { tables: { artist_tracks: CAT } }));
+  const row = (album, streams) => ({ album, artist: 'BLACKPINK', streams });
+  const rows = [
+    row('DEADLINE', 561013), row('JUMP', 293695), row('BORN PINK', 252434),
+    row('Fallen Angel', 177970), row('CLICK', 155037), row('new trick', 87405),
+    row('Less than a Lover', 87719), row('Ruby', 69746),
+    row('Ruby (The Complete Collection)', 7367),
+    row('KILL THIS LOVE', 12642), row('KILL THIS LOVE (JP Ver.)', 3000),
+    row('Rockstar', 13069),
+  ];
+  console.log('\n--- 20. an album chart holds albums, not singles');
+  const r = wrAlbumsOnly(rows, shape);
+  const names = r.rows.map(x => x.album);
+  const has = (n) => names.includes(n);
+
+  check(r.ran === true, 'the filter ran', JSON.stringify({ ran: r.ran }));
+  // THE THREE THE OWNER NAMED. JUMP is the one that proves the ORDER matters
+  // in the other direction: it is not a release in the catalogue at all, only
+  // a song, so only the song check can reach it.
+  check(!has('JUMP') && !has('CLICK') && !has('new trick'),
+        'the singles the owner named are gone', names.join(' · '));
+  check(!has('Less than a Lover'),
+        'and the lead single that never joined its EP goes too');
+  // THE CASE THE OWNER FLAGGED AS AMBIGUOUS, and the one that decides the
+  // order of the two checks: `Fallen Angel` is a song AND a release, and only
+  // asking "is it a release" FIRST keeps the EP.
+  check(has('Fallen Angel'), 'the EP named after its own lead track stays');
+  check(has('DEADLINE') && has('BORN PINK'), 'and the plain albums stay');
+  // A VERSION PACK IS NOT AN ALBUM AND THIS RULE KEEPS IT -- recorded as a
+  // KNOWN LIMIT, not as desired behaviour. `Rockstar` holds four rows and all
+  // four are versions of one song, but `Rockstar` is also a song name, so the
+  // release check reaches it first. Asserted POSITIVELY rather than waved at
+  // with `|| true`: a check that cannot fail documents nothing. When a later
+  // rule reads Spotify's own album_type this SHOULD go red, and the right
+  // response is to change the expectation.
+  check(has('Rockstar'),
+        'KNOWN LIMIT: a version pack is still charted as an album',
+        names.join(' · '));
+
+  // UNKNOWN NAMES ARE KEPT, and this is the check that stands between this
+  // rule and CLAUDE.md's record of a marker list deleting JENNIE's album of
+  // the year. The catalogue carries no plain `Ruby`.
+  check(has('Ruby'), 'a release the catalogue does not recognise is KEPT');
+  const ruby = r.rows.find(x => x.album === 'Ruby');
+  check(ruby && ruby.streams === 69746 + 7367,
+        'and its edition folds into it rather than charting twice',
+        String(ruby && ruby.streams));
+  check(!has('Ruby (The Complete Collection)'),
+        'so the edition is not also listed on its own');
+  // THE ALLOWLIST'S WHOLE POINT. A JP version is a different recording and
+  // shares a loose key with its base; CLAUDE.md flags that exact pair.
+  const ktl = r.rows.find(x => x.album === 'KILL THIS LOVE');
+  check(ktl && ktl.streams === 12642 && has('KILL THIS LOVE (JP Ver.)'),
+        'a different RECORDING is left alone, not folded in',
+        String(ktl && ktl.streams));
+  check(r.droppedSingles === 4 && r.merged === 1,
+        'and it reports what it did rather than doing it silently',
+        JSON.stringify({ dropped: r.droppedSingles, merged: r.merged, unknown: r.keptUnknown }));
+
+  // A FAILED CATALOGUE READ MUST CHART EVERYTHING, never nothing. `ran:false`
+  // has to be readable on its own: a chart with no singles and a chart whose
+  // filter never ran are otherwise identical from outside.
+  const none = wrAlbumsOnly(rows, null);
+  check(none.ran === false && none.rows.length === rows.length,
+        'with no catalogue it declines to run and keeps every row',
+        JSON.stringify({ ran: none.ran, kept: none.rows.length }));
 }
 
 console.log(`\n${fails ? `FAILURES: ${fails}` : 'All correct.'}`);
