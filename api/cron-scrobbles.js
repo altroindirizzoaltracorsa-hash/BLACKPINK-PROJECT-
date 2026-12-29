@@ -2348,6 +2348,33 @@ async function sfmLfmOverlap({ host, lastfmHandle, statsfmHandle,
       ? Math.round((shared / Math.max(lfmTotal, sfmTotal)) * 1000) / 10 : null;
     out.lastfmSpan = spanOf(lfmTimes);
     out.statsfmSpan = spanOf(Object.values(sfmClipped).flat());
+
+    // WHAT A COUNT-BASED DEDUP WOULD DO, SIMULATED AND APPLIED NOWHERE.
+    // Timestamp matching cannot reach this pair: the two sides hold the same
+    // songs in the same volumes and stamp them across almost disjoint stretches
+    // of the day, so every tolerance finds ~3%. Comparing COUNTS per song needs
+    // no instants at all -- today the cron adds both sides, and the proposal is
+    // to take the larger instead, which removes exactly the overlap.
+    //
+    //   now      = lastfm + statsfm      (what every figure carries today)
+    //   proposed = max(lastfm, statsfm)  per song, summed
+    //   removed  = now - proposed = sum of min(lastfm, statsfm) = `shared`
+    //
+    // REPORTED, NEVER APPLIED. A daily figure is a high-water mark, so a day
+    // composed wrongly cannot be lowered afterwards, and the whole point of
+    // measuring first is that this number is the one the owner decides on.
+    // It is also WINDOW-SCOPED: it says what would come off the probe's own
+    // window, not off a site day, so do not read it as a daily figure.
+    out.countDedup = {
+      now: lfmTotal + sfmTotal,
+      proposed: Object.values(out.perTrack)
+        .reduce((n, v) => n + Math.max(v.lastfm, v.statsfm), 0),
+      wouldRemove: shared,
+      wouldRemovePct: (lfmTotal + sfmTotal)
+        ? Math.round((shared / (lfmTotal + sfmTotal)) * 1000) / 10 : null,
+      appliedAnywhere: false,
+      windowHours: hours,
+    };
   }
 
   if (scrobbles?.length && d?.playTimes && d?.playTimesEnd) {
@@ -2455,7 +2482,12 @@ async function sfmLfmScan({ host, rows, endingHoursAgo, hours,
   const pooledAbs = new Map();
   const pooledSigned = new Map();
   const pooledDen = new Map();      // tolerance -> total tracked Last.fm plays considered
-  const pooledRaw = new Map();      // raw-endTime column, abs only, for the comparison
+  // raw-endTime column, abs only, for the comparison
+  const pooledRaw = new Map();
+  // The count-based simulation, pooled. Separate counters rather than a map,
+  // because this is one figure per row and not a sweep over tolerances.
+  let countNow = 0, countProposed = 0, countRemoved = 0;
+  let countRowsAffected = 0, countWorstRow = 0;
 
   for (const e of slice) {
     if (Date.now() - started > budgetMs) { out.stoppedForTime = true; break; }
@@ -2467,6 +2499,7 @@ async function sfmLfmScan({ host, rows, endingHoursAgo, hours,
     if (!sfmHandle || !lfmHandles.length) continue;
 
     let rowPaired = false, rowLfmPlays = 0, rowSfmTracked = 0;
+    let rowCount = null;
     let rowProGated = false, rowLfmFailed = false, rowSfmUnread = false;
     for (const lh of lfmHandles) {
       if (Date.now() - started > budgetMs) { out.stoppedForTime = true; break; }
@@ -2493,6 +2526,16 @@ async function sfmLfmScan({ host, rows, endingHoursAgo, hours,
         if (!pooledRaw.has(s.toleranceS)) pooledRaw.set(s.toleranceS, []);
         pooledRaw.get(s.toleranceS).push(...(s.offsetsMs || []));
       }
+      // THE COUNT-BASED SIMULATION, pooled per ROW and not per handle. A row's
+      // handles are alternative routes to one person, so adding each handle's
+      // overlap would count the same listening several times over -- the very
+      // fault being measured. The biggest overlap on the row is the honest
+      // reading: it is the one handle most likely to be the Spotify account
+      // Stats.fm reads, and the owner's own row is the proof that such a
+      // handle exists while its siblings are near-silent.
+      if (r.countDedup && r.countDedup.wouldRemove > (rowCount?.wouldRemove ?? -1)) {
+        rowCount = r.countDedup;
+      }
       // STOP AT THE FIRST HANDLE THAT PAIRS, not at the first that answers.
       // The first live run found a row whose FIRST Last.fm handle was silent
       // while the account was real -- taking only handle one would have scored
@@ -2507,6 +2550,15 @@ async function sfmLfmScan({ host, rows, endingHoursAgo, hours,
     if (!rowSfmUnread && !rowSfmTracked) tally.rowsWhereStatsfmSilent++;
     if (rowLfmPlays && rowSfmTracked) tally.rowsWithBothActive++;
     if (rowPaired) tally.rowsThatPairedSomething++;
+    if (rowCount) {
+      countNow += rowCount.now;
+      countProposed += rowCount.proposed;
+      countRemoved += rowCount.wouldRemove;
+      if (rowCount.wouldRemove > 0) {
+        countRowsAffected++;
+        countWorstRow = Math.max(countWorstRow, rowCount.wouldRemove);
+      }
+    }
   }
   out.tally = tally;
 
@@ -2532,6 +2584,20 @@ async function sfmLfmScan({ host, rows, endingHoursAgo, hours,
       signedP50Ms: pct(sgn, 50),
     };
   });
+  // WHAT THE COUNT-BASED DEDUP WOULD REMOVE across every row read. Simulated;
+  // nothing is applied. `rowsAffected` is the number of people it would touch,
+  // and `worstRowRemoved` is the largest single row, because a pooled total
+  // hides whether this is a wide shallow trim or one heavy listener -- the
+  // exact mistake the hour-concentration figure made in this file.
+  out.countDedupPooled = {
+    now: countNow,
+    proposed: countProposed,
+    wouldRemove: countRemoved,
+    wouldRemovePct: countNow ? Math.round((countRemoved / countNow) * 1000) / 10 : null,
+    rowsAffected: countRowsAffected,
+    worstRowRemoved: countWorstRow,
+    appliedAnywhere: false,
+  };
   out.pooledRawEnd = [...pooledRaw.keys()].sort((a, b) => a - b).map((tolS) => ({
     toleranceS: tolS,
     pairsMatched: pooledRaw.get(tolS).length,

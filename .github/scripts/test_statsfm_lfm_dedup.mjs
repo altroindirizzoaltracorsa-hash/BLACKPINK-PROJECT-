@@ -890,12 +890,19 @@ console.log('\n--- 14. the pooled scan names nobody, and pools observations not 
   // reaches the output, something leaked.
   const H = {
     lfmA: 'zzqqLastfmAlpha', lfmB: 'zzqqLastfmBeta',
+    lfmA2: 'zzqqLastfmAlphaTwo',
     sfmA: 'zzqqStatsfmAlpha', sfmB: 'zzqqStatsfmBeta',
     rowA: 'zzqqRowAlpha',     rowB: 'zzqqRowBeta',
     rowC: 'zzqqRowGamma',
   };
   const boardRows = [
+    // TWO Last.fm handles on row A, the SILENT-PAIRING one FIRST. That order
+    // is load-bearing: the loop stops at the first handle that pairs, so with
+    // the pairing handle first the second is never measured and a per-handle
+    // bug cannot show. This is the owner's own row reproduced -- one handle
+    // carrying the listening, a sibling carrying a fraction of it.
     { username: H.rowA, appUserId: 'u1', linkedAccounts: [
+      { type: 'lastfm', username: H.lfmA2 },
       { type: 'lastfm', username: H.lfmA }, { type: 'statsfm', username: H.sfmA } ] },
     { username: H.rowB, appUserId: 'u2', linkedAccounts: [
       { type: 'lastfm', username: H.lfmB }, { type: 'statsfm', username: H.sfmB } ] },
@@ -923,6 +930,10 @@ console.log('\n--- 14. the pooled scan names nobody, and pools observations not 
   const rowPlays = {
     [H.lfmA]: [{ at: baseMs, skew: 1_000 }],
     [H.lfmB]: [0, 1, 2, 3, 4].map(i => ({ at: baseMs - i * 300_000, skew: 9_000 })),
+    // Far enough from row A's single Stats.fm play that nothing pairs, so this
+    // handle contributes a COUNT overlap and no timestamp pair -- which is the
+    // live situation, and the only way the ordering above does its job.
+    [H.lfmA2]: [1, 2, 3].map(i => ({ at: baseMs - i * 1_800_000, skew: 0 })),
   };
   const realFetch = globalThis.fetch;
   globalThis.fetch = async (url) => {
@@ -978,6 +989,26 @@ console.log('\n--- 14. the pooled scan names nobody, and pools observations not 
   check(leaked.length === 0,
         'no handle or row key appears anywhere in the scan output',
         leaked.length ? `leaked: ${leaked.join(', ')}` : '');
+  // THE COUNT SIMULATION, POOLED PER ROW AND NOT PER HANDLE. A row's handles
+  // are alternative routes to one person, so adding each handle's overlap
+  // counts the same listening twice -- the exact fault being measured. Row A
+  // holds two Last.fm handles that each overlap Stats.fm by 1; row B overlaps
+  // by 5. Per row that is 1 + 5 = 6; per handle it would read 7, and only an
+  // exact figure tells those apart.
+  check(scan.countDedupPooled?.wouldRemove === 6,
+        'the simulation pools per ROW (6), never per handle (7)',
+        JSON.stringify(scan.countDedupPooled));
+  check(scan.countDedupPooled?.rowsAffected === 2,
+        'and it reports how many PEOPLE it would touch, not how many plays',
+        String(scan.countDedupPooled?.rowsAffected));
+  // A pooled total hides whether this is a wide shallow trim or one heavy
+  // listener, which is the mistake the hour-concentration figure made here.
+  check(scan.countDedupPooled?.worstRowRemoved === 5,
+        'the largest single row travels beside the total',
+        String(scan.countDedupPooled?.worstRowRemoved));
+  check(scan.countDedupPooled?.appliedAnywhere === false,
+        'the pooled payload also states that nothing is applied');
+
   check(!/zzqq/.test(dump),
         'and nothing from the fixture leaks under any other key either');
 
@@ -1105,6 +1136,45 @@ console.log('\n--- 14. the pooled scan names nobody, and pools observations not 
   check(spanHourFields.length > 0 && spanHourFields.every(v => Number.isFinite(v) && v >= 0 && v < 10_000),
         'spans are hours before the window end -- small numbers, never epoch instants',
         JSON.stringify(spanHourFields));
+
+  // ── WHAT THE COUNT-BASED DEDUP WOULD REMOVE, which is the figure the owner
+  // decides on, so its arithmetic has to be exact rather than plausible ──
+  // now = lastfm + statsfm (today's behaviour), proposed = max per song,
+  // removed = the difference. Asserted against hand-computed numbers so a
+  // sign slip or a sum/max swap cannot pass as "about right".
+  setSides(at, at.map(ms => ms + 4_000));             // 4 and 4, one song
+  r = await probe();
+  check(r.countDedup?.now === 8 && r.countDedup?.proposed === 4
+        && r.countDedup?.wouldRemove === 4,
+        'four plays each way: 8 now, 4 proposed, 4 removed -- the whole overlap',
+        JSON.stringify(r.countDedup));
+  check(r.countDedup?.wouldRemovePct === 50,
+        'and that reads as 50% of what the two sides currently contribute',
+        String(r.countDedup?.wouldRemovePct));
+
+  setSides(at, [at[0] + 4_000]);                      // 4 and 1, one song
+  r = await probe();
+  check(r.countDedup?.now === 5 && r.countDedup?.proposed === 4
+        && r.countDedup?.wouldRemove === 1,
+        'four against one: it removes ONE, the smaller side, never the larger',
+        JSON.stringify(r.countDedup));
+
+  // THE FIGURE IS NOT A SECOND OPINION ON THE TOLERANCE, which is the whole
+  // reason it exists: the shifted fixture pairs nothing at any tolerance and
+  // the count figure must be unchanged, because it never looks at an instant.
+  setSides(at, at.map(ms => ms + 900_000).filter(ms => ms <= toMs));
+  r = await probe();
+  const pairedNow = (r.sweepConverted || []).reduce((n, sw) => n + sw.matched, 0);
+  check(pairedNow === 0 && r.countDedup?.wouldRemove > 0,
+        'with ZERO timestamp pairs it still finds the overlap -- that is the point',
+        `pairs=${pairedNow} removed=${r.countDedup?.wouldRemove}`);
+
+  // IT MUST SAY IT CHANGES NOTHING. A simulated figure read as a live one is
+  // how a reversible measurement gets quoted as a shipped behaviour, and a
+  // daily count is a high-water mark, so a day composed wrongly stays wrong.
+  check(r.countDedup?.appliedAnywhere === false,
+        'the payload states in its own body that nothing is applied',
+        String(r.countDedup?.appliedAnywhere));
 
   // ── a side with nothing is absent, never a zero span ──
   setSides(at, []);

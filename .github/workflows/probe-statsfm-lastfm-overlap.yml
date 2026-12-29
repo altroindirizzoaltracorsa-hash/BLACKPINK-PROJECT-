@@ -151,6 +151,7 @@ jobs:
             (if .lastfmSpan then "   last.fm span:  \(.lastfmSpan.count) plays, \(.lastfmSpan.oldestHoursBeforeEnd)h → \(.lastfmSpan.newestHoursBeforeEnd)h before the window end" else empty end),
             (if .statsfmSpan then "   stats.fm span: \(.statsfmSpan.count) plays, \(.statsfmSpan.oldestHoursBeforeEnd)h → \(.statsfmSpan.newestHoursBeforeEnd)h before the window end   ← a much larger newest = import lag, so the real overlap is shorter than the window" else empty end),
             (if .perTrack then "   per song (last.fm vs stats.fm): " + ([.perTrack | to_entries[] | "\(.key) \(.value.lastfm)/\(.value.statsfm)"] | join("  ")) else empty end),
+            (if .countDedup then "   COUNT-BASED DEDUP (simulated, applied NOWHERE): now \(.countDedup.now) → \(.countDedup.proposed), would remove \(.countDedup.wouldRemove) (\(.countDedup.wouldRemovePct)%) over \(.countDedup.windowHours)h" else empty end),
             "   STAMP: \(.stampVerdict // "not evaluated")",
             (if .sweepRawEnd then "   ── raw endTime ──" else empty end),
             (if .sweepRawEnd then (.sweepRawEnd[] | . as $r |
@@ -189,6 +190,9 @@ jobs:
               "      \(.toleranceS)s → \(.pairsMatched) pairs of \(.ofLastfmTrackedPlays) tracked last.fm plays (\(.matchedPct // 0)%), p50 \(.p50Ms | secs), p90 \(.p90Ms | secs), p99 \(.p99Ms | secs), max \(.maxMs | secs), signed p50 \(.signedP50Ms | secs)"),
             "   ── pooled: raw endTime (for comparison only) ──",
             (.pooledRawEnd[]? | "      \(.toleranceS)s → \(.pairsMatched) pairs, p50 \(.p50Ms | secs)"),
+            "   ── COUNT-BASED DEDUP, SIMULATED ACROSS EVERY ROW READ (applied NOWHERE) ──",
+            "      now \(.countDedupPooled.now) → proposed \(.countDedupPooled.proposed)  ·  would remove \(.countDedupPooled.wouldRemove) (\(.countDedupPooled.wouldRemovePct // 0)%)",
+            "      rows it would touch: \(.countDedupPooled.rowsAffected)  ·  largest single row: \(.countDedupPooled.worstRowRemoved)   ← a pooled total hides one heavy listener",
             "   \(.caveat)",
             ""
           ' out.json || true
