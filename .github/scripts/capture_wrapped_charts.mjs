@@ -153,6 +153,18 @@ async function lfm(params) {
       throw e;
     }
     if (r.ok && json) return json;
+    // A 404 / error 6 IS "no such user", which is a fact about the account and
+    // will not change on a retry. Retrying it anyway is not merely wasteful: it
+    // spends the RUN'S CLOCK, and CLAUDE.md records this exact fault costing
+    // the hourly refresh 18 of 213 rows during the Pro outage, where lfmFetch
+    // retried every doomed call twice with backoff. ~83 of this board's handles
+    // answer 404, so at three attempts and two backoffs each that is roughly
+    // twenty minutes of sleeping to learn nothing.
+    if (code === 6 || r.status === 404) {
+      const e = new Error(`HTTP ${r.status} error=6 no such user`);
+      e.code = 6;
+      throw e;
+    }
     if (code === 29 && attempt < 2) { await sleep(2500 * (attempt + 1)); continue; }
     if (attempt === 2) throw new Error(`HTTP ${r.status} error=${code ?? '?'} ${body.slice(0, 160)}`);
     await sleep(1500 * (attempt + 1));
@@ -260,7 +272,7 @@ async function main() {
   }
   console.log();
 
-  let ok = 0, gated = 0, failed = 0, empty = 0, rowsTotal = 0;
+  let ok = 0, gated = 0, failed = 0, empty = 0, missing = 0, rowsTotal = 0;
   const artistStrings = new Map();
   const failures = [];
 
@@ -281,6 +293,11 @@ async function main() {
         }
         continue;
       }
+      // A handle Last.fm does not have is its own outcome, not a failure of
+      // ours. Counting it with real failures would bury the ones worth looking
+      // at under ~83 identical lines -- the same "317 identical lines is how a
+      // real finding goes unread" problem the refresh log already had.
+      if (err.code === 6) { missing++; continue; }
       failed++;
       failures.push(`${acc.handle}: ${err.message}`);
       continue;
@@ -328,6 +345,7 @@ async function main() {
   console.log('── RESULT ────────────────────────────────────────────────────');
   console.log(`  accounts read OK:        ${ok}`);
   console.log(`  answered with no plays:  ${empty}   <- in their window, cause unknown`);
+  console.log(`  no such handle (404):    ${missing}   <- counted, not itemised`);
   console.log(`  Pro-gated (error 33):    ${gated}`);
   console.log(`  failed:                  ${failed}`);
   console.log(`  chart rows ${WRITE ? 'written' : 'that would be written'}: ${rowsTotal}`);

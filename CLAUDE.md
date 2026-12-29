@@ -2643,7 +2643,131 @@ sections that are waiting on Last.fm. **Do not point either back at
 catalogue data**; `test_wrapped_artists.mjs` §2 fails if `api/wrapped.js`
 reads a catalogue table again, and the renderers carry the warning inline.
 
-## The Wrapped's artist rankings — decided 2026-12-05, blocked on Last.fm
+## THE WRAPPED'S ARTIST AND ALBUM CHARTS — BUILT 2026-12-29
+
+Owed the page since 2026-12-05 and waiting on a source. `index.html` had the
+renderers, the ALL SONGS / CAMPAIGN toggle, the dedup note and an honest
+"coming soon" card the whole time; `api/wrapped.js` carried the exact payload
+shape **as a comment** and computed none of it. Pro went live and the route
+turned out far cheaper than the one everybody assumed.
+
+- **`user.getWeeklyArtistChart` / `getWeeklyAlbumChart` / `getWeeklyTrackChart`
+  TAKE AN ARBITRARY `from`/`to` AND HONOUR IT.** This is the finding the whole
+  build rests on. Measured three ways rather than trusted, because a range that
+  is *ignored* and one that is *snapped to Last.fm's own chart week* both look
+  like a correct answer in a single figure:
+
+  | span asked for | albums | plays |
+  |---|---|---|
+  | one day | 0 | 0 |
+  | one month | 103 | 13,000 |
+  | six months | 503 | **78,630** |
+
+  Three increasing totals. An ignored range returns the same figure three times.
+  - **So each fan's own window costs THREE CALLS.** `probe-lastfm-history.yml`
+    sized the alternative: one account reports **388,619 plays all time** and
+    **28,251 in June alone**, so paging `getRecentTracks` is ~900 requests for
+    that fan and tens of thousands across the board, against a key the live site
+    shares. Verified live: one account, 3 calls, 1,554 chart rows.
+  - **`getTopArtists`/`getTopAlbums` are cheaper still and were REFUSED**, for a
+    reason worth keeping: their `period` takes only preset spans relative to
+    TODAY, and the per-fan window starts the day that fan LINKED. A preset would
+    hand a November joiner five months of pre-link listening.
+  - **A preset period is also not reproducible after the fact**, since it keeps
+    moving — its own argument for storing whatever a capture returns.
+
+- **ALBUM COVERAGE IS 100%, measured, and the caveat is load-bearing.** 400
+  sampled plays, every one carrying `album.#text`, 271 also carrying an album
+  mbid. **Coverage is a property of the CLIENTS a fan scrobbles with**, so it
+  varies per fan and this figure does not transfer — re-run across a few handles
+  before quoting a board number. The likely failure was present-but-blank, which
+  is why the probe reports a percentage and never a yes/no.
+
+- **CAPTURED ONCE INTO `wrapped_scrobble_charts`, BECAUSE IT IS NOT RE-DERIVABLE.**
+  The direct Last.fm read ends 1 January. `.github/scripts/capture_wrapped_charts.mjs`
+  / `capture-wrapped-charts.yml`, dry by default, re-runnable, and **a later run
+  is strictly better**: the upsert OVERWRITES and every row carries its own
+  window, so re-running with a later `window_to` replaces each figure with one
+  covering more of the month.
+  - **The overwrite is the opposite of every other write in this repo and is
+    deliberate.** A `max()` across two runs with different windows yields a
+    figure belonging to the wider one under bounds describing the narrower — a
+    number whose own stated span is wrong, which is worse than one that is
+    merely smaller.
+  - **THE WINDOW TRAVELS WITH EVERY ROW**, because each fan's differs. A count
+    with no span attached is this file's single most-repeated failure, and here
+    the span is not even the same between two rows of one table.
+  - **The credit string is stored exactly as Last.fm sent it and NOTHING is
+    attributed at ingest.** Resolving at ingest is why 10,962 extension plays
+    needed a one-off `UPDATE`.
+
+- **ATTRIBUTION IS A RULE OVER STRINGS, AND EVERY WAY OF GETTING IT WRONG
+  PRODUCES A PLAUSIBLE CHART.** Last.fm credits by STRING; the strings really in
+  use, read off a live response: `BLACKPINK`, `JISOO`, `Jennie`, `Lisa`, `Rosé`,
+  `Lady Gaga, BLACKPINK`, `Dua Lipa, BLACKPINK`, `BLACKPINK, Selena Gomez`,
+  `BLACKPINK, Cardi B`, `LISA, Anitta, Rema, FIFA Sound`,
+  `JENNIE, Grand Theft Auto VI`, `Rosé, Bruno Mars`, `JISOO, ZAYN`,
+  `ROSÉ, F1 The Album`, `Anyma, LISA` — and `Tame Impala` on its own, which
+  counts for **nobody**, exactly as the credited-at-all rule requires.
+  - **FOLD CASE AND `LiSA` MERGES INTO LISA.** The Japanese singer's songs sit
+    in plenty of BLINK libraries, and this repo has already shipped and reverted
+    that exact merge on the Stats.fm side. **DON'T fold case and the rule misses
+    members**, because Last.fm writes `JISOO` but `Jennie` and `Lisa`. So:
+    segments matched **whole**, case-folded, accent-folded, with `LiSA` named in
+    `WR_NOT_OURS` and checked **case-sensitively before anything else**.
+  - **Accent-folding is safe where case-folding is not**: `Rosé`/`Rose` is one
+    person under two spellings; case can separate two people.
+  - **Substring matching catches `Rosewood`, `Rosetta Stone`, `Blackpinkish`,
+    `Jennifer`, `Lisandro`** — all asserted as counting for nobody.
+  - **THE RESIDUAL IS STATED, NOT HIDDEN:** another artist whose name case-folds
+    onto one of ours and is not on that list would be counted. The list is the
+    whole of the defence, so a name added to it needs a reason.
+  - **An unparsable credit is COUNTED with the plays it cost** (`unparsedCredits`,
+    `unparsedPlays`), so a separator nobody anticipated is visible rather than
+    silently costing plays.
+  - **Two artists are literally named `Jump` and `Go`.** They match nothing and
+    count for nobody, which is right — but it is why the campaign matcher checks
+    artist AND title.
+
+- **THE CAMPAIGN SIDE OF THE TOGGLE USES `lfmTrackIdFor`, THE CRON'S OWN
+  MATCHER**, so the two pages cannot disagree about what a campaign play is.
+  That is the whole reason per-track rows are captured: the alternative was a
+  map from track id to member, which `test_wrapped_artists.mjs` exists to
+  refuse. Here the artist is Last.fm's own credit, i.e. **data**.
+  - **STILL NO PER-MEMBER RANKING ON THE CAMPAIGN SIDE.** Those songs are spread
+    LISA 8 · JENNIE 5 · BLACKPINK 4 · JISOO 3 · ROSÉ 1.
+  - **THE MATCHER IS IMPORTED LAZILY AND THE LAZINESS IS NOT A STYLE CHOICE.**
+    `api/cron-scrobbles.js` opens with an **unguarded** `const redis =
+    Redis.fromEnv()`, which throws on a missing env var, while `api/wrapped.js`
+    guards its own in a try/catch *precisely so the page degrades rather than
+    500s*. A static import would have turned every section of the Wrapped into
+    an error over an env problem unrelated to these two charts. When it cannot
+    load, the campaign totals come back **null, not 0** — 0 says nobody played a
+    campaign track — and `coverage.campaignMatcherLoaded` says which it is.
+
+- **`complete` DEDUPES; `group + solo` MAY EXCEED IT.** A play credited to the
+  group *and* a member counts once in `complete` and in both of the other two.
+  The page carries `WR_ART_DEDUP_NOTE` on screen for this.
+
+- **AN ABSENT CAPTURE IS `undefined`, NEVER AN EMPTY ARRAY.** An empty array
+  renders a built layout reading "no albums", which is a claim the data never
+  made; `undefined` keeps the honest waiting card. A failed read reports its
+  reason, so *not captured* can be told from *played nothing*.
+
+- **`CACHE_SHAPE` v12 → v13, and the bump is not optional.** The cache guard
+  compares that string, so adding a field without bumping serves every reader a
+  payload that merely lacks the new keys — and the page's guards read a missing
+  key as "no figures yet". The data would be live, correct and **invisible**,
+  which is the cache fault this project has already spent two investigations on.
+
+- `test_wrapped_charts.mjs`, 50 checks, wired into `page-checks.yml`,
+  mutation-tested **nine** ways: the `LiSA` guard removed; the guard
+  case-folded; the guard "tidied" so both sides normalise and `Lisa` is excluded
+  too; substring matching; `complete` summed from group+solo; the campaign
+  filter dropped; an unparsable credit vanishing; an absent capture returning
+  empty arrays; and the matcher made a static import again.
+
+## The Wrapped's artist rankings — decided 2026-12-05, blocked on Last.fm (SUPERSEDED by the section above)
 
 Agreed with the owner and **not yet built**: it needs per-member play counts
 that only a scrobbler has, and Last.fm (182 of 213 fans) is Pro-gated. The
