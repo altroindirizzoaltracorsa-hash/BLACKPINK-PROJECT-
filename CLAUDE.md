@@ -3811,6 +3811,78 @@ throw away a new graphic per slide; this one keeps the year and points at it.
   each page photographed the cover slide with the flare correctly applied and
   then correctly cleared, reporting `0 cells lit` for a flare that had worked.
 
+**"STILL FEELS EMPTY" — AND IT WAS, MEASURABLY. THE STRIP NOW GROWS INTO THE
+ROOM A BARE SLIDE IS NOT USING** (`.wr-year.tall`, 2026-12-29). Reported in
+those three words the day the strip shipped at the foot of the slides, and
+answered by rendering every slide at 430×932 and looking at them rather than
+by guessing a second time.
+
+- **THE SPLIT IS EXACT AND IT IS ABOUT CONTENT, NOT CRAFT.** A slide carrying
+  a marks grid (`It took 216 blinks` — 216 lightsticks filling the frame) or a
+  ranked list was already full. A slide carrying a kicker, a figure and a
+  caption was **three lines in the middle of a 932px screen with 60–70% of it
+  black**. Four of eleven community slides, and they are the headline ones —
+  the total, the goal, the share, the finale.
+- **EVERYTHING ALREADY TRIED HAD BEEN AIMED AT THE WRONG HALF.** The two-bloom
+  grounds, the drifting shapes, the rings, the grain, the kicker promoted from
+  a mono label to Bebas at display size — each is recorded above as a fix for
+  "empty" and each made the *type and the ground* better. **No amount of
+  better-set type fills a slide that has nothing on it**, which is why the
+  complaint survived all of them.
+- **SO THE FILLER IS THE YEAR, NOT A NEW DEVICE.** It is already the story's
+  through-line: thin furniture under a full slide, the slide's own picture
+  under a bare one. The goal slide becomes fourteen pink columns standing in a
+  real year; the loudest day becomes one line on the October peak; the finale
+  lights every day that carried a play. **One device at two scales beats a
+  second device**, and a competing visual on the bare slides would have made
+  the strip underneath it look like a leftover.
+- **DERIVED FROM THE SLIDE, NEVER DECLARED ON IT.** The slide sets no flag:
+  `wrStoryShow` asks whether it is carrying a picture. That is what makes it
+  hold for slides nobody has written yet — the failure being fixed is *a slide
+  shipped empty by omission*, and a flag is one more thing to omit.
+  - **Every condition MIRRORS THE RENDER, not the field's presence.** A marks
+    grid over `WR_MARKS_MAX` draws nothing, so `s.marks > 0` alone would read a
+    slide asking for 900 lightsticks as full while the reader sees an empty
+    one.
+- **THE STAGE GIVES THE HEIGHT BACK BY ITSELF.** It is `flex: 1`, so a taller
+  strip shrinks it and the words re-centre in what is left — no measuring, no
+  resize handler, and the SVG's `preserveAspectRatio="none"` means the 650ms
+  height transition *is* the chart growing in. The motion was free.
+- **36vh WAS READ OFF THE RENDER, TWICE.** At 30vh a 932px screen still left
+  ~180px of black between the caption and the chart — the same complaint one
+  notch quieter. The floor is deliberately low (150px) because the one thing
+  this must not take is room for the words on a short screen.
+- **THE RESTING OPACITY IS A VARIABLE ON THE CONTAINER, and as selectors it
+  cannot work.** `.wr-year.tall rect` outranks `.wr-year-lit rect`, so a tall
+  strip would stop dimming under its own flares; `.wr-year.tall.wr-year-lit
+  rect` outranks `.wr-year rect.on`, so the flares would stop flaring.
+  Declared on `.wr-year`, all four states cascade against each other. The
+  `wrYearFlare` keyframe reads the same variable rather than a copy of it, or
+  every flare on a tall strip would begin by going *darker* than the ridge it
+  is rising out of.
+- **A LONGER SWEEP WHEN TALL, AND THE CAP HAS TO MOVE WITH THE BUDGET.** At
+  44px the flare is a detail; at 340px the same 1.1s budget reads as a flicker
+  across something that size. Raising only the budget leaves a short list (the
+  fourteen goal days) finishing in a third of a second however much room it
+  has. The toggle is therefore set **before** `wrYearMark`, which reads it.
+- **IT BROKE A CHECK IN `test_wrapped_page.mjs` AND THE CHECK WAS THE THING
+  THAT WAS WRONG.** `atFoot` measured the signature against the **viewport**
+  — i.e. it asserted *nothing is below the stage*, which is now false on
+  purpose — and failed at 56% on a slide that was better, not worse. It
+  measures against the stage now, and a second check (`reachesFoot`) carries
+  the half the viewport fraction used to carry alone: **the composition still
+  has to reach the bottom edge**. Without that second half, relaxing the first
+  would pass a slide whose whole stage had shrunk to a band in the middle of
+  the screen — the original complaint, arriving through the fix for it.
+- **`test_wrapped_year_strip.mjs` §7 CHECKS BOTH KINDS OF SLIDE TOGETHER**, and
+  it has to: a strip that is always tall fixes the empty slide and pushes the
+  full ones off the screen, and nothing that only measures the bare case can
+  tell those apart. It asserts the **rendered pixel height**, not only the
+  class — mutation `T3` sets the class correctly and deletes the CSS rule, and
+  fails *only* the two pixel checks. Mutation-tested five ways: always tall
+  (4 failures), never tall (4), the CSS rule gone (2), the finale no longer
+  lighting the year (1), a ranked list no longer counting as a picture (1).
+
 **NOT BUILT, and they are the rest of the answer to "not dynamic enough":**
 slides that type themselves in line by line like the site's own log output
 (our monospace voice turned into motion, and the visual opposite of their

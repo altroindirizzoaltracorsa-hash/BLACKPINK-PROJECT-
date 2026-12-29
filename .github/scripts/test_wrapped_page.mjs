@@ -2048,7 +2048,28 @@ console.log('\n--- 7i. the year appears a day at a time, under the brand');
              // true however small a patch of screen the pair occupy.
              fills: (document.querySelector('.wr-s-anim')?.getBoundingClientRect().height || 0)
                     / document.getElementById('wr-story-stage').getBoundingClientRect().height,
-             atFoot: r.top / innerHeight,
+             // AGAINST THE STAGE, NOT THE VIEWPORT, since 2026-12-29. The mark
+             // signs the CONTENT, and the stage stopped being the whole screen
+             // when the year strip started growing into the room a bare slide
+             // is not using -- so a viewport fraction now says "nothing is
+             // below the stage", which is false on purpose. Measured against
+             // the viewport this read 56% and failed on a slide that was
+             // better, not worse.
+             atFoot: (() => {
+               const st = document.getElementById('wr-story-stage').getBoundingClientRect();
+               return (r.top - st.top) / st.height;
+             })(),
+             // AND THE OTHER HALF, which the viewport fraction used to carry
+             // on its own: the composition still has to reach the bottom edge.
+             // Without this, relaxing the line above would pass a slide whose
+             // whole stage had shrunk to a band in the middle of the screen --
+             // the original complaint, arriving through the fix for it.
+             reachesFoot: (() => {
+               const y = document.getElementById('wr-year');
+               const b = y && y.getBoundingClientRect().bottom;
+               const st = document.getElementById('wr-story-stage').getBoundingClientRect();
+               return Math.max(b || 0, st.bottom) / innerHeight;
+             })(),
              // It is a block with a width inside a plain block, so it needs
              // its own auto margins; without them it sits ~20px left, which
              // reads as a wonky rule rather than as a bug.
@@ -2075,7 +2096,9 @@ console.log('\n--- 7i. the year appears a day at a time, under the brand');
   check(sign?.fills >= 0.9, 'the slide fills its frame rather than floating in the middle of it',
         `${Math.round((sign?.fills || 0) * 100)}% of the stage`);
   check(sign?.atFoot >= 0.6, 'and the mark sits at the foot of it, not under the caption',
-        `${Math.round((sign?.atFoot || 0) * 100)}% down the screen`);
+        `${Math.round((sign?.atFoot || 0) * 100)}% down the stage`);
+  check(sign?.reachesFoot >= 0.9, 'and the composition reaches the bottom edge',
+        `${Math.round((sign?.reachesFoot || 0) * 100)}% down the screen`);
   check(sign?.offCentre < 6, 'and centred', `${Math.round(sign?.offCentre ?? -1)}px off`);
 
   // THE KICKER IS SET AS A TITLE. It was DM Mono at 0.8rem with 0.26em of

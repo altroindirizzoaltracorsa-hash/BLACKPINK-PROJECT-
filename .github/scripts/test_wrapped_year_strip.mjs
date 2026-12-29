@@ -255,6 +255,12 @@ const readStrip = (page) => page.evaluate(() => {
     present: !!svg,
     on: el ? el.classList.contains('wr-year-on') : false,
     lit: el ? el.classList.contains('wr-year-lit') : false,
+    tall: el ? el.classList.contains('tall') : false,
+    // THE RENDERED HEIGHT, not only the class. The class is the decision and
+    // this is whether the decision reached the screen: rename or delete
+    // `.wr-year.tall svg` and every class check below still passes over a
+    // slide that is as empty as it was before any of this.
+    px: svg ? Math.round(svg.getBoundingClientRect().height) : 0,
     cells: rects.length,
     base,
     viewBox: vb,
@@ -356,6 +362,54 @@ console.log('\n6. a series with no shape draws no strip');
   const st = await readStrip(page);
   check(!st.present, 'one day is a dot, not a chart, so no svg is built');
   check(!st.on, 'and the strip stays hidden rather than showing an empty box');
+  await page.close();
+}
+
+// ── 7. the strip fills a slide that has nothing else on it ─────────────────
+// THE "EMPTY" COMPLAINT, as a measurement. A slide carrying a kicker, a figure
+// and a caption was three lines in the middle of a 932px screen with 60-70% of
+// the frame left black; one carrying a marks grid or a ranked list was already
+// full. So the strip grows on the first kind and stays furniture on the second,
+// and the two have to be checked TOGETHER -- a strip that is always tall fixes
+// the empty slide and pushes the full ones off the screen, and nothing that
+// only measures the bare case can tell those apart.
+console.log('\n7. the strip grows into a bare slide and stays thin under a full one');
+{
+  const page = await openStory('us');
+  // The height transition is 650ms; measuring inside it reports a number on
+  // the way to the answer rather than the answer.
+  const settle = async (k) => { const i = await gotoKicker(page, k); await page.waitForTimeout(900); return i; };
+
+  const bare = await settle('we hit the daily goal');
+  const b = await readStrip(page);
+  check(bare >= 0, 'the goal slide exists', `#${bare}`);
+  check(b.tall, 'a kicker-figure-caption slide is bare, so the strip grows');
+
+  const marks = await settle('it took');
+  const m = await readStrip(page);
+  check(marks >= 0, 'the marks slide exists', `#${marks}`);
+  check(!m.tall, 'a slide with a marks grid keeps the strip as furniture');
+
+  const list = await settle('the top five');
+  const l = await readStrip(page);
+  check(list >= 0, 'the top-five slide exists', `#${list}`);
+  check(!l.tall, 'nor does a ranked list give its room away');
+
+  // The pixel heights, because the classes above are only the decision.
+  check(b.px >= 140, 'and the bare slide really gets the height', `${b.px}px`);
+  check(m.px > 0 && m.px <= 60, 'while a full slide keeps a thin strip', `${m.px}px`);
+  check(b.px >= m.px * 2.5, 'the two differ by enough to be the difference',
+        `${b.px}px vs ${m.px}px`);
+
+  // THE FINALE. Nothing left to single out, so it takes the whole year -- and
+  // it is bare, so it takes the whole height too.
+  const end = await settle('that was our year');
+  const e = await readStrip(page);
+  check(end >= 0, 'the closing slide exists', `#${end}`);
+  check(e.tall, 'the closing slide is bare, so the strip is full height');
+  check(e.litIdx.length === PLAY_DAYS,
+        'and every day that carried a play is lit one last time',
+        `${e.litIdx.length} of ${PLAY_DAYS}`);
   await page.close();
 }
 

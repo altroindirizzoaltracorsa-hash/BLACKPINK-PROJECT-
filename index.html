@@ -1979,19 +1979,50 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
     opacity: 0; transition: opacity .5s ease;
   }
   .wr-year.wr-year-on { opacity: 1; }
-  .wr-year svg { display: block; width: 100%; height: clamp(34px, 7vh, 54px); }
+  .wr-year svg { display: block; width: 100%; height: clamp(34px, 7vh, 54px);
+                 transition: height 650ms cubic-bezier(.2,.75,.3,1); }
+  /* ── THE STRIP GROWS INTO THE ROOM THE SLIDE IS NOT USING ────────────────
+     Measured on a 430x932 render rather than guessed at: a slide carrying a
+     marks grid or a ranked list fills the screen, and a slide carrying a
+     kicker, a figure and a caption is three lines in the middle of it with
+     60-70% of the frame left as black. That -- not the palette, not the type,
+     not the drifting blooms behind it -- is what "empty" was, and no amount
+     of better-set type fixes a slide that has nothing on it.
+     So the thing that fills it is the year, which is already the story's
+     through-line: thin furniture under a full slide, the slide's own picture
+     under a bare one. The stage is `flex: 1`, so it gives the height back
+     without being told to and the words re-centre in what is left.
+     AUTOMATIC, which is the part worth keeping: the slide declares nothing,
+     so a slide added later is never empty by omission -- the failure this
+     exists to end. */
+  /* 36vh, read off the render rather than chosen: at 30vh a 932px screen
+     still left ~180px of black between the caption and the chart, which is
+     the same complaint one notch quieter. The floor is low enough that a
+     short screen keeps room for the words, which is the one thing this must
+     not take. */
+  .wr-year.tall svg { height: clamp(150px, 36vh, 340px); }
   /* THE YEAR IS NEUTRAL AND THE NAMED DAYS ARE PINK, which is a legibility fix
      and a semantic one at once. Drawn pink throughout, the flare had to be told
      apart from the ridge by brightness alone -- and several slides carry a pink
      glow along the bottom edge, exactly where this sits, so the quiet end of
      that range disappeared into the background. Two colours say "the year" and
      "these days in it" without either having to shout. */
-  .wr-year rect { fill: #F5F0F0; fill-opacity: .30; transition: fill-opacity .35s ease, fill .35s ease; }
+  /* THE RESTING OPACITY IS A VARIABLE ON THE CONTAINER, NOT FOUR rect RULES.
+     Written as selectors it cannot work: `.wr-year.tall rect` outranks
+     `.wr-year-lit rect`, so a tall strip would stop dimming under its own
+     flares, and `.wr-year.tall.wr-year-lit rect` outranks `.wr-year rect.on`,
+     so the flares would stop flaring. Declared on .wr-year, all four states
+     cascade against each other and the rect carries one declaration that
+     `rect.on` is free to override. */
+  .wr-year { --wr-y-rest: .30; }
+  .wr-year.tall { --wr-y-rest: .42; }   /* it is the picture now, not furniture */
+  .wr-year rect { fill: #F5F0F0; fill-opacity: var(--wr-y-rest); transition: fill-opacity .35s ease, fill .35s ease; }
   /* While a slide is pointing at specific days the rest steps back -- far
      enough to recede, not so far that the year stops being visible. At .07 the
      ridge vanished on a dark slide and the flares read as marks on nothing,
      which is the one thing this strip exists not to do. */
-  .wr-year-lit rect { fill-opacity: .18; }
+  .wr-year.wr-year-lit { --wr-y-rest: .18; }
+  .wr-year.tall.wr-year-lit { --wr-y-rest: .24; }
   .wr-year rect.on {
     fill: #FF0066; fill-opacity: .9;
     animation: wrYearFlare 520ms cubic-bezier(.2,.8,.3,1) both;
@@ -2001,13 +2032,20 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
      in the picture. */
   .wr-year rect.wr-year-base { fill: #FF0066; fill-opacity: .22; }
   @keyframes wrYearFlare {
-    0%   { fill-opacity: .18; }
+    /* the strip's own resting value, not a copy of it: a tall strip rests
+       brighter, and a hardcoded .18 would make every flare start by going
+       darker than the ridge it is rising out of */
+    0%   { fill-opacity: var(--wr-y-rest); }
     45%  { fill-opacity: 1; }
     100% { fill-opacity: .9; }
   }
   @media (prefers-reduced-motion: reduce) {
     .wr-year rect.on { animation: none; }
     .wr-year { transition: none; }
+    /* The strip still grows -- it is the slide's composition, and a reader who
+       asked for no motion would otherwise get the empty slide back. It just
+       arrives at its size instead of sliding to it. */
+    .wr-year svg { transition: none; }
   }
   .wr-story-foot { position: relative; z-index: 2; flex-shrink: 0; pointer-events: none;
                    display: flex; flex-direction: column; align-items: center; gap: 0.55rem; }
@@ -29481,7 +29519,12 @@ function wrCommunitySlides(d) {
   if (d.votes?.total > 0) s.push({
     kicker: 'And we voted', big: d.votes.total,
     sub: 'times across every award we entered.', tone: 'gold' });
-  s.push({ kicker: 'That was our year', lede: 'SHARE IT', share: true, tone: 'rose' });
+  // THE FINALE LIGHTS THE WHOLE YEAR. Every other slide points at a day or a
+  // handful; this one has nothing left to single out, so it takes all of them
+  // and the strip -- tall here, since the slide carries only two lines and a
+  // button -- sweeps left to right one last time under the words.
+  s.push({ kicker: 'That was our year', lede: 'SHARE IT', share: true, tone: 'rose',
+           yearDays: (d.daily || []).filter(x => x.plays > 0).map(x => x.day) });
   return s;
 }
 
@@ -29673,7 +29716,9 @@ function wrYouSlides(d) {
     tone: 'gold' });
   if (d.votes?.total > 0) s.push({
     kicker: 'You voted', big: d.votes.total, sub: 'times. Every one of them counted.', tone: 'gold' });
-  s.push({ kicker: 'That was your year', lede: 'SHARE IT', share: true, tone: 'rose' });
+  // The same finale as the community story, over the fan's own days.
+  s.push({ kicker: 'That was your year', lede: 'SHARE IT', share: true, tone: 'rose',
+           yearDays: (y.daily || []).filter(x => x.plays > 0).map(x => x.day) });
   return s;
 }
 
@@ -29859,7 +29904,13 @@ function wrYearMark(days) {
   // Left to right, so a run of days reads as time passing instead of a row
   // switching on at once -- and bounded, because 213 days at a readable
   // stagger would outlast the slide that asked for it.
-  const step = Math.min(24, Math.max(3, Math.round(1100 / list.length)));
+  // A TALL STRIP GETS A LONGER SWEEP. At 44px the flare is a detail and wants
+  // to be over quickly; at 280px it is the slide's picture, and the same 1.1s
+  // budget reads as a flicker across something that size. The CAP moves with
+  // the budget, or a short list (the fourteen goal days) would still finish in
+  // a third of a second however much room it had.
+  const tall = el.classList.contains('tall');
+  const step = Math.min(tall ? 42 : 24, Math.max(3, Math.round((tall ? 1900 : 1100) / list.length)));
   list.forEach((k, i) => {
     const r = _wrYearCell.get(k);
     r.style.setProperty('--wr-y-delay', (i * step) + 'ms');
@@ -29872,6 +29923,21 @@ function wrStoryShow(i) {
   _wrAt = i;
   const s = _wrSlides[i];
   const stage = document.getElementById('wr-story-stage');
+
+  // IS THIS SLIDE CARRYING A PICTURE OF ITS OWN? If not, the year strip grows
+  // into the room it is not using (see .wr-year.tall). Derived from the slide
+  // rather than declared on it, so nobody has to remember to set a flag and a
+  // slide added later cannot ship empty.
+  // Every condition MIRRORS the render below, not the field's presence: a
+  // marks grid over WR_MARKS_MAX draws nothing, so a slide asking for 900
+  // lightsticks is bare however much it meant not to be.
+  const yearEl = document.getElementById('wr-year');
+  if (yearEl) yearEl.classList.toggle('tall', !(
+    (s.marks > 0 && s.marks <= WR_MARKS_MAX) ||
+    s.list || s.names || s.chart || s.art ||
+    s.collage?.length || s.covers?.length || s.quiz?.length || s.badges?.length));
+
+  // AFTER the line above, because the sweep's length is read off `.tall`.
   wrYearMark(s.yearDays);
 
   const bars = [...document.querySelectorAll('.wr-story-bar')];
