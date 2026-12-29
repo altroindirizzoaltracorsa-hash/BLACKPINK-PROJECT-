@@ -724,7 +724,16 @@ export default async function handler(req, res) {
     // by play count" and never name the field, and guessing one that is absent
     // yields zeros that look exactly like "this fan played nothing".
     const COUNT_FIELDS = ['playCount', 'plays', 'count', 'playcount', 'scrobbles', 'total'];
-    const NAME_FIELDS  = ['name', 'artist', 'title', 'artistName', 'trackName', 'albumName'];
+    // THE SUBJECT FIELD DIFFERS PER ENDPOINT, and a single ordered list got it
+    // wrong: an album row is `{album, artist, cover, plays}`, so a list headed
+    // by `name`/`artist` reported the ARTIST as the row's name and the album
+    // titles never appeared at all -- fifty rows reading "BLACKPINK" where the
+    // whole point was which record. Each endpoint's own subject comes first.
+    const NAME_FIELDS = {
+      artists: ['name', 'artist', 'artistName'],
+      albums:  ['album', 'albumName', 'title', 'name'],
+      tracks:  ['track', 'trackName', 'title', 'name'],
+    }[which];
     const pick = (o, fields) => fields.find(f => o && o[f] !== undefined && o[f] !== null) || null;
     const countField = items.length ? pick(items[0], COUNT_FIELDS) : null;
     const nameField  = items.length ? pick(items[0], NAME_FIELDS) : null;
@@ -765,7 +774,13 @@ export default async function handler(req, res) {
       // A missing count field is reported as missing, never as zero.
       countFieldFound: !!countField,
       pages,
-      ours: mine,
+      // Capped, because an album library returns ~50 BLACKPINK rows and a log
+      // nobody can read is not a log -- the same rule this repo applies to the
+      // 316 identical Pro-gate lines. The list is already server-sorted by
+      // plays, so the cap keeps the rows that matter.
+      ours: mine.slice(0, 25),
+      oursCounted: mine.length,
+      oursPlaysInThisRead: mine.reduce((s, x) => s + (Number(x.count) || 0), 0),
       othersCounted: items.length - mine.length,
       caveat: 'Aggregates and our own five artists only — this log is public. "Ordered by play count" names the sort, not the span: whether these counts are lifetime or windowed is NOT settled by this response.',
     });
