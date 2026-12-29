@@ -147,6 +147,10 @@ jobs:
             "   stats.fm plays: read \(.playsRead // "unread") = resolved \(.playsResolved // "-") + untracked \(.playsUntracked // "-") + unresolved \(.playsUnresolved // "-")  ·  bad-duration \(.playsBadDuration // "-")",
             "   playTimes declares: \(.playTimesMeans // "NOTHING — deploy predates the conversion, so these would be END times")",
             (if .playedMsStats then "   play DURATIONS: p50 \(.playedMsStats.p50Ms | secs)  (p10 \(.playedMsStats.p10Ms | secs), p90 \(.playedMsStats.p90Ms | secs), zero-length \(.playedMsStats.zero) of \(.playedMsStats.count), missing \(.playedMsStats.missing))  ← a near-zero p50 means the conversion is a NO-OP" else empty end),
+            (if .perTrackAgreementPct != null then "   SAME LISTENING? per-song agreement \(.perTrackAgreementPct)%   ← one Spotify account feeding both services must be near 100" else empty end),
+            (if .lastfmSpan then "   last.fm span:  \(.lastfmSpan.count) plays, \(.lastfmSpan.oldestHoursBeforeEnd)h → \(.lastfmSpan.newestHoursBeforeEnd)h before the window end" else empty end),
+            (if .statsfmSpan then "   stats.fm span: \(.statsfmSpan.count) plays, \(.statsfmSpan.oldestHoursBeforeEnd)h → \(.statsfmSpan.newestHoursBeforeEnd)h before the window end   ← a much larger newest = import lag, so the real overlap is shorter than the window" else empty end),
+            (if .perTrack then "   per song (last.fm vs stats.fm): " + ([.perTrack | to_entries[] | "\(.key) \(.value.lastfm)/\(.value.statsfm)"] | join("  ")) else empty end),
             "   STAMP: \(.stampVerdict // "not evaluated")",
             (if .sweepRawEnd then "   ── raw endTime ──" else empty end),
             (if .sweepRawEnd then (.sweepRawEnd[] | . as $r |

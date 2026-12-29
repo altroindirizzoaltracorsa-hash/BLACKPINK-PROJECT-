@@ -2291,6 +2291,65 @@ async function sfmLfmOverlap({ host, lastfmHandle, statsfmHandle,
     };
   });
 
+  // DO THE TWO SIDES EVEN DESCRIBE THE SAME LISTENING? Asked because the owner
+  // named a Spotify account feeding BOTH services, where nearly every play
+  // should pair and only 3-4% did. A match rate cannot distinguish the three
+  // things that produce a low one, and they have opposite fixes:
+  //
+  //   - the two sources hold DIFFERENT plays (different Spotify logins after
+  //     all, or one service missing most of them). Then there is nothing to
+  //     dedup and the tolerance is irrelevant.
+  //   - they hold the same plays over DIFFERENT SPANS -- Stats.fm's import runs
+  //     behind, so the newest hours of the window exist on one side only. The
+  //     overlap is then smaller than the window and the rate is measured
+  //     against the wrong denominator.
+  //   - they hold the same plays at the same times and the STAMPS disagree by
+  //     more than the widest tolerance swept. Only this one is ours to fix.
+  //
+  // Both checks below use data already in hand. Spans are reported as hours
+  // BEFORE the window's end, never as instants: the question is the shape of
+  // the overlap, and an instant would put a named fan's listening in a public
+  // log for no gain.
+  const countsOf = (byTrack) => Object.fromEntries(
+    Object.entries(byTrack || {}).map(([tid, times]) => [tid, times.length])
+      .filter(([, n]) => n > 0));
+  const spanOf = (msList) => {
+    const v = msList.filter(Number.isFinite).sort((a, b) => a - b);
+    if (!v.length) return null;
+    const h = (ms) => Math.round(((toMs - ms) / 3600_000) * 10) / 10;
+    return { count: v.length, oldestHoursBeforeEnd: h(v[0]), newestHoursBeforeEnd: h(v[v.length - 1]) };
+  };
+  if (scrobbles?.length || d?.playTimes) {
+    const sfmClipped = d?.playTimes ? clip(d.playTimes) : {};
+    const lfmCounts = {};
+    const lfmTimes = [];
+    for (const s of (scrobbles || [])) {
+      const tid = lfmTrackIdFor(s);
+      if (!tid) continue;
+      lfmCounts[tid] = (lfmCounts[tid] || 0) + 1;
+      lfmTimes.push(msOf(s));
+    }
+    const sfmCounts = countsOf(sfmClipped);
+    // Per tracked song, side by side. Similar counts with no pairs means the
+    // stamps are the problem; counts that are nothing like each other means the
+    // two accounts are not hearing the same music, whatever is linked to what.
+    out.perTrack = Object.fromEntries(
+      [...new Set([...Object.keys(lfmCounts), ...Object.keys(sfmCounts)])].sort()
+        .map(tid => [tid, { lastfm: lfmCounts[tid] || 0, statsfm: sfmCounts[tid] || 0 }]));
+    const lfmTotal = Object.values(lfmCounts).reduce((a, b) => a + b, 0);
+    const sfmTotal = Object.values(sfmCounts).reduce((a, b) => a + b, 0);
+    // One number for "how alike are the two shapes": the overlap of the two
+    // per-song count distributions over the larger total. 100% means every song
+    // was played the same number of times on both sides, which is what ONE
+    // Spotify account feeding both services has to look like.
+    const shared = Object.values(out.perTrack)
+      .reduce((n, v) => n + Math.min(v.lastfm, v.statsfm), 0);
+    out.perTrackAgreementPct = Math.max(lfmTotal, sfmTotal)
+      ? Math.round((shared / Math.max(lfmTotal, sfmTotal)) * 1000) / 10 : null;
+    out.lastfmSpan = spanOf(lfmTimes);
+    out.statsfmSpan = spanOf(Object.values(sfmClipped).flat());
+  }
+
   if (scrobbles?.length && d?.playTimes && d?.playTimesEnd) {
     out.sweepConverted = sweepOne(clip(d.playTimes), 'converted start (endTime - playedMs)');
     out.sweepRawEnd    = sweepOne(clip(d.playTimesEnd), 'raw endTime');

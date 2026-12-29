@@ -1005,5 +1005,114 @@ console.log('\n--- 14. the pooled scan names nobody, and pools observations not 
         'the caveat says in the body that zero pairs is not a clean bill of health');
 }
 
+
+// ===== 15. DO THE TWO SIDES DESCRIBE THE SAME LISTENING? =====
+// The owner named a Spotify account feeding BOTH services, where nearly every
+// play should pair -- and 3-4% did. A match rate cannot say which of three
+// things caused that, and they have opposite fixes: different plays (nothing to
+// dedup), the same plays over different spans (import lag, so the rate is
+// measured against the wrong denominator), or the same plays with stamps
+// further apart than anything swept (the only one that is ours).
+//
+// THE WHOLE POINT IS THAT THIS METRIC IS INDEPENDENT OF THE PAIRING. Derived
+// from the matches it would agree with them by construction and could never
+// contradict a tolerance -- which is the one job it has. The third case below
+// is therefore the load-bearing one: identical per-song counts with ZERO pairs
+// must read 100%, because that is the shape of "the stamps are the problem".
+{
+  const HOST = 'example.test';
+  const endingHoursAgo = 2, hours = 6;
+  const toMs = Date.now() - endingHoursAgo * 3600_000;
+  const baseMs = Math.floor((toMs - 3600_000) / 1000) * 1000;
+  // SPACED 30 MINUTES APART, which the "nothing pairs" case below forces. Any
+  // shift can only ever be half the spacing away from the nearest neighbour, so
+  // at 600s spacing the furthest a play can sit from some other play of the same
+  // song is 300s -- exactly the widest tolerance swept, which makes "nothing
+  // pairs" unreachable at that spacing however the shift is chosen.
+  const at = [baseMs, baseMs - 1_800_000, baseMs - 3_600_000, baseMs - 5_400_000];
+
+  const probe = async () => mod.sfmLfmOverlap({
+    host: HOST, lastfmHandle: 'lfmfan', statsfmHandle: 'sfmfan', endingHoursAgo, hours,
+  });
+  const setSides = (lfmAt, sfmStarts) => {
+    feed = lfmAt.map(ms => ({ name: jump.track, artistName: jump.artist, uts: Math.floor(ms / 1000) }));
+    sfmPlayTimes      = { [JUMP_ID]: [...sfmStarts] };
+    sfmPlayTimesEnd   = { [JUMP_ID]: sfmStarts.map(ms => ms + 192_000) };
+    sfmPlayTimesMeans = 'play-start';
+    sfmHttpFails = false;
+  };
+
+  // ── the same four plays, a few seconds apart on each side ──
+  setSides(at, at.map(ms => ms + 4_000));
+  let r = await probe();
+  check(r.perTrackAgreementPct === 100,
+        'four plays on each side read as 100% agreement -- one account, both services',
+        String(r.perTrackAgreementPct));
+  check(r.perTrack?.[JUMP_ID]?.lastfm === 4 && r.perTrack?.[JUMP_ID]?.statsfm === 4,
+        'the per-song counts are reported side by side',
+        JSON.stringify(r.perTrack));
+
+  // ── the same account, but Stats.fm holds only one of the four ──
+  setSides(at, [at[0] + 4_000]);
+  r = await probe();
+  check(r.perTrackAgreementPct === 25,
+        'one Stats.fm play against four on Last.fm reads 25%, the shortfall not the pairing',
+        String(r.perTrackAgreementPct));
+
+  // ── THE ONE THAT MATTERS: identical counts, nothing pairs ──
+  // Shifted far enough that every tolerance swept (300s at the widest) finds
+  // nothing while the counts match exactly. Agreement must still read 100%: a
+  // metric that fell with the match rate here would be a second opinion on the
+  // tolerance rather than evidence about the accounts, and the probe would have
+  // nothing to say in the case it was built for.
+  //
+  // THE SHIFT IS HALF THE SPACING, which is the furthest from every neighbour a
+  // play can be put. Two earlier fixtures failed here and both failures were
+  // the probe telling the truth: shifting 600s-spaced plays by exactly 1800s
+  // landed each one on ANOTHER play of the same song (5 pairs), and shifting
+  // them by 400s still left 200s to the nearest (3 pairs at 300s). That is the
+  // coincidental-pairing effect this probe exists to detect, reproduced by
+  // accident in a fixture -- and it is why the spacing above had to grow rather
+  // than the shift be re-picked.
+  setSides(at, at.map(ms => ms + 900_000).filter(ms => ms <= toMs));
+  r = await probe();
+  const paired = (r.sweepConverted || []).reduce((n, s) => n + s.matched, 0);
+  check(paired === 0, 'a half-hour shift pairs nothing at any swept tolerance', String(paired));
+  check(r.perTrackAgreementPct === 100,
+        'and agreement STILL reads 100% -- so it measures the accounts, not the matching',
+        String(r.perTrackAgreementPct));
+
+  // ── the spans, which is how import lag shows ──
+  setSides(at, [at[3] + 4_000]);
+  r = await probe();
+  check(r.lastfmSpan?.count === 4 && r.statsfmSpan?.count === 1,
+        'each side reports its own play count in its span', JSON.stringify([r.lastfmSpan, r.statsfmSpan]));
+  check(r.statsfmSpan && r.lastfmSpan
+        && r.statsfmSpan.newestHoursBeforeEnd > r.lastfmSpan.newestHoursBeforeEnd,
+        'a Stats.fm side ending earlier reads as a larger newest-hours figure, which is the lag signature',
+        JSON.stringify([r.lastfmSpan?.newestHoursBeforeEnd, r.statsfmSpan?.newestHoursBeforeEnd]));
+  // RELATIVE HOURS, NEVER AN INSTANT. This probe names one fan and runs in a
+  // public log; the question is the shape of the overlap, and an absolute
+  // timestamp would put that fan's listening on the record for no gain.
+  // ONE ASSERTION, NOT AN `||`. The first version of this check was
+  // `containsNoDateLikeText || !looksLikeAnEpoch`, which passes whenever either
+  // half holds -- and the mutation that reports raw epoch milliseconds produces
+  // a digit string with no "20" in it, so the first half was true and the check
+  // passed against exactly the leak it was written to catch. A check that can
+  // pass on nothing is worse than no check.
+  const spanHourFields = [r.lastfmSpan, r.statsfmSpan].filter(Boolean)
+    .flatMap(sp => Object.entries(sp).filter(([k]) => k !== 'count').map(([, v]) => v));
+  check(spanHourFields.length > 0 && spanHourFields.every(v => Number.isFinite(v) && v >= 0 && v < 10_000),
+        'spans are hours before the window end -- small numbers, never epoch instants',
+        JSON.stringify(spanHourFields));
+
+  // ── a side with nothing is absent, never a zero span ──
+  setSides(at, []);
+  r = await probe();
+  check(r.statsfmSpan === null || r.statsfmSpan === undefined,
+        'an empty Stats.fm side reports no span at all rather than a span of zero plays',
+        JSON.stringify(r.statsfmSpan));
+}
+
 console.log(fails ? `\n${fails} FAILED` : '\nAll correct.');
 process.exit(fails ? 1 : 0);
