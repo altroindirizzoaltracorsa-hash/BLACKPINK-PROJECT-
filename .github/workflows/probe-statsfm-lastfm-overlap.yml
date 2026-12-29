@@ -146,6 +146,7 @@ jobs:
             "   last.fm plays:  \(.lastfmPlays // "unread") (tracked: \(.lastfmTrackedPlays // "-"))",
             "   stats.fm plays: read \(.playsRead // "unread") = resolved \(.playsResolved // "-") + untracked \(.playsUntracked // "-") + unresolved \(.playsUnresolved // "-")  ·  bad-duration \(.playsBadDuration // "-")",
             "   playTimes declares: \(.playTimesMeans // "NOTHING — deploy predates the conversion, so these would be END times")",
+            (if .playedMsStats then "   play DURATIONS: p50 \(.playedMsStats.p50Ms | secs)  (p10 \(.playedMsStats.p10Ms | secs), p90 \(.playedMsStats.p90Ms | secs), zero-length \(.playedMsStats.zero) of \(.playedMsStats.count), missing \(.playedMsStats.missing))  ← a near-zero p50 means the conversion is a NO-OP" else empty end),
             "   STAMP: \(.stampVerdict // "not evaluated")",
             (if .sweepRawEnd then "   ── raw endTime ──" else empty end),
             (if .sweepRawEnd then (.sweepRawEnd[] | . as $r |

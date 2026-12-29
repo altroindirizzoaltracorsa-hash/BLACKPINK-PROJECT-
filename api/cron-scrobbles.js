@@ -1931,6 +1931,11 @@ async function statsfmCalibration({ sb, host, statsfmHandle, appUserId,
     out.playsUnresolved  = d.playsUnresolved ?? null;
     out.playsBadDuration = d.playsBadDuration ?? null;
     out.playsTruncated   = d.playsTruncated ?? null;
+    // The durations, so a raw-vs-converted column that barely differs can be
+    // explained rather than guessed at: a near-zero median duration means the
+    // conversion is a no-op, while a full song length means the shift is real
+    // and the columns agree only because a repeated playlist re-pairs it.
+    out.playedMsStats    = d.playedMsStats ?? null;
     // ABSENT IS NOT EMPTY. null means the window was never read; {} means it was
     // read and this fan played none of the tracked songs. Folding the first into
     // the second is how a throttled call reads as a clean "no overlap".
@@ -2209,6 +2214,11 @@ async function sfmLfmOverlap({ host, lastfmHandle, statsfmHandle,
     out.playsUnresolved  = d.playsUnresolved ?? null;
     out.playsBadDuration = d.playsBadDuration ?? null;
     out.playsTruncated   = d.playsTruncated ?? null;
+    // The durations, so a raw-vs-converted column that barely differs can be
+    // explained rather than guessed at: a near-zero median duration means the
+    // conversion is a no-op, while a full song length means the shift is real
+    // and the columns agree only because a repeated playlist re-pairs it.
+    out.playedMsStats    = d.playedMsStats ?? null;
     // ABSENT IS NOT EMPTY. null means the window was never read; {} means it was
     // read and this fan played none of the tracked songs. Folding the first into
     // the second is how a throttled call reads as a clean "no overlap", which is

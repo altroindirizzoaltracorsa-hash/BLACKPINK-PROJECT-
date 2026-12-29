@@ -801,6 +801,41 @@ export default async function handler(request) {
     // payload cached without it. Nothing in production asks for this.
     const playTimesEnd = (playItems === null || !wantPlaysEnd)
       ? null : buildPlayTimes(t => t.end).out;
+    // HOW BIG IS THE CONVERSION, measured from the durations themselves. The
+    // first pooled Stats.fm/Last.fm run came back with the raw and converted
+    // columns almost IDENTICAL -- 268 pairs against 279 at 15s, medians 5.9s
+    // against 6s -- when the whole premise was that they sit a song length
+    // apart. Two very different things produce that, with opposite
+    // consequences: `playedMs` being near zero (the conversion is a no-op, and
+    // `endTime` is effectively the start already), or the shift being real but
+    // landing on the NEXT play of the same song, which a campaign playlist on
+    // repeat does constantly and which makes a constant offset invisible.
+    //
+    // Neither can be told from the offsets, because both produce small ones.
+    // The durations settle it, and they cost nothing: they are already on the
+    // items. Diagnostic only, behind the same flag.
+    const playedMsStats = (playItems === null || !wantPlaysEnd) ? null : (() => {
+      const ms = [];
+      for (const p of playItems) {
+        const raw = p?.playedMs;
+        const n = typeof raw === 'number' ? raw
+          : (typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : NaN);
+        if (Number.isFinite(n)) ms.push(n);
+      }
+      if (!ms.length) return { count: 0 };
+      ms.sort((a, b) => a - b);
+      const at = (p) => ms[Math.min(ms.length - 1, Math.floor((p / 100) * ms.length))];
+      return {
+        count: ms.length,
+        // A count of plays whose duration is absent or unusable, named
+        // separately: "no duration" and "a duration of zero" are different
+        // facts and only the second makes the conversion a genuine no-op.
+        missing: playItems.length - ms.length,
+        zero: ms.filter(x => x === 0).length,
+        p10Ms: at(10), p50Ms: at(50), p90Ms: at(90),
+        minMs: ms[0], maxMs: ms[ms.length - 1],
+      };
+    })();
 
     const payload = {
       customId, displayName,
@@ -846,6 +881,7 @@ export default async function handler(request) {
       // Diagnostic, present only when ?playsEnd=1 -- the same plays stamped at
       // their END, i.e. what playTimes used to hold. Nothing in production asks.
       ...(playTimesEnd ? { playTimesEnd } : {}),
+      ...(playedMsStats ? { playedMsStats } : {}),
       playsFrom: playsFromMs ? new Date(playsFromMs).toISOString() : null,
       // How the window went, so a caller never has to infer it from the shape
       // of playTimes. `playsRead` is what Stats.fm returned, `playsResolved`
