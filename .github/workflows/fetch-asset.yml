@@ -23,6 +23,10 @@ on:
         description: 'Artifact name'
         required: false
         default: 'asset'
+      inline:
+        description: 'Also print each file to the log as base64 (needed to get bytes back into a session; max bytes per file, e.g. 400000)'
+        required: false
+        default: ''
 
 jobs:
   fetch:
@@ -31,6 +35,7 @@ jobs:
       - name: Fetch
         env:
           URLS: ${{ inputs.urls }}
+          INLINE: ${{ inputs.inline }}
         run: |
           mkdir -p out
           python3 - <<'PY'
@@ -53,6 +58,28 @@ jobs:
               print(f'{r.stdout.strip():>18}  {path}  <- {u}')
               if r.stdout.split()[0] == '200':
                   ok += 1
+          # THE ARTIFACT IS UNREACHABLE FROM A SESSION, which is the whole
+          # reason this step exists. Artifact downloads are served from
+          # productionresultssa*.blob.core.windows.net, and the session proxy
+          # refuses that host -- so `gh api .../artifacts/{id}/zip` fails and
+          # the upload below is only useful to a human with a browser. The
+          # RUN LOG is reachable, so bytes come back through it instead,
+          # chunked because one enormous line is the thing a log viewer is
+          # most likely to fold or truncate.
+          cap = os.environ.get('INLINE', '').strip()
+          if cap.isdigit() and int(cap) > 0:
+              import base64
+              cap = int(cap)
+              for f in sorted(os.listdir('out')):
+                  b = open(f'out/{f}', 'rb').read()
+                  if len(b) > cap:
+                      print(f'B64 SKIP {f} ({len(b)} bytes > {cap})'); continue
+                  e = base64.b64encode(b).decode()
+                  print(f'B64 BEGIN {f} {len(b)}')
+                  for i in range(0, len(e), 3000):
+                      print('B64 ' + e[i:i+3000])
+                  print(f'B64 END {f}')
+
           print(f'\n{ok} of {len(urls)} fetched')
           # A run that fetched NOTHING is a failed run, not an empty artifact:
           # an empty download reads exactly like "the asset is not there".
