@@ -682,19 +682,32 @@ export default async function handler(req, res) {
     const MAX_PAGES = Math.min(20, Math.max(1, Number(url.searchParams.get('pages')) || 5));
     let complete = false;
     for (let p = 0; p < MAX_PAGES; p++) {
-      const qs = new URLSearchParams({ limit: '100' });
+      // 50, because that is what the server returns: asked for 100 and got 50,
+      // so the limit is capped and sending 100 only misstates the page size in
+      // this log. Measured, not assumed.
+      const qs = new URLSearchParams({ limit: '50' });
       if (cursor) qs.set('cursor', cursor);
-      let r, body = null;
+      let r, body = null, retried = false;
       try {
-        r = await fetch(`${API_BASE}/v1/me/library/${which}?${qs}`, {
-          headers: { Authorization: `Bearer ${access}`, Accept: 'application/json' },
-        });
+        for (;;) {
+          r = await fetch(`${API_BASE}/v1/me/library/${which}?${qs}`, {
+            headers: { Authorization: `Bearer ${access}`, Accept: 'application/json' },
+          });
+          // A 429 ENDED THE WHOLE READ IN THE FIRST VERSION, and the result
+          // was a short library reported as a short library -- `complete:
+          // false` said so, but the figure still invited being read as the
+          // whole thing. One backed-off retry, once per page, so a throttle
+          // costs a pause instead of the tail of the list.
+          if (r.status !== 429 || retried) break;
+          retried = true;
+          await new Promise(s => setTimeout(s, 2500));
+        }
         body = await r.json().catch(() => null);
       } catch (e) {
         pages.push({ page: p, error: String(e && e.message || e) });
         break;
       }
-      if (!r.ok || !body) { pages.push({ page: p, status: r?.status ?? null }); break; }
+      if (!r.ok || !body) { pages.push({ page: p, status: r?.status ?? null, retried }); break; }
       if (!topKeys) topKeys = Object.keys(body);
       const batch = Array.isArray(body.items) ? body.items : Array.isArray(body) ? body : [];
       if (!itemKeys && batch[0]) itemKeys = Object.keys(batch[0]);
@@ -702,7 +715,9 @@ export default async function handler(req, res) {
       pages.push({ page: p, status: r.status, got: batch.length });
       cursor = body.nextCursor || body.next || '';
       if (!cursor || !batch.length) { complete = true; break; }
-      await new Promise(s => setTimeout(s, 400));
+      // Paced like every other Chartsfy call in this file (PACE_MS): 400ms
+      // drew a 429 on the third page.
+      await new Promise(s => setTimeout(s, PACE_MS));
     }
 
     // Which field holds the count is READ, not assumed: the docs say "ordered
