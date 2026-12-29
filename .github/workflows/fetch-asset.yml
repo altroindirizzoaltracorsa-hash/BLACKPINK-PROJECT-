@@ -1,0 +1,66 @@
+name: Fetch asset (read-only)
+
+# Hand back files a Claude Code session cannot reach itself.
+#
+# Sessions here have no route to i.ytimg.com, to blinksunited.com, or to most
+# third-party hosts -- which is why every "did that land?" question goes
+# through probe-page.yml. But probe-page only reports whether STRINGS are
+# present; it cannot hand back BYTES, so anything binary (a thumbnail, a
+# rendered image, a zip) has been out of reach entirely. That gap is why the
+# YouTube card had to be designed against stand-in colour bars instead of the
+# real artwork it crops.
+#
+# Read-only: one GET per URL, nothing written anywhere but the artifact.
+# The artifact is public to anyone who can see the run, so do NOT point this
+# at anything behind the admin secret -- it sends no credentials, by design.
+on:
+  workflow_dispatch:
+    inputs:
+      urls:
+        description: 'URLs to fetch, separated by ||| (max 20)'
+        required: true
+      name:
+        description: 'Artifact name'
+        required: false
+        default: 'asset'
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fetch
+        env:
+          URLS: ${{ inputs.urls }}
+        run: |
+          mkdir -p out
+          python3 - <<'PY'
+          import os, re, subprocess, sys
+          urls = [u.strip() for u in os.environ['URLS'].split('|||') if u.strip()]
+          if len(urls) > 20:
+              sys.exit('refusing more than 20 URLs')
+          ok = 0
+          for i, u in enumerate(urls):
+              if not u.startswith(('http://', 'https://')):
+                  print(f'SKIP (not http) {u}'); continue
+              # The name is derived from the URL rather than taken from the
+              # server: a Content-Disposition from a host we do not control
+              # should not decide a path on the runner.
+              base = re.sub(r'[^A-Za-z0-9._-]', '_', u.split('?')[0].rsplit('/', 1)[-1]) or 'file'
+              path = f'out/{i:02d}-{base[:60]}'
+              r = subprocess.run(['curl', '-sSL', '--max-time', '60',
+                                  '-w', '%{http_code} %{size_download}',
+                                  '-o', path, u], capture_output=True, text=True)
+              print(f'{r.stdout.strip():>18}  {path}  <- {u}')
+              if r.stdout.split()[0] == '200':
+                  ok += 1
+          print(f'\n{ok} of {len(urls)} fetched')
+          # A run that fetched NOTHING is a failed run, not an empty artifact:
+          # an empty download reads exactly like "the asset is not there".
+          if not ok:
+              sys.exit('nothing fetched')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.name }}
+          path: out/
+          retention-days: 1
