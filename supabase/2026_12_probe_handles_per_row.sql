@@ -90,12 +90,17 @@ where lfm > 0 and sfm > 0;
 -- NOT the Spotify->Last.fm binding, which exists nowhere. It is the only
 -- evidence we hold that fans run SEVERAL Spotify accounts at all, which is the
 -- premise of the first shape above. A fan with 56 of them is on the record.
-select count(distinct app_user_id)                     as fans,
-       count(distinct spotify_account)                 as spotify_accounts,
-       max(per_fan)                                    as most_on_one_fan
-from (
-  select app_user_id, spotify_account,
-         count(distinct spotify_account) over (partition by app_user_id) as per_fan
+-- `count(distinct ...) over (partition by ...)` is not implemented in Postgres
+-- and the first version of this query used it: the step errored AFTER the three
+-- tables above had printed, so the run went red with most of its answer already
+-- in the log. Read the tables, not the exit code.
+with per_fan as (
+  select app_user_id, count(distinct spotify_account) as n
   from extension_scrobbles
-  group by app_user_id, spotify_account
-) t;
+  group by app_user_id
+)
+select count(*)                        as fans,
+       sum(n)                          as spotify_accounts,
+       count(*) filter (where n > 1)   as fans_with_several,
+       max(n)                          as most_on_one_fan
+from per_fan;
