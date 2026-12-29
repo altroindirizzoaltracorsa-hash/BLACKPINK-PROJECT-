@@ -26606,11 +26606,32 @@ let _artistCardData = null;
 let _goalsCardData = null;
 let _yearGainedCardData = null, _cardYgAvatars = null;
 
+// THE CROSSING CARD IS DEEPER THAN EVERY OTHER LANDSCAPE CARD, and that depth
+// is the whole of why its picture is big. Asked for 2026-12-29: "can u make
+// the photo bigger? and the 100 million views at the bottom? like below the
+// mv info and photo". At 1200x675 those two cannot both be had, and the
+// arithmetic says so rather than taste: the band between the eyebrow and the
+// foot is 487px, the name costs 94 and the figure 140, so a picture stacked
+// between them gets 177px -- and 177px of a 1068-wide column is a 6:1 letterbox
+// that crops the members' heads off. Rendered, not reasoned: the full-bleed
+// version of this cut four faces in half. 1200x900 leaves 402px, which is a
+// 2.66:1 trim off the top and bottom of frame, so the picture spans the whole
+// column at 1068x402 -- 168% more picture than the beside layout -- with the
+// figure at its full 150px underneath.
+//
+// THE COST IS THE SHAPE: this card is 4:3, not 16:9 like every other landscape
+// card here. That is a posting decision, not a drawing one, so it lives in this
+// map where it can be put back to 675 in one line -- at which point the drawer
+// returns to the beside layout by itself, because it keys on the room it has
+// and not on this number.
+const CARD_LANDSCAPE_H = { ytcross: 900 };
+function cardLandscapeH(type) { return CARD_LANDSCAPE_H[type] || 675; }
+
 function setCardFormat(fmt, btn) {
   _cardFormat = fmt;
   document.querySelectorAll('.card-fmt').forEach(b => b.classList.toggle('active', b === btn));
   const canvas = document.getElementById('card-canvas');
-  if (fmt === 'landscape') { canvas.width = 1200; canvas.height = 675; }
+  if (fmt === 'landscape') { canvas.width = 1200; canvas.height = cardLandscapeH(_cardType); }
   else                     { canvas.width = 1080; canvas.height = 1080; }
   // A PRE-SAVE PICKER IS FORMAT-DEPENDENT. Some pictures exist only as a 16:9
   // cut, so their thumbnails are there in landscape and gone in square.
@@ -37730,29 +37751,41 @@ function drawYtCrossingCard(canvas, row) {
   const nameH  = artSize + dTitle + Math.round(titleMax * 0.24);
   const headH  = kickAsc + dBig + bigDesc;
 
-  // The room the picture has. In landscape it sits BESIDE the name, so only
-  // the headline is under it; in square it is stacked below the name, so the
-  // name costs it too.
-  const roomH = bandBot - bandTop - headH - GAP - (landscape ? 0 : nameH + GAP);
+  // WHICH ARRANGEMENT IS CHOSEN BY THE ROOM, NOT BY THE ORIENTATION. Stacking
+  // the picture between the name and the figure is what the ask wanted, and it
+  // is only worth doing when the picture can then span the WHOLE column: a
+  // stacked picture that has to shrink to 16:9 and float in the middle is no
+  // bigger than the beside layout and reads worse, which is exactly what a
+  // 1200x800 render showed. So the test is whether the leftover depth earns
+  // the full width, and the card's own size decides the answer -- 1200x900
+  // stacks, 1200x675 does not, and nothing here has to be edited if that
+  // number moves.
+  //
+  // BESIDE, the picture only has to clear the headline; STACKED it pays for
+  // the name as well, which is the whole difference between the two figures.
+  const full      = Math.round(RW * 9 / 16);
+  const stackRoom = bandBot - bandTop - headH - GAP - nameH - GAP;
+  const stacked   = stackRoom >= Math.round(full * 0.62);
+  const roomH     = stacked ? stackRoom : bandBot - bandTop - headH - GAP;
   let thX = 0, thY = 0, thW = 0, thH = 0;
   if (thumb) {
-    if (landscape) {
+    if (!stacked) {
       thW = Math.round(RW * 0.50);
       thH = Math.min(Math.round(thW * 9 / 16), Math.max(0, roomH));
       thW = Math.round(thH * 16 / 9);
       thX = W - PX - thW;
     } else {
       // FULL CONTENT WIDTH, so the picture measures the same as the title
-      // above it and the headline below it rather than stopping 230px short
-      // of both -- which is most of why it read as small. Its height is the
+      // above it and the headline below it rather than stopping short of
+      // both -- which is most of why it read as small. Its height is the
       // leftover, and drawYtThumb cover-crops to whatever box it is given, so
       // a shallower one is a crop of the middle of the frame and never a
-      // squashed frame. Below the depth at which that stops reading as a
-      // picture it keeps 16:9 and hands the width back instead.
-      const full = Math.round(RW * 9 / 16);
+      // squashed frame. `stacked` is what earns the width: it is true only
+      // when the leftover clears 62% of a true 16:9 depth, so the trim stays
+      // mild enough to keep the members' faces in frame.
       thH = Math.min(full, Math.max(0, roomH));
-      thW = thH >= Math.round(full * 0.62) ? RW : Math.round(thH * 16 / 9);
-      thX = PX + Math.round((RW - thW) / 2);
+      thW = RW;
+      thX = PX;
     }
     // Too little left to be a picture rather than a stripe: the card falls
     // back to the text-only layout, which the block below lays out correctly
@@ -37761,23 +37794,23 @@ function drawYtCrossingCard(canvas, row) {
   }
   const hasPic = thH > 0;
   // The name column is narrowed only where the picture is really beside it.
-  const TW = (hasPic && landscape) ? RW - thW - GAP : RW;
+  const TW = (hasPic && !stacked) ? RW - thW - GAP : RW;
 
   // CENTRED IN THE BAND AS ONE BLOCK, so a card whose thumbnail failed -- not
   // every video has a maxres, and a reader can be offline -- is a centred
   // stack rather than a short one pinned to the top of a tall band.
-  const rowH   = (hasPic && landscape) ? Math.max(nameH, thH) : nameH;
-  const stackH = (hasPic && !landscape) ? thH + GAP : 0;
+  const rowH   = (hasPic && !stacked) ? Math.max(nameH, thH) : nameH;
+  const stackH = (hasPic && stacked) ? thH + GAP : 0;
   const blockH = rowH + stackH + GAP + headH;
   const topY   = Math.round(bandTop + Math.max(0, (bandBot - bandTop - blockH) / 2));
 
-  // In landscape the picture is usually taller than the name beside it, so the
-  // name is centred against it rather than hung from its top edge.
+  // In the beside arrangement the picture is usually taller than the name next
+  // to it, so the name is centred against it rather than hung from its top.
   const artistY = topY + Math.round((rowH - nameH) / 2) + artSize;
   const titleY  = artistY + dTitle;
   const kickY   = topY + rowH + stackH + GAP + kickAsc;
   const bigY    = kickY + dBig;
-  if (hasPic) { thY = landscape ? topY : topY + nameH + GAP; }
+  if (hasPic) { thY = stacked ? topY + nameH + GAP : topY; }
 
   ctx.fillStyle = 'rgba(245,240,240,0.72)';
   ctx.font = `500 ${artSize}px "DM Mono", monospace`;
@@ -38072,7 +38105,7 @@ async function ytOpenOverlay(type, label) {
   document.getElementById('fmt-landscape')?.classList.add('active');
   document.getElementById('fmt-square')?.classList.remove('active');
   const canvas = document.getElementById('card-canvas');
-  canvas.width = 1200; canvas.height = 675;
+  canvas.width = 1200; canvas.height = cardLandscapeH(type);
   await ytCardFonts();
   return { canvas, lbl };
 }

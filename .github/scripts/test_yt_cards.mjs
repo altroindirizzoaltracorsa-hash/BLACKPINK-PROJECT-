@@ -239,7 +239,20 @@ const geom = await page.evaluate(async ({ row }) => {
   await loadYtThumbs([row.videoId]);
   const realThumb = window.drawYtThumb;
   const out = {};
-  for (const [name, W, H] of [['landscape', 1200, 675], ['square', 1080, 1080]]) {
+  // THE SHIPPED SIZE, READ FROM THE PAGE, not a number copied into the test.
+  // The landscape card's depth is what decides its whole arrangement, so a
+  // test holding its own copy would keep passing against the old layout the
+  // day somebody changed it.
+  //
+  // `shallow` is 1200x675 -- what landscape used to be, and what it becomes
+  // again if CARD_LANDSCAPE_H is put back. It is here so the FALLBACK is
+  // covered too: the rule is "stack only when the picture can span the
+  // column", and a suite that only ever renders deep cards cannot tell that
+  // rule apart from "always stack".
+  const CASES = [['landscape', 1200, cardLandscapeH('ytcross')],
+                 ['square', 1080, 1080],
+                 ['shallow', 1200, 675]];
+  for (const [name, W, H] of CASES) {
     for (const withPic of [true, false]) {
       const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
       const ctx = cv.getContext('2d');
@@ -275,10 +288,15 @@ const bigOf  = g => g.texts.find(t => /MILLION VIEWS$/.test(t.t));
 const headOf = g => g.texts.find(t => /ON THE GROUND/.test(t.t));
 const kickOf = g => g.texts.find(t => t.t === 'HAS PASSED');
 
-for (const o of ['landscape', 'square']) {
+// WHICH ARRANGEMENT EACH CASE OWES. Declared, never read back off the render:
+// an expectation derived from the geometry agrees with whatever the code did.
+const EXPECT_STACKED = { landscape: true, square: true, shallow: false };
+
+for (const o of ['landscape', 'square', 'shallow']) {
+  const wantStack = EXPECT_STACKED[o];
   const g = geom[`${o}:pic`];
   const big = bigOf(g), title = headOf(g), kick = kickOf(g), pic = g.pic;
-  const PXo = o === 'landscape' ? 66 : 78;
+  const PXo = g.W > g.H ? 66 : 78;
   const RWo = g.W - PXo * 2;
 
   check(!!pic, `${o}: the picture is drawn`, pic);
@@ -288,18 +306,17 @@ for (const o of ['landscape', 'square']) {
   check(pic && big && big.top > pic.y + pic.h,
         `${o}: the figure sits BELOW the picture`,
         pic && big ? `figure top ${Math.round(big.top)} vs picture bottom ${Math.round(pic.y + pic.h)}` : 'n/a');
-  // WHERE THE NAME SITS IS THE ONE THING THE TWO SHAPES DO DIFFERENTLY, and
-  // asserting the square's stack of both was a check that failed on correct
-  // code. A square card is deep enough to stack name / picture / figure; a
-  // landscape one is not -- a full-width 16:9 picture there is 600px tall in
-  // a 487px band -- so the name sits BESIDE the picture and only the figure
-  // goes underneath. Each shape is held to its own arrangement; what both owe
-  // is that the name never runs under the picture.
-  check(pic && title && (o === 'square' ? title.bot < pic.y : title.right < pic.x),
-        `${o}: the picture sits ${o === 'square' ? 'below' : 'beside'} the video's name`,
+  // WHERE THE NAME SITS FOLLOWS THE ARRANGEMENT, and asserting one shape's
+  // for both was a check that failed on correct code. A card with the depth
+  // to stack puts the name ABOVE the picture; one without puts it BESIDE,
+  // because a full-width 16:9 picture at 1200x675 would be 600px tall in a
+  // 487px band. Each case is held to its own; what all of them owe is that
+  // the name never runs under the picture.
+  check(pic && title && (wantStack ? title.bot < pic.y : title.right < pic.x),
+        `${o}: the picture sits ${wantStack ? 'below' : 'beside'} the video's name`,
         pic && title
-          ? (o === 'square' ? `title bottom ${Math.round(title.bot)} vs picture top ${Math.round(pic.y)}`
-                            : `title right ${Math.round(title.right)} vs picture left ${Math.round(pic.x)}`)
+          ? (wantStack ? `title bottom ${Math.round(title.bot)} vs picture top ${Math.round(pic.y)}`
+                       : `title right ${Math.round(title.right)} vs picture left ${Math.round(pic.x)}`)
           : 'n/a');
   check(kick && big && kick.y < big.y,
         `${o}: HAS PASSED still leads the figure rather than floating off alone`,
@@ -311,7 +328,7 @@ for (const o of ['landscape', 'square']) {
   // around it. The pre-change card drew 0.40 of the width in landscape and
   // 0.75 in square.
   const share = pic ? pic.w / RWo : 0;
-  check(share >= (o === 'landscape' ? 0.46 : 0.98),
+  check(share >= (wantStack ? 0.98 : 0.46),
         `${o}: the picture spans the content column (${(share * 100).toFixed(0)}% of it)`,
         share.toFixed(3));
 
@@ -319,10 +336,17 @@ for (const o of ['landscape', 'square']) {
   // the headline is no longer boxed into the column beside it. In landscape
   // its longest form now runs past the picture's own left edge; a headline
   // still confined to `RW - thW` could not.
-  if (o === 'landscape') {
+  if (!wantStack) {
     check(big && pic && big.right > pic.x,
-          'landscape: the headline runs the full width, not the column beside the picture',
+          `${o}: the headline runs the full width, not the column beside the picture`,
           big && pic ? `headline right ${Math.round(big.right)} vs picture left ${Math.round(pic.x)}` : 'n/a');
+  } else {
+    // Stacked, the picture starts at the gutter, so "runs past its left edge"
+    // is true of any headline at all and proves nothing. The guarantee worth
+    // holding is that the headline was never squeezed into a side column.
+    check(big && (big.right - big.left) > RWo * 0.5,
+          `${o}: the headline is set at full width, not squeezed`,
+          big ? `${Math.round(big.right - big.left)} of ${RWo}` : 'n/a');
   }
 
   // NOTHING PRINTS THROUGH THE PICTURE. A fault this exact card has had: a
@@ -341,7 +365,7 @@ for (const o of ['landscape', 'square']) {
     check(b.top >= a.bot - 1, `${o}: "${b.t.slice(0, 18)}" clears "${a.t.slice(0, 18)}"`,
           `${Math.round(a.bot)} -> ${Math.round(b.top)}`);
   }
-  check(big && big.bot < g.H - (o === 'landscape' ? 56 : 76),
+  check(big && big.bot < g.H - (g.W > g.H ? 56 : 76),
         `${o}: the figure stays clear of the foot`, big ? Math.round(big.bot) : 'n/a');
 }
 
@@ -350,17 +374,57 @@ for (const o of ['landscape', 'square']) {
 // at six separate points, so the text-only card is the one that breaks
 // silently. It must still draw, and still be CENTRED rather than hung from
 // the top of a band sized for a picture that never came.
-for (const o of ['landscape', 'square']) {
+for (const o of ['landscape', 'square', 'shallow']) {
   const g = geom[`${o}:nopic`];
   const big = bigOf(g), title = headOf(g);
   check(!g.pic, `${o}/no picture: nothing is drawn for it`, g.pic);
   check(!!big && !!title, `${o}/no picture: the card still draws its text`, `${!!big} ${!!title}`);
   const top = Math.min(...g.texts.map(t => t.top));
   const blockTop = Math.min(...g.texts.filter(t => !/BLINKS UNITED/.test(t.t) && !/NOW ON|NEXT UP|VIEWS AS OF/.test(t.t)).map(t => t.top));
-  check(blockTop > (o === 'landscape' ? 140 : 200),
+  check(blockTop > (g.W > g.H ? 140 : 200),
         `${o}/no picture: the block is centred, not pinned under the eyebrow`, Math.round(blockTop));
   check(top >= 0, `${o}/no picture: nothing is drawn off the top`, Math.round(top));
 }
+
+// ── AND THAT THE UI ACTUALLY HANDS IT THAT CANVAS ─────────────────────────
+// THE GEOMETRY SECTION ABOVE CANNOT SEE THIS, which two mutations proved:
+// leaving either sizing site hardcoded at 675 failed NOTHING there, because
+// that section builds its own canvas and asks the drawer directly. It shows
+// the drawer adapts to the size it is given; it says nothing about the size
+// the product gives it. Both routes to the canvas are driven here instead --
+// the opener, and the landscape/square toggle, which re-enters on every tap.
+//
+// THE BOARD CARD IS CHECKED TOO, because a depth meant for one card type and
+// applied to all of them is the other way to get this wrong, and it looks
+// just as correct from the crossing card's side.
+const sizes = await page.evaluate(async () => {
+  const cv = document.getElementById('card-canvas');
+  const out = { want: cardLandscapeH('ytcross'), board: cardLandscapeH('ytboard') };
+  await ytOpenOverlay('ytcross');
+  out.openCross = cv.height;
+  await ytOpenOverlay('ytboard');
+  out.openBoard = cv.height;
+  _cardType = 'ytcross';
+  setCardFormat('square');  out.crossSquare = cv.height;
+  setCardFormat('landscape'); out.crossLand = cv.height;
+  _cardType = 'ytboard';
+  setCardFormat('landscape'); out.boardLand = cv.height;
+  document.getElementById('card-overlay').style.display = 'none';
+  return out;
+});
+check(sizes.want > sizes.board,
+      'the crossing card asks for more depth than the board card',
+      `${sizes.want} vs ${sizes.board}`);
+check(sizes.openCross === sizes.want,
+      'the opener gives the crossing card its own depth',
+      `${sizes.openCross} (want ${sizes.want})`);
+check(sizes.crossLand === sizes.want,
+      'the landscape toggle gives the crossing card its own depth',
+      `${sizes.crossLand} (want ${sizes.want})`);
+check(sizes.openBoard === sizes.board && sizes.boardLand === sizes.board,
+      'and the board card is left at its own',
+      `open ${sizes.openBoard}, toggle ${sizes.boardLand} (want ${sizes.board})`);
+check(sizes.crossSquare === 1080, 'square is untouched by any of it', sizes.crossSquare);
 
 check(errs.length === 0, 'no page errors', errs.slice(0, 2).join(' | '));
 console.log(fails ? `\nFAILURES: ${fails}` : '\nAll correct.');

@@ -2532,6 +2532,57 @@ single-video card, **not** `drawYtMilestoneCard`, which is the board.
   check that counts `↑ Share board` as an artist chip. Confirmed pre-existing
   by stashing `index.html` and re-running. Not fixed.
 
+- **AND IT STILL READ AS UNCHANGED, BECAUSE AT 1200×675 THE ASK IS
+  ARITHMETICALLY IMPOSSIBLE.** Reported the same day over a screenshot of the
+  landscape card: *"I still see like this"*. It WAS the new card — measured off
+  their own screenshot, the picture was ~525×300 against the old 427×240, sat
+  at the top of the band rather than floating centred, and the headline ran at
+  its full 150px. The change was simply too small to see, and the reason is a
+  budget, not a taste call: the band between the eyebrow and the foot is
+  **487px**, the name costs 94 and the figure 140, so a picture stacked between
+  them gets **177px** — and 177px across a 1068-wide column is a **6:1
+  letterbox**. The beside layout gives 300. **Stacking inside 16:9 is strictly
+  worse, which is why the first fix left landscape beside the name.**
+  - **THE FULL-BLEED VERSION WAS BUILT AND REJECTED BY ITS OWN RENDER.**
+    Letting the picture ignore the content box and run edge to edge off the top
+    buys the height back (1200×287, **+115%** area) and was the obvious escape.
+    Rendered against a stand-in with four heads where a group shot puts them,
+    it **cut all four faces in half** and the eyebrow's scrim dimmed what was
+    left. A 42%-of-frame crop is not a tuning problem. **The arithmetic
+    predicted a letterbox; only the render showed what the letterbox contained.**
+  - **SO THE CARD GOT DEEPER: `CARD_LANDSCAPE_H = { ytcross: 900 }`.** At
+    1200×900 the leftover is **402px**, the picture spans the whole column at
+    **1068×402 — 168% more picture than before** — the trim is a mild 2.66:1 off
+    the top and bottom of frame with the members intact, and the figure keeps
+    its full 150px underneath. That is the colleague's ask, exactly.
+    **The cost is the shape: this card is 4:3, not 16:9 like every other
+    landscape card here.** That is a posting decision, not a drawing one, so it
+    lives in a one-line map.
+  - **THE ARRANGEMENT NOW KEYS ON THE ROOM, NOT ON `landscape`.** Stack only
+    when the leftover clears **62% of a true 16:9 depth**, i.e. when the picture
+    can actually span the column. Put the map back to 675 and the drawer
+    returns to the beside layout by itself. **The margin matters and a looser
+    rule was tried first**: *"stack whenever stacking yields a wider picture"*
+    passes at 1200×800 by 3px, and the render is a 537px picture floating in
+    the middle — no bigger than beside and visibly worse.
+  - **TWO MUTATIONS PASSED AGAINST BROKEN CODE, AND THEY ARE THE HALF-WIRED
+    ONES.** The geometry section builds its own canvas and asks the drawer
+    directly, so leaving **either** sizing site (`setCardFormat`, the ▭/□
+    toggle that re-enters on every tap; or `ytOpenOverlay`) hardcoded at 675
+    failed **nothing**. It proves the drawer adapts to the canvas it is given
+    and says nothing about the canvas the product gives it. Both routes are
+    driven directly now, and the **board** card is asserted to keep its own
+    depth — a depth meant for one card type and applied to all of them is the
+    other way to get this wrong, and from the crossing card's side it looks
+    identical.
+  - **`shallow` (1200×675) is a permanent test case**, not a leftover: the rule
+    is *"stack only when the picture can span the column"*, and a suite that
+    only ever renders deep cards cannot tell that apart from *"always stack"*.
+  - Mutation-tested six ways, `index.html` md5-verified back after each: depth
+    reverted (4 failures), toggle hardcoded (2), opener hardcoded (2),
+    arrangement keyed on orientation again (3), width floor removed (2),
+    stacked picture no longer spanning the column (3).
+
 ---
 
 ## How far back the per-fan history goes (for a Wrapped, or anything dated)
