@@ -88,7 +88,7 @@ jobs:
             (if (.refusedBecause|length) > 0 then "   refused: \(.refusedBecause|join(" | "))" else empty end),
             "   stats.fm read=\(.statsfmRead)  plays=\(.playsRead // "-")  resolved=\(.playsResolved // "-")  untracked=\(.playsUntracked // "-")  unresolved=\(.playsUnresolved // "-")  bad-duration=\(.playsBadDuration // "-")  truncated=\(.playsTruncated // "-")",
             "   playTimes declares: \(.playTimesMeans // "NOTHING -- deployment predates the conversion")",
-            "   extension read=\(.extensionRead)  plays=\(.extensionPlays // "-")  spotify accounts=\(.extensionAccounts // "-")",
+            "   extension read=\(.extensionRead)  plays=\(.extensionPlays // "-") (scoped to \(.extensionPlaysScopedTo // "ALL this fan's accounts"))  ·  this fan runs \(.extensionAccountsThisFan // "?") account(s) in the window",
             "",
             "   (2) WINDOW: \(.windowCheck.verdict // "not measured")",
             (if .windowCheck then "       asked from \(.windowCheck.askedFrom), earliest play ENDED \(.windowCheck.earliestEnd // "-"), overshoot \(.windowCheck.overshootMs // "-")ms" else empty end),
@@ -100,7 +100,7 @@ jobs:
               [ (.sweepRawEnd // [])[] ] as $r |
               [ (.sweepConverted // [])[] ] as $c |
               range(0; ([($r|length), ($c|length)]|min)) as $i |
-              "       \($r[$i].toleranceS)s   \($r[$i].matched)/\($r[$i].ofStatsfmPlays) (\($r[$i].matchedPct)%) med \($r[$i].medianOffsetMs // "-")ms   →   \($c[$i].matched)/\($c[$i].ofStatsfmPlays) (\($c[$i].matchedPct)%) med \($c[$i].medianOffsetMs // "-")ms"
+              "       \($r[$i].toleranceS)s   \($r[$i].matched)/\($r[$i].ofStatsfmPlays) (\($r[$i].matchedPct)%) med \($r[$i].medianOffsetMs // "-")ms sgn \($r[$i].medianSignedOffsetMs // "-")ms   →   \($c[$i].matched)/\($c[$i].ofStatsfmPlays) (\($c[$i].matchedPct)%) med \($c[$i].medianOffsetMs // "-")ms sgn \($c[$i].medianSignedOffsetMs // "-")ms"
             ),
             "",
             "   caveat: \(.caveat)"

@@ -1615,6 +1615,15 @@ export function dropExtensionTwins(plays, extByTrack, idOf, tolMs,
   const drop = new Set();
   let dropped = 0, maxOffsetMs = 0;
   const offsets = [];
+  // SIGNED TOO, because |offset| cannot tell a CLOCK SKEW from genuine jitter
+  // and the two have opposite fixes: a skew is a constant to subtract, jitter
+  // is a tolerance to widen. The extension stamps with the fan's own browser
+  // clock while Stats.fm's instant is derived from Spotify's, so a machine
+  // running a minute fast shifts every offset the same way -- which reads as
+  // "this pair is loose" in an absolute median and is nothing of the kind.
+  // A separate array, never a change to `offsets`: ?overlap=1 reads that one
+  // and a silent change of meaning there is the fault this file keeps logging.
+  const signedOffsets = [];
   for (const { p, i, ms } of timed) {
     if (!Number.isFinite(ms)) continue;
     const id = idOf(p);
@@ -1623,21 +1632,23 @@ export function dropExtensionTwins(plays, extByTrack, idOf, tolMs,
     if (!times || !times.length) continue;
     if (!used.has(id)) used.set(id, new Set());
     const claimed = used.get(id);
-    let best = -1, bestD = Infinity;
+    let best = -1, bestD = Infinity, bestSigned = 0;
     for (let j = 0; j < times.length; j++) {
       if (claimed.has(j)) continue;
-      const d = Math.abs(times[j] - ms);
+      const signed = times[j] - ms;            // + = the extension stamp is LATER
+      const d = Math.abs(signed);
       if (d > tolMs) continue;
-      if (d < bestD) { bestD = d; best = j; }
+      if (d < bestD) { bestD = d; best = j; bestSigned = signed; }
     }
     if (best < 0) continue;
     claimed.add(best);                          // ONE TO ONE
     drop.add(i);
     dropped++;
     offsets.push(bestD);
+    signedOffsets.push(bestSigned);
     if (bestD > maxOffsetMs) maxOffsetMs = bestD;
   }
-  return { kept: plays.filter((_, i) => !drop.has(i)), dropped, maxOffsetMs, offsets };
+  return { kept: plays.filter((_, i) => !drop.has(i)), dropped, maxOffsetMs, offsets, signedOffsets };
 }
 
 // ── THE OFFSET PROBE: how far apart do the SAME listen's two reports land? ──
@@ -1741,12 +1752,19 @@ async function lastfmExtOverlap({ sb, handle, appUserId, endingHoursAgo, hours,
         .lt('listened_at',  new Date(toMs + 120_000).toISOString())
         .limit(5000);
       const accts = new Set((data || []).map(r => r.spotify_account).filter(Boolean));
-      out.extensionAccounts = accts.size;
+      // UNSCOPED ON PURPOSE: this counts every Spotify account the fan runs in
+      // the window, while `extensionPlays` above is scoped to `ext_account`
+      // when one was passed. Printing them on one line as "N plays, M
+      // accounts" reads as "these N plays came from M accounts", which is a
+      // different population and not what either number means. Hence the
+      // explicit name rather than a bare count.
+      out.extensionAccountsThisFan = accts.size;
+      out.extensionPlaysScopedTo = extAccount || null;
       if (accts.size > 1 && !extAccount) {
         out.refusedBecause.push(
           `${accts.size} Spotify accounts pooled on the extension side -- pass ext_account to scope it`);
       }
-    } catch { out.extensionAccounts = null; }
+    } catch { out.extensionAccountsThisFan = null; }
   }
 
   // ── the sweep ──
@@ -1764,12 +1782,18 @@ async function lastfmExtOverlap({ sb, handle, appUserId, endingHoursAgo, hours,
       const fresh = new Map([...extByTrack].map(([k, v]) => [k, [...v]]));
       const r = dropExtensionTwins(scrobbles, fresh, lfmTrackIdFor, tolS * 1000, msOf);
       const sorted = [...r.offsets].sort((a, b) => a - b);
+      const signedSorted = [...(r.signedOffsets || [])].sort((a, b) => a - b);
+      const med = (arr) => arr.length ? arr[Math.floor(arr.length / 2)] : null;
       return {
         toleranceS: tolS,
         matched:    r.dropped,
         ofTracked:  scrobbles.length,
         matchedPct: Math.round((r.dropped / scrobbles.length) * 1000) / 10,
-        medianOffsetMs: sorted.length ? sorted[Math.floor(sorted.length / 2)] : null,
+        medianOffsetMs: med(sorted),
+        // A signed median near the absolute one means every pair leans the SAME
+        // way, i.e. a skew. One near zero with a large absolute median means
+        // real spread. Read them together or neither says anything.
+        medianSignedOffsetMs: med(signedSorted),
         maxOffsetMs:    r.maxOffsetMs,
         unmatched:  scrobbles.length - r.dropped,
       };
@@ -1924,12 +1948,19 @@ async function statsfmCalibration({ sb, host, statsfmHandle, appUserId,
         .lt('listened_at',  new Date(toMs + 600_000).toISOString())
         .limit(5000);
       const accts = new Set((rows || []).map(r => r.spotify_account).filter(Boolean));
-      out.extensionAccounts = accts.size;
+      // UNSCOPED ON PURPOSE: this counts every Spotify account the fan runs in
+      // the window, while `extensionPlays` above is scoped to `ext_account`
+      // when one was passed. Printing them on one line as "N plays, M
+      // accounts" reads as "these N plays came from M accounts", which is a
+      // different population and not what either number means. Hence the
+      // explicit name rather than a bare count.
+      out.extensionAccountsThisFan = accts.size;
+      out.extensionPlaysScopedTo = extAccount || null;
       if (accts.size > 1 && !extAccount) {
         out.refusedBecause.push(
           `${accts.size} Spotify accounts pooled on the extension side -- pass ext_account to scope it`);
       }
-    } catch { out.extensionAccounts = null; }
+    } catch { out.extensionAccountsThisFan = null; }
   }
 
   // ── (1) THE STAMP: raw vs converted, same plays, same extension rows ──
