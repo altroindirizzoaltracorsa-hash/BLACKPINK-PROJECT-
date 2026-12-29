@@ -734,7 +734,16 @@ export default async function handler(request) {
     const startOfPlay = (p) => {
       const end = Date.parse(p?.endTime);
       if (!Number.isFinite(end)) return null;
-      const played = Number(p?.playedMs);
+      // NOT `Number(p?.playedMs)`: Number(null) is 0, and so are Number(''),
+      // Number([]) and Number(false). Every one of those would pass a finite
+      // check, produce `start = end - 0`, and stamp the play with its END time
+      // -- the quiet fallback this whole function exists to refuse, arriving
+      // through a coercion rather than through a decision. Caught by the test,
+      // not by review. A number stays a number and a non-empty string is
+      // parsed, because a provider may send either; everything else is NaN.
+      const raw = p?.playedMs;
+      const played = typeof raw === 'number' ? raw
+        : (typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : NaN);
       // A MISSING OR ABSURD DURATION DROPS THE PLAY; it never falls back to the
       // end time. A play stamped minutes late is not merely unmatched -- in a
       // playlist that repeats one song, it can land on a DIFFERENT real play of
@@ -848,6 +857,12 @@ export default async function handler(request) {
       playsResolved: playItems === null ? null : playsResolved,
       playsUntracked: playItems === null ? null : playsUntracked,
       playsUnresolved: playItems === null ? null : playsUnresolved,
+      // Identified, but its duration was unusable so no start could be derived
+      // -- a different fact from "could not be identified at all", with a
+      // different fix, so it gets its own name rather than inflating the one
+      // above it. Dropping these over-counts, which is recoverable; stamping
+      // them with their end time would not be.
+      playsBadDuration: playItems === null ? null : playsBadDuration,
       // The window may hold more plays than one call can return. Truncation
       // finds FEWER twins and therefore over-counts, which is recoverable, so
       // this does not refuse anything — but a caller reading a suspiciously

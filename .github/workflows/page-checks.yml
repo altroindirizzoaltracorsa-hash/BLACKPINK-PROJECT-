@@ -716,6 +716,17 @@ jobs:
         if: always()
         run: node .github/scripts/test_statsfm_day_cache.mjs
 
+      # Stats.fm stamps when a play ENDED; the extension, Last.fm, Libre.fm and
+      # Chartsfy all stamp when it STARTED. Comparing the two is a song length
+      # out, so at a 15s tolerance the Stats.fm dedup would match nothing while
+      # reporting that it ran. playTimes carries endTime - playedMs now, and a
+      # play whose duration is unusable is dropped rather than stamped with its
+      # end -- a wrong timestamp can cancel a different real play of the same
+      # song, which is the direction that cannot be undone.
+      - name: Stats.fm play times are starts, not ends
+        if: always()
+        run: node .github/scripts/test_statsfm_play_start.mjs
+
       # Chartsfy must never appear in the typed-username dropdown: it is
       # OAuth, so a typed row would have no tokens behind it and the fan would
       # read as linked while being uncountable for ever.

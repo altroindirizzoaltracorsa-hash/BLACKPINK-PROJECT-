@@ -80,11 +80,15 @@ jobs:
         if: ${{ github.event.inputs.apply == '1' && github.event.inputs.refresh != '0' }}
         env:
           BASE: ${{ secrets.VERCEL_URL }}
-          KEY:  ${{ secrets.ADMIN_KEY }}
+          # /api/cron-scrobbles is gated on CRON_SECRET as a Bearer header, NOT
+          # on ADMIN_KEY as a query parameter. The wrong one here would have
+          # "worked" only if CRON_SECRET happened to be unset, which is the
+          # quietest possible way to ship a broken auth call.
+          CRON: ${{ secrets.CRON_SECRET }}
         run: |
           set -e
           B="${BASE%/}"
           code=$(curl -sS -L --location-trusted -o r.json -w "%{http_code}" \
-            "$B/api/cron-scrobbles?key=$KEY")
+            -H "Authorization: Bearer $CRON" "$B/api/cron-scrobbles")
           echo "HTTP $code"
           jq -r '"refreshed=\(.refreshed)  failed=\(.failed)  took=\(.tookMs)ms"' r.json || cat r.json

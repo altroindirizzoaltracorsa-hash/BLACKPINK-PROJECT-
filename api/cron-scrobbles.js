@@ -1788,6 +1788,205 @@ async function lastfmExtOverlap({ sb, handle, appUserId, endingHoursAgo, hours,
   return out;
 }
 
+// ── WHAT INSTANT DOES STATS.FM STAMP, AND DOES IT HONOUR OUR WINDOW? ────────
+//
+// Two questions, one data pull, and NEITHER needs Last.fm -- which is the
+// point: both can be answered while the key is Pro-refused.
+//
+// (1) THE STAMP. Read off the code, Stats.fm gives `endTime` -- the instant a
+//     play FINISHED -- while the extension stamps `startedAt`, Last.fm gives
+//     `date.uts` and Chartsfy relays it: three starts. So the raw field cannot
+//     be compared with any of them, and at a 15s tolerance the Stats.fm pair
+//     would match essentially nothing while reporting that it ran. The fix is
+//     `endTime - playedMs`. This measures whether that lands where it should,
+//     by comparing BOTH against the extension, which stamps a start and is a
+//     table we own.
+//
+//     The prediction is the whole test: raw offsets should cluster near one
+//     SONG LENGTH, converted offsets near zero. A sweep that only ever saw the
+//     converted figures could not tell a good conversion from a tolerance wide
+//     enough to swallow a bad one -- which is exactly the trap, because fitting
+//     a ~3-minute tolerance to a wrong comparison deletes real plays, and a
+//     deleted play cannot afterwards be told from one never made.
+//
+// (2) THE WINDOW. Raised by the owner: Stats.fm's APP shows days in the fan's
+//     local time, so if its API snapped our bounds to its own day, "since 00:00
+//     UTC" would quietly mean "since local midnight" -- an hour of yesterday
+//     folded into today, every day, for every Stats.fm fan.
+//
+//     ASKED OF THE RAW END TIMES, NEVER THE CONVERTED ONES. A converted start
+//     can legitimately sit before `after` (a play that ENDED just inside the
+//     window began outside it), so measuring the conversion's output here would
+//     manufacture the very finding it is looking for. The end time cannot: if
+//     any returned play ENDED before the instant we asked from, the bound was
+//     widened. That is a fact about their API with no inference in it.
+async function statsfmCalibration({ sb, host, statsfmHandle, appUserId,
+                                    endingHoursAgo, hours, extAccount = null,
+                                    tolSweepS = [15, 45, 90, 300] }) {
+  const out = {
+    statsfmHandle, hours, endingHoursAgo,
+    windowSettled: endingHoursAgo >= 1,
+    extAccount: extAccount || null,
+    verdict: null, refusedBecause: [],
+  };
+  // Same refusal as the Last.fm probe, for the same reason: the newest minutes
+  // hold extension plays Stats.fm has not imported yet, and every one of them
+  // reads as "not a match". Stats.fm is an import pipeline, so if anything its
+  // lag is longer.
+  if (!out.windowSettled) out.refusedBecause.push('window ends too recently (pass ending_hours_ago>=1)');
+
+  const toMs   = Date.now() - endingHoursAgo * 3600_000;
+  const fromMs = toMs - hours * 3600_000;
+  out.windowFrom = new Date(fromMs).toISOString();
+  out.windowTo   = new Date(toMs).toISOString();
+
+  // ── the Stats.fm side ──
+  // `plays=` is in SECONDS (the endpoint range-checks it as such), and
+  // playsEnd=1 asks for the raw end times beside the converted starts.
+  const d = await fetchStatsfmDay(
+    host, statsfmHandle, null, null, null, Math.floor(fromMs / 1000), true);
+  if (!d) {
+    out.statsfmRead = false;
+    out.refusedBecause.push('Stats.fm read failed or was throttled -- this says nothing about the fan');
+  } else {
+    out.statsfmRead      = true;
+    out.playsRead        = d.playsRead ?? null;
+    out.playsResolved    = d.playsResolved ?? null;
+    out.playsUntracked   = d.playsUntracked ?? null;
+    out.playsUnresolved  = d.playsUnresolved ?? null;
+    out.playsBadDuration = d.playsBadDuration ?? null;
+    out.playsTruncated   = d.playsTruncated ?? null;
+    // ABSENT IS NOT EMPTY. null means the window was never read; {} means it was
+    // read and this fan played none of the tracked songs. Folding the first into
+    // the second is how a throttled call reads as a clean "no overlap".
+    if (d.playTimes == null) out.refusedBecause.push('Stats.fm returned no per-play window (unread, not empty)');
+    // A deploy predating the conversion returns end times under the same field
+    // name. The figures would look perfectly reasonable and mean the opposite.
+    out.playTimesMeans = d.playTimesMeans ?? null;
+    if (d.playTimes != null && out.playTimesMeans !== 'play-start') {
+      out.refusedBecause.push(
+        `playTimes does not declare itself as play-start (got ${JSON.stringify(out.playTimesMeans)}) `
+        + '-- the deployment predates the conversion, so these would be END times');
+    }
+    if (d.playTimesEnd == null) out.refusedBecause.push('raw end times were not returned (playsEnd=1 not honoured)');
+  }
+
+  // ── (2) DOES THE WINDOW HOLD? ──
+  // Measured against the RAW end times, and against `fromMs` exactly. Reported
+  // whatever the answer, because "nothing landed before the bound" is the
+  // result, not the absence of one.
+  if (d?.playTimesEnd) {
+    const ends = Object.values(d.playTimesEnd).flat().filter(Number.isFinite);
+    out.windowCheck = {
+      playsWithEndTimes: ends.length,
+      earliestEnd: ends.length ? new Date(Math.min(...ends)).toISOString() : null,
+      askedFrom: new Date(fromMs).toISOString(),
+      // Positive = a play ended BEFORE the instant we asked from, i.e. the
+      // bound was widened. Zero or negative = honoured.
+      overshootMs: ends.length ? Math.max(0, fromMs - Math.min(...ends)) : null,
+    };
+    const over = out.windowCheck.overshootMs;
+    out.windowCheck.verdict = !ends.length
+      // NAMED rather than reported as "honoured". No plays means nothing was
+      // tested, which is not the same answer and supports a different decision.
+      ? 'UNTESTED -- no plays came back in this window'
+      : over > 60_000
+        ? `WIDENED by ${Math.round(over / 60_000)} min -- the bounds are NOT honoured`
+        : 'HONOURED -- nothing came back from before the instant asked for';
+    // The hour that a local-day snap would fold in, named so the number can be
+    // checked against it rather than eyeballed.
+    out.windowCheck.note = 'If Stats.fm snapped to the fan\'s LOCAL midnight the overshoot would be '
+      + 'their UTC offset in minutes (60 for Rome in winter), not a few seconds.';
+  }
+
+  // ── the extension side ──
+  const extByTrack = await extensionTimesByTrack(
+    sb, appUserId, fromMs - 600_000, toMs + 600_000, extAccount || null);
+  if (!extByTrack) {
+    out.extensionRead = false;
+    out.refusedBecause.push('extension read failed');
+  } else {
+    out.extensionRead  = true;
+    out.extensionPlays = [...extByTrack.values()].reduce((n, a) => n + a.length, 0);
+    if (!out.extensionPlays) out.refusedBecause.push('no extension plays in this window');
+  }
+  // Pooled accounts make a match meaningless here for the same reason they do
+  // on the Last.fm side: at enough density a play finds SOME same-song
+  // neighbour whether or not it is the same event. extensionTimesByTrack
+  // filters on app_user_id alone and cannot answer this, so it is asked
+  // separately.
+  if (sb && appUserId) {
+    try {
+      const { data: rows } = await sb.from('extension_scrobbles')
+        .select('spotify_account')
+        .eq('app_user_id', appUserId)
+        .gte('listened_at', new Date(fromMs - 600_000).toISOString())
+        .lt('listened_at',  new Date(toMs + 600_000).toISOString())
+        .limit(5000);
+      const accts = new Set((rows || []).map(r => r.spotify_account).filter(Boolean));
+      out.extensionAccounts = accts.size;
+      if (accts.size > 1 && !extAccount) {
+        out.refusedBecause.push(
+          `${accts.size} Spotify accounts pooled on the extension side -- pass ext_account to scope it`);
+      }
+    } catch { out.extensionAccounts = null; }
+  }
+
+  // ── (1) THE STAMP: raw vs converted, same plays, same extension rows ──
+  //
+  // Driven through dropExtensionTwins with the production accessor, so the
+  // offsets are the ones the live pairing rule would see. A second
+  // implementation that agrees with it today is worth nothing: the number this
+  // produces is what a tolerance gets set from.
+  const sweepOne = (byTrackTimes, label) => tolSweepS.map((tolS) => {
+    // A FRESH candidate map per tolerance. Claims are one-to-one, so a shared
+    // map would let an earlier pass shrink what a later one can match and each
+    // row would be measured against a different candidate set.
+    const fresh = new Map([...extByTrack].map(([k, v]) => [k, [...v]]));
+    // The Stats.fm plays stand in as the "scrobbles" being matched, each a
+    // plain { tid, ms } that the resolver and accessor below read directly.
+    const plays = [];
+    for (const [tid, times] of Object.entries(byTrackTimes)) {
+      for (const ms of times) if (Number.isFinite(ms)) plays.push({ tid, ms });
+    }
+    plays.sort((a, b) => a.ms - b.ms);
+    const r = dropExtensionTwins(plays, fresh, (p) => p.tid, tolS * 1000, (p) => p.ms);
+    const sorted = [...r.offsets].sort((a, b) => a - b);
+    return {
+      which: label,
+      toleranceS: tolS,
+      ofStatsfmPlays: plays.length,
+      matched: r.dropped,
+      matchedPct: plays.length ? Math.round((r.dropped / plays.length) * 1000) / 10 : null,
+      medianOffsetMs: sorted.length ? sorted[Math.floor(sorted.length / 2)] : null,
+      maxOffsetMs: r.maxOffsetMs,
+    };
+  });
+
+  if (extByTrack && out.extensionPlays && d?.playTimes && d?.playTimesEnd) {
+    out.sweepConverted = sweepOne(d.playTimes, 'converted start (endTime - playedMs)');
+    out.sweepRawEnd    = sweepOne(d.playTimesEnd, 'raw endTime');
+    // THE COMPARISON IS THE RESULT, not either column on its own. A conversion
+    // that did nothing and a tolerance wide enough to hide it produce the same
+    // "converted" numbers; only the pair distinguishes them.
+    const cv = out.sweepConverted.find(x => x.toleranceS === 15) || out.sweepConverted[0];
+    const rw = out.sweepRawEnd.find(x => x.toleranceS === 15) || out.sweepRawEnd[0];
+    out.stampVerdict =
+      cv.medianOffsetMs == null || rw.medianOffsetMs == null
+        ? 'UNTESTED -- one side matched nothing at the tightest tolerance'
+        : cv.medianOffsetMs < rw.medianOffsetMs
+          ? `CONVERSION HELPS: median ${rw.medianOffsetMs}ms raw -> ${cv.medianOffsetMs}ms converted`
+          : `CONVERSION DOES NOT HELP: median ${rw.medianOffsetMs}ms raw -> ${cv.medianOffsetMs}ms converted`;
+  }
+
+  out.verdict = out.refusedBecause.length ? 'NO VERDICT' : 'SETTLED';
+  out.caveat = 'One fan, one window, and the extension is the only start-stamped '
+    + 'source we can check against without Last.fm. Read it across several '
+    + 'windows before setting SFM_DEDUP_TOL_S, and remember a PAUSED play makes '
+    + 'endTime - playedMs earlier than the true start, so some spread is real.';
+  return out;
+}
+
 async function chartsfyWindowCounts({ sb, redis, appUserId, chartsfyUsername,
                                       dayFrom, weekFrom, nowMs = Date.now() }) {
   const key = `${CFY_WINDOW_KEY}:${appUserId}:${String(chartsfyUsername || '').toLowerCase()}`;
@@ -2059,13 +2258,18 @@ async function extensionCountsForUsers(sb, appUserIds, dayFrom, dayTo, weekFrom,
 // call with it and a call without it are different cache entries, and asking
 // for it only sometimes buys a second upstream round trip for the same fan.
 // That is why the gate decides it once per run and every call for a fan agrees.
-async function fetchStatsfmDay(host, username, weekFromSec, dayKey = null, sinceMs = null, playsFromSec = null) {
+async function fetchStatsfmDay(host, username, weekFromSec, dayKey = null, sinceMs = null,
+                               playsFromSec = null, wantPlaysEnd = false) {
   if (!host) return null;
   const qs = new URLSearchParams({ user: username });
   if (dayKey) qs.set('day', dayKey);
   if (weekFromSec) qs.set('weekFrom', String(weekFromSec));
   if (sinceMs) qs.set('since', String(Math.floor(sinceMs)));
   if (playsFromSec) qs.set('plays', String(Math.floor(playsFromSec)));
+  // Diagnostic only: the raw END times alongside the converted starts, so the
+  // calibration probe can show what the conversion did instead of asserting it.
+  // Nothing on the counting path passes this.
+  if (wantPlaysEnd) qs.set('playsEnd', '1');
   try {
     const r = await fetch(`https://${host}/api/statsfm?${qs}`, { headers: { Accept: 'application/json' } });
     if (!r.ok) return null;
@@ -3561,6 +3765,74 @@ export default async function handler(req, res) {
       ok: true,
       dedupEnabled: lfmDedupEnabled(),
       liveToleranceS: LFM_DEDUP_TOL_MS / 1000,
+      accounts: results,
+    });
+  }
+
+  // ── GET /api/cron-scrobbles?sfmcal=1&user=<row or Stats.fm handle> ────────
+  //
+  // Calibrate the Stats.fm timestamp against the extension, and check that
+  // Stats.fm honours the window we ask for. Admin, read-only, aggregates only,
+  // and deliberately OUTSIDE the refresh lock: a diagnostic that can block the
+  // hourly refresh, or answer "another refresh is already running" to a
+  // question about data, is one nobody can use at the moment they need it.
+  //
+  // NEEDS NO LAST.FM, which is the whole reason it can run today. The extension
+  // stamps a play START and is a table we own, so it calibrates Stats.fm on its
+  // own -- and it is what has to run BEFORE SFM_DEDUP could ever be flipped.
+  if (req.query?.sfmcal === '1') {
+    // No gate of its own: the whole endpoint already requires
+    // `Authorization: Bearer $CRON_SECRET` at the top of this handler, which is
+    // the same door the refresh comes through. A second, different check here
+    // would be one more thing to keep in step, and the sibling ?overlap=1 probe
+    // relies on the same one.
+    const q = req.query || {};
+    const who = normHandle(q.user || q.handle || '');
+    if (!who) return res.status(400).json({ error: 'pass ?sfmcal=1&user=<board row or Stats.fm handle>' });
+    const board = await redis.get(LB_KEY);
+    const rows  = Object.values(board?.users || {});
+    const lc = who.toLowerCase();
+    // Exact first, then an unambiguous prefix. Addressing an account by name
+    // cost two probe cycles once, because the page uppercases every name it
+    // draws and an exact compare refused the real spelling.
+    const match = (e, pred) =>
+      pred(String(e.username || '').toLowerCase()) ||
+      (e.linkedAccounts || []).some(a =>
+        a.type === 'statsfm' && pred(normHandle(a.username).toLowerCase()));
+    const hit = rows.find(e => match(e, s => s === lc))
+             || rows.find(e => match(e, s => s.startsWith(lc)));
+    if (!hit) return res.status(404).json({ error: 'no board row or linked Stats.fm handle matches', asked: who });
+    if (!hit.appUserId) {
+      return res.status(200).json({ verdict: 'NO VERDICT',
+        refusedBecause: ['that row carries no appUserId, so its extension plays cannot be found'] });
+    }
+    const sfmHandles = (hit.linkedAccounts || [])
+      .filter(a => a.type === 'statsfm').map(a => normHandle(a.username)).filter(Boolean);
+    if (!sfmHandles.length) {
+      return res.status(200).json({ verdict: 'NO VERDICT',
+        refusedBecause: ['that row has no Stats.fm account, so there is nothing to calibrate'] });
+    }
+    // Its own client: the handler's `sb` is declared further down, so reaching
+    // for it here is a temporal-dead-zone crash node --check cannot see.
+    const probeSb = supabase();
+    if (!probeSb) {
+      return res.status(200).json({ verdict: 'NO VERDICT',
+        refusedBecause: ['no Supabase client -- the extension side cannot be read at all'] });
+    }
+    const host = req.headers['x-forwarded-host'] || req.headers.host;
+    const endingHoursAgo = Number(q.ending_hours_ago ?? 2);
+    const hours          = Math.min(Number(q.hours ?? 6), 48);
+    const results = [];
+    for (const h of sfmHandles) {
+      results.push(await statsfmCalibration({
+        sb: probeSb, host, statsfmHandle: h, appUserId: hit.appUserId,
+        endingHoursAgo, hours, extAccount: q.ext_account || null,
+      }));
+    }
+    return res.status(200).json({
+      ok: true,
+      sfmDedupEnabled: sfmDedupEnabled(),
+      liveToleranceS: SFM_DEDUP_TOL_MS / 1000,
       accounts: results,
     });
   }

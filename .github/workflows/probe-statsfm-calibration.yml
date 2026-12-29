@@ -1,0 +1,107 @@
+name: Calibrate the Stats.fm timestamp (read-only)
+
+# TWO QUESTIONS, ONE PULL, AND NEITHER NEEDS LAST.FM.
+#
+# (1) WHAT INSTANT DOES STATS.FM STAMP? Read off the code, it gives `endTime` --
+#     when a play FINISHED -- while the extension stamps a start, Last.fm gives
+#     date.uts and Chartsfy relays it. So the raw field cannot be compared with
+#     any of them: at a 15s tolerance the Stats.fm pair would match essentially
+#     nothing while reporting that it ran, which reads exactly like "this fan
+#     has no overlap". The fix is `endTime - playedMs`; this measures whether it
+#     lands where it should, against the extension, which stamps a start and is
+#     a table we own.
+#
+#     The prediction IS the test: raw offsets should sit near one song length,
+#     converted offsets near zero. Reporting only the converted column could not
+#     tell a good conversion from a tolerance wide enough to swallow a bad one
+#     -- and fitting a ~3-minute tolerance to a wrong comparison deletes real
+#     plays, which is the one direction that cannot be undone.
+#
+# (2) DOES STATS.FM HONOUR OUR WINDOW? Stats.fm's APP shows days in the fan's
+#     local time. If its API snapped our bounds to its own day, "since 00:00
+#     UTC" would quietly mean "since local midnight" -- an hour of yesterday
+#     folded into today, every day, for every Stats.fm fan. Asked of the RAW end
+#     times: a converted start can legitimately precede the bound (a play that
+#     ENDED just inside it began outside), so measuring the conversion's output
+#     here would manufacture the finding it is looking for.
+#
+# Read-only. Aggregates only -- counts, percentages and offsets in milliseconds,
+# never a title, an artist or a timestamp of an individual play. The repository
+# is public and so are these logs.
+#
+# PASS ext_account WHENEVER THE FAN RUNS MORE THAN ONE SPOTIFY ACCOUNT, or the
+# probe refuses a verdict: at enough density a play finds SOME same-song
+# neighbour whether or not it is the same event, and the match rate stops being
+# evidence. And leave ending_hours_ago at 2 or more -- the newest minutes hold
+# extension plays Stats.fm has not imported yet, and every one of them reads as
+# "not a match".
+on:
+  workflow_dispatch:
+    inputs:
+      user:
+        description: 'Board row or linked Stats.fm handle'
+        required: true
+      ending_hours_ago:
+        description: 'End the window this many hours ago (>=1, or no verdict)'
+        required: false
+        default: '2'
+      hours:
+        description: 'Window length in hours (max 48)'
+        required: false
+        default: '6'
+      ext_account:
+        description: 'Scope the extension side to one Spotify account'
+        required: false
+        default: ''
+
+jobs:
+  calibrate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Measure
+        env:
+          BASE: ${{ secrets.VERCEL_URL }}
+          CRON: ${{ secrets.CRON_SECRET }}
+          U:    ${{ github.event.inputs.user }}
+          EHA:  ${{ github.event.inputs.ending_hours_ago }}
+          H:    ${{ github.event.inputs.hours }}
+          EA:   ${{ github.event.inputs.ext_account }}
+        run: |
+          set -e
+          B="${BASE%/}"
+          code=$(curl -sS -G -L --location-trusted -o resp.json -w "%{http_code}" \
+            -H "Authorization: Bearer $CRON" \
+            --data-urlencode "sfmcal=1" \
+            --data-urlencode "user=$U" \
+            --data-urlencode "ending_hours_ago=$EHA" \
+            --data-urlencode "hours=$H" \
+            --data-urlencode "ext_account=$EA" \
+            "$B/api/cron-scrobbles")
+          echo "HTTP $code"
+          if [ "$code" -ge 400 ]; then cat resp.json; exit 1; fi
+
+          jq -r '"gate: SFM_DEDUP \(if .sfmDedupEnabled then "ON" else "off" end)  ·  live tolerance \(.liveToleranceS)s"' resp.json
+          jq -r '.accounts[]? |
+            "",
+            "── \(.statsfmHandle)  window \(.windowFrom) → \(.windowTo)",
+            "   verdict: \(.verdict)",
+            (if (.refusedBecause|length) > 0 then "   refused: \(.refusedBecause|join(" | "))" else empty end),
+            "   stats.fm read=\(.statsfmRead)  plays=\(.playsRead // "-")  resolved=\(.playsResolved // "-")  untracked=\(.playsUntracked // "-")  unresolved=\(.playsUnresolved // "-")  bad-duration=\(.playsBadDuration // "-")  truncated=\(.playsTruncated // "-")",
+            "   playTimes declares: \(.playTimesMeans // "NOTHING -- deployment predates the conversion")",
+            "   extension read=\(.extensionRead)  plays=\(.extensionPlays // "-")  spotify accounts=\(.extensionAccounts // "-")",
+            "",
+            "   (2) WINDOW: \(.windowCheck.verdict // "not measured")",
+            (if .windowCheck then "       asked from \(.windowCheck.askedFrom), earliest play ENDED \(.windowCheck.earliestEnd // "-"), overshoot \(.windowCheck.overshootMs // "-")ms" else empty end),
+            (if .windowCheck then "       \(.windowCheck.note)" else empty end),
+            "",
+            "   (1) STAMP: \(.stampVerdict // "not measured")",
+            "       tol   raw endTime                    converted start",
+            (
+              [ (.sweepRawEnd // [])[] ] as $r |
+              [ (.sweepConverted // [])[] ] as $c |
+              range(0; ([($r|length), ($c|length)]|min)) as $i |
+              "       \($r[$i].toleranceS)s   \($r[$i].matched)/\($r[$i].ofStatsfmPlays) (\($r[$i].matchedPct)%) med \($r[$i].medianOffsetMs // "-")ms   →   \($c[$i].matched)/\($c[$i].ofStatsfmPlays) (\($c[$i].matchedPct)%) med \($c[$i].medianOffsetMs // "-")ms"
+            ),
+            "",
+            "   caveat: \(.caveat)"
+          ' resp.json
