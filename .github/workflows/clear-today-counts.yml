@@ -92,3 +92,12 @@ jobs:
             -H "Authorization: Bearer $CRON" "$B/api/cron-scrobbles")
           echo "HTTP $code"
           jq -r '"refreshed=\(.refreshed)  failed=\(.failed)  took=\(.tookMs)ms"' r.json || cat r.json
+          # curl EXITS 0 ON A 401 -- the HTTP transaction succeeded, the request
+          # did not. Without this the step goes green having recomputed nothing,
+          # which it did on the first live run: the clear landed, the refresh
+          # was refused, and the job reported success. The rows then sat at zero
+          # until the next hourly cron, looking like the cleanup had wiped them.
+          if [ "$code" -ge 400 ]; then
+            echo "::error::rows were cleared but the recompute was refused (HTTP $code) -- they read 0 until the next cron"
+            exit 1
+          fi
