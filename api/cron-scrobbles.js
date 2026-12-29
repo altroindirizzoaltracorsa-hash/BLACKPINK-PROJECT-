@@ -1963,9 +1963,25 @@ async function statsfmCalibration({ sb, host, statsfmHandle, appUserId,
     };
   });
 
+  // CLIPPED TO THE WINDOW'S END, because Stats.fm's is not. /streams is asked
+  // with `after=<ours>&before=Date.now()`, so the per-play read always runs to
+  // NOW however far back `ending_hours_ago` puts our window -- at the default
+  // that is two hours of Stats.fm plays with no extension rows beside them,
+  // every one of which would read as "not a match" for a reason that has
+  // nothing to do with the stamp, and would depress both columns while looking
+  // like a finding about the conversion.
+  //
+  // Each column clips on its OWN instant rather than sharing one decision: the
+  // two maps are independently sorted, so index i in one is not necessarily the
+  // same play as index i in the other, and pairing them up would be an
+  // assumption rather than a fact. The per-column `ofStatsfmPlays` in the sweep
+  // is what makes any difference between the denominators visible.
+  const clip = (byTrack) => Object.fromEntries(
+    Object.entries(byTrack).map(([tid, times]) => [tid, times.filter(ms => ms <= toMs)]));
+
   if (extByTrack && out.extensionPlays && d?.playTimes && d?.playTimesEnd) {
-    out.sweepConverted = sweepOne(d.playTimes, 'converted start (endTime - playedMs)');
-    out.sweepRawEnd    = sweepOne(d.playTimesEnd, 'raw endTime');
+    out.sweepConverted = sweepOne(clip(d.playTimes), 'converted start (endTime - playedMs)');
+    out.sweepRawEnd    = sweepOne(clip(d.playTimesEnd), 'raw endTime');
     // THE COMPARISON IS THE RESULT, not either column on its own. A conversion
     // that did nothing and a tolerance wide enough to hide it produce the same
     // "converted" numbers; only the pair distinguishes them.
