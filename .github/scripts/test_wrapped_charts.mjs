@@ -112,6 +112,27 @@ console.log('\n--- 1. the real credit strings parse correctly');
   }
 }
 
+// ── 1b. the separators live data actually showed ───────────────────────────
+// Every string here was named by chartCoverage.unparsedTop on the live
+// payload, with its real play count. They are the reason the separator set
+// looks as wide as it does -- it is evidence, not defensive guessing.
+console.log('\n--- 1b. the separators the live data named');
+{
+  const cases = [
+    ['BLACKPINK \u2022 Recommended for you', 'BLACKPINK', 284],
+    ['LISA \u2022 Recommended for you',      'LISA',      200],
+    ['JISOO X ZAYN',                        'JISOO',     160],
+    ['\uc9c0\uc218(JISOO)',                  'JISOO',     152],
+  ];
+  for (const [credit, want, plays] of cases) {
+    check(of(credit) === want, `"${credit}" -> ${want} (was costing ${plays} plays)`,
+          of(credit) || '(nobody)');
+  }
+  // The widened set must not start catching things it should not.
+  check(of('Max') === '' && of('X Japan') === '' && of('Rosewood') === '',
+        'and the wider separator set still refuses unrelated artists');
+}
+
 // ── 2. credited at all = counts, and not credited = counts for nobody ──────
 console.log('\n--- 2. the credited-at-all rule, in both directions');
 {
@@ -290,7 +311,11 @@ console.log('\n--- 9. a credit the rule could not parse is COUNTED, not dropped 
   // happen is that it disappears with nothing to say so.
   const charts = await scrobbleCharts(sbWith([
     row({ artist: 'BLACKPINK', plays: 10 }),
-    row({ artist: 'Somebody//JENNIE', plays: 77 }),
+    // A separator genuinely not in the set. This fixture WAS 'Somebody//JENNIE'
+    // until the live counter named `/` as a real one and it was added -- so the
+    // fixture went stale by the code getting better, which is the whole point of
+    // keeping a deliberately unhandled case here rather than a realistic one.
+    row({ artist: 'Somebody~JENNIE', plays: 77 }),
   ]));
   check(charts.coverage.unparsedCredits === 1,
         'it is counted as unparsed', String(charts.coverage.unparsedCredits));
@@ -321,7 +346,7 @@ console.log('\n--- 9. a credit the rule could not parse is COUNTED, not dropped 
   // it by name. Live this read 294 credits costing 1,934 plays, and without
   // the names the only way to act on that is to guess a separator -- which is
   // the "label asserting a cause nobody checked" fault one level up.
-  check(charts.coverage.unparsedTop?.[0]?.artist === 'Somebody//JENNIE'
+  check(charts.coverage.unparsedTop?.[0]?.artist === 'Somebody~JENNIE'
         && charts.coverage.unparsedTop[0].plays === 77,
         'and the heaviest unparsed credits are named, not just counted',
         JSON.stringify(charts.coverage.unparsedTop));

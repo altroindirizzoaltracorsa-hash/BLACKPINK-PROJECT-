@@ -848,8 +848,25 @@ export function wrCreditedTo(credit) {
   // Split on the separators a credit really uses. A segment is matched WHOLE,
   // never as a substring: a substring rule would catch "Rosewood" for ROSÉ and
   // there would be nothing in any log to say so.
+  // THE SEPARATOR SET IS EVIDENCE, NOT GUESSWORK. Each of these was read off
+  // `chartCoverage.unparsedTop` on live data -- the counter named the credits
+  // it was missing and these are what it named:
+  //
+  //   BLACKPINK • Recommended for you   284 plays   a Spotify UI artefact that
+  //   LISA • Recommended for you        200 plays   fans scrobble as the ARTIST
+  //   JISOO X ZAYN                      160 plays   an " X " separator
+  //   지수(JISOO)                        152 plays   Korean name, latin in parens
+  //
+  // The bullet form is already on the record here: CLAUDE.md lists
+  // 'ROSÉ • Recommended for you' as an `also:` entry on the Last.fm side, so
+  // it is a known shape rather than one account's oddity.
+  //
+  // Parentheses are split rather than stripped, so BOTH halves get a chance to
+  // match -- 지수(JISOO) yields 지수 and JISOO, and the latin half is the one we
+  // know. Safe here because this runs on ARTIST credits only; a track title's
+  // release suffix never reaches it.
   for (const seg of String(credit || '')
-      .split(/\s*(?:,|&|\u00d7|\bfeat\.?\b|\bfeaturing\b|\bwith\b|\bvs\.?\b)\s*/i)) {
+      .split(/\s*(?:[,&\u2022\u00b7\u00d7()\[\]\/|]|\bx\b|\bfeat\.?\b|\bfeaturing\b|\bwith\b|\bvs\.?\b)\s*/i)) {
     const t = seg.trim();
     if (!t || WR_NOT_OURS.has(t)) continue;
     const m = WR_MEMBER_BY_NORM.get(wrNorm(t));
