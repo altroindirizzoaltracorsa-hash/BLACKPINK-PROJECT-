@@ -130,10 +130,29 @@ check(/const playsEndTag = searchParams\.get\('playsEnd'\) === '1' \? '1' : '0';
 // `Math.floor(fromMs / 1000)` closes a paren of its own, and a lazy
 // `[^)]*` stops there -- truncating the call before the flag being
 // looked for and reporting 0 of 3 against correct code.
-const cronCalls = [...cron.matchAll(/fetchStatsfmDay\(([\s\S]*?)\);/g)].map(m => m[1]);
-const widened = cronCalls.filter(a => /true/.test(a));
-check(widened.length === 1, 'exactly one caller asks for the raw end times',
+const cronCalls = [...cron.matchAll(/fetchStatsfmDay\(([\s\S]*?)\);/g)];
+const widened = cronCalls.filter(m => /true/.test(m[1]));
+// WHICH FUNCTION ASKS, NOT HOW MANY. This read `widened.length === 1`, which
+// quietly encoded "there is exactly one diagnostic" -- true when it was written
+// and false the day ?sfmlfm=1 landed, so it failed on correct code. The
+// property worth having is that the COUNTING path never widens the payload,
+// however many probes do: the raw end times are a diagnostic, and a counting
+// call that asked for them would pay for a bigger payload and, worse, share a
+// cache key with the probes.
+const fnNameBefore = (idx) => {
+  const before = cron.slice(0, idx);
+  const hits = [...before.matchAll(/(?:export\s+)?(?:async\s+)?function\s+([A-Za-z0-9_$]+)\s*\(/g)];
+  return hits.length ? hits[hits.length - 1][1] : '(top level)';
+};
+const widenedIn = widened.map(m => fnNameBefore(m.index));
+check(widened.length > 0, 'something still asks for the raw end times at all',
   `${widened.length} of ${cronCalls.length} call sites`);
+check(widenedIn.every(n => /Calibration$|Overlap$/.test(n)),
+  'and only the diagnostic probes do -- never the counting path',
+  `widened in: ${widenedIn.join(', ') || 'nowhere'}`);
+check(cronCalls.length > widened.length,
+  'while the counting path still calls it without the flag',
+  `${cronCalls.length - widened.length} unwidened call site(s)`);
 
 // ── §6 the sort still happens, on whichever instant was picked ─────────────
 console.log('\n§6 both lists come back ascending');

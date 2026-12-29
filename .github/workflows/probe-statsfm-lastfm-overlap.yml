@@ -1,0 +1,142 @@
+# HOW FAR APART DO STATS.FM AND LAST.FM PUT THE SAME LISTEN?
+#
+# THE MEASUREMENT `SFM_DEDUP` IS GATED ON, and the one that needed Pro. Both
+# sources read the fan's Spotify, so a fan carrying both reports one listen
+# twice and nothing subtracts it. 16 fans on the board carry both -- the biggest
+# overlap there is, bigger than the extension pair that was built first.
+#
+# WHY THIS AND NOT THE OTHER TWO PROBES. `probe-lastfm-ext-overlap.yml` and
+# `probe-statsfm-calibration.yml` each measure one source against the
+# EXTENSION, because that was the only start-stamped table reachable while the
+# key was Pro-refused. Neither is this pair. This one asks the two sources
+# `lfmDropSfmTwins` actually compares, and it needs no extension at all.
+#
+# IT DRIVES THE PRODUCTION PAIRING RULE -- the same dropExtensionTwins, the same
+# track resolver, the same `date.uts` accessor and the same Stats.fm playTimes
+# map the live dedup builds. A probe with its own pairing cannot detect a change
+# to the pairing it is measuring, and the number this produces is what the
+# tolerance gets set from.
+#
+# READ-ONLY, and OUTSIDE the refresh lock. Aggregates only: counts, percentages
+# and second-offsets. The repository is public, so Actions logs are public --
+# this never prints a title, an artist, an individual timestamp, or any handle
+# but the two asked for.
+#
+# ── HOW TO READ IT ──────────────────────────────────────────────────────────
+#
+# TWO COLUMNS, and the COMPARISON is the result rather than either one. Stats.fm
+# stamps `endTime`, the instant a play FINISHED, while Last.fm's `date.uts` is
+# the instant it STARTED -- so the raw figures sit about a song length apart and
+# `endTime - playedMs` is the conversion that lines them up. Raw should pair
+# little or nothing at a tight tolerance; converted should pair most of it. A
+# sweep that only ever showed the converted column could not tell a good
+# conversion from a tolerance wide enough to swallow a bad one.
+#
+# READ THE SIGNED MEDIAN BESIDE THE ABSOLUTE ONE. Near-equal means every pair
+# leans the same way -- a constant offset, which can be subtracted. Near zero
+# beside a large absolute median means real spread, which only a wider tolerance
+# absorbs. Those have opposite fixes, and |offset| alone cannot tell them apart.
+#
+# A LOW MATCH RATE IS NOT EVIDENCE OF A TIGHT TOLERANCE. It is equally what you
+# see when this Last.fm account is not fed by the Spotify account Stats.fm
+# reads: then there are no twins to find and nothing is being double counted
+# either. That binding exists in no table we own. So read the OFFSETS of the
+# pairs that DID match -- those transfer -- rather than the percentage.
+#
+# ── AND THEN ────────────────────────────────────────────────────────────────
+#
+# Run it across several fans and several windows, THEN pick the tolerance, THEN
+# set SFM_DEDUP=1 -- which needs a COMMIT, not the redeploy button, because a
+# Vercel env var is only read by a build.
+#
+# WHICH DIRECTION TO ERR, which is the opposite of what it looks like: a day
+# figure is a HIGH-WATER MARK (Math.max against the stored value), so a figure
+# inflated by a dedup that was too TIGHT keeps its floor for good, while one
+# depressed by a dedup that was too WIDE is raised again by the next recount
+# once the tolerance is fixed. The raw plays are never deleted -- they stay at
+# Stats.fm, at Last.fm and in our own tables -- so over-dedup is recoverable by
+# recomputation and under-dedup is not.
+name: Probe Stats.fm/Last.fm overlap
+
+on:
+  workflow_dispatch:
+    inputs:
+      user:
+        description: 'Board row username, OR a linked Last.fm or Stats.fm handle (case-insensitive, prefix ok)'
+        required: true
+      hours:
+        description: 'Window length in hours (max 48)'
+        required: false
+        default: '6'
+      ending_hours_ago:
+        description: 'How long ago the window ENDS. Must be >=1 -- a window ending at now cannot measure this, because the newest minutes hold Last.fm scrobbles Stats.fm has not imported yet, and every one reads as "not a duplicate".'
+        required: false
+        default: '2'
+      max_pairs:
+        description: 'Cap on handle pairs measured (max 12). One board row carries 38 Last.fm handles, and 38 reads of 12 pages each would spend the key budget on a diagnostic.'
+        required: false
+        default: '4'
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Measure the Stats.fm/Last.fm offsets
+        run: |
+          set -euo pipefail
+          Q="sfmlfm=1&user=$(printf '%s' "${{ inputs.user }}" | jq -sRr @uri)"
+          Q="$Q&hours=${{ inputs.hours }}&ending_hours_ago=${{ inputs.ending_hours_ago }}"
+          Q="$Q&max_pairs=${{ inputs.max_pairs }}"
+          # --location-trusted: the endpoint redirects apex -> www, and a plain
+          # -L drops the Authorization header across the hop, so the probe would
+          # answer 401 and read as "the secret is wrong".
+          code=$(curl -s -L --location-trusted -o out.json -w '%{http_code}' -X GET \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
+            "${{ secrets.VERCEL_URL }}/api/cron-scrobbles?$Q")
+          echo "HTTP $code"
+          echo
+
+          # NO APOSTROPHE ANYWHERE IN A jq PROGRAM INSIDE SHELL SINGLE QUOTES.
+          # One closes the quote, the program never runs, and the step prints
+          # nothing while still exiting 0 -- which has already cost one probe
+          # cycle on the sibling workflow.
+          jq -r '
+            "stats.fm dedup currently: \(if .sfmDedupEnabled then "ON" else "OFF (SFM_DEDUP unset)" end)",
+            "live tolerance:           \(.liveToleranceS)s",
+            "accounts on this row:     \(.lastfmAccounts) last.fm · \(.statsfmAccounts) stats.fm",
+            "pairs measured:           \(.pairsMeasured) (skipped \(.pairsSkipped) over the cap)",
+            ""
+          ' out.json || true
+
+          # `secs` prints n/a for a MISSING median rather than 0s. A null median
+          # means nothing paired at that tolerance, and rendering it as "median
+          # 0s" states an offset of zero -- a label asserting something the data
+          # does not say, which is the fault this repo logs most often.
+          jq -r 'def secs: if . == null then "n/a" else ((. / 1000) | tostring) + "s" end;
+            .accounts[]? |
+            "── \(.statsfmHandle) (stats.fm)  vs  \(.lastfmHandle) (last.fm)",
+            "   \(.windowFrom) → \(.windowTo)",
+            "   VERDICT: \(.verdict)",
+            (if (.refusedBecause | length) > 0 then
+               (.refusedBecause[] | "     refused: \(.)") else empty end),
+            "   last.fm plays:  \(.lastfmPlays // "unread") (tracked: \(.lastfmTrackedPlays // "-"))",
+            "   stats.fm plays: read \(.playsRead // "unread") = resolved \(.playsResolved // "-") + untracked \(.playsUntracked // "-") + unresolved \(.playsUnresolved // "-")  ·  bad-duration \(.playsBadDuration // "-")",
+            "   playTimes declares: \(.playTimesMeans // "NOTHING — deploy predates the conversion, so these would be END times")",
+            "   STAMP: \(.stampVerdict // "not evaluated")",
+            (if .sweepRawEnd then "   ── raw endTime ──" else empty end),
+            (if .sweepRawEnd then (.sweepRawEnd[] | . as $r |
+               "      \($r.toleranceS)s → \($r.matched)/\($r.ofLastfmTracked) (\($r.matchedPct // 0)%), median \($r.medianOffsetMs | secs), signed \($r.medianSignedOffsetMs | secs), widest \($r.maxOffsetMs | secs)")
+             else empty end),
+            (if .sweepConverted then "   ── converted start (endTime - playedMs) ──" else empty end),
+            (if .sweepConverted then (.sweepConverted[] | . as $r |
+               "      \($r.toleranceS)s → \($r.matched)/\($r.ofLastfmTracked) (\($r.matchedPct // 0)%), median \($r.medianOffsetMs | secs), signed \($r.medianSignedOffsetMs | secs), widest \($r.maxOffsetMs | secs)")
+             else "   (no sweep — see refusals above)" end),
+            (if .candidateSetNote then "   NOTE: \(.candidateSetNote)" else empty end),
+            "   \(.caveat)",
+            ""
+          ' out.json || true
+
+          # The whole body, so a field the formatter above does not know about
+          # is still visible rather than silently dropped.
+          echo "── raw ──"
+          jq -c '.' out.json || cat out.json

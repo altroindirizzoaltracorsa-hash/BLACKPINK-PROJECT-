@@ -76,6 +76,14 @@ writeFileSync(modPath, built);
 delete process.env.CRON_SECRET;
 delete process.env.SUPABASE_URL;
 delete process.env.SUPABASE_SERVICE_KEY;
+// The module paces Last.fm at LASTFM_RATE_PER_SEC (default 4), read once at
+// load, so this file spent ~70 SECONDS against a fake that answers instantly --
+// `user 0.14s` of it, i.e. essentially all sleep. That is long enough to read
+// as a hang (it has, twice) and it makes every mutation run of this file cost
+// over a minute, which is the thing that stops mutations being run at all. The
+// pacing exists to protect a shared API key; there is no key in a test.
+// Set BEFORE the import, because the module reads it once at load.
+process.env.LASTFM_RATE_PER_SEC = '100000';
 globalThis.__store = STORE;
 
 const mod = await import('file://' + modPath);
@@ -460,9 +468,28 @@ console.log('\n--- 10. the offset probe refuses a verdict rather than inventing 
   // it is written, so a mutation that deleted the ASSIGNMENT left the name in
   // the file and a bare `.test()` passed -- found by mutating, which is the
   // whole reason this file's other sections count their anchors.
-  check((src.match(/out\.lastfmProGated = /g) || []).length === 1,
-        'a Pro-gated key is named, never folded into "no plays"',
-        `assignments=${(src.match(/out\.lastfmProGated = /g) || []).length}`);
+  // PAIRED, NOT COUNTED TO A LITERAL. This read `=== 1`, which quietly encoded
+  // "there is exactly one probe that reads Last.fm" -- true when it was written
+  // and false the day ?sfmlfm=1 landed, so it failed on correct code. The real
+  // invariant is that EVERY probe recording a Last.fm error also classifies
+  // whether it was the Pro gate: a bare `>= 1` would weaken it back to the
+  // version that passed against the deleted assignment.
+  //
+  // AND IT MATCHES THE CLASSIFICATION, NOT THE NAME. Counting bare
+  // `out.lastfmProGated = ` passed against `out.lastfmProGated = false;` --
+  // proved by mutation -- which keeps the pairing intact while the probe can
+  // never report the gate at all. The name being present was never the
+  // property worth having; testing the error for 33 is.
+  const errAt = (src.match(/out\.lastfmError = msg;/g) || []).length;
+  const proAt = (src.match(/out\.lastfmProGated = /g) || []).length;
+  const classifiedAt =
+    (src.match(/out\.lastfmProGated = [^;]*error 33[^;]*test\(msg\)/g) || []).length;
+  check(errAt > 0 && proAt === errAt,
+        'every probe that records a Last.fm error also names the Pro gate, never folding it into "no plays"',
+        `lastfmError=${errAt} lastfmProGated=${proAt}`);
+  check(classifiedAt === errAt,
+        'and every one of them really classifies the error, rather than assigning a constant',
+        `classifying assignments=${classifiedAt} of ${errAt}`);
   for (const [re, what] of [
     [/no tracked Last\.fm plays in this window/, 'an empty Last.fm side refuses'],
     [/no extension plays in this window/,      'an empty extension side refuses'],

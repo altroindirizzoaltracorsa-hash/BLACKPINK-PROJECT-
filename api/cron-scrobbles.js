@@ -1635,7 +1635,12 @@ export function dropExtensionTwins(plays, extByTrack, idOf, tolMs,
     let best = -1, bestD = Infinity, bestSigned = 0;
     for (let j = 0; j < times.length; j++) {
       if (claimed.has(j)) continue;
-      const signed = times[j] - ms;            // + = the extension stamp is LATER
+      // + = the CANDIDATE MAP's stamp is the later of the two. Said in terms of
+      // the parameter and not of one caller: this function is called with the
+      // extension as the candidate map, with Stats.fm as the candidate map, and
+      // by ?sfmlfm=1 with Stats.fm against Last.fm, so a comment naming any one
+      // source reads as a fact about the sign and is wrong for the other two.
+      const signed = times[j] - ms;
       const d = Math.abs(signed);
       if (d > tolMs) continue;
       if (d < bestD) { bestD = d; best = j; bestSigned = signed; }
@@ -1683,6 +1688,11 @@ export function dropExtensionTwins(plays, extByTrack, idOf, tolMs,
 //     being evidence. `ext_account` scopes it.
 async function lastfmExtOverlap({ sb, handle, appUserId, endingHoursAgo, hours,
                                   extAccount = null, tolSweepS = [5, 15, 45, 90] }) {
+  // RE-PROBE THE KEY, for the reason spelled out on sfmLfmOverlap: the flag is
+  // module-level and reset only at the top of a REFRESH run, so on a warm
+  // lambda a probe would inherit a refusal from an earlier request and report
+  // Pro as lapsed when it is not.
+  lfmKeyRefused = false;
   const out = {
     handle, hours, endingHoursAgo,
     windowSettled: endingHoursAgo >= 1,
@@ -1810,6 +1820,47 @@ async function lastfmExtOverlap({ sb, handle, appUserId, endingHoursAgo, hours,
     + 'fan, so read the sweep across several accounts and several windows '
     + 'before changing LFM_DEDUP_TOL_S.';
   return out;
+}
+
+// ── DID CONVERTING THE STATS.FM STAMP HELP? ─────────────────────────────────
+//
+// ONE COPY, read by both probes. Two copies of a verdict is two chances to say
+// different things about the same pair of columns, which is the drift this file
+// records four title matchers paying for.
+//
+// IT DECIDES ON MATCH COUNT FIRST, AND THE EARLIER VERSION DID NOT -- WHICH IS
+// WHY IT CALLED ITS OWN PREDICTED RESULT "UNTESTED". It compared medians only,
+// so a raw column that paired NOTHING had no median, and the verdict read
+// `UNTESTED -- one side matched nothing at the tightest tolerance`. But raw
+// pairing nothing while converted pairs plenty is not an absence of evidence:
+// it is the strongest possible form of the predicted result, because the whole
+// prediction was that raw end times sit a song length away and cannot pair at a
+// tight tolerance. The live calibration on 2026-12-29 reported exactly that and
+// was read as "we could not tell", when it had in fact told us.
+//
+// So: compare how many each column paired, and fall back to the medians only
+// when the counts tie. UNTESTED is reserved for the one case that really is
+// untested -- NEITHER column paired anything, i.e. there was nothing to compare.
+function stampVerdictFrom(cv, rw, toleranceS) {
+  const at = `at ${toleranceS}s`;
+  if (!cv || !rw) return 'UNTESTED -- one of the two columns was not swept';
+  const cm = cv.matched || 0, rm = rw.matched || 0;
+  if (!cm && !rm) {
+    return `UNTESTED -- NEITHER column paired anything ${at}, so there was nothing to compare`;
+  }
+  const meds = `median ${rw.medianOffsetMs == null ? 'n/a' : rw.medianOffsetMs + 'ms'} raw`
+    + ` -> ${cv.medianOffsetMs == null ? 'n/a' : cv.medianOffsetMs + 'ms'} converted`;
+  if (cm !== rm) {
+    return `CONVERSION ${cm > rm ? 'HELPS' : 'DOES NOT HELP'}: paired ${rm} raw -> ${cm} converted ${at} (${meds})`;
+  }
+  // Equal counts, both non-zero: the medians are the only thing left that can
+  // separate them, and here both exist by construction.
+  if (cv.medianOffsetMs == null || rw.medianOffsetMs == null) {
+    return `INCONCLUSIVE -- both columns paired ${cm} ${at} and a median is missing (${meds})`;
+  }
+  return cv.medianOffsetMs < rw.medianOffsetMs
+    ? `CONVERSION HELPS: both paired ${cm} ${at}, ${meds}`
+    : `CONVERSION DOES NOT HELP: both paired ${cm} ${at}, ${meds}`;
 }
 
 // ── WHAT INSTANT DOES STATS.FM STAMP, AND DOES IT HONOUR OUR WINDOW? ────────
@@ -2027,14 +2078,14 @@ async function statsfmCalibration({ sb, host, statsfmHandle, appUserId,
     // THE COMPARISON IS THE RESULT, not either column on its own. A conversion
     // that did nothing and a tolerance wide enough to hide it produce the same
     // "converted" numbers; only the pair distinguishes them.
-    const cv = out.sweepConverted.find(x => x.toleranceS === 15) || out.sweepConverted[0];
-    const rw = out.sweepRawEnd.find(x => x.toleranceS === 15) || out.sweepRawEnd[0];
-    out.stampVerdict =
-      cv.medianOffsetMs == null || rw.medianOffsetMs == null
-        ? 'UNTESTED -- one side matched nothing at the tightest tolerance'
-        : cv.medianOffsetMs < rw.medianOffsetMs
-          ? `CONVERSION HELPS: median ${rw.medianOffsetMs}ms raw -> ${cv.medianOffsetMs}ms converted`
-          : `CONVERSION DOES NOT HELP: median ${rw.medianOffsetMs}ms raw -> ${cv.medianOffsetMs}ms converted`;
+    // THE TIGHTEST SWEPT TOLERANCE, taken from the sweep rather than written as
+    // 15: a caller passing a different sweep would otherwise be judged at a
+    // tolerance it never swept, and `find(=== 15)` falling through to `[0]`
+    // hides that instead of reporting it.
+    const tightest = Math.min(...out.sweepConverted.map(x => x.toleranceS));
+    const cv = out.sweepConverted.find(x => x.toleranceS === tightest);
+    const rw = out.sweepRawEnd.find(x => x.toleranceS === tightest);
+    out.stampVerdict = stampVerdictFrom(cv, rw, tightest);
   }
 
   out.verdict = out.refusedBecause.length ? 'NO VERDICT' : 'SETTLED';
@@ -2042,6 +2093,228 @@ async function statsfmCalibration({ sb, host, statsfmHandle, appUserId,
     + 'source we can check against without Last.fm. Read it across several '
     + 'windows before setting SFM_DEDUP_TOL_S, and remember a PAUSED play makes '
     + 'endTime - playedMs earlier than the true start, so some spread is real.';
+  return out;
+}
+
+// ── THE PAIR `SFM_DEDUP` ACTUALLY GUARDS: STATS.FM AGAINST LAST.FM ──────────
+//
+// The other two probes each measure one source against the EXTENSION, because
+// that was the only start-stamped table reachable while the Last.fm key was
+// Pro-refused. Neither is this pair. `lfmDropSfmTwins` drops a LAST.FM play
+// whose twin Stats.fm already reported, and until Pro landed half of every such
+// pair was unreadable, so the tolerance it runs at has never been measured
+// against the data it is applied to.
+//
+// IT DRIVES THE PRODUCTION RULE, not a copy of it: the same
+// `dropExtensionTwins`, the same `lfmTrackIdFor`, the same `date.uts` accessor
+// and the same Stats.fm `playTimes` map that `lfmDropSfmTwins` builds. A
+// mirrored pairing cannot detect a change to the branch it mirrors, and the
+// number this produces is what a tolerance gets set from.
+//
+// BOTH COLUMNS, raw end times and converted starts, for the reason the
+// calibration states: a conversion that did nothing and a tolerance wide enough
+// to swallow a bad one produce identical "converted" figures, so only the
+// comparison distinguishes them. Here the prediction is sharper than it was
+// against the extension, because both sides of this pair are reports of the
+// same scrobble rather than two independent observations: raw should sit near
+// one song length, converted near zero.
+//
+// AGGREGATES ONLY. The repository is public and so are Actions logs: counts,
+// percentages and second-offsets, never a title, an artist, an individual
+// timestamp, or any handle but the two asked for.
+async function sfmLfmOverlap({ host, lastfmHandle, statsfmHandle,
+                               endingHoursAgo, hours,
+                               statsfmAccountsOnRow = 1,
+                               tolSweepS = null }) {
+  // THE LIVE TOLERANCE IS ALWAYS IN THE SWEPT SET, and that union lives HERE
+  // rather than at the dispatch so that every caller gets it -- a direct caller
+  // (the test is one) would otherwise sweep a set that does not contain the
+  // tolerance in force. Without it, raising SFM_DEDUP_TOL_S off a swept value
+  // makes `atLiveTolerance` silently absent, which reads as "we did not measure
+  // that" and means "the figure you are about to act on was never swept".
+  tolSweepS = [...new Set([...(tolSweepS || [15, 45, 90, 300]), SFM_DEDUP_TOL_S])]
+    .filter(n => Number.isFinite(n) && n > 0)
+    .sort((a, b) => a - b);
+  // RE-PROBE THE KEY. `lfmKeyRefused` is module-level and reset only at the top
+  // of a REFRESH run -- which a probe returns long before reaching -- so on a
+  // warm lambda that once saw error 33 every later probe short-circuits and
+  // reports the key as Pro-gated when Pro is working perfectly well. The
+  // refusal would be worded correctly and read as "Pro has lapsed", which is a
+  // cause nobody checked. Found by driving this probe twice in one process.
+  //
+  // Per CALL rather than per request, so a direct caller behaves like the live
+  // one; the saving the flag exists for is about a 213-fan refresh, and at a
+  // dozen pairs a re-probe costs a dozen `noRetry` calls.
+  lfmKeyRefused = false;
+  const out = {
+    lastfmHandle, statsfmHandle, hours, endingHoursAgo,
+    windowSettled: endingHoursAgo >= 1,
+    verdict: null, refusedBecause: [],
+  };
+  // A WINDOW ENDING AT `now` CANNOT MEASURE THIS, and here it is worse than on
+  // the extension side: Stats.fm is an import pipeline, so the newest minutes
+  // hold Last.fm scrobbles whose Stats.fm twin has not been imported yet and
+  // every one of them reads as "not a duplicate".
+  if (!out.windowSettled) out.refusedBecause.push('window ends too recently (pass ending_hours_ago>=1)');
+
+  const toMs   = Date.now() - endingHoursAgo * 3600_000;
+  const fromMs = toMs - hours * 3600_000;
+  out.windowFrom = new Date(fromMs).toISOString();
+  out.windowTo   = new Date(toMs).toISOString();
+
+  // ── the Last.fm side ──
+  let scrobbles = null;
+  try {
+    scrobbles = await fetchRecentScrobbles(
+      lastfmHandle, Math.floor(fromMs / 1000), Math.floor(toMs / 1000), 12, lfmFetch);
+  } catch (e) {
+    const msg = String(e?.message || e);
+    out.lastfmError = msg;
+    // NAMED, never folded into "no plays". Error 33 is a fact about the KEY and
+    // says nothing about this fan -- the Pro gate fires before the user lookup,
+    // so even a username that cannot exist answers 33. If this ever comes back
+    // true again, Pro has lapsed and the whole measurement is void.
+    out.lastfmProGated = /error 33|Pro Required/i.test(msg) || /HTTP 403/.test(msg);
+    out.refusedBecause.push(out.lastfmProGated
+      ? 'Last.fm key is Pro-gated (error 33) -- this says nothing about the fan'
+      : `Last.fm read failed: ${msg}`);
+  }
+  if (scrobbles) {
+    // Only the tracked songs can pair: the Stats.fm map is keyed by our own
+    // track id, so an untracked play has nothing to match against -- and it is
+    // not counted by either side anyway.
+    const tracked = scrobbles.filter(s => !!lfmTrackIdFor(s));
+    out.lastfmPlays        = scrobbles.length;
+    out.lastfmTrackedPlays = tracked.length;
+    out.lastfmTruncated    = scrobbles.length >= 12 * 200;
+    if (out.lastfmTruncated) out.refusedBecause.push('Last.fm read hit the 12-page cap');
+    if (!tracked.length) out.refusedBecause.push('no tracked Last.fm plays in this window');
+    scrobbles = tracked;
+  }
+
+  // ── the Stats.fm side ──
+  // `plays=` is in SECONDS and playsEnd=1 asks for the raw end times beside the
+  // converted starts. Same call the live dedup makes.
+  const d = await fetchStatsfmDay(
+    host, statsfmHandle, null, null, null, Math.floor(fromMs / 1000), true);
+  if (!d) {
+    out.statsfmRead = false;
+    out.refusedBecause.push('Stats.fm read failed or was throttled -- this says nothing about the fan');
+  } else {
+    out.statsfmRead      = true;
+    out.playsRead        = d.playsRead ?? null;
+    out.playsResolved    = d.playsResolved ?? null;
+    out.playsUntracked   = d.playsUntracked ?? null;
+    out.playsUnresolved  = d.playsUnresolved ?? null;
+    out.playsBadDuration = d.playsBadDuration ?? null;
+    out.playsTruncated   = d.playsTruncated ?? null;
+    // ABSENT IS NOT EMPTY. null means the window was never read; {} means it was
+    // read and this fan played none of the tracked songs. Folding the first into
+    // the second is how a throttled call reads as a clean "no overlap", which is
+    // the reading that would wrongly justify leaving the gate shut.
+    if (d.playTimes == null) out.refusedBecause.push('Stats.fm returned no per-play window (unread, not empty)');
+    out.playTimesMeans = d.playTimesMeans ?? null;
+    // A deployment predating the conversion returns END times under this same
+    // field name. The figures would look perfectly reasonable and mean the
+    // opposite, which is exactly why the field declares itself.
+    if (d.playTimes != null && out.playTimesMeans !== 'play-start') {
+      out.refusedBecause.push(
+        `playTimes does not declare itself as play-start (got ${JSON.stringify(out.playTimesMeans)}) `
+        + '-- the deployment predates the conversion, so these would be END times');
+    }
+    if (d.playTimesEnd == null) out.refusedBecause.push('raw end times were not returned (playsEnd=1 not honoured)');
+  }
+
+  // ── the sweep ──
+  //
+  // CLIPPED TO THE WINDOW'S END, because Stats.fm's read is not. /streams is
+  // asked with `after=<ours>&before=Date.now()`, so the per-play read always
+  // runs to NOW however far back `ending_hours_ago` puts the window. Unclipped,
+  // those trailing plays have no Last.fm rows beside them, every one reads as
+  // "not a match" for a reason that has nothing to do with the stamp, and both
+  // columns are depressed while looking like a finding about the conversion.
+  const clip = (byTrack) => Object.fromEntries(
+    Object.entries(byTrack).map(([tid, times]) => [tid, times.filter(ms => ms <= toMs)]));
+
+  // Last.fm states a play time as `date.uts`, Unix SECONDS as a string. The
+  // default accessor reads an ISO `playedAt`; seconds handed to a millisecond
+  // reader ask about 1970, find nothing, and look exactly like a fan with no
+  // twins. Same accessor as `lfmDropSfmTwins`, and that sameness is the point.
+  const msOf = (s) => parseInt(s?.date?.uts || '0', 10) * 1000;
+
+  const sweepOne = (byTrackTimes, label) => tolSweepS.map((tolS) => {
+    // A REAL `Map`, and a fresh one per tolerance. dropExtensionTwins tests
+    // `instanceof Map` and returns the list UNCHANGED for anything else, so a
+    // plain object disables the whole measurement silently and reads as "this
+    // fan has no twins" -- the same shape of failure the live wiring was
+    // mutation-tested against. Fresh because claims are one-to-one: a shared
+    // map would let an earlier pass shrink what a later one can match, so each
+    // tolerance would be measured against a different candidate set.
+    const fresh = new Map(Object.entries(byTrackTimes).map(([k, v]) => [k, [...v]]));
+    const candidates = [...fresh.values()].reduce((n, a) => n + a.length, 0);
+    const r = dropExtensionTwins(scrobbles, fresh, lfmTrackIdFor, tolS * 1000, msOf);
+    const sorted = [...r.offsets].sort((a, b) => a - b);
+    const signedSorted = [...(r.signedOffsets || [])].sort((a, b) => a - b);
+    const med = (arr) => (arr.length ? arr[Math.floor(arr.length / 2)] : null);
+    return {
+      which: label,
+      toleranceS: tolS,
+      ofLastfmTracked: scrobbles.length,
+      statsfmCandidates: candidates,
+      matched: r.dropped,
+      matchedPct: scrobbles.length ? Math.round((r.dropped / scrobbles.length) * 1000) / 10 : null,
+      medianOffsetMs: med(sorted),
+      // Read the two medians TOGETHER or neither says anything. A signed median
+      // near the absolute one means every pair leans the same way, i.e. a
+      // constant offset that can be subtracted. One near zero beside a large
+      // absolute median means real spread, which a constant cannot fix and only
+      // a wider tolerance can -- and those have opposite consequences.
+      medianSignedOffsetMs: med(signedSorted),
+      maxOffsetMs: r.maxOffsetMs,
+      unmatched: scrobbles.length - r.dropped,
+    };
+  });
+
+  if (scrobbles?.length && d?.playTimes && d?.playTimesEnd) {
+    out.sweepConverted = sweepOne(clip(d.playTimes), 'converted start (endTime - playedMs)');
+    out.sweepRawEnd    = sweepOne(clip(d.playTimesEnd), 'raw endTime');
+    // THE COMPARISON IS THE RESULT, not either column alone -- and it is
+    // decided by the SHARED helper, so this probe and the calibration cannot
+    // reach different conclusions about the same two columns.
+    const tightest = Math.min(...out.sweepConverted.map(x => x.toleranceS));
+    const cv = out.sweepConverted.find(x => x.toleranceS === tightest);
+    const rw = out.sweepRawEnd.find(x => x.toleranceS === tightest);
+    out.stampVerdict = stampVerdictFrom(cv, rw, tightest);
+    // Named separately from the stamp, because "the conversion helps" and "a
+    // tolerance of N would be right" are different claims and the first does
+    // not establish the second.
+    const widest = out.sweepConverted.find(x => x.toleranceS === SFM_DEDUP_TOL_S);
+    if (widest) out.atLiveTolerance = widest;
+  }
+
+  // THE CANDIDATE SET IS NARROWER HERE THAN IN PRODUCTION, which no other
+  // refusal covers. `sfmPlayTimes()` MERGES every Stats.fm account on the row
+  // into one map before matching; this probe asks one account at a time. So a
+  // fan with several Stats.fm accounts is measured against fewer candidates
+  // than the live rule would see, and the match rate is a FLOOR rather than an
+  // estimate. Not a refusal -- the offsets themselves still transfer -- but it
+  // bounds the rate, so it is reported rather than left to be inferred.
+  out.statsfmAccountsOnRow = statsfmAccountsOnRow;
+  if (statsfmAccountsOnRow > 1) {
+    out.candidateSetNote = `this row carries ${statsfmAccountsOnRow} Stats.fm accounts and production `
+      + 'merges them before matching, so the match rate here is a floor, not an estimate';
+  }
+
+  out.verdict = out.refusedBecause.length ? 'NO VERDICT' : 'SETTLED';
+  // In the body, never only in a comment: a hedge beside the figure survives
+  // being quoted, and this file records a measurement that became a quoted fact
+  // the moment it was summarised.
+  out.caveat = 'One Last.fm handle, one Stats.fm account, one window. A LOW match rate '
+    + 'does NOT mean the tolerance is too tight: it also happens when this Last.fm account '
+    + 'is not fed by the Spotify account Stats.fm reads, in which case there are no twins '
+    + 'to find and nothing is being double counted either. That binding exists in no table '
+    + 'we own, so read the OFFSETS of the pairs that did match -- those transfer -- and '
+    + 'read them across several windows before changing SFM_DEDUP_TOL_S.';
   return out;
 }
 
@@ -3891,6 +4164,102 @@ export default async function handler(req, res) {
       ok: true,
       sfmDedupEnabled: sfmDedupEnabled(),
       liveToleranceS: SFM_DEDUP_TOL_MS / 1000,
+      accounts: results,
+    });
+  }
+
+  // ── GET /api/cron-scrobbles?sfmlfm=1&user=<row, Last.fm or Stats.fm handle> ─
+  //
+  // The measurement `SFM_DEDUP` is gated on, and the one that needed Pro. Admin,
+  // read-only, aggregates only, and OUTSIDE the refresh lock for the reason the
+  // sibling probes are: a diagnostic that answers "another refresh is already
+  // running" to a question about data is one nobody can use when they need it.
+  //
+  // Needs NO extension, unlike ?sfmcal=1 and ?overlap=1 -- which is what makes
+  // it the real one. It asks the two sources the live rule actually compares.
+  if (req.query?.sfmlfm === '1') {
+    // No gate of its own: the endpoint already requires
+    // `Authorization: Bearer $CRON_SECRET` at the top of this handler, the same
+    // door the refresh comes through. A second, different check here would be
+    // one more thing to keep in step.
+    const q = req.query || {};
+    const who = normHandle(q.user || q.handle || '');
+    if (!who) return res.status(400).json({ error: 'pass ?sfmlfm=1&user=<board row, Last.fm or Stats.fm handle>' });
+    const board = await redis.get(LB_KEY);
+    const rows  = Object.values(board?.users || {});
+    const lc = who.toLowerCase();
+    // Matched on the board row or on EITHER source's handle, exact first and
+    // then as an unambiguous prefix. Addressing an account by name has cost two
+    // probe cycles here before, because the page uppercases every name it draws
+    // and an exact compare refused the real spelling.
+    const match = (e, pred) =>
+      pred(String(e.username || '').toLowerCase()) ||
+      (e.linkedAccounts || []).some(a =>
+        (a.type === 'lastfm' || a.type === 'librefm' || a.type === 'statsfm') &&
+        pred(normHandle(a.username).toLowerCase()));
+    const hit = rows.find(e => match(e, s => s === lc))
+             || rows.find(e => match(e, s => s.startsWith(lc)));
+    if (!hit) return res.status(404).json({ error: 'no board row or linked handle matches', asked: who });
+
+    const linked = hit.linkedAccounts || [];
+    // Libre.fm is INCLUDED on the Last.fm side because `lfmDropSfmTwins` filters
+    // whatever `fetchRecentScrobbles` returned and does not care which of the
+    // two services answered. It will refuse at the read (Cloudflare blocks our
+    // datacenter IP wholesale), and that refusal is reported as itself rather
+    // than as a fan with no twins.
+    const lfmHandles = linked
+      .filter(a => a.type === 'lastfm' || a.type === 'librefm')
+      .map(a => normHandle(a.username)).filter(Boolean);
+    const sfmHandles = linked
+      .filter(a => a.type === 'statsfm')
+      .map(a => normHandle(a.username)).filter(Boolean);
+    // BOTH SIDES NAMED SEPARATELY. "this row has no second source" would be a
+    // label asserting a cause nobody checked: which of the two is missing
+    // decides whether this fan can be in the exposed population at all.
+    if (!lfmHandles.length || !sfmHandles.length) {
+      return res.status(200).json({
+        verdict: 'NO VERDICT',
+        lastfmAccounts: lfmHandles.length,
+        statsfmAccounts: sfmHandles.length,
+        refusedBecause: [!lfmHandles.length
+          ? 'that row has no Last.fm/Libre.fm handle, so this pair cannot exist on it'
+          : 'that row has no Stats.fm account, so this pair cannot exist on it'],
+      });
+    }
+
+    const host = req.headers['x-forwarded-host'] || req.headers.host;
+    const endingHoursAgo = Number(q.ending_hours_ago ?? 2);
+    const hours          = Math.min(Number(q.hours ?? 6), 48);
+    // EVERY COMBINATION, because production merges the Stats.fm accounts and
+    // walks the Last.fm ones in row order, so no single pairing is "the" one.
+    // Capped: a row here carries 38 Last.fm handles, and 38 Last.fm reads at
+    // 12 pages each would spend the key's budget on a diagnostic.
+    const maxPairs = Math.min(Number(q.max_pairs ?? 4), 12);
+    const results = [];
+    let pairsSkipped = 0;
+    for (const lh of lfmHandles) {
+      for (const sh of sfmHandles) {
+        if (results.length >= maxPairs) { pairsSkipped++; continue; }
+        results.push(await sfmLfmOverlap({
+          host, lastfmHandle: lh, statsfmHandle: sh,
+          endingHoursAgo, hours,
+          statsfmAccountsOnRow: sfmHandles.length,
+          // No tolerance list here on purpose: sfmLfmOverlap unions the live
+          // SFM_DEDUP_TOL_S into whatever it sweeps, so every caller gets it
+          // and there is no second copy of that rule to drift.
+        }));
+      }
+    }
+    return res.status(200).json({
+      ok: true,
+      sfmDedupEnabled: sfmDedupEnabled(),
+      liveToleranceS: SFM_DEDUP_TOL_MS / 1000,
+      lastfmAccounts: lfmHandles.length,
+      statsfmAccounts: sfmHandles.length,
+      // Reported, never silent: a capped sweep that looks complete is how a
+      // partial reading gets quoted as a whole one.
+      pairsMeasured: results.length,
+      pairsSkipped,
       accounts: results,
     });
   }

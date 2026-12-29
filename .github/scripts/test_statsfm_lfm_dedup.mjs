@@ -67,7 +67,7 @@ built = prelude + built + `
 // lfmDedupLog is declared with let, so this is a LIVE binding -- the report
 // sections read what the run actually recorded rather than inferring it.
 export { refreshUser, TRACKS, sfmDedupEnabled, lfmDedupEnabled,
-         SFM_DEDUP_TOL_MS, LFM_DEDUP_TOL_MS, lfmDedupLog };
+         SFM_DEDUP_TOL_MS, LFM_DEDUP_TOL_MS, lfmDedupLog, sfmLfmOverlap };
 `;
 const dir = mkdtempSync(join(tmpdir(), 'bu-sfmdedup-'));
 const modPath = join(dir, 'cron-scrobbles.mjs');
@@ -132,6 +132,14 @@ let sfmPlayTimes = null;       // what /api/statsfm returns as playTimes
 let sfmTodayCounts = {};       // its per-track `today`
 let sfmCalls = [];             // every /api/statsfm query string this run
 let sfmHttpFails = false;
+// The two fields ?sfmlfm=1 reads and the counting path does not. `playTimesEnd`
+// is the RAW end times, returned only for playsEnd=1, and `playTimesMeans` is
+// the payload declaring which instant playTimes holds -- a deployment predating
+// the conversion returns END times under the same field name, so the probe
+// refuses rather than reading perfectly reasonable figures that mean the
+// opposite. Default to the healthy values; sections override to test refusals.
+let sfmPlayTimesEnd = null;
+let sfmPlayTimesMeans = 'play-start';
 
 // Every `from` the recent-tracks reader asked for. This is what tells the DELTA
 // path from the FULL-WEEK path from outside: the full read asks from the start
@@ -170,6 +178,12 @@ globalThis.fetch = async (url) => {
       since: asked.get('since') ? {} : null,
       playTimes: sfmPlayTimes,
       playsRead: sfmPlayTimes === null ? null : Object.values(sfmPlayTimes).flat().length,
+      // Only when playsEnd=1 was asked for, exactly as the endpoint behaves:
+      // returning the raw ends unconditionally would let the probe's
+      // "playsEnd=1 not honoured" refusal pass on a deployment that ignores the
+      // flag, which is the refusal most likely to matter after a deploy.
+      ...(asked.get('playsEnd') ? { playTimesEnd: sfmPlayTimesEnd } : {}),
+      playTimesMeans: sfmPlayTimesMeans,
     }) };
   }
   const q = u.searchParams;
@@ -589,6 +603,282 @@ console.log('\n--- 12. source shape: the rules that behaviour cannot see');
   // which field happens to be present, which is a shape to infer from.
   check(count(/pair: 'statsfm'/) === 1 && count(/pair: 'extension'/) === 1,
         'each report line names which pair it is');
+}
+
+console.log('\n--- 13. ?sfmlfm=1 measures THIS pair, and refuses rather than inventing');
+{
+  const bare = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^[ \t]*\/\/.*$/gm, '');
+  // THE MEASUREMENT THE GATE IS WAITING ON. The other two probes each compare
+  // one source against the EXTENSION, because that was the only start-stamped
+  // table reachable while the key was Pro-refused -- neither is this pair. This
+  // one asks the two sources `lfmDropSfmTwins` actually compares, which only
+  // became possible when Pro landed.
+  //
+  // DRIVEN, NOT GREPPED. Every fault below leaves the code looking right: a
+  // candidate object instead of a Map, seconds handed to a millisecond reader,
+  // an unclipped Stats.fm read. Each produces "this fan has no twins", which is
+  // also what a genuinely separate pair of accounts produces, so only running
+  // it tells them apart.
+  check(typeof mod.sfmLfmOverlap === 'function', 'the probe is reachable from the module');
+
+  // NO DAY BUCKETING ANYWHERE IN THIS SECTION, so unlike its neighbours it is
+  // immune to the clock: the probe pairs on timestamps alone and never asks
+  // which UTC day a play fell in. The fixtures sit ~3h back because the probe
+  // refuses a window ending at `now`, not because of any day boundary.
+  const HOST = 'example.test';
+  const SONG_MS = 192_000;                 // a plausible track length
+  const SKEW_MS = 4_000;                   // what a converted start should leave
+  const endingHoursAgo = 2, hours = 6;
+  const toMs   = Date.now() - endingHoursAgo * 3600_000;
+  // ON A WHOLE SECOND, because Last.fm's `date.uts` IS whole seconds and the
+  // fixture below floors to them. Off a boundary the Last.fm stamp lands up to
+  // 999ms before the instant the Stats.fm play was derived from, so the offsets
+  // come back as SKEW_MS plus that remainder -- measured as 4136 against an
+  // expected 4000, which looks like a conversion bug and is the fixture's own
+  // rounding. The granularity is real and worth keeping; the arbitrary
+  // remainder is not.
+  const baseMs = Math.floor((toMs - 3600_000) / 1000) * 1000;
+  const lfmAtMs = [baseMs, baseMs - 600_000, baseMs - 1_200_000];
+
+  const setFixture = ({ endsInsteadOfStarts = false, extraLateCandidate = false } = {}) => {
+    feed = lfmAtMs.map(ms => ({
+      name: jump.track, artistName: jump.artist, uts: Math.floor(ms / 1000),
+    }));
+    // The converted start sits SKEW_MS after the Last.fm stamp; the raw end sits
+    // a whole song later. That is the shape the live calibration measured, so
+    // the raw column must look clearly worse than the converted one.
+    const starts = lfmAtMs.map(ms => ms + SKEW_MS);
+    const ends   = starts.map(ms => ms + SONG_MS);
+    // A candidate PAST the window's end, with no Last.fm play beside it.
+    // /api/statsfm is asked `after=<ours>&before=Date.now()`, so the real read
+    // always runs to NOW however far back the window is -- unclipped, these
+    // trailing plays inflate the denominator and depress both columns while
+    // looking like a finding about the conversion.
+    const late = extraLateCandidate ? [toMs + 1_800_000] : [];
+    sfmPlayTimes    = { [JUMP_ID]: [...(endsInsteadOfStarts ? ends : starts), ...late] };
+    sfmPlayTimesEnd = { [JUMP_ID]: [...ends, ...late] };
+    sfmPlayTimesMeans = 'play-start';
+    sfmHttpFails = false;
+  };
+
+  // A THROW IS RECORDED AS A FAILURE, NOT LEFT TO KILL THE HARNESS. An
+  // uncaught throw prints no FAIL line, so anything counting failures scores it
+  // zero -- this repo's own rule, and the trap a mutation here walks straight
+  // into: swapping the candidate Map for a plain object makes the candidate
+  // count call `.values()` on it and blow up, which is loud in CI and illegible
+  // in a mutation sweep. Converted here so the sweep reports what happened.
+  const callProbe = async (opts) => {
+    try {
+      return await mod.sfmLfmOverlap({
+        host: HOST, lastfmHandle: 'lfmfan', statsfmHandle: 'sfmfan', ...opts,
+      });
+    } catch (e) {
+      bad('the probe returned a verdict rather than throwing', String(e?.message || e).slice(0, 90));
+      return { verdict: 'THREW', refusedBecause: [] };
+    }
+  };
+  const run = () => callProbe({ endingHoursAgo, hours });
+
+  // ── the healthy case ──
+  setFixture();
+  let r = await run();
+  check(r.verdict === 'SETTLED',
+        'a readable pair on a settled window reaches a verdict',
+        `${r.verdict} ${JSON.stringify(r.refusedBecause)}`);
+  check(r.lastfmTrackedPlays === 3, 'all three Last.fm plays are tracked', String(r.lastfmTrackedPlays));
+
+  const cv15 = (r.sweepConverted || []).find(x => x.toleranceS === 15);
+  const rw15 = (r.sweepRawEnd    || []).find(x => x.toleranceS === 15);
+  check(!!cv15 && !!rw15, 'BOTH columns are swept, so the comparison is available at all');
+  // THE PROOF THAT THE MAP IS A REAL `Map` AND THE ACCESSOR CONVERTS SECONDS.
+  // dropExtensionTwins returns the list untouched for a non-Map, and Last.fm
+  // states `date.uts` in SECONDS -- a millisecond reader would ask about 1970.
+  // Either fault gives `matched: 0`, which is exactly what two genuinely
+  // separate accounts give, so this single number is what distinguishes a
+  // working probe from a silently disabled one.
+  check(cv15 && cv15.matched === 3,
+        'the converted column pairs every play, so the map is a Map and uts is read as seconds',
+        cv15 ? `matched=${cv15.matched}/${cv15.ofLastfmTracked}` : 'no sweep');
+  check(cv15 && cv15.medianOffsetMs === SKEW_MS,
+        'and reports the real distance rather than a rounded one',
+        cv15 ? `median=${cv15.medianOffsetMs}` : '');
+  // SIGNED, read beside the absolute median. Near-equal means every pair leans
+  // the same way -- a constant to subtract -- and that is a different finding
+  // from spread, which only a wider tolerance can absorb.
+  check(cv15 && cv15.medianSignedOffsetMs === SKEW_MS,
+        'the signed median carries the direction, so a skew is distinguishable from spread',
+        cv15 ? `signed=${cv15.medianSignedOffsetMs}` : '');
+  check(rw15 && rw15.matched === 0,
+        'the raw end times pair nothing at 15s, which is the whole reason the conversion exists',
+        rw15 ? `matched=${rw15.matched}` : '');
+  check(/CONVERSION HELPS/.test(r.stampVerdict || ''),
+        'so the verdict compares the two columns instead of reporting one',
+        r.stampVerdict || 'none');
+  // The raw column must be matchable SOMEWHERE, or "0 at 15s" could just as
+  // well mean the raw map was never built. A sweep that only ever shows zeros
+  // proves nothing about where the tail is.
+  // The raw end is the Last.fm stamp plus the skew plus the whole song, since
+  // the converted start already sits SKEW_MS after the scrobble.
+  const rw300 = (r.sweepRawEnd || []).find(x => x.toleranceS === 300);
+  check(rw300 && rw300.matched === 3 && rw300.medianOffsetMs === SONG_MS + SKEW_MS,
+        'and the raw column does pair once the tolerance exceeds a song length',
+        rw300 ? `matched=${rw300.matched} median=${rw300.medianOffsetMs}` : 'no 300s row');
+
+  // ── the clip ──
+  setFixture({ extraLateCandidate: true });
+  r = await run();
+  const cvLate = (r.sweepConverted || []).find(x => x.toleranceS === 15);
+  check(cvLate && cvLate.statsfmCandidates === 3,
+        'a Stats.fm play past the window end is clipped, not counted as a candidate',
+        cvLate ? `candidates=${cvLate.statsfmCandidates}` : 'no sweep');
+
+  // ── the refusals ──
+  // A window ending at `now`: Stats.fm is an import pipeline, so the newest
+  // minutes hold scrobbles whose twin has not arrived and every one reads as
+  // "not a duplicate". The Chartsfy probe measured 58% in that zone against
+  // 100% one window back.
+  setFixture();
+  r = await callProbe({ endingHoursAgo: 0, hours });
+  check(r.verdict === 'NO VERDICT' && r.refusedBecause.some(x => /ends too recently/.test(x)),
+        'a window ending at now refuses', JSON.stringify(r.refusedBecause));
+
+  // Stats.fm unread. ABSENT IS NOT EMPTY: null means never read, {} means read
+  // and this fan played none of the tracked songs. Folding the first into the
+  // second is how a throttled call reads as a clean "no overlap" -- the reading
+  // that would wrongly justify leaving the gate shut.
+  setFixture();
+  sfmHttpFails = true;
+  r = await run();
+  check(r.verdict === 'NO VERDICT' && r.statsfmRead === false,
+        'an unreadable Stats.fm refuses and says so rather than reporting no overlap',
+        JSON.stringify(r.refusedBecause));
+  check(r.refusedBecause.some(x => /says nothing about the fan/.test(x)),
+        'and names it as a fact about the read, not about the fan');
+
+  // ABSENT IS NOT EMPTY, and this is a DIFFERENT case from the 502 above --
+  // which is the gap a no-op mutation exposed. Here the endpoint answers
+  // perfectly well and simply carries no per-play window: `playTimes: null`
+  // means never read, `{}` means read and this fan played none of the tracked
+  // songs. Folding the first into the second is how a throttled call reads as a
+  // clean "no overlap" -- the reading that would wrongly justify leaving the
+  // gate shut. The HTTP failure trips a different refusal entirely, so testing
+  // only that one left this branch uncovered while looking covered.
+  setFixture();
+  sfmPlayTimes = null;
+  r = await run();
+  check(r.statsfmRead === true && r.verdict === 'NO VERDICT'
+        && r.refusedBecause.some(x => /unread, not empty/.test(x)),
+        'a readable payload carrying no per-play window refuses as UNREAD, not as empty',
+        `read=${r.statsfmRead} ${JSON.stringify(r.refusedBecause)}`);
+  check(!r.sweepConverted,
+        'and sweeps nothing, so no match rate is reported from a window never read');
+
+  // The payload must DECLARE which instant playTimes holds. A deployment
+  // predating the conversion returns END times under the same field name, and
+  // the figures would look entirely reasonable and mean the opposite.
+  setFixture();
+  sfmPlayTimesMeans = 'play-end';
+  r = await run();
+  check(r.verdict === 'NO VERDICT'
+        && r.refusedBecause.some(x => /does not declare itself as play-start/.test(x)),
+        'playTimes that does not declare itself as play-start refuses',
+        JSON.stringify(r.refusedBecause));
+
+  // The Pro gate, which is the one refusal that says nothing about the fan at
+  // all: error 33 fires BEFORE the user lookup, so even a username that cannot
+  // exist answers it. If this ever comes back true in production again, Pro has
+  // lapsed and the whole measurement is void.
+  setFixture();
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const u = new URL(url);
+    if (u.pathname !== '/api/statsfm') {
+      return { ok: false, status: 403, json: async () => ({
+        error: 33, message: 'Pro Required - The owner of this API key must have an active Pro subscription to call this method',
+      }) };
+    }
+    return realFetch(url);
+  };
+  r = await run();
+  globalThis.fetch = realFetch;
+  check(r.lastfmProGated === true,
+        'a Pro-gated key is classified as such',
+        `proGated=${r.lastfmProGated} err=${r.lastfmError || ''}`);
+  check(r.refusedBecause.some(x => /says nothing about the fan/.test(x)),
+        'and refused as a fact about the KEY, never folded into "this fan has no plays"',
+        JSON.stringify(r.refusedBecause));
+
+  // ── what the body has to carry ──
+  setFixture();
+  r = await run();
+  // IN THE BODY, NOT IN A COMMENT. This repo records a measurement that became
+  // a quoted fact the moment it was summarised, because its hedge lived where
+  // the reader never saw it.
+  check(/low match rate/i.test(r.caveat || '') && /no twins/i.test(r.caveat || ''),
+        'the caveat warns in the body that a low rate is not evidence of a tight tolerance',
+        (r.caveat || '').slice(0, 60));
+  check(r.atLiveTolerance && r.atLiveTolerance.toleranceS === mod.SFM_DEDUP_TOL_MS / 1000,
+        'and the row for the LIVE tolerance is picked out, not left to be found',
+        r.atLiveTolerance ? `at ${r.atLiveTolerance.toleranceS}s` : 'absent');
+
+  // ── source shape: the things a run cannot show ──
+  // The live tolerance must be unioned into the swept set INSIDE the probe, not
+  // at the dispatch: a direct caller would otherwise sweep a set that does not
+  // contain the tolerance in force. The behavioural check above is what proves
+  // it works -- this harness runs at 30s, which is not in the default sweep, so
+  // `atLiveTolerance` exists only because of this union -- and the source check
+  // is what stops it migrating back to the dispatch, where every behavioural
+  // check still passes for the single caller that goes through it.
+  check(/new Set\(\[\.\.\.\(tolSweepS \|\| \[15, 45, 90, 300\]\), SFM_DEDUP_TOL_S\]\)/.test(bare),
+        'the probe itself unions the live tolerance into the swept set');
+  // A REAL `Map`, asserted in source as well as behaviourally. dropExtensionTwins
+  // tests `instanceof Map` and returns the list UNCHANGED for anything else, so
+  // the fault is a silent no-op in production. In THIS probe it happens to
+  // throw instead (the candidate count calls `.values()`), so the mutation is
+  // caught as a crash rather than as a failing check -- loud enough in a
+  // diagnostic, but a crash is not a result, so the shape is pinned here too.
+  check(/const fresh = new Map\(Object\.entries\(byTrackTimes\)/.test(bare),
+        'the candidate map is constructed as a real Map, which the pairing rule requires');
+  // ONE verdict helper, shared with the calibration. Two copies are two chances
+  // to say different things about the same two columns.
+  check((bare.match(/stampVerdictFrom\(/g) || []).length === 3,
+        'one shared stamp verdict, defined once and used by both probes',
+        `occurrences=${(bare.match(/stampVerdictFrom\(/g) || []).length}`);
+  // And it decides on MATCH COUNT, not on medians alone. The median-only
+  // version called its own predicted result "UNTESTED": a raw column that pairs
+  // NOTHING has no median, and raw pairing nothing while converted pairs plenty
+  // is the strongest form of the prediction, not an absence of evidence. The
+  // live calibration reported exactly that on 2026-12-29 and was read as
+  // "we could not tell".
+  check(/if \(!cm && !rm\)/.test(bare),
+        'UNTESTED is reserved for NEITHER column pairing anything');
+  // THE KEY IS RE-PROBED PER CALL. `lfmKeyRefused` is module-level and reset
+  // only at the top of a refresh run, which a probe returns before reaching --
+  // so on a warm lambda a probe inherits an earlier request's refusal and
+  // reports Pro as lapsed when it is working. Caught by driving this probe
+  // twice in one process, which is what the Pro-gate section above now does.
+  check((bare.match(/^ *lfmKeyRefused = false;/gm) || []).length === 3,
+        'both Last.fm probes re-probe the key, alongside the refresh run',
+        `resets=${(bare.match(/^ *lfmKeyRefused = false;/gm) || []).length}`);
+  // Outside the refresh lock, or a diagnostic answers "another refresh is
+  // already running" to a question about data. Asserted as "never touches the
+  // lock" rather than by source order: a probe taking the lock inside its own
+  // `if` condition keeps its position and inverts its meaning.
+  const probeAt = bare.indexOf("req.query?.sfmlfm === '1'");
+  const lockAt  = bare.indexOf('let haveLock = false;');
+  check(probeAt > 0 && lockAt > probeAt, 'the probe block sits above the refresh lock');
+  const probeBlock = probeAt > 0 && lockAt > probeAt ? bare.slice(probeAt, lockAt) : '';
+  check(probeBlock && !probeBlock.includes('CRON_LOCK_KEY'),
+        'and never acquires it, so it can neither block a refresh nor be refused by one');
+  // Which side is missing decides whether the fan can be in the exposed
+  // population at all, so "no second source" would be a label asserting a cause
+  // nobody checked.
+  check(/that row has no Last\.fm\/Libre\.fm handle/.test(bare)
+        && /that row has no Stats\.fm account/.test(bare),
+        'a row missing one source is told from a row missing the other');
+  // A capped sweep that looks complete is how a partial reading gets quoted as
+  // a whole one.
+  check(/pairsSkipped/.test(bare), 'a capped pair sweep reports what it skipped');
 }
 
 console.log(fails ? `\n${fails} FAILED` : '\nAll correct.');
