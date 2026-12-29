@@ -28740,17 +28740,37 @@ function wrRenderYou() {
   document.getElementById('wr-y-songs').innerHTML = wrSongRows(wrSortSongs(y.songs), _wrSort);
   document.getElementById('wr-y-sort-note').textContent = wrSortNote();
 
-  // ── your member and albums: built, waiting on data ───────────────
-  const yArtists = wrArtistSection(y.artists, 'your');
+  // ── your member and albums ───────────────────────────────────────
+  //
+  // READ OFF `d`, NOT `y`. The personal payload puts `artists`, `albums` and
+  // `topSongs` at its TOP LEVEL, beside `you` rather than inside it -- the
+  // server's own comment says "same keys as the community panel" and that is
+  // literally true, keys and position both. `y` is `d.you`, which holds the
+  // campaign-track figures (plays, daysActive, songs) and has never had an
+  // `artists` key at all.
+  //
+  // Reading them off `y` gave `undefined` for EVERY fan, whatever they had
+  // captured, so these two cards showed the waiting state permanently while
+  // the identical community cards above them filled in -- which is exactly
+  // how it was reported: "it's not for single users but it's on for
+  // community". It was not a data gap, and I first explained it as one.
+  //
+  // Nothing anywhere could have caught it: both halves were individually
+  // correct, the guards fell back honestly, and a fan with no rows is a real
+  // state that looks the same. test_wrapped_page §14 drives the personal
+  // renderer against a payload that HAS the figures and requires them on the
+  // page, because every check that only exercises the community path passes
+  // while reporting on "the Wrapped's charts" as a class.
+  const yArtists = wrArtistSection(d.artists, 'your');
   const yMembersEl = document.getElementById('wr-y-soon-members');
   yMembersEl.innerHTML = yArtists
     || wrSoon('Which member you played the most.', WR_WAITING_MEMBERS);
   yMembersEl.classList.toggle('wr-soon', !yArtists);
   document.getElementById('wr-y-soon-albums').innerHTML =
-    (wrScrobbleAlbums(y.albums) ? wrAlbumCards(y.albums)
+    (wrScrobbleAlbums(d.albums) ? wrAlbumCards(d.albums)
                       : wrSoon('The albums you played the most.', WR_WAITING_ALBUMS));
-  document.getElementById('wr-y-soon-albums').classList.toggle('wr-albums', wrScrobbleAlbums(y.albums));
-  document.getElementById('wr-y-soon-albums').classList.toggle('wr-soon', !wrScrobbleAlbums(y.albums));
+  document.getElementById('wr-y-soon-albums').classList.toggle('wr-albums', wrScrobbleAlbums(d.albums));
+  document.getElementById('wr-y-soon-albums').classList.toggle('wr-soon', !wrScrobbleAlbums(d.albums));
 
   // UNREADABLE IS NOT ZERO. The archive read can fail, and until 2026-12-05 it
   // failed silently and this tile printed 0 — which a fan reads as "you never

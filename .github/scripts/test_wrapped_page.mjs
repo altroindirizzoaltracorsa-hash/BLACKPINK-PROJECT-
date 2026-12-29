@@ -3642,6 +3642,146 @@ console.log('\n--- 14. the story skips what did not happen');
   check(txt.some(t => /And we voted/i.test(t)), 'and the votes slide');
 }
 
+// ── §14 · THE PERSONAL CHARTS RENDER THE PERSONAL PAYLOAD ──────────
+//
+// wrRenderYou binds `const y = d.you` and then read the member and album
+// figures off `y.artists` / `y.albums`. The server puts `artists`, `albums`
+// and `topSongs` at the payload's TOP LEVEL, beside `you` rather than inside
+// it, so both were `undefined` for EVERY fan however much they had captured,
+// and the two cards showed the waiting state permanently while the identical
+// community cards above them filled in.
+//
+// NOTHING IN THE SUITE COULD HAVE CAUGHT IT. Both halves were individually
+// correct, the guards fell back honestly, and "this fan has no captured rows"
+// is a real state that looks exactly the same on the page -- so the bug was
+// indistinguishable from the feature working as designed. Every existing
+// check exercised the COMMUNITY path, which reads `d.albums` and was right
+// all along, while reporting on "the Wrapped's charts" as a class. A test
+// that covers one of two paths and names the class is worse than no test,
+// which is this repo's own most-repeated lesson, arriving again.
+//
+// So this drives the PERSONAL renderer against a payload that HAS the
+// figures and requires them on the page. It cannot pass on a fan with no
+// data, and it cannot be satisfied by the community panel.
+{
+  // Its own page: `mine` is block-scoped to §7b and is long gone by here.
+  const you = await browser.newPage({ viewport: { width: 430, height: 950 } });
+  await you.addInitScript(SIGNED_IN_STUB);
+  await you.goto(base + '/wrapped', { waitUntil: 'domcontentloaded' });
+  await you.waitForFunction(() => typeof _wrYouData !== 'undefined' && _wrYouData?.you,
+                            null, { timeout: 30000 });
+  // EVERY READ RETRIES, because the page navigates under it. index.html
+  // reloads itself on the service worker's `controllerchange`, one to two
+  // seconds after load on a fresh build -- so `page.evaluate` throws
+  // "Execution context was destroyed" and the whole harness dies with a Node
+  // stack and ZERO `FAIL` lines, which anything counting failures scores as a
+  // pass. It is a race: one run of this section was clean and the next one
+  // crashed with the code unchanged. CLAUDE.md records the same thing costing
+  // test_chartsfy_library_flag a real investigation.
+  const read = async (fn) => {
+    let last;
+    for (let i = 0; i < 6; i++) {
+      try {
+        await you.waitForFunction(() => typeof _wrYouData !== 'undefined' && _wrYouData?.you,
+                                  null, { timeout: 30000 });
+        return await you.evaluate(fn);
+      } catch (e) {
+        last = e;
+        if (!/Execution context was destroyed|Target closed|detached/i.test(String(e))) throw e;
+        await you.waitForTimeout(700);
+      }
+    }
+    throw last;
+  };
+  const shaped = await read(() => {
+    const d = JSON.parse(JSON.stringify(_wrYouData));
+    // Top level, exactly where api/wrapped.js puts them for a signed-in fan.
+    d.artists = {
+      totals: { all:      { complete: 1768, group: 900, solo: 868 },
+                campaign: { complete: 1200, group: 700, solo: 500 } },
+      members: [ { name: 'BLACKPINK', streams: 900 }, { name: 'JISOO', streams: 400 },
+                 { name: 'JENNIE', streams: 300 },    { name: 'LISA', streams: 120 },
+                 { name: 'ROSÉ', streams: 48 } ],
+    };
+    // No `tracks` key on an album: that is what wrScrobbleAlbums() tests to
+    // tell a scrobble chart from the Spotify catalogue shape it refuses.
+    // The key is `album`, not `name` -- api/wrapped.js builds
+    // { album, artist, streams }. The first fixture here said `name` and the
+    // card rendered "undefined 561", which is the check doing its job: a
+    // chart drawn from the right object with the wrong field names looks
+    // populated and says nothing.
+    d.albums = [ { album: 'DEADLINE', artist: 'BLACKPINK', streams: 561 },
+                 { album: 'rosie',    artist: 'ROSÉ',      streams: 234 } ];
+    // DELIBERATELY LEFT EMPTY. If the renderer ever reads these the test
+    // still passes, which would hide the very confusion being fixed -- so
+    // `you` carries no artists/albums and cannot stand in for the real ones.
+    d.you.artists = undefined;
+    d.you.albums  = undefined;
+    const prev = _wrYouData;
+    _wrYouData = d;
+    wrRenderYou();
+    const members = document.getElementById('wr-y-soon-members');
+    const albums  = document.getElementById('wr-y-soon-albums');
+    const out = {
+      membersText:  members.textContent,
+      albumsText:   albums.textContent,
+      membersSoon:  members.classList.contains('wr-soon'),
+      albumsSoon:   albums.classList.contains('wr-soon'),
+      albumsStyled: albums.classList.contains('wr-albums'),
+    };
+    _wrYouData = prev;
+    wrRenderYou();
+    return out;
+  });
+  // ASSERT A FIGURE, NOT A NAME. The first version of this check looked for
+  // "BLACKPINK" and "ROS" in the rendered text and PASSED against the bug,
+  // because the waiting card's own prose explains the member ranking and
+  // names both -- so the check was satisfied by the very card it exists to
+  // rule out. Only the class check caught M1. A rendered total cannot appear
+  // in placeholder copy, so these are the fixture's own numbers.
+  check(/1,768/.test(shaped.membersText) && /900/.test(shaped.membersText),
+        'your member chart renders from the personal payload',
+        shaped.membersText.slice(0, 70).replace(/\s+/g, ' '));
+  // The waiting copy and the built layout are one expression, so the class
+  // and the content can never disagree -- asserted, because they did once on
+  // the community side and the comment there says so.
+  check(shaped.membersSoon === false,
+        'and loses the waiting-card class when it has figures');
+  check(/DEADLINE/.test(shaped.albumsText) && /561/.test(shaped.albumsText)
+          && !/undefined/.test(shaped.albumsText),
+        'your album chart renders from the personal payload',
+        shaped.albumsText.slice(0, 70).replace(/\s+/g, ' '));
+  check(shaped.albumsSoon === false && shaped.albumsStyled === true,
+        'and is styled as a chart rather than as a waiting card',
+        `soon=${shaped.albumsSoon} albums=${shaped.albumsStyled}`);
+  // THE OTHER HALF, and the one that makes the four above mean something: a
+  // fan with nothing captured must STILL get the honest waiting card. A fix
+  // that rendered an empty chart would pass every check so far and would be
+  // worse than the bug -- an empty layout says "you played no albums", which
+  // is a claim the data never made.
+  const bare = await read(() => {
+    const d = JSON.parse(JSON.stringify(_wrYouData));
+    delete d.artists; delete d.albums;
+    const prev = _wrYouData;
+    _wrYouData = d;
+    wrRenderYou();
+    const members = document.getElementById('wr-y-soon-members');
+    const albums  = document.getElementById('wr-y-soon-albums');
+    const out = { membersSoon: members.classList.contains('wr-soon'),
+                  albumsSoon:  albums.classList.contains('wr-soon'),
+                  albumsText:  albums.textContent };
+    _wrYouData = prev;
+    wrRenderYou();
+    return out;
+  });
+  check(bare.membersSoon === true && bare.albumsSoon === true,
+        'a fan with nothing captured still gets the honest waiting card',
+        `members=${bare.membersSoon} albums=${bare.albumsSoon}`);
+  check(!/DEADLINE/.test(bare.albumsText),
+        'and no chart content leaks into it');
+  await you.close();
+}
+
 console.log('\n--- console errors');
 // A page that throws during render can still look populated, because the
 // earlier writes already landed.

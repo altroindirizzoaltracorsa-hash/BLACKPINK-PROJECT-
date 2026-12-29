@@ -2829,6 +2829,75 @@ turned out far cheaper than the one everybody assumed.
     separator. It is a tilde now, with the reason beside it — a deliberately
     unhandled case is the point there, not a realistic one.
 
+## THE PERSONAL CHARTS READ `d.you` AND THE FIGURES ARE NOT IN IT — fixed 2026-12-29
+
+Reported the day the charts shipped: *"It's not for single users but it's on
+for community"*, with a screenshot of two permanent "coming soon" cards above
+a full community panel. Exactly right, and it was one binding.
+
+`wrRenderYou()` opens `const y = d.you` and then read the member and album
+figures off **`y.artists` / `y.albums`**. The personal payload puts `artists`,
+`albums` and `topSongs` at its **TOP LEVEL**, beside `you` rather than inside
+it — `api/wrapped.js` even says *"same keys as the community panel"*, which is
+true of the position as well as the names. So both were `undefined` for
+**every fan**, whatever they had captured, while the identical community cards
+read `d.albums` and were right all along.
+
+- **IT WAS NEVER A DATA GAP, AND I EXPLAINED IT AS ONE FIRST.** Asked why, I
+  measured the board, found 36 active fans with no Last.fm linked at all, and
+  told the owner they were probably one of them. They replied *"On my profile
+  i have all scrobbles and yet it still doesn't show"* — and the measurement
+  settled it against me: their row holds **1,768 captured rows** across 8
+  linked accounts. **A board-wide split is not a measurement of the account in
+  front of you**, and the sixth entry in this file about a label asserting a
+  cause nobody checked was written by me, about my own answer.
+- **The capture and the join were sound and checking them proved nothing about
+  the symptom.** 122 captured ids all match a Last.fm-linked fan, 0 orphans,
+  250 handles match exactly, 0 case mismatches, service role bypasses RLS and
+  the grant is present. Every one of those was worth knowing and none of them
+  was the bug, which lived one layer above in the browser.
+- **NOTHING IN THE SUITE COULD HAVE CAUGHT IT, and that is the lesson.** Both
+  halves were individually correct, the guards fell back honestly, and *"this
+  fan has no captured rows"* is a real state that renders identically — so the
+  bug was indistinguishable from the feature working. Every existing check
+  drove the **community** path and reported on "the Wrapped's charts" as a
+  class. **A test that covers one of two paths and names the class is worse
+  than no test**, which this file already records costing a month on the four
+  title matchers.
+- **`test_wrapped_page.mjs` §14 drives the PERSONAL renderer** against a
+  payload that HAS the figures and requires them on the page, plus the other
+  half — a fan with nothing captured must still get the honest waiting card,
+  since a fix that rendered an empty chart would pass every positive check and
+  be worse than the bug ("you played no albums" is a claim the data never
+  made). M1, the shipped bug restored, fails **4** and reproduces the
+  screenshot's text verbatim.
+  - **MY FIRST CONTENT CHECK PASSED AGAINST THE BUG.** It looked for
+    `BLACKPINK` and `ROS` in the rendered text — and **the waiting card's own
+    prose explains the member ranking and names both**, so the check was
+    satisfied by the very card it exists to rule out. Only the class check
+    failed. It asserts a rendered FIGURE now (`1,768`, `561`), which cannot
+    appear in placeholder copy. *Assert the value, not the key*, again.
+  - **The fixture's first album objects used `name` and the card rendered
+    "undefined 561"** — the key is `album`. A chart drawn from the right
+    object with the wrong field names looks populated and says nothing.
+  - **EVERY READ IN §14 RETRIES.** The service worker reloads the document on
+    `controllerchange` one to two seconds after load, so `page.evaluate`
+    throws *"Execution context was destroyed"*, the harness dies with a Node
+    stack and **zero `FAIL` lines**, and anything counting failures scores it
+    a pass. It is a race: one run was clean and the next crashed with the code
+    unchanged. Same trap CLAUDE.md already records for
+    `test_chartsfy_library_flag`.
+- **STILL TRUE AND SEPARATE: the capture only reads Last.fm.** Of 173
+  recently-active fans, 118 have captured rows and 55 do not — **36 of those
+  have no Last.fm linked at all** (Stats.fm, Chartsfy or the extension only)
+  and 19 have a handle that does not answer. Those 36 need a second source
+  (Stats.fm's `top/artists|albums|tracks`, Chartsfy's `library/*`), not a
+  render fix, and that work is **not done**.
+- **The two waiting cards still say Last.fm's API is "currently paused".**
+  That stopped being true when Pro was bought. Not fixed.
+
+---
+
 ## The Wrapped's artist rankings — decided 2026-12-05, blocked on Last.fm (SUPERSEDED by the section above)
 
 Agreed with the owner and **not yet built**: it needs per-member play counts
