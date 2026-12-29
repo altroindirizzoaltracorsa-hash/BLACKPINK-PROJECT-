@@ -1,0 +1,85 @@
+name: What does Last.fm history actually carry? (read-only)
+
+# THE WRAPPED'S WHOLE ARTIST AND ALBUM CHART RESTS ON THIS, AND IT HAS NEVER
+# BEEN ASKED.
+#
+# The page has been built and waiting since 2026-12-05: `d.artists` and
+# `d.albums` have renderers, a dedup note and an honest "coming soon" card.
+# What it needs is per-artist and per-album play counts over June -> December,
+# and this repo has never stored one. Two sources can supposedly supply them
+# now, and they answer DIFFERENT QUESTIONS:
+#
+#   Chartsfy /v1/me/library/artists|albums   per-artist and per-album PLAY
+#       COUNTS, confirmed live 2026-12-28 (BLACKPINK 213,568). But they are
+#       WHOLE-LIBRARY and almost certainly lifetime -- "ordered by play count"
+#       names the sort, not a span -- and they are on ~6 fans. A lifetime
+#       figure cannot make a 2026 Wrapped, and 6 fans cannot make a community
+#       chart.
+#
+#   Last.fm user.getRecentTracks    DATED plays, 184 fans, and the API docs
+#       say each item carries an `album`. If that is true and populated, it is
+#       the only source that can produce a WINDOWED artist and album chart for
+#       the whole board -- and it stops being readable when the direct Last.fm
+#       read ends on 1 January.
+#
+# So this probe exists to settle the second one before spending a day building
+# on it, and it asks five things that are each a different kind of failure:
+#
+#   1. DOES PRO COVER THIS METHOD? Error 33 fires BEFORE the user lookup, so a
+#      gated key is indistinguishable from an empty history. The error code is
+#      read, never inferred from an empty list.
+#   2. IS THERE AN ALBUM ON A PLAY, AND HOW OFTEN? Present-but-empty is the
+#      likely failure: Last.fm leaves `album.#text` blank for a scrobble whose
+#      client sent no album. A chart built on 30% coverage is not a chart, so
+#      this reports the PERCENTAGE populated, not a yes/no.
+#   3. HOW DEEP DOES IT GO? Asked per window (June, August, October, December)
+#      rather than once, because "the backfill reaches June" is the claim the
+#      Wrapped's stated span depends on, and one combined window cannot tell a
+#      deep history from a recent one.
+#   4. HOW BIG IS THE BACKFILL? `recenttracks.@attr.total` gives the window's
+#      play count WITHOUT paging it, so the row volume can be sized from one
+#      call per window instead of guessed at.
+#   5. WHAT ARE THE REAL FIELD NAMES? Printed from the response rather than
+#      from the docs. This repo has already lost a month to a matcher reading
+#      `p.track` when nobody had checked, and `artistIds`-not-names on the
+#      Stats.fm side cost another pass.
+#
+# WHAT IT PRINTS, and the line it draws: counts, percentages, field NAMES, and
+# the BLACKPINK-credited artist and album names with their volumes -- which are
+# public facts about records and are what the site publishes anyway. It does
+# NOT print track titles, and it does not name a non-BLACKPINK album: those are
+# one fan's listening in a public log. Same line as probe-scrobbled-albums.yml,
+# which prints public album names and no fan.
+#
+# Read-only. One named handle, given as an input -- it never walks the board,
+# so it cannot touch an account the person running it did not ask about. The
+# key is the one already hardcoded in index.html, which is public.
+
+on:
+  workflow_dispatch:
+    inputs:
+      user:
+        description: 'Last.fm handle to ask about (one, exactly as stored)'
+        required: true
+      windows:
+        description: 'Window starts to sweep, comma-separated (each runs one month)'
+        required: false
+        default: '2026-06-01,2026-08-01,2026-10-01,2026-12-01'
+      sample_pages:
+        description: 'Pages of the NEWEST window to read for album coverage (200 plays each, max 5)'
+        required: false
+        default: '2'
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ask Last.fm
+        env:
+          LFM_USER: ${{ github.event.inputs.user }}
+          LFM_WINDOWS: ${{ github.event.inputs.windows }}
+          LFM_PAGES: ${{ github.event.inputs.sample_pages }}
+        run: |
+          set -uo pipefail
+          python3 -I .github/scripts/probe_lastfm_history.py
