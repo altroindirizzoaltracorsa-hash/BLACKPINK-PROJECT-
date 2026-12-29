@@ -857,7 +857,16 @@ console.log('\n--- 12b. the page asks for the wider scope only behind the flag')
     .replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
   const block = (pageSrc.match(/fetch\('\/api\/chartsfy-auth'[\s\S]{0,400}/) || [''])[0];
   check(block.length > 100, 'found the connect call', String(block.length));
-  check(/cfyLibrary/.test(pageSrc), 'the flag is read from the URL');
+  // WHERE the flag comes from is owned by test_chartsfy_library_flag.mjs, in a
+  // browser, because the first version read location.search at click time and
+  // every source check here passed while the value had already been deleted by
+  // the router. What is asserted here is only that this handler takes the
+  // parse-time capture.
+  // Read from the whole function, not from `block`: that window starts AT the
+  // fetch call and the assignment sits above it, so the first version of this
+  // check failed on correct code.
+  const fn = (pageSrc.match(/async function connectChartsfy\(\)[\s\S]{0,2200}?\n\}/) || [''])[0];
+  check(/const wantLibrary = window\.__CFY_LIB === 1;/.test(fn), 'the flag comes from the parse-time capture');
   check(/wantLibrary\s*\?\s*\{\s*scopes:\s*'library'\s*\}\s*:\s*\{\s*\}/.test(block),
         'and the body carries scopes ONLY when the flag is set — an unconditional one would widen every link');
   check(!/body:\s*JSON\.stringify\(\{\s*scopes:/.test(block),

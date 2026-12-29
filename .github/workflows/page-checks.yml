@@ -651,6 +651,18 @@ jobs:
         if: always()
         run: node .github/scripts/test_chartsfy_auth.mjs
 
+      # ?cfyLibrary=1 asks one Chartsfy link for the wider library scope. It
+      # shipped reading location.search at click time and could never have
+      # worked: the router replaceStates to a bare path with no query while it
+      # resolves the route, and the service worker then reloads the document on
+      # a fresh build. Both delete the flag before anyone can click, and the
+      # link silently asks for the narrow scope -- which from outside looks
+      # exactly like Chartsfy refusing the wider one. Driven in a browser
+      # because every source check passed throughout.
+      - name: The opt-in Chartsfy library scope survives the router and a reload
+        if: always()
+        run: node .github/scripts/test_chartsfy_library_flag.mjs
+
       # Holds the decision that Chartsfy feeds the day and the week and never
       # all-time: a newly linked source counts only from the moment it was
       # linked, so summing its plays into the frozen Last.fm figure would

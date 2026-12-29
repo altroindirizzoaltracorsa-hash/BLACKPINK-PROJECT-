@@ -15,6 +15,27 @@
      it, because a cached app shell served for /account would have looked
      identical from the outside. -->
 <script>try{var cfyQ=new URLSearchParams(location.search),cfyL=cfyQ.get('linked'),cfyE=cfyQ.get('error')||'';
+/* THE OPT-IN LIBRARY SCOPE IS STASHED HERE FOR THE SAME REASON, AND READING
+   IT AT CLICK TIME WAS THE BUG. ?cfyLibrary=1 makes one Chartsfy link also ask
+   for library.read; connectChartsfy first read location.search directly, which
+   is already gone by then on any path the router has to rewrite -- and
+   /account is such a path, because it is not in PAGE_PATHS at all and resolves
+   to the homepage. It happens to survive on /badges, where the path already
+   matches its route, and depending on that is how this fault comes back.
+
+   AND A PARSE-TIME VARIABLE ALONE IS STILL NOT ENOUGH, which is the second
+   half. This page reloads itself when the service worker takes control, one to
+   two seconds after load on a FRESH BUILD -- i.e. exactly when somebody is
+   trying a change out. The router has deleted the query by then, so the second
+   document reads no flag and the window variable is gone with the first one:
+   the link would quietly ask for the narrow scope, which from outside is
+   indistinguishable from Chartsfy refusing the wider one. sessionStorage
+   survives the reload and every SPA navigation, so the flag also carries from
+   /account (which is the homepage) to /badges (which is where the button is).
+   Per tab, so it reaches no other session, and in try/catch because a private
+   window can throw on the accessor alone. */
+if(cfyQ.get('cfyLibrary')==='1'){window.__CFY_LIB=1;try{sessionStorage.setItem('bu_cfy_library_v1','1');}catch(e){}}
+else{try{if(sessionStorage.getItem('bu_cfy_library_v1')==='1')window.__CFY_LIB=1;}catch(e){}}
 if(cfyL==='chartsfy'||cfyE.indexOf('chartsfy')===0){window.__CFY={linked:cfyL,err:cfyE};
 var u=new URL(location.href);u.searchParams.delete('linked');u.searchParams.delete('error');
 history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
@@ -12022,14 +12043,22 @@ async function connectChartsfy() {
     if (!session) return say('Sign in first, then connect Chartsfy.');
     if (btn) { btn.disabled = true; btn.textContent = 'Connecting…'; }
     say('');
-    // OPT-IN WIDER SCOPE, one link at a time. `?cfyLibrary=1` on the account
-    // URL makes this link also ask for `library.read`, which Chartsfy's docs
+    // OPT-IN WIDER SCOPE, one link at a time. `?cfyLibrary=1` on the page URL
+    // makes this link also ask for `library.read`, which Chartsfy's docs
     // describe as tracks/artists/albums "ordered by play count" -- i.e. the
     // all-time figures that stop moving when Last.fm is switched off. Driven
     // off the URL rather than a button because it is a deliberate one-account
     // test, not a feature: no flag means the narrow scope, so every ordinary
     // fan's consent screen is byte-identical to yesterday's.
-    const wantLibrary = new URLSearchParams(location.search).get('cfyLibrary') === '1';
+    //
+    // READ FROM THE PARSE-TIME CAPTURE, NEVER FROM location.search. The router
+    // replaceStates to a bare path with no query while it resolves the route,
+    // so by the time anyone can click this button the flag is gone on every
+    // path that is not already its own route. The first version read the live
+    // query and silently asked for the narrow scope -- indistinguishable, from
+    // outside, from Chartsfy refusing the wider one. Same trap, and the same
+    // fix, as the callback's own `linked`/`error` stash at the top of the file.
+    const wantLibrary = window.__CFY_LIB === 1;
     const r = await fetch('/api/chartsfy-auth', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
