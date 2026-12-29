@@ -1,0 +1,63 @@
+name: Capture Wrapped charts (artists + albums)
+
+# ONE-SHOT CAPTURE OF DATA THAT STOPS EXISTING ON 1 JANUARY.
+#
+# The Wrapped's artist and album charts have been built and waiting in
+# index.html since 2026-12-05 with nothing on the server able to fill them.
+# This reads each fan's per-artist and per-album play counts from Last.fm over
+# their own window and stores them in wrapped_scrobble_charts.
+#
+# It is two calls per fan (getWeeklyArtistChart + getWeeklyAlbumChart, which
+# take an arbitrary from/to and were confirmed to honour it), so the whole
+# board costs a few hundred calls rather than the tens of thousands a paged
+# walk of getRecentTracks would.
+#
+# DRY BY DEFAULT. Run it with write unset first and read the result: the
+# credit strings it prints are what the attribution rule in api/wrapped.js has
+# to cope with, and they are worth looking at before anything is stored.
+#
+# RE-RUNNABLE, AND A LATER RUN IS STRICTLY BETTER. The upsert overwrites, and
+# every row carries the window it was measured over, so running again with a
+# later window_to replaces each figure with one covering more of the month.
+# Run it once now to prove the path, and again at the very end of 31 December
+# for the final figures.
+
+on:
+  workflow_dispatch:
+    inputs:
+      write:
+        description: 'Set to 1 to actually store. Anything else is a dry run.'
+        required: false
+        default: '0'
+      window_to:
+        description: 'Window end, exclusive (YYYY-MM-DD)'
+        required: false
+        default: '2027-01-01'
+      only_handle:
+        description: 'Just one Last.fm handle, for a cheap first look'
+        required: false
+        default: ''
+      limit_fans:
+        description: 'Stop after N accounts (0 = all)'
+        required: false
+        default: '0'
+
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: npm install @supabase/supabase-js@2.45.4 --no-save
+      - name: Capture
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          WRITE: ${{ github.event.inputs.write }}
+          WINDOW_TO: ${{ github.event.inputs.window_to }}
+          ONLY_HANDLE: ${{ github.event.inputs.only_handle }}
+          LIMIT_FANS: ${{ github.event.inputs.limit_fans }}
+        run: node .github/scripts/capture_wrapped_charts.mjs

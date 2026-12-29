@@ -481,6 +481,17 @@ jobs:
         if: always()
         run: node .github/scripts/test_wrapped_artists.mjs
 
+      # THE ATTRIBUTION RULE, which the tripwire above cannot speak for: that
+      # one checks no campaign-track artist map came back, this one checks the
+      # rule that replaced it. Last.fm credits by STRING, so every way of
+      # getting it wrong -- folding case and merging LiSA into LISA, not folding
+      # it and missing "Jennie", matching substrings and catching "Rosewood",
+      # summing group+solo into a deduped total -- produces a chart that looks
+      # entirely reasonable and raises nothing anywhere.
+      - name: The Wrapped's artist and album charts
+        if: always()
+        run: node .github/scripts/test_wrapped_charts.mjs
+
       # The other half, and neither is a superset. test_wrapped.mjs asks the API
       # module what it computes; this asks whether any of it reaches the screen,
       # from São Paulo so a reader-zone date bug shows as a day off by one. It

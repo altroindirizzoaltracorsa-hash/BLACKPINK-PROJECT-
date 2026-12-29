@@ -1,6 +1,9 @@
 import { Redis } from '@upstash/redis';
 import { OG_CUTOFF } from './beta.js';
 import { createClient } from '@supabase/supabase-js';
+// NOTE: api/cron-scrobbles.js is imported LAZILY inside scrobbleCharts, not
+// here. See the comment there -- a static import of it would make this whole
+// endpoint crash on a missing env var.
 
 // BLINKS UNITED WRAPPED — the year-in-review data layer.
 //
@@ -50,7 +53,15 @@ const GOAL_HISTORY_KEY = 'bu_goal_history_v1';
 // v2 = + artists, albums, votes, badges, leaderboard.
 // v3 = the album span fixed; v2's album figures were inflated and must not
 // be served from cache for six hours after the fix lands.
-const CACHE_SHAPE      = 'v12';
+// v13: `artists`, `albums`, `topSongs` and `chartCoverage` landed 2026-12-29.
+// A SHAPE BUMP IS NOT OPTIONAL WHEN A FIELD IS ADDED. The cache guard compares
+// this string, so without the bump every reader is served a v12 payload that
+// simply lacks the new keys -- and the page's guards read a missing key as "no
+// figures yet" and draw the waiting card. The data would be live, correct and
+// invisible for six hours, with every figure on the page still right, which is
+// the shape of cache fault this project has already spent two investigations
+// on (the Stats.fm 20-minute cache, and the edge-cached visitor stats).
+const CACHE_SHAPE      = 'v13';
 const CACHE_KEY        = `bu_wrapped_community_${CACHE_SHAPE}`;
 
 // The community aggregate walks the whole user_daily_counts table (~15.5k rows,
@@ -779,6 +790,226 @@ async function topVoters(sb, from, limit = 10) {
   };
 }
 
+// ── THE ARTIST AND ALBUM CHARTS ────────────────────────────────────────────
+//
+// Fed by wrapped_scrobble_charts, captured once from Last.fm's
+// getWeeklyArtistChart / getWeeklyAlbumChart / getWeeklyTrackChart over each
+// fan's own window. See supabase/wrapped_scrobble_charts.sql for why the table
+// exists and .github/scripts/capture_wrapped_charts.mjs for how it is filled.
+//
+// NOTHING HERE READS A SPOTIFY CATALOGUE TABLE, and test_wrapped_artists.mjs
+// §2 fails if it ever does. Catalogue figures are worldwide streams over a
+// lifetime; this page reports what THIS fandom scrobbled. The two differ by
+// three orders of magnitude and every attempt to caption that difference lost.
+
+// LAST.FM CREDITS BY STRING, so attribution is a rule over strings and not a
+// lookup. The strings really in use, read off a live response rather than
+// imagined: "BLACKPINK", "JISOO", "Jennie", "Lisa", "Rosé", "Lady Gaga,
+// BLACKPINK", "Dua Lipa, BLACKPINK", "LISA, Anitta, Rema, FIFA Sound",
+// "JENNIE, Grand Theft Auto VI".
+const WR_MEMBER_BY_NORM = new Map([
+  ['blackpink', 'BLACKPINK'],
+  ['jisoo', 'JISOO'],
+  ['jennie', 'JENNIE'],
+  ['rose', 'ROSÉ'],
+  ['lisa', 'LISA'],
+]);
+
+// LOOK-ALIKES, CHECKED CASE-SENSITIVELY AND BEFORE ANYTHING ELSE.
+//
+// Matching is case-insensitive because Last.fm's own canonical casing varies
+// between "JISOO" and "Jennie" and "Lisa", so a case-sensitive rule would
+// simply miss members. But case-folding alone merges BLACKPINK's LISA with
+// `LiSA`, the Japanese singer, whose anime songs are perfectly likely to sit
+// in a BLINK's library -- and her plays would land silently in LISA's row.
+// This repo has already shipped and reverted exactly that merge on the
+// Stats.fm side, where the fix was to let an id decide; Last.fm gives us no
+// id we trust on every row, so the look-alike is named instead.
+//
+// THE RESIDUAL IS REAL AND IS NOT PAPERED OVER: another artist whose name
+// case-folds onto one of ours and is not on this list would be counted. The
+// list is the whole of the defence, so a name added here needs a reason.
+const WR_NOT_OURS = new Set(['LiSA']);
+
+// Accent-folded as well as case-folded, because ROSÉ scrobbles as "Rosé" and
+// as "Rose" -- the same person under two spellings, which is the one thing
+// folding is unambiguously right for. Folding CASE can merge two people;
+// folding an accent cannot.
+const wrNorm = (v) => String(v || '')
+  .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  .toLowerCase().trim();
+
+// Which of the five a credit string names, as a Set. Empty means none of them,
+// which is correct and common: Tame Impala's own Dracula counts for nobody,
+// while "Tame Impala, JENNIE" counts for JENNIE. That is the credited-at-all
+// rule, applied per RELEASE rather than per title.
+export function wrCreditedTo(credit) {
+  const out = new Set();
+  // Split on the separators a credit really uses. A segment is matched WHOLE,
+  // never as a substring: a substring rule would catch "Rosewood" for ROSÉ and
+  // there would be nothing in any log to say so.
+  for (const seg of String(credit || '')
+      .split(/\s*(?:,|&|\u00d7|\bfeat\.?\b|\bfeaturing\b|\bwith\b|\bvs\.?\b)\s*/i)) {
+    const t = seg.trim();
+    if (!t || WR_NOT_OURS.has(t)) continue;
+    const m = WR_MEMBER_BY_NORM.get(wrNorm(t));
+    if (m) out.add(m);
+  }
+  return out;
+}
+
+const WR_ALBUM_LIMIT = 12;
+const WR_TRACK_LIMIT = 20;
+
+// Every chart the page is waiting for, from one read.
+//
+// `appUserId` narrows it to one fan for the personal panel; without it this is
+// the community total. Summing fans whose windows start on different days is
+// CORRECT for a community figure -- it is everything we logged -- and wrong
+// only for ranking fans against each other, which no chart here does.
+// ONE MATCHER, LOADED LAZILY, AND THE LAZINESS IS NOT A STYLE CHOICE.
+//
+// The campaign side of the page's toggle must agree with what the hourly cron
+// counts, or the same play means two different things on two pages -- which is
+// why this takes lfmTrackIdFor from api/cron-scrobbles.js rather than keeping
+// a second copy. CLAUDE.md records four title matchers drifting apart for a
+// month, so a copy is not an option.
+//
+// But that module opens with an UNGUARDED `const redis = Redis.fromEnv()`,
+// and this file deliberately guards its own in a try/catch because fromEnv()
+// THROWS when the Upstash variables are missing. A static import would
+// therefore turn a page that degrades into a page that 500s, for every
+// section, on an env problem that has nothing to do with these two charts.
+//
+// So it is imported inside the function and its failure is contained. The
+// campaign totals then come back NULL rather than 0: a zero says nobody played
+// a campaign track, which is a claim this code would not have checked, and the
+// page renders null as a dash with its reason.
+let _matcherPromise = null;
+async function campaignMatcher() {
+  if (!_matcherPromise) {
+    _matcherPromise = import('./cron-scrobbles.js')
+      .then(m => m.lfmTrackIdFor)
+      .catch(() => null);
+  }
+  return _matcherPromise;
+}
+
+async function scrobbleCharts(sb, appUserId = null) {
+  const lfmTrackIdFor = await campaignMatcher();
+  let q = sb.from('wrapped_scrobble_charts')
+    .select('kind,artist,album,track,plays,window_from,window_to')
+    .limit(200000);
+  if (appUserId) q = q.eq('app_user_id', appUserId);
+  const { data, error } = await q;
+  // NULL, NEVER AN EMPTY CHART. A failed read and a fandom that played nothing
+  // are opposite facts, and the page renders the honest waiting card for null
+  // while an empty array would say "no albums" in a built layout.
+  if (error || !Array.isArray(data) || !data.length) {
+    return { ok: false, reason: error ? error.message : 'no rows captured yet' };
+  }
+
+  const byAlbum = new Map();
+  const byTrack = new Map();
+  const members = new Map();
+  let allComplete = 0, allGroup = 0, allSolo = 0;
+  let cmpComplete = 0, cmpGroup = 0, cmpSolo = 0;
+  // Credit strings that name one of ours somewhere in the raw text but that
+  // the segment rule did not match. Reported as a COUNT so a separator nobody
+  // anticipated is visible instead of silently costing plays.
+  let unparsedCredits = 0, unparsedPlays = 0;
+  let windowFrom = null, windowTo = null;
+
+  for (const r of data) {
+    const plays = Number(r.plays) || 0;
+    if (plays <= 0) continue;
+    const credited = wrCreditedTo(r.artist);
+
+    if (!credited.size) {
+      // Does the raw string mention one of ours at all? If so the rule missed
+      // it and that is worth counting; if not, it is simply another artist.
+      const low = wrNorm(r.artist);
+      if ([...WR_MEMBER_BY_NORM.keys()].some(k => low.includes(k))
+          && !WR_NOT_OURS.has(String(r.artist || '').trim())) {
+        unparsedCredits++; unparsedPlays += plays;
+      }
+      continue;
+    }
+
+    // The window actually covered, pooled. Per-row because each fan's differs.
+    if (r.window_from && (!windowFrom || r.window_from < windowFrom)) windowFrom = r.window_from;
+    if (r.window_to && (!windowTo || r.window_to > windowTo)) windowTo = r.window_to;
+
+    const isGroup = credited.has('BLACKPINK');
+    const isSolo = [...credited].some(m => m !== 'BLACKPINK');
+
+    if (r.kind === 'artist') {
+      // `complete` counts the play ONCE however many of the five are credited.
+      // group + solo can therefore exceed it, which is correct and is why the
+      // page carries WR_ART_DEDUP_NOTE on screen rather than in a footnote.
+      allComplete += plays;
+      if (isGroup) allGroup += plays;
+      if (isSolo) allSolo += plays;
+      for (const m of credited) members.set(m, (members.get(m) || 0) + plays);
+    } else if (r.kind === 'album') {
+      const key = `${r.artist}\u0000${r.album}`;
+      const cur = byAlbum.get(key) || { album: r.album, artist: r.artist, streams: 0 };
+      cur.streams += plays;
+      byAlbum.set(key, cur);
+    } else if (r.kind === 'track') {
+      const key = `${r.artist}\u0000${r.track}`;
+      const cur = byTrack.get(key) || { name: r.track, artist: r.artist, streams: 0 };
+      cur.streams += plays;
+      byTrack.set(key, cur);
+
+      // THE CAMPAIGN SIDE OF THE PAGE'S TOGGLE, and the reason per-track rows
+      // are captured at all. It is decided by lfmTrackIdFor -- the SAME
+      // matcher the hourly cron counts with -- so this page and the board
+      // cannot disagree about what a campaign play is. The alternative was a
+      // hand-written map from track id to member, which test_wrapped_artists
+      // exists to refuse: the artist here is Last.fm's own credit, i.e. data.
+      if (lfmTrackIdFor && lfmTrackIdFor({ name: r.track, artist: { '#text': r.artist } })) {
+        cmpComplete += plays;
+        if (isGroup) cmpGroup += plays;
+        if (isSolo) cmpSolo += plays;
+      }
+    }
+  }
+
+  return {
+    ok: true,
+    totals: {
+      all:      { complete: allComplete, group: allGroup, solo: allSolo },
+      // NULL, not 0, when the matcher could not be loaded: 0 reads as "nobody
+      // played a campaign track" and that is not something this code checked.
+      campaign: lfmTrackIdFor
+        ? { complete: cmpComplete, group: cmpGroup, solo: cmpSolo }
+        : { complete: null, group: null, solo: null },
+    },
+    // ALL SONGS ONLY, and there is deliberately no campaign equivalent. The
+    // 24 campaign tracks are spread LISA 8 · JENNIE 5 · BLACKPINK 4 · JISOO 3
+    // · ROSÉ 1, so ranking the five over them puts ROSÉ last for having one
+    // tracked song rather than for anything anyone played.
+    members: [...members.entries()]
+      .map(([name, streams]) => ({ name, streams }))
+      .sort((a, b) => b.streams - a.streams),
+    // No `tracks` key on an album, which is what wrScrobbleAlbums() in
+    // index.html tests to tell a scrobble chart from the Spotify catalogue
+    // shape it refuses to render.
+    albums: [...byAlbum.values()].sort((a, b) => b.streams - a.streams).slice(0, WR_ALBUM_LIMIT),
+    tracks: [...byTrack.values()].sort((a, b) => b.streams - a.streams).slice(0, WR_TRACK_LIMIT),
+    coverage: {
+      rows: data.length,
+      unparsedCredits,
+      unparsedPlays,
+      windowFrom,
+      windowTo,
+      // So a dash on the campaign tiles can be told from a genuine zero.
+      campaignMatcherLoaded: Boolean(lfmTrackIdFor),
+    },
+  };
+}
+
 async function communityWrapped(sb, windowTo, fresh = false) {
   const rows = await allRows(sb);
   const agg = aggregate(rows, windowTo);
@@ -797,7 +1028,7 @@ async function communityWrapped(sb, windowTo, fresh = false) {
 
   // Fetched together: five independent reads, and the whole response is
   // cached for six hours, so the cost is five commands twice a day.
-  const [votes, badges, wins, streamers, voters, special, og] = await Promise.all([
+  const [votes, badges, wins, streamers, voters, special, og, charts] = await Promise.all([
     votesFor(sb, WINDOW_FROM).catch(() => null),
     badgesFor(sb, WINDOW_FROM).catch(() => null),
     leaderboardWins(sb, WINDOW_FROM, null, windowTo, fresh).catch(() => null),
@@ -805,6 +1036,9 @@ async function communityWrapped(sb, windowTo, fresh = false) {
     topVoters(sb, WINDOW_FROM).catch(() => ({ top: [], unnamed: 0 })),
     specialBadgeCounts(sb).catch(e => ({ list: [], accounts: 0, ok: false, err: e?.message })),
     ogMembers(sb).catch(() => null),
+    // A chart failure must not take the page down, and must not look like an
+    // empty chart either -- hence {ok:false} with the reason rather than null.
+    scrobbleCharts(sb).catch(e => ({ ok: false, reason: String(e?.message || e).slice(0, 200) })),
   ]);
 
   return {
@@ -832,12 +1066,24 @@ async function communityWrapped(sb, windowTo, fresh = false) {
     songs: agg.songs,
     goal: { daysReached: goalDays, days: goalDayList, bar: 15000,
             note: 'Only days that CROSSED the bar were ever recorded, so this is a count of crossings, not a comparison against the days that fell short.' },
-    // ── `artists` IS THE SHAPE THIS PAYLOAD STILL OWES THE PAGE ───────────
+    // ── `artists` AND `albums`, LANDED 2026-12-29 ─────────────────────────
     //
-    // Not sent, because it needs per-member play counts that only a scrobbler
-    // has and Last.fm (182 of 213 fans) has been Pro-gated since 2026-12-01.
-    // The page's layout is built and waiting (wrArtistSection in index.html),
-    // so when a source opens up this is the whole of the work here:
+    // They were owed the page since 2026-12-05 and waited on a source: the
+    // figures need per-member and per-album counts that only a scrobbler has,
+    // and Last.fm was Pro-gated from 2026-12-01. Pro went live and
+    // getWeeklyArtistChart / getWeeklyAlbumChart / getWeeklyTrackChart take an
+    // arbitrary from/to, so each fan's own window costs three calls. Captured
+    // into wrapped_scrobble_charts; see scrobbleCharts() above.
+    //
+    // `undefined` when the capture has not run or could not be read, so the
+    // page keeps its honest waiting card. NEVER an empty array: that renders a
+    // built layout saying "no albums", which is a claim the data has not made.
+    artists: charts.ok ? { totals: charts.totals, members: charts.members } : undefined,
+    albums: charts.ok ? charts.albums : undefined,
+    topSongs: charts.ok ? charts.tracks : undefined,
+    chartCoverage: charts.ok ? charts.coverage : { ok: false, reason: charts.reason },
+    //
+    // The shape, and the four rules it encodes -- each silent when broken:
     //
     //   artists: {
     //     totals: {
@@ -846,8 +1092,6 @@ async function communityWrapped(sb, windowTo, fresh = false) {
     //     },
     //     members: [ { name, streams }, … ],   // the five, ALL SONGS ONLY
     //   }
-    //
-    // Four rules the shape encodes, each of which is silent when broken:
     //
     //  · NO `campaign.members`, ever. The 21 campaign tracks are spread
     //    LISA 8 · JENNIE 5 · BLACKPINK 4 · JISOO 3 · ROSÉ 1, so ranking the
@@ -863,8 +1107,6 @@ async function communityWrapped(sb, windowTo, fresh = false) {
     //
     // Credit is per RELEASE, not per title (CLAUDE.md): both Power Trip
     // credits count for JENNIE; Tame Impala's own Dracula counts for nobody.
-    //
-    // Bump CACHE_SHAPE when this lands, or cached payloads outlive it.
     caveats: {
       noDailyHistory: NO_DAILY_HISTORY,
       noDailyHistoryWhy: 'The PRESS PLAY EP tracks have no user_daily_counts column, so they have real all-time totals but no day-by-day history. Not a gap in the window - a gap in what was ever recorded.',
@@ -974,7 +1216,7 @@ export default async function handler(req, res) {
     // together, so a single number cannot say which of the three is the slow
     // one, and leaderboardWins pulls every archived standing in full.
     const tV = Date.now(); let tvMs, tbMs, twMs;
-    const [myVotes, myBadges, myWins, myOg] = await Promise.all([
+    const [myVotes, myBadges, myWins, myOg, myCharts] = await Promise.all([
       votesFor(sb, WINDOW_FROM, appUserId).catch(() => null).then(r => { tvMs = Date.now() - tV; return r; }),
       badgesFor(sb, WINDOW_FROM, appUserId).catch(() => null).then(r => { tbMs = Date.now() - tV; return r; }),
       leaderboardWins(sb, WINDOW_FROM, appUserId, windowTo).catch(() => null).then(r => { twMs = Date.now() - tV; return r; }),
@@ -982,6 +1224,10 @@ export default async function handler(req, res) {
       // has already read and adds one small query, so the rank costs the
       // personal path nothing it was not already paying.
       ogRankFor(sb, appUserId).catch(() => null),
+      // This fan's own rows only. The community panel pools every fan; here the
+      // same function is narrowed by app_user_id, so the two panels cannot
+      // compute one fan's figures two different ways.
+      scrobbleCharts(sb, appUserId).catch(e => ({ ok: false, reason: String(e?.message || e).slice(0, 200) })),
     ]);
     timings.votes = tvMs; timings.badges = tbMs; timings.wins = twMs;
     lap('total', t0);
@@ -1009,6 +1255,14 @@ export default async function handler(req, res) {
           ? Math.round((mine.totalPlays / community.totalPlays) * 10000) / 10000
           : null,
       },
+      // Same keys as the community panel, over this fan's own window. The page
+      // renders the identical layout for both and a figure that does not say
+      // whose it is gets read as the other one's, which is why every label
+      // there is completed by `whose`.
+      artists: myCharts.ok ? { totals: myCharts.totals, members: myCharts.members } : undefined,
+      albums: myCharts.ok ? myCharts.albums : undefined,
+      topSongs: myCharts.ok ? myCharts.tracks : undefined,
+      chartCoverage: myCharts.ok ? myCharts.coverage : { ok: false, reason: myCharts.reason },
       allTime: allTime && {
         perSong: allTime,
         note: 'All-time totals as the scrobblers report them: single integers with no dates inside, covering this fan\'s whole listening history - not the window above. Do not add the two.',
