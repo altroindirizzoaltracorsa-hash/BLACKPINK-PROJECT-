@@ -178,6 +178,7 @@ jobs:
             "   rows read: \(.tally.rowsRead)",
             "     both sides active:      \(.tally.rowsWithBothActive)   ← only these could answer",
             "     paired something:       \(.tally.rowsThatPairedSomething)",
+            "     sim UNDERSTATES on:     \(.tally.rowsWhereSimUnderstates)   ← several stats.fm accounts: production adds them all, this probe read one",
             "     last.fm silent:         \(.tally.rowsWhereLastfmSilent)",
             "     stats.fm silent:        \(.tally.rowsWhereStatsfmSilent)",
             "     last.fm Pro-gated:      \(.tally.rowsWhereLastfmProGated)   ← about the KEY, not the fans",

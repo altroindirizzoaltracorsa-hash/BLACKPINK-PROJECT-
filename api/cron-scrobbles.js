@@ -2477,6 +2477,13 @@ async function sfmLfmScan({ host, rows, endingHoursAgo, hours,
     rowsWhereStatsfmUnread: 0,
     rowsWithBothActive: 0,
     rowsThatPairedSomething: 0,
+    // THE SIMULATION IS A FLOOR ON THESE ROWS, NOT A MEASUREMENT. Production
+    // reads and ADDS every Stats.fm account on a row; this probe compares the
+    // Last.fm side against ONE of them, so a row carrying several understates
+    // the overlap. Understating removes too little, which over-counts -- the
+    // recoverable direction -- but a floor reported as a figure is how a
+    // measurement gets quoted past what it measured. Named, never folded in.
+    rowsWhereSimUnderstates: 0,
   };
   // tolerance -> pooled offsets
   const pooledAbs = new Map();
@@ -2550,6 +2557,7 @@ async function sfmLfmScan({ host, rows, endingHoursAgo, hours,
     if (!rowSfmUnread && !rowSfmTracked) tally.rowsWhereStatsfmSilent++;
     if (rowLfmPlays && rowSfmTracked) tally.rowsWithBothActive++;
     if (rowPaired) tally.rowsThatPairedSomething++;
+    if (la.filter(a => a.type === 'statsfm').length > 1) tally.rowsWhereSimUnderstates++;
     if (rowCount) {
       countNow += rowCount.now;
       countProposed += rowCount.proposed;

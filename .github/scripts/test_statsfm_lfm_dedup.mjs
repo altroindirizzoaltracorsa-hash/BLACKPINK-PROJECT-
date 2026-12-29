@@ -904,8 +904,14 @@ console.log('\n--- 14. the pooled scan names nobody, and pools observations not 
     { username: H.rowA, appUserId: 'u1', linkedAccounts: [
       { type: 'lastfm', username: H.lfmA2 },
       { type: 'lastfm', username: H.lfmA }, { type: 'statsfm', username: H.sfmA } ] },
+    // A SECOND Stats.fm account, which production would ADD and this probe
+    // reads past (`la.find`), so the row's simulated removal is a floor. It is
+    // deliberately NOT first, so the handle actually read is unchanged and only
+    // the understates tally moves -- otherwise this fixture would also be
+    // re-measuring the pooling checks above.
     { username: H.rowB, appUserId: 'u2', linkedAccounts: [
-      { type: 'lastfm', username: H.lfmB }, { type: 'statsfm', username: H.sfmB } ] },
+      { type: 'lastfm', username: H.lfmB }, { type: 'statsfm', username: H.sfmB },
+      { type: 'statsfm', username: 'zzqqStatsfmBetaTwo' } ] },
     // Carries only ONE source, so it must not be scanned at all.
     { username: H.rowC, appUserId: 'u3', linkedAccounts: [
       { type: 'lastfm', username: 'zzqqLonelyLastfm' } ] },
@@ -1008,6 +1014,18 @@ console.log('\n--- 14. the pooled scan names nobody, and pools observations not 
         String(scan.countDedupPooled?.worstRowRemoved));
   check(scan.countDedupPooled?.appliedAnywhere === false,
         'the pooled payload also states that nothing is applied');
+
+  // AND IT MUST SAY WHERE IT IS A FLOOR. Row B carries two Stats.fm accounts;
+  // production adds both and the probe read one, so that row's removal
+  // understates. Reported as its own count rather than folded into the total,
+  // because a floor quoted as a figure is how a measurement gets read past
+  // what it measured -- the fault this file records more than once.
+  check(scan.tally?.rowsWhereSimUnderstates === 1,
+        'it names the row where production adds a Stats.fm account it did not read',
+        String(scan.tally?.rowsWhereSimUnderstates));
+  check(scan.countDedupPooled?.wouldRemove === 6,
+        'and the second account does not change what was measured (still 6)',
+        String(scan.countDedupPooled?.wouldRemove));
 
   check(!/zzqq/.test(dump),
         'and nothing from the fixture leaks under any other key either');
