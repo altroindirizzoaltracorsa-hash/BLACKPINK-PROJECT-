@@ -975,6 +975,11 @@ async function scrobbleCharts(sb, appUserId = null) {
   // the segment rule did not match. Reported as a COUNT so a separator nobody
   // anticipated is visible instead of silently costing plays.
   let unparsedCredits = 0, unparsedPlays = 0;
+  // The heaviest of them, BY NAME. A count says the rule missed something; it
+  // cannot say WHAT, and guessing the cause of a number is how this project
+  // keeps writing labels nobody checked. These are public artist credits, the
+  // same class of name the chart itself publishes -- no fan is identified.
+  const unparsedBy = new Map();
   let windowFrom = null, windowTo = null;
 
   for (const r of data) {
@@ -1004,6 +1009,7 @@ async function scrobbleCharts(sb, appUserId = null) {
         .some(k => new RegExp(`(^|[^a-z0-9])${k}([^a-z0-9]|$)`).test(low));
       if (mentioned && !WR_NOT_OURS.has(String(r.artist || '').trim())) {
         unparsedCredits++; unparsedPlays += plays;
+        unparsedBy.set(r.artist, (unparsedBy.get(r.artist) || 0) + plays);
       }
       continue;
     }
@@ -1077,6 +1083,9 @@ async function scrobbleCharts(sb, appUserId = null) {
       pagedComplete: read.complete,
       unparsedCredits,
       unparsedPlays,
+      unparsedTop: [...unparsedBy.entries()]
+        .sort((a, b) => b[1] - a[1]).slice(0, 10)
+        .map(([artist, plays]) => ({ artist, plays })),
       windowFrom,
       windowTo,
       // So a dash on the campaign tiles can be told from a genuine zero.

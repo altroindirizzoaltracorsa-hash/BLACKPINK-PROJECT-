@@ -316,6 +316,17 @@ console.log('\n--- 9. a credit the rule could not parse is COUNTED, not dropped 
         String(noise.coverage.unparsedCredits));
   check(noise.totals.all.complete === 10,
         'and contributes nothing', String(noise.totals.all.complete));
+
+  // A COUNT CANNOT SAY WHAT IT MISSED, so the heaviest offenders travel with
+  // it by name. Live this read 294 credits costing 1,934 plays, and without
+  // the names the only way to act on that is to guess a separator -- which is
+  // the "label asserting a cause nobody checked" fault one level up.
+  check(charts.coverage.unparsedTop?.[0]?.artist === 'Somebody//JENNIE'
+        && charts.coverage.unparsedTop[0].plays === 77,
+        'and the heaviest unparsed credits are named, not just counted',
+        JSON.stringify(charts.coverage.unparsedTop));
+  check(noise.coverage.unparsedTop.length === 0,
+        'while a clean read names none');
 }
 
 console.log('\n--- 10. a missing matcher gives a dash, never a zero');
