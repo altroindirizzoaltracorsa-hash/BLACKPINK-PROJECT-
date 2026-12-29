@@ -2905,6 +2905,14 @@ charts shipped and nothing anywhere said so.
   like an album nobody asked about (`api/artwork.js`'s own lesson).
   **`fromItunes` climbing is the signal** that the catalogue has stopped
   carrying a release it used to.
+- **LIVE, 2026-12-29: `{"resolved":12,"of":12,"fromCatalogue":11,"fromItunes":1}`,
+  `memberFaces: 5`, `shape: "v14"`.** Every card on the community chart has a
+  cover, eleven of them free from our own table and **exactly one** from
+  iTunes — which is JUMP, the release the measurement predicted would be the
+  only miss. The split is the confirmation: a 12/12 with `fromItunes: 12`
+  would be the catalogue join having silently stopped working.
+  - Both image hosts (`i.scdn.co`, `is1-ssl.mzstatic.com`) were already in
+    use by the page and there is no CSP on it, so nothing had to be allowed.
 - **Two test files, neither a superset.** `test_wrapped_charts.mjs` §15–§19
   checks the **resolving** (and needed a per-table Supabase mock, since
   answering `artist_tracks` with the chart's rows makes the lookup silently
