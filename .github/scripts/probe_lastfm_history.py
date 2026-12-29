@@ -318,6 +318,81 @@ def main():
     print("  NOTE: a preset period is relative to TODAY and keeps moving, so a")
     print("  figure taken from it is not reproducible after the fact -- which is")
     print("  its own reason to store whatever it returns rather than re-asking.")
+    print()
+
+    # ── 6. THE EXACT-WINDOW ROUTE ────────────────────────────────────────
+    # getTopAlbums is cheap but its `period` is relative to TODAY, and this
+    # repo has already decided that each fan's window starts at the day THEY
+    # linked -- "their earlier plays are not ours to count". A preset period
+    # would hand a November joiner five months of pre-link listening.
+    #
+    # user.getWeeklyAlbumChart / getWeeklyArtistChart take `from` and `to`.
+    # They are documented around Last.fm's weekly chart boundaries, so the
+    # question is whether they honour an ARBITRARY range -- a six-month span
+    # is not a week, and an API that silently snaps to its own chart week, or
+    # returns only the most recent one, would look exactly like a correct
+    # answer while describing a different span.
+    #
+    # So the span is asked for three ways and the COMPARISON is the result:
+    # one month, six months, and a deliberately absurd single day. A real
+    # range-honouring endpoint gives three clearly different totals; one that
+    # snaps or ignores the range gives the same figure three times.
+    print("=== 6. does getWeeklyAlbumChart honour an ARBITRARY range? =========")
+    now = datetime.now(timezone.utc)
+    spans = (
+        ("one day",     now - timedelta(days=1),   now),
+        ("one month",   now - timedelta(days=31),  now),
+        ("six months",  now - timedelta(days=183), now),
+    )
+    seen = {}
+    for label, a, b in spans:
+        payload, err, status = ask({
+            "method": "user.getWeeklyAlbumChart", "user": user,
+            "from": int(a.timestamp()), "to": int(b.timestamp()),
+        })
+        if payload is None:
+            print(f"  {label}: call failed (error={err} status={status}) -- unread")
+            continue
+        block = payload.get("weeklyalbumchart") or {}
+        items = block.get("album")
+        items = items if isinstance(items, list) else ([items] if items else [])
+        total = 0
+        for it in items:
+            try:
+                total += int((it.get("playcount") or 0))
+            except (TypeError, ValueError):
+                pass
+        attr = block.get("@attr") or {}
+        seen[label] = (len(items), total)
+        print(f"  {label}: {len(items)} albums, {total} plays")
+        print(f"    @attr echoed back: { {k: attr[k] for k in sorted(attr)} }")
+        if items:
+            print(f"    fields: {sorted(items[0].keys())}")
+            top = items[0]
+            nm = top.get("name", "?")
+            art = ((top.get("artist") or {}).get("#text") or (top.get("artist") or {}).get("name") or "")
+            low = (str(nm) + " " + str(art)).lower()
+            shown = f"{art} - {nm}" if any(o in low for o in OURS) else "(not one of ours -- withheld)"
+            print(f"    heaviest in span: {top.get('playcount', '?')}  {shown}")
+    print()
+    if len(seen) == 3:
+        totals = [seen[k][1] for k in ("one day", "one month", "six months")]
+        if totals[0] < totals[1] < totals[2]:
+            print("  RANGE HONOURED: the three spans give three increasing totals, so")
+            print("  an arbitrary from/to really is filtering. This is the route that")
+            print("  can give EACH FAN their own link-date window in ONE call.")
+        elif len(set(totals)) == 1:
+            print("  RANGE IGNORED: all three spans returned the identical total, so")
+            print("  the endpoint is not filtering on from/to at all. Do NOT build on")
+            print("  it -- the figures would look right and describe another span.")
+        else:
+            print(f"  AMBIGUOUS: totals {totals} are neither increasing nor identical.")
+            print("  Something is filtering, but not plainly by the range asked for.")
+            print("  Settle it before building -- a partly-honoured range is the worst")
+            print("  of the three, because it is the one that looks correct.")
+    else:
+        print("  not all three spans were read, so the comparison that settles this")
+        print("  was not made. NO VERDICT.")
     return 0
 
 
