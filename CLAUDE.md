@@ -2760,12 +2760,74 @@ turned out far cheaper than the one everybody assumed.
   key as "no figures yet". The data would be live, correct and **invisible**,
   which is the cache fault this project has already spent two investigations on.
 
-- `test_wrapped_charts.mjs`, 50 checks, wired into `page-checks.yml`,
-  mutation-tested **nine** ways: the `LiSA` guard removed; the guard
+- **IT SHIPPED COMPUTING THE WHOLE PAGE FROM 0.7% OF ITS DATA, AND EVERY FIGURE
+  LOOKED FINE.** `scrobbleCharts` asked for `.limit(200000)`; **PostgREST caps a
+  select at 1000 rows and ignores `.limit()` above it**, so the community panel
+  was built from exactly 1000 of 146,611 captured rows, with no error anywhere:
+
+  | figure | served | actual |
+  |---|---|---|
+  | `artists.totals.all.complete` | **23,660** | 2,780,637 |
+  | `artists.totals.campaign.complete` | **18** | 2,144,717 |
+  | top album | **rosie, 12 plays** | DEADLINE, 561,013 |
+
+  - **THIS CAP HAS DONE IT BEFORE IN THIS REPO** — it made `?overlap=1` report
+    *"largely disjoint"* off 1000 extension plays, and this file already says in
+    as many words that **the round number was the clue**. It was the clue again,
+    and I only caught it because 23,660 was implausible against a capture I had
+    just watched write 146,611 rows. **That is luck, not method.**
+  - **Fixed two ways.** The community panel reads a **pooled VIEW**
+    (`wrapped_scrobble_charts_pooled`), so the grouping happens in Postgres
+    instead of pulling 146,611 rows through a 1000-row window; and both reads are
+    **paged with `.range()`** and **REFUSE** rather than return short — a
+    truncated chart renders as a complete one and gets read as fact.
+    `coverage.rows` and `coverage.pagedComplete` are in the payload so nobody has
+    to notice that a row count is round.
+  - **The view grants `select` to `service_role` ONLY.** A view runs with its
+    OWNER's rights and is **not** covered by the underlying table's RLS policy,
+    so granting it to `authenticated` would expose every fan's listening to any
+    signed-in reader. That is the trap, and it is why that line is narrow.
+  - **The SQL filter is a loose superset and the strict rule stays in JS.**
+    `ilike` on each member's own name, which **cannot drop a row the rule would
+    count** — every string `wrCreditedTo` can match contains one of those names
+    by construction. Asserted over the rule's own key set, and mutation-tested by
+    removing one and watching `rose` come back uncovered.
+
+- **THE UNPARSED COUNTER CRIED WOLF AT 362, THEN EARNED ITS KEEP.** It used
+  `.includes()`, so every over-match the loose SQL filter lets through
+  (`Rosewood`, `Rosalía`, `Lisandro`) was reported as a credit the rule had
+  **missed** — a number that would have sent the next reader after a separator
+  bug that did not exist. Whole-word now.
+  - **Then it named what it was missing, and three of the four causes were not
+    the one I had guessed.** `chartCoverage.unparsedTop` on live data:
+    `BLACKPINK • Recommended for you` **284** · `LISA • Recommended for you`
+    **200** · `JISOO X ZAYN` **160** · `지수(JISOO)` **152**. Only the last was
+    the parenthetical I had hypothesised; the bullet is a **Spotify UI artefact
+    scrobbled as the artist** (already on this file's record as
+    `'ROSÉ • Recommended for you'` in a `newtrick` `also:` entry), and ` X ` is a
+    separator nobody had considered. Adding `•`, `·`, ` x `, `( )`, `[ ]`, `/`
+    and `|` took it to **158 credits / 602 plays (0.02%)**.
+  - **A COUNT CANNOT SAY WHAT IT MISSED.** Acting on 294 meant guessing a
+    separator; naming the heaviest ten turned it into four facts in one probe.
+  - **What is left is a FLOOR, not a to-do.** The heaviest residual is
+    `Rose Villain` — an Italian rapper whose name genuinely contains "Rose" as a
+    whole word and who genuinely should not count. A name-based counter cannot
+    tell her from a missed separator, so **expect a nonzero reading forever** and
+    judge it by whether `unparsedTop` names anything of ours.
+
+- `test_wrapped_charts.mjs`, 77 checks, wired into `page-checks.yml`,
+  mutation-tested **fifteen** ways: the `LiSA` guard removed; the guard
   case-folded; the guard "tidied" so both sides normalise and `Lisa` is excluded
   too; substring matching; `complete` summed from group+solo; the campaign
   filter dropped; an unparsable credit vanishing; an absent capture returning
-  empty arrays; and the matcher made a static import again.
+  empty arrays; the matcher made a static import again; the truncation refusal
+  removed; one unpaged select restored (the shipped bug); the community panel
+  pointed back at the table; a member name dropped from the SQL superset; the
+  unparsed counter back to substring matching; and the separator set narrowed.
+  - **One fixture went stale by the code getting better**: §9's unparsable
+    credit was `Somebody//JENNIE` until the counter named `/` as a real
+    separator. It is a tilde now, with the reason beside it — a deliberately
+    unhandled case is the point there, not a realistic one.
 
 ## The Wrapped's artist rankings — decided 2026-12-05, blocked on Last.fm (SUPERSEDED by the section above)
 

@@ -1020,7 +1020,15 @@ async function scrobbleCharts(sb, appUserId = null) {
       //
       // So a string only counts as unparsed when one of the five appears as a
       // whole word that the segment splitter nonetheless failed to isolate --
-      // "Somebody//JENNIE" yes, "Rosewood" no.
+      // "Somebody~JENNIE" yes, "Rosewood" no.
+      //
+      // THE REMAINING COUNT IS A FLOOR, NOT A TODO. Once the separators the
+      // live data named were added it fell to 158 credits / 602 plays of
+      // 2,780,637 (0.02%), and the heaviest is `Rose Villain` -- an Italian
+      // rapper whose name genuinely contains "Rose" as a whole word and who
+      // genuinely should not count. A name-based counter cannot tell her from
+      // a missed separator, so expect a nonzero reading for ever and judge it
+      // by whether `unparsedTop` names anything of OURS.
       const low = wrNorm(r.artist);
       const mentioned = [...WR_MEMBER_BY_NORM.keys()]
         .some(k => new RegExp(`(^|[^a-z0-9])${k}([^a-z0-9]|$)`).test(low));
