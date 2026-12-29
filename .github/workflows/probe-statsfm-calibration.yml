@@ -29,6 +29,12 @@ name: Calibrate the Stats.fm timestamp (read-only)
 # never a title, an artist or a timestamp of an individual play. The repository
 # is public and so are these logs.
 #
+# NO APOSTROPHES IN THE jq PROGRAM BELOW. It is wrapped in shell single quotes,
+# so one apostrophe ends the program and jq exits with a compile error -- the
+# step then prints the gate line and nothing else. It fails the run loudly
+# rather than reporting a clean sheet, which is the one mercy, but it costs a
+# dispatch. Write "EVERY account this fan runs", never "this fan's accounts".
+#
 # PASS ext_account WHENEVER THE FAN RUNS MORE THAN ONE SPOTIFY ACCOUNT, or the
 # probe refuses a verdict: at enough density a play finds SOME same-song
 # neighbour whether or not it is the same event, and the match rate stops being
@@ -88,7 +94,7 @@ jobs:
             (if (.refusedBecause|length) > 0 then "   refused: \(.refusedBecause|join(" | "))" else empty end),
             "   stats.fm read=\(.statsfmRead)  plays=\(.playsRead // "-")  resolved=\(.playsResolved // "-")  untracked=\(.playsUntracked // "-")  unresolved=\(.playsUnresolved // "-")  bad-duration=\(.playsBadDuration // "-")  truncated=\(.playsTruncated // "-")",
             "   playTimes declares: \(.playTimesMeans // "NOTHING -- deployment predates the conversion")",
-            "   extension read=\(.extensionRead)  plays=\(.extensionPlays // "-") (scoped to \(.extensionPlaysScopedTo // "ALL this fan's accounts"))  ·  this fan runs \(.extensionAccountsThisFan // "?") account(s) in the window",
+            "   extension read=\(.extensionRead)  plays=\(.extensionPlays // "-") (scoped to \(.extensionPlaysScopedTo // "EVERY account this fan runs"))  ·  this fan runs \(.extensionAccountsThisFan // "?") account(s) in the window",
             "",
             "   (2) WINDOW: \(.windowCheck.verdict // "not measured")",
             (if .windowCheck then "       asked from \(.windowCheck.askedFrom), earliest play ENDED \(.windowCheck.earliestEnd // "-"), overshoot \(.windowCheck.overshootMs // "-")ms" else empty end),

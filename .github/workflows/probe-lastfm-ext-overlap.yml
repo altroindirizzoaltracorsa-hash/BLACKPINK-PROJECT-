@@ -70,7 +70,7 @@ jobs:
             (if (.refusedBecause | length) > 0 then
                (.refusedBecause[] | "     refused: \(.)") else empty end),
             "   last.fm plays: \(.lastfmPlays // "unread") (tracked: \(.lastfmTrackedPlays // "-"))",
-            "   extension plays: \(.extensionPlays // "unread") (scoped to \(.extensionPlaysScopedTo // "ALL this fan's accounts"))  ·  this fan runs \(.extensionAccountsThisFan // "?") account(s) in the window",
+            "   extension plays: \(.extensionPlays // "unread") (scoped to \(.extensionPlaysScopedTo // "EVERY account this fan runs"))  ·  this fan runs \(.extensionAccountsThisFan // "?") account(s) in the window",
             (if .sweep then (.sweep[] |
                "   tolerance \(.toleranceS)s → matched \(.matched)/\(.ofTracked) (\(.matchedPct)%), median \((.medianOffsetMs // 0) / 1000)s, widest \((.maxOffsetMs // 0) / 1000)s, unmatched \(.unmatched)")
              else "   (no sweep — see refusals above)" end),
