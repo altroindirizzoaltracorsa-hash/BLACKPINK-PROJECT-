@@ -37674,102 +37674,129 @@ function drawYtCrossingCard(canvas, row) {
     return false;
   }
 
-  // MEASURED FIRST, PLACED SECOND. Drawing straight down from a fixed top
-  // works on a shallow landscape band and fails on a square one: stacked from
-  // y=174 the 1080x1080 card finished by y=470 and left 500px of nothing
-  // through its middle. The block's height is knowable before anything is
-  // drawn, so it is computed and then centred in the band between the eyebrow
-  // and the foot -- which makes the card's proportions follow its shape
-  // instead of a constant tuned against one of them.
-  // THE THUMBNAIL TAKES THE EMPTY SPACE, and which space that is depends on
-  // the shape: landscape has width to spare beside the text and no height, so
-  // the picture sits to the right and the text column narrows; square has a
-  // deep band under the headline and no spare width, so it runs full width
-  // there. Laid out only if one really loaded -- otherwise every measurement
-  // below falls back to the full width and the text-only card is unchanged.
-  const thumb = _ytThumbs[r.videoId] || null;
-  let thX = 0, thY = 0, thW = 0, thH = 0;
-  if (thumb && landscape) {
-    thW = Math.round(RW * 0.40); thH = Math.round(thW * 9 / 16);
-    thX = W - PX - thW;
-  } else if (thumb) {
-    // SIZED BY THE HEIGHT IT CAN HAVE, not by the width available. Running it
-    // full width at 16:9 makes it 520px tall on a 1080 card, which left 18px
-    // between its bottom edge and the foot -- "NOW ON ..." printed along the
-    // picture's border. The width is the dependent measurement here.
-    thH = Math.round(H * 0.36); thW = Math.round(thH * 16 / 9);
-    if (thW > RW) { thW = RW; thH = Math.round(thW * 9 / 16); }
-    thX = PX;
-  }
-  // The text column: narrowed in landscape so the headline cannot run under
-  // the picture, full width in square where the picture is below it.
-  const TW = (thumb && landscape) ? RW - thW - 48 : RW;
+  // THE PICTURE SITS BETWEEN THE VIDEO'S NAME AND THE FIGURE, in both shapes.
+  // Asked for 2026-12-29: "can u make the photo bigger? and the 100 million
+  // views at the bottom? like below the mv info and photo".
+  //
+  // THE TWO ASKS WERE IN TENSION ONLY WHILE THE PICTURE SAT BESIDE THE
+  // HEADLINE. There, the headline's width was `RW - thW`, so every pixel the
+  // picture gained came straight out of the figure -- "bigger photo" and "big
+  // figure" could not both be had. Stacked, they stop competing: the headline
+  // runs the FULL content width in landscape too, which is why it gets no
+  // smaller here even though the picture grows by half.
+  //
+  // MEASURED TOP-DOWN, AND THE PICTURE TAKES WHAT IS LEFT. Nothing below is a
+  // fraction of the card: the headline's height follows the words it is given
+  // ("2 BILLION VIEWS" is wider than "100 MILLION VIEWS" and therefore sets
+  // smaller), the name block's follows the title, and the picture absorbs the
+  // remainder. A fraction tuned against one set of type sizes is what the
+  // targets card got wrong three separate times -- a number measured
+  // correctly once, written down, and then outliving the sizes it was taken
+  // from.
+  const thumb   = _ytThumbs[r.videoId] || null;
+  const footY   = H - (landscape ? 58 : 78);
+  const bandTop = landscape ? 96 : 140;            // under the eyebrow
+  const bandBot = footY - (landscape ? 34 : 54);   // above the foot
+  const GAP     = landscape ? 38 : 34;
+
+  const artSize  = landscape ? 15 : 18;
+  const kickSize = landscape ? 14 : 17;
+  const titleMax = landscape ? 56 : 68;
+  const bigFam   = '"Bebas Neue", "DM Mono", monospace';
+  const bigMax   = landscape ? 150 : 170;
 
   const bigText = `${ytMilestoneWords(passed)} VIEWS`;
-  const bigFam = '"Bebas Neue", "DM Mono", monospace';
-  const bigMax = landscape ? 150 : 170;
   ctx.font = `${bigMax}px ${bigFam}`;
-  const bigW = ctx.measureText(bigText).width;
-  const bigSize = bigW > TW ? Math.floor(bigMax * TW / bigW) : bigMax;
+  const bigW0   = ctx.measureText(bigText).width;
+  const bigSize = bigW0 > RW ? Math.floor(bigMax * RW / bigW0) : bigMax;
   ctx.font = `${bigSize}px ${bigFam}`;
-  const bigM = ctx.measureText(bigText);
-  const bigAsc = bigM.actualBoundingBoxAscent || bigSize * 0.72;
+  const bigM    = ctx.measureText(bigText);
+  const bigAsc  = bigM.actualBoundingBoxAscent  || bigSize * 0.72;
   const bigDesc = bigM.actualBoundingBoxDescent || 0;
 
-  ctx.font = `500 ${landscape ? 14 : 17}px "DM Mono", monospace`;
-  const kickDesc = ctx.measureText('HAS PASSED').actualBoundingBoxDescent || 4;
+  ctx.font = `500 ${kickSize}px "DM Mono", monospace`;
+  const kickM    = ctx.measureText('HAS PASSED');
+  const kickAsc  = kickM.actualBoundingBoxAscent  || kickSize * 0.72;
+  const kickDesc = kickM.actualBoundingBoxDescent || 4;
 
-  // Offsets within the block, from the artist line's baseline.
-  const dTitle = landscape ? 66 : 80;
-  const dKick  = landscape ? 54 : 70;
-  // THE HEADLINE'S BASELINE IS DERIVED, NOT PLACED. A fixed offset put the
-  // kicker's baseline 3px above the headline's ascenders and "HAS PASSED"
-  // printed straight through "2 BILLION VIEWS" -- a collision invisible in the
-  // source and unmissable in the render, the same fault the targets card's
-  // header row had. Measure the ascent of the string that will actually be
-  // drawn, at the size it will actually be drawn.
-  const dBig   = dTitle + dKick + Math.round(kickDesc + bigAsc + 18);
-  const footY  = H - (landscape ? 58 : 78);
-  const bandTop = landscape ? 96 : 140;            // under the eyebrow
-  // In square the picture is stacked below the text, so the band the block is
-  // centred in has to end where the picture starts -- otherwise the headline
-  // is centred through the space the picture is about to occupy and lands on
-  // top of it.
-  const bandBot = footY - (landscape ? 34 : 54) - (thumb && !landscape ? thH + 34 : 0);
-  const blockH  = dBig + bigDesc;
-  const artistY = Math.round(bandTop + Math.max(0, (bandBot - bandTop - blockH) / 2));
+  // THE HEADLINE'S BASELINE IS DERIVED, NOT PLACED. A fixed offset once put
+  // the kicker's baseline 3px above the headline's ascenders and "HAS PASSED"
+  // printed straight through "2 BILLION VIEWS" -- invisible in the source and
+  // unmissable in the render, the same fault the targets card's header row
+  // had. Measure the ascent of the string that will actually be drawn, at the
+  // size it will actually be drawn.
+  const dTitle = landscape ? 66 : 80;              // artist baseline -> title baseline
+  const dBig   = Math.round(kickDesc + bigAsc + 18);
+  const nameH  = artSize + dTitle + Math.round(titleMax * 0.24);
+  const headH  = kickAsc + dBig + bigDesc;
+
+  // The room the picture has. In landscape it sits BESIDE the name, so only
+  // the headline is under it; in square it is stacked below the name, so the
+  // name costs it too.
+  const roomH = bandBot - bandTop - headH - GAP - (landscape ? 0 : nameH + GAP);
+  let thX = 0, thY = 0, thW = 0, thH = 0;
+  if (thumb) {
+    if (landscape) {
+      thW = Math.round(RW * 0.50);
+      thH = Math.min(Math.round(thW * 9 / 16), Math.max(0, roomH));
+      thW = Math.round(thH * 16 / 9);
+      thX = W - PX - thW;
+    } else {
+      // FULL CONTENT WIDTH, so the picture measures the same as the title
+      // above it and the headline below it rather than stopping 230px short
+      // of both -- which is most of why it read as small. Its height is the
+      // leftover, and drawYtThumb cover-crops to whatever box it is given, so
+      // a shallower one is a crop of the middle of the frame and never a
+      // squashed frame. Below the depth at which that stops reading as a
+      // picture it keeps 16:9 and hands the width back instead.
+      const full = Math.round(RW * 9 / 16);
+      thH = Math.min(full, Math.max(0, roomH));
+      thW = thH >= Math.round(full * 0.62) ? RW : Math.round(thH * 16 / 9);
+      thX = PX + Math.round((RW - thW) / 2);
+    }
+    // Too little left to be a picture rather than a stripe: the card falls
+    // back to the text-only layout, which the block below lays out correctly
+    // because every measurement here is conditioned on `hasPic`.
+    if (thH < 80) { thW = 0; thH = 0; }
+  }
+  const hasPic = thH > 0;
+  // The name column is narrowed only where the picture is really beside it.
+  const TW = (hasPic && landscape) ? RW - thW - GAP : RW;
+
+  // CENTRED IN THE BAND AS ONE BLOCK, so a card whose thumbnail failed -- not
+  // every video has a maxres, and a reader can be offline -- is a centred
+  // stack rather than a short one pinned to the top of a tall band.
+  const rowH   = (hasPic && landscape) ? Math.max(nameH, thH) : nameH;
+  const stackH = (hasPic && !landscape) ? thH + GAP : 0;
+  const blockH = rowH + stackH + GAP + headH;
+  const topY   = Math.round(bandTop + Math.max(0, (bandBot - bandTop - blockH) / 2));
+
+  // In landscape the picture is usually taller than the name beside it, so the
+  // name is centred against it rather than hung from its top edge.
+  const artistY = topY + Math.round((rowH - nameH) / 2) + artSize;
+  const titleY  = artistY + dTitle;
+  const kickY   = topY + rowH + stackH + GAP + kickAsc;
+  const bigY    = kickY + dBig;
+  if (hasPic) { thY = landscape ? topY : topY + nameH + GAP; }
 
   ctx.fillStyle = 'rgba(245,240,240,0.72)';
-  ctx.font = `500 ${landscape ? 15 : 18}px "DM Mono", monospace`;
+  ctx.font = `500 ${artSize}px "DM Mono", monospace`;
   ctx.fillText(String(r.artist || '').toUpperCase(), PX, artistY);
 
   ctx.fillStyle = '#F5F0F0';
-  fillTextFit(ctx, bare.toUpperCase(), PX, artistY + dTitle, landscape ? 56 : 68, TW, '"Anton", sans-serif');
+  fillTextFit(ctx, bare.toUpperCase(), PX, titleY, titleMax, TW, '"Anton", sans-serif');
+
+  if (hasPic) drawYtThumb(ctx, thumb, thX, thY, thW, thH, 12);
 
   ctx.fillStyle = '#FF0066';
-  ctx.font = `500 ${landscape ? 14 : 17}px "DM Mono", monospace`;
+  ctx.font = `500 ${kickSize}px "DM Mono", monospace`;
   ctx.letterSpacing = '4px';
-  ctx.fillText('HAS PASSED', PX, artistY + dTitle + dKick);
+  ctx.fillText('HAS PASSED', PX, kickY);
   ctx.letterSpacing = '0px';
 
   ctx.fillStyle = '#FFFFFF';
   ctx.font = `${bigSize}px ${bigFam}`;
-  ctx.fillText(bigText, PX, artistY + dBig);
-
-  if (thumb) {
-    // Landscape: optically centred on the text block beside it. Square:
-    // directly under it, in the band reserved above.
-    // Centred on the text block's REAL extent. Offsetting by the headline's
-    // ascent put the picture 54px high, because the block does not start at
-    // the headline -- it starts a little above the artist line, which is set
-    // in 15px type. Top and bottom are taken from what is actually drawn.
-    const blockTop = artistY - (landscape ? 14 : 17);
-    const blockBot = artistY + dBig + bigDesc;
-    thY = landscape
-      ? Math.round(blockTop + (blockBot - blockTop - thH) / 2)
-      : Math.round(blockBot + 34);
-    drawYtThumb(ctx, thumb, thX, thY, thW, thH, 12);
-  }
+  ctx.fillText(bigText, PX, bigY);
 
   // WHAT IT IS ON NOW SITS AT THE FOOT, not under the headline, so the card
   // has a head and a foot rather than a top-heavy stack. `gap` and `days` come

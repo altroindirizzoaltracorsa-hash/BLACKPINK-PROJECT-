@@ -2460,6 +2460,80 @@ Road to 1B board in **Total days** order. Fixed in `girlgroups.html`
 
 ---
 
+## The YouTube milestone crossing card — THE PICTURE AND THE FIGURE WERE COMPETING FOR ONE LINE
+
+Relayed by the owner from a colleague in the team DM, 2026-12-29: *"can u make
+the photo bigger? and the '100 million views' at the bottom? like below the mv
+info and photo"*. Both done in `drawYtCrossingCard` (`index.html`) — the
+single-video card, **not** `drawYtMilestoneCard`, which is the board.
+
+- **THE TWO ASKS LOOKED LIKE A TRADE-OFF AND WERE NOT, AND THAT IS THE WHOLE
+  FINDING.** The picture sat BESIDE the headline in landscape, so the
+  headline's measure was `RW - thW - 48`: every pixel the picture gained came
+  straight out of the figure. Reading the request as "a bigger photo, so a
+  smaller headline" was the obvious move and it was wrong. **Stacking them
+  removes the competition**, and the landscape headline came out *bigger*:
+
+  | | picture | headline |
+  |---|---|---|
+  | landscape before | 427×240 | shrunk to **101px** to fit a 593px column |
+  | landscape after | 534×300 (**+56% area**) | the full **150px** |
+  | square before | 691×389 | 170px |
+  | square after | **924×478** (**+60% area**) | 170px |
+
+  The 101 was **measured, not estimated** — `150px` sets "200 MILLION VIEWS"
+  and "900 MILLION VIEWS" at 873px against a 593px column, so the shrink-to-fit
+  was firing on every card, and nobody had noticed because a 101px headline is
+  still enormous.
+- **IN SQUARE THE PICTURE NOW SPANS THE FULL CONTENT COLUMN, which is most of
+  what "bigger" meant.** It used to stop ~230px short of the title above it and
+  the figure below it, so it read as small *relative to the card* however many
+  pixels it had. Its height is the leftover, and `drawYtThumb` cover-crops to
+  whatever box it is given — so a shallower box is a crop of the middle of the
+  frame, never a squashed frame. Below ~62% of a true 16:9 depth it keeps the
+  aspect and hands the width back instead, centred.
+- **LANDSCAPE CANNOT STACK ALL THREE and does not pretend to.** A full-width
+  16:9 picture there is 600px tall in a 487px band. So the name sits BESIDE the
+  picture and only the figure goes underneath. `test_yt_cards.mjs` holds each
+  shape to its own arrangement; asserting the square's stack of both is a check
+  that **fails on correct code**, which it did on the first run.
+- **MEASURED TOP-DOWN, AND THE PICTURE TAKES WHAT IS LEFT.** Nothing in the
+  layout is a fraction of the card any more: the headline's height follows the
+  words it is given, the name block's follows the title, and the picture
+  absorbs the remainder. The old `H * 0.36` and `RW * 0.40` are exactly the
+  shape of constant this file records the targets card getting wrong three
+  times — a number measured correctly once, written down, and then outliving
+  the type sizes it was taken from.
+- **THE TEST IS GEOMETRIC BECAUSE THERE IS NO MARKUP.** It is all one canvas,
+  so "the figure is below the picture" and "the picture spans the column" are
+  facts about the numbers handed to `fillText` and `drawYtThumb`. It intercepts
+  both, measures each string's box **in the font and alignment active at the
+  time**, and checks the order, the picture's share of the column, that nothing
+  prints through the picture or through another string, and that the figure
+  clears the foot.
+  - **The fixture uses "900 MILLION VIEWS" on purpose** — the widest string
+    this card can set. On "2 BILLION VIEWS" (733px at 150) the old column was
+    only just too narrow, so the width check would have passed without ever
+    testing the thing it exists for.
+  - **THE NO-PICTURE CARD IS THE ONE THAT BREAKS SILENTLY.** Not every video
+    has a maxres and a reader can be offline; the layout is conditioned on
+    `hasPic` at six separate points, and a card that reserved the picture's
+    band anyway would simply look top-heavy with nothing in any log. Asserted
+    separately in both shapes.
+- Mutation-tested six ways, each anchor asserted applied exactly once and
+  `index.html` md5-verified back afterwards: the figure put back above the
+  picture (**3** failures), the square picture back to a fraction of the column
+  (1), the landscape picture back to `RW * 0.40` (1), the headline boxed into
+  the column beside the picture again (1), the picture's band reserved with no
+  picture (1), and the headline's baseline made a constant again (**6**, which
+  reproduces the "HAS PASSED printed through 2 BILLION VIEWS" fault this card
+  already had once).
+- **`test_youtube_views_page.mjs` is RED and it is not this** — a filter-chip
+  check that counts `↑ Share board` as an artist chip. Confirmed pre-existing
+  by stashing `index.html` and re-running. Not fixed.
+
+---
+
 ## How far back the per-fan history goes (for a Wrapped, or anything dated)
 
 Measured 2026-12-05 with `probe-wrapped-coverage.yml` (read-only; aggregates

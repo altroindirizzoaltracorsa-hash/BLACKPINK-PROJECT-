@@ -214,6 +214,154 @@ check(titleX.without === 66, 'with no thumbnail the title starts at the margin',
 check(titleX.with_ > titleX.without + 40, 'and is pushed right when there is one',
       `${titleX.with_} vs ${titleX.without}`);
 
+// ── THE CROSSING CARD'S STACK ──────────────────────────────────────────────
+// Asked for 2026-12-29: "can u make the photo bigger? and the 100 million
+// views at the bottom? like below the mv info and photo".
+//
+// GEOMETRY, NOT MARKUP, BECAUSE THERE IS NO MARKUP. Everything on this card
+// is one canvas, so "the figure is below the picture" and "the picture is
+// wide" are facts about numbers passed to fillText and drawYtThumb and
+// nothing else. Every fault this repo has had on a share card -- a kicker
+// printed through a headline, a title clipped to an ellipsis, a credit drawn
+// over a figure -- was invisible in the source and unmissable in the render,
+// so the checks measure the render.
+//
+// A LONG MILESTONE ON PURPOSE. "900 MILLION VIEWS" is the widest string this
+// card can be asked to set, and it is the one that decides whether the
+// headline really has the full content width. A fixture built on "2 BILLION
+// VIEWS" passes the width check without ever testing it.
+const CROSS = { videoId: 'ccc1', title: "ROSÉ - 'On The Ground' M/V", artist: 'ROSÉ',
+                kind: 'mv', views: 912000000, next: 1000000000, gap: 88000000,
+                pct: 91.2, rate: 440000, days: 200 };
+
+const geom = await page.evaluate(async ({ row }) => {
+  delete _ytThumbs[row.videoId];
+  await loadYtThumbs([row.videoId]);
+  const realThumb = window.drawYtThumb;
+  const out = {};
+  for (const [name, W, H] of [['landscape', 1200, 675], ['square', 1080, 1080]]) {
+    for (const withPic of [true, false]) {
+      const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+      const ctx = cv.getContext('2d');
+      const texts = [];
+      const real = ctx.fillText.bind(ctx);
+      // The box a string really occupies, in the font and alignment ACTIVE AT
+      // THE TIME -- a width measured in some other font is a different card's
+      // measurement.
+      ctx.fillText = (t, x, y) => {
+        const w = ctx.measureText(String(t)).width;
+        const m = ctx.measureText(String(t));
+        const left = ctx.textAlign === 'right' ? x - w : x;
+        texts.push({ t: String(t), left, right: left + w, y,
+                     top: y - (m.actualBoundingBoxAscent || 0),
+                     bot: y + (m.actualBoundingBoxDescent || 0) });
+        return real(t, x, y);
+      };
+      cv.getContext = () => ctx;
+      let pic = null;
+      window.drawYtThumb = (c, img, x, y, w, h, r) => { pic = { x, y, w, h }; return realThumb(c, img, x, y, w, h, r); };
+      const keep = _ytThumbs[row.videoId];
+      if (!withPic) _ytThumbs[row.videoId] = null;
+      drawYtCrossingCard(cv, row);
+      _ytThumbs[row.videoId] = keep;
+      out[`${name}:${withPic ? 'pic' : 'nopic'}`] = { W, H, pic, texts };
+    }
+  }
+  window.drawYtThumb = realThumb;
+  return out;
+}, { row: CROSS });
+
+const bigOf  = g => g.texts.find(t => /MILLION VIEWS$/.test(t.t));
+const headOf = g => g.texts.find(t => /ON THE GROUND/.test(t.t));
+const kickOf = g => g.texts.find(t => t.t === 'HAS PASSED');
+
+for (const o of ['landscape', 'square']) {
+  const g = geom[`${o}:pic`];
+  const big = bigOf(g), title = headOf(g), kick = kickOf(g), pic = g.pic;
+  const PXo = o === 'landscape' ? 66 : 78;
+  const RWo = g.W - PXo * 2;
+
+  check(!!pic, `${o}: the picture is drawn`, pic);
+  check(!!big && !!title, `${o}: the headline and the title are drawn`, `${!!big} ${!!title}`);
+  // THE ASK, HALF ONE. Baselines, not order of drawing: the figure could be
+  // drawn first and still land below.
+  check(pic && big && big.top > pic.y + pic.h,
+        `${o}: the figure sits BELOW the picture`,
+        pic && big ? `figure top ${Math.round(big.top)} vs picture bottom ${Math.round(pic.y + pic.h)}` : 'n/a');
+  // WHERE THE NAME SITS IS THE ONE THING THE TWO SHAPES DO DIFFERENTLY, and
+  // asserting the square's stack of both was a check that failed on correct
+  // code. A square card is deep enough to stack name / picture / figure; a
+  // landscape one is not -- a full-width 16:9 picture there is 600px tall in
+  // a 487px band -- so the name sits BESIDE the picture and only the figure
+  // goes underneath. Each shape is held to its own arrangement; what both owe
+  // is that the name never runs under the picture.
+  check(pic && title && (o === 'square' ? title.bot < pic.y : title.right < pic.x),
+        `${o}: the picture sits ${o === 'square' ? 'below' : 'beside'} the video's name`,
+        pic && title
+          ? (o === 'square' ? `title bottom ${Math.round(title.bot)} vs picture top ${Math.round(pic.y)}`
+                            : `title right ${Math.round(title.right)} vs picture left ${Math.round(pic.x)}`)
+          : 'n/a');
+  check(kick && big && kick.y < big.y,
+        `${o}: HAS PASSED still leads the figure rather than floating off alone`,
+        kick && big ? `${Math.round(kick.y)} vs ${Math.round(big.y)}` : 'n/a');
+
+  // THE ASK, HALF TWO. Expressed as a share of the content column rather than
+  // a pixel count, so it survives a change of card size -- and as a FLOOR,
+  // because the point is that the picture is no longer dwarfed by the type
+  // around it. The pre-change card drew 0.40 of the width in landscape and
+  // 0.75 in square.
+  const share = pic ? pic.w / RWo : 0;
+  check(share >= (o === 'landscape' ? 0.46 : 0.98),
+        `${o}: the picture spans the content column (${(share * 100).toFixed(0)}% of it)`,
+        share.toFixed(3));
+
+  // AND THE REASON BOTH ASKS FIT AT ONCE: with the picture out of its line,
+  // the headline is no longer boxed into the column beside it. In landscape
+  // its longest form now runs past the picture's own left edge; a headline
+  // still confined to `RW - thW` could not.
+  if (o === 'landscape') {
+    check(big && pic && big.right > pic.x,
+          'landscape: the headline runs the full width, not the column beside the picture',
+          big && pic ? `headline right ${Math.round(big.right)} vs picture left ${Math.round(pic.x)}` : 'n/a');
+  }
+
+  // NOTHING PRINTS THROUGH THE PICTURE. A fault this exact card has had: a
+  // fixed offset put "HAS PASSED" through "2 BILLION VIEWS".
+  for (const t of g.texts) {
+    if (!pic) break;
+    const over = t.right > pic.x && t.left < pic.x + pic.w && t.bot > pic.y && t.top < pic.y + pic.h;
+    check(!over, `${o}: "${t.t.slice(0, 22)}" does not print through the picture`,
+          `${Math.round(t.left)},${Math.round(t.top)}`);
+  }
+  // Nor through each other, nor off the bottom of the card.
+  const sorted = [...g.texts].sort((a, b) => a.top - b.top);
+  for (let i = 1; i < sorted.length; i++) {
+    const a = sorted[i - 1], b = sorted[i];
+    if (b.left > a.right || a.left > b.right) continue;      // different columns
+    check(b.top >= a.bot - 1, `${o}: "${b.t.slice(0, 18)}" clears "${a.t.slice(0, 18)}"`,
+          `${Math.round(a.bot)} -> ${Math.round(b.top)}`);
+  }
+  check(big && big.bot < g.H - (o === 'landscape' ? 56 : 76),
+        `${o}: the figure stays clear of the foot`, big ? Math.round(big.bot) : 'n/a');
+}
+
+// A FAILED THUMBNAIL IS A REAL STATE -- not every video has a maxres and a
+// reader can be offline -- and the layout above is conditioned on the picture
+// at six separate points, so the text-only card is the one that breaks
+// silently. It must still draw, and still be CENTRED rather than hung from
+// the top of a band sized for a picture that never came.
+for (const o of ['landscape', 'square']) {
+  const g = geom[`${o}:nopic`];
+  const big = bigOf(g), title = headOf(g);
+  check(!g.pic, `${o}/no picture: nothing is drawn for it`, g.pic);
+  check(!!big && !!title, `${o}/no picture: the card still draws its text`, `${!!big} ${!!title}`);
+  const top = Math.min(...g.texts.map(t => t.top));
+  const blockTop = Math.min(...g.texts.filter(t => !/BLINKS UNITED/.test(t.t) && !/NOW ON|NEXT UP|VIEWS AS OF/.test(t.t)).map(t => t.top));
+  check(blockTop > (o === 'landscape' ? 140 : 200),
+        `${o}/no picture: the block is centred, not pinned under the eyebrow`, Math.round(blockTop));
+  check(top >= 0, `${o}/no picture: nothing is drawn off the top`, Math.round(top));
+}
+
 check(errs.length === 0, 'no page errors', errs.slice(0, 2).join(' | '));
 console.log(fails ? `\nFAILURES: ${fails}` : '\nAll correct.');
 await browser.close();
