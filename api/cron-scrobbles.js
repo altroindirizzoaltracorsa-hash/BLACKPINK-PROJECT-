@@ -2585,6 +2585,19 @@ async function sfmLfmScan({ host, rows, endingHoursAgo, hours,
         lastfmTracked: rowLfmSide,
         statsfmTracked: rowSfmSide,
         thinnerSide: Math.min(rowLfmSide, rowSfmSide),
+        // THE CEILING, AND IT IS WHY THIS METRIC CANNOT DO THE JOB IT WAS
+        // BUILT FOR. `shared` is the sum of per-song minima, so it can never
+        // exceed the thinner side's total, and agreement is `shared` over the
+        // thicker one -- therefore agreement <= thinner/thicker, ARITHMETICALLY,
+        // however perfectly the overlapping part matches. A row whose sides
+        // differ fourfold in volume cannot read above 25% whatever its plays
+        // are. So a low reading is evidence about VOLUME ASYMMETRY first and
+        // about play identity only in whatever headroom is left, and a row
+        // sitting AT its ceiling has every play on its thin side matched
+        // song-for-song -- the opposite of disjoint.
+        ceilingPct: Math.max(rowLfmSide, rowSfmSide)
+          ? Math.round((Math.min(rowLfmSide, rowSfmSide) / Math.max(rowLfmSide, rowSfmSide)) * 1000) / 10
+          : null,
       });
     }
     if (rowCount) {
@@ -2641,7 +2654,15 @@ async function sfmLfmScan({ host, rows, endingHoursAgo, hours,
   const agree = agreeRows.slice().sort((a, b) => b.agreementPct - a.agreementPct);
   const bucketOf = (p) => (p >= 75 ? '75-100' : p >= 50 ? '50-74' : p >= 25 ? '25-49' : '0-24');
   const buckets = { '75-100': 0, '50-74': 0, '25-49': 0, '0-24': 0 };
-  for (const r of agree) buckets[bucketOf(r.agreementPct)]++;
+  for (const r of agree) {
+    buckets[bucketOf(r.agreementPct)]++;
+    // Headroom, so the two causes of a low reading can be told apart at a
+    // glance: at the ceiling means "thin side fully matched", well under it
+    // means the plays themselves disagree.
+    r.headroomPts = r.ceilingPct == null
+      ? null : Math.round((r.ceilingPct - r.agreementPct) * 10) / 10;
+    r.atCeiling = r.headroomPts != null && r.headroomPts <= 1;
+  }
   // THE BIGGEST STEP BETWEEN ADJACENT ROWS, which is what "where do they
   // separate" means when there is a gap at all. Reported WITHOUT a verdict:
   // with a handful of rows the largest gap is the largest gap whether or not
@@ -2664,6 +2685,10 @@ async function sfmLfmScan({ host, rows, endingHoursAgo, hours,
       ? Math.round((agree[0].agreementPct - agree[agree.length - 1].agreementPct) * 10) / 10
       : null,
     widestGap,
+    // How many rows are pinned to their own ceiling. If most are, the spread
+    // is a volume-asymmetry distribution wearing an agreement label, and no
+    // threshold on it separates shared accounts from disjoint ones.
+    rowsAtCeiling: agree.filter(r => r.atCeiling).length,
     // A row only appears here when BOTH sides played in the window, so the
     // rows that are silent are absent rather than scored 0 -- a silent side
     // and disjoint listening are different facts with opposite responses.

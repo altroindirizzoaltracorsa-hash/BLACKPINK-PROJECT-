@@ -1067,6 +1067,24 @@ console.log('\n--- 14. the pooled scan names nobody, and pools observations not 
   check(!agreeKeys.some(k => /threshold|cutoff|gate|recommend/i.test(k)),
         'it reports the distribution and names no threshold of its own',
         agreeKeys.join(','));
+  // ── THE CEILING, which is what the live run showed the metric really is ──
+  // `shared` is a sum of per-song minima, so agreement <= thinner/thicker by
+  // arithmetic, whatever the plays are. Row B's fixture is deliberately
+  // LOPSIDED (3 Last.fm plays against 1 Stats.fm) so the ceiling bites: 33.3%
+  // is not "these accounts disagree", it is "one side holds a third as much".
+  const lop = srt.find(r => r.lastfmTracked !== r.statsfmTracked);
+  check(lop && lop.ceilingPct === 33.3,
+        'a lopsided row reports its arithmetic ceiling, not just its reading',
+        JSON.stringify(lop));
+  check(lop && lop.atCeiling === true && lop.headroomPts === 0,
+        'and at the ceiling it says so -- the thin side is fully matched, '
+        + 'which is the OPPOSITE of disjoint and reads identically without this',
+        `headroom=${lop?.headroomPts} atCeiling=${lop?.atCeiling}`);
+  check(scan.agreementDistribution?.rowsAtCeiling === 2,
+        'it counts how many rows are pinned, so a volume-asymmetry distribution '
+        + 'cannot be read as an agreement one',
+        String(scan.agreementDistribution?.rowsAtCeiling));
+
   check(/necessary and not sufficient/.test(scan.agreementDistribution?.caveat || ''),
         'the body states that high agreement is necessary and not sufficient',
         scan.agreementDistribution?.caveat || '(none)');
