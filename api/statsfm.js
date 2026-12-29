@@ -137,10 +137,50 @@ function siteDayStartISO() {
 // backfilled afterwards.
 //
 // UTC, like every other boundary here. The day runs [00:00 UTC, next 00:00 UTC).
-function dayWindow(dayParam) {
+// THE UTC DATE A WINDOW STARTS IN. `dayKey` is null for the live day on
+// purpose (the payload's `day` field promises "null for today", and a backfill
+// that silently got today's numbers for every date would look like it worked),
+// so it cannot double as the thing the cache is keyed on -- see `cacheDay`.
+const utcDateOf = (ms) => new Date(ms).toISOString().slice(0, 10);
+
+// EXPORTED so the test can drive the real thing across a real midnight. The
+// bug this guards lives in the relationship between the window and the key, so
+// a test that rebuilt either of them would be checking its own copy -- and a
+// copy agrees with the original exactly until the day somebody changes one.
+export function dayWindow(dayParam) {
   if (!dayParam) {
     const after = new Date(siteDayStartISO()).getTime();
-    return { afterMs: after, beforeMs: Date.now(), dayKey: null, final: false };
+    return {
+      afterMs: after, beforeMs: Date.now(), dayKey: null,
+      // ── THE LIVE DAY NEEDS A DATE IN ITS CACHE KEY, AND USED TO HAVE THE
+      // LITERAL STRING 'today'. ──────────────────────────────────────────────
+      //
+      // The window below is computed correctly from UTC midnight, so it moves
+      // the instant the day rolls over. The key did not. For CACHE_FRESH_MS
+      // after 00:00 UTC, a payload computed in the last minutes of YESTERDAY
+      // was still "fresh" under the same key and was served as TODAY -- so
+      // every Stats.fm fan's day opened at yesterday's figure.
+      //
+      // Reported 2026-12-29 at 00:10 UTC, ten minutes into the new day: the
+      // badges breakdown read JUMP today = 114 from Stats.fm while the fan's
+      // own Stats.fm app read "Today: 1 stream". 114 was their JUMP count for
+      // the 28th, a 349-stream day.
+      //
+      // IT DOES NOT CLEAR BY ITSELF, which is what makes it worth more than
+      // the 20 minutes it lasts. Daily counts are high-water marks
+      // (`Math.max` in api/cron-scrobbles.js), so any cron run or any fan
+      // opening the site inside that window writes yesterday's figure as
+      // today's FLOOR, and the day can never come back down.
+      //
+      // The `stale()` fallback is the worse half of the same fault: it serves
+      // the cached payload with no age limit at all, up to the 7-day Redis
+      // TTL, so a Stats.fm 502 -- measured at 14 of 51 accounts in one probe
+      // -- could serve a payload from days ago as today's. Keying on the date
+      // bounds that to the same day, which is what a last-good fallback is
+      // supposed to mean.
+      cacheDay: utcDateOf(after),
+      final: false,
+    };
   }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dayParam)) return { error: 'day must be YYYY-MM-DD' };
   const [y, m, d] = dayParam.split('-').map(Number);
@@ -151,7 +191,29 @@ function dayWindow(dayParam) {
   const beforeMs = afterMs + 86400000;
   // A finished day never changes again, so it is cacheable for as long as we
   // keep it. Today's window is still moving and keeps the short freshness.
-  return { afterMs, beforeMs: Math.min(beforeMs, Date.now()), dayKey: dayParam, final: afterMs < todayStart };
+  return {
+    afterMs, beforeMs: Math.min(beforeMs, Date.now()), dayKey: dayParam,
+    cacheDay: dayParam, final: afterMs < todayStart,
+  };
+}
+
+// ONE BUILDER, EXPORTED, so the test drives the key the handler really uses.
+// The defect this replaced was that the key and the window disagreed about
+// which day it was, and a test holding its own copy of either can never see
+// that: the copy agrees with the original until somebody edits one of them.
+//
+// v4: `playTimes` used to carry each play's END time and now carries its
+// START. The field name did not change, so a payload cached under v3 would be
+// served as if it were starts -- silently, for up to the last-good fallback's
+// seven days, to the one caller whose whole job is comparing it against other
+// sources' start times. Bumping the version makes every stale entry a miss
+// instead of a wrong answer.
+export function sfmCacheKey({ username, win, weekTag, sinceTag, playsTag, playsEndTag }) {
+  // `win.cacheDay`, NEVER `win.dayKey || 'today'`: the live day's dayKey is
+  // null by contract, so that spelling pinned every live-day payload under one
+  // key that does not change at midnight. See the note on cacheDay above.
+  return `sfmcache:v4:${String(username).toLowerCase()}:${win.cacheDay}`
+    + `:w${weekTag}:s${sinceTag}:p${playsTag}:e${playsEndTag}`;
 }
 
 export default async function handler(request) {
@@ -198,7 +260,11 @@ export default async function handler(request) {
   // in that window would be counted twice. An absent field cannot be told from
   // a field nobody asked for unless the question is in the key.
   const playsTag = searchParams.get('plays') || '0';
-  const cacheKey = `sfmcache:v3:${username.toLowerCase()}:${win.dayKey || 'today'}:w${weekTag}:s${sinceTag}:p${playsTag}`;
+  // ?playsEnd= TOO, for the same reason one level down: it adds a field, and a
+  // caller asking for it must not be served a payload cached without it.
+  const playsEndTag = searchParams.get('playsEnd') === '1' ? '1' : '0';
+  // Built by sfmCacheKey above, which is where the version and the day live.
+  const cacheKey = sfmCacheKey({ username, win, weekTag, sinceTag, playsTag, playsEndTag });
   const cached = debug ? null : await cacheGet(cacheKey);
   // A finished day is final — serve it from cache for as long as we hold it.
   // Today is still moving, so it keeps the 20-minute freshness.
@@ -295,6 +361,10 @@ export default async function handler(request) {
       && playsParam * 1000 < Date.now()
       ? playsParam * 1000
       : null;
+    // Diagnostic only: also return the raw END times, so the calibration probe
+    // can show the conversion below was applied rather than assert it. Exactly
+    // '1', not any truthy string, so a stray value cannot widen the payload.
+    const wantPlaysEnd = searchParams.get('playsEnd') === '1';
     // ONE CALL, NEVER A PAGER. Measured 2026-12-28 (probe-statsfm-streams-
     // pagination.yml, runs 52341995548 / 52342... ): on /users/{id}/streams
     // BOTH `&offset=` and `&page=` are IGNORED — page two comes back as page
@@ -626,8 +696,57 @@ export default async function handler(request) {
       for (const t of TRACKS) if ((counted[t.id] || 0) > 0) return t.id;
       return null;
     };
-    let playsResolved = 0, playsUnresolved = 0, playsUntracked = 0;
-    const playTimes = playItems === null ? null : (() => {
+    let playsResolved = 0, playsUnresolved = 0, playsUntracked = 0, playsBadDuration = 0;
+    // ── STATS.FM STAMPS THE END OF A PLAY. EVERYTHING ELSE STAMPS THE START. ──
+    //
+    // Read off the code of each path, not assumed: the extension sets
+    // `startedAt = floor(now/1000) - leadIn` (scrobbler-multi background.js),
+    // Last.fm and Libre.fm give `date.uts`, and Chartsfy relays Last.fm's
+    // `date.uts` -- three play STARTS. Stats.fm's per-play item carries
+    // `endTime`, which is the instant the play finished.
+    //
+    // SO THE RAW FIELD CANNOT BE COMPARED WITH ANY OF THEM. A Stats.fm play and
+    // its Last.fm scrobble of the same listen sit however much of the song was
+    // played apart -- minutes, not seconds -- so at SFM_DEDUP_TOL_S (15) the
+    // pair matches essentially nothing, reports `ran: true` with zero twins and
+    // reads exactly like "this fan has no overlap". Nothing was miscounted only
+    // because that gate has never been open.
+    //
+    // THE FIX IS A CONVERSION, NOT A WIDER TOLERANCE, and widening is the
+    // irreversible direction: a ~4-minute window makes almost any two plays of
+    // one song pair up, which deletes real plays, and a deleted play cannot
+    // afterwards be told from a play never made. Both fields are already on
+    // every item we fetch (measured in probe-statsfm-play-resolution.yml:
+    // albumId, artistIds, contextId, endTime, id, importId, playedMs, trackId,
+    // trackName, userId), so the start is arithmetic on data in hand.
+    //
+    // RESIDUAL, named rather than smoothed over: a PAUSED play makes
+    // `endTime - playedMs` earlier than the true start, because `playedMs`
+    // counts time listened and not wall-clock. That is bounded jitter in one
+    // direction, not a systematic offset, and it is why the tolerance still has
+    // to be measured rather than set to zero.
+    //
+    // INDEPENDENT CONFIRMATION that the other three really are starts: the
+    // Chartsfy<->extension dedup, which is start against start, measured a 1s
+    // median and a 6s widest on a settled window. Two clocks do not agree to the
+    // second by accident.
+    const PLAY_MS_MAX = 2 * 3600_000;
+    const startOfPlay = (p) => {
+      const end = Date.parse(p?.endTime);
+      if (!Number.isFinite(end)) return null;
+      const played = Number(p?.playedMs);
+      // A MISSING OR ABSURD DURATION DROPS THE PLAY; it never falls back to the
+      // end time. A play stamped minutes late is not merely unmatched -- in a
+      // playlist that repeats one song, it can land on a DIFFERENT real play of
+      // the same song and cancel it. Dropping costs a candidate, which finds
+      // fewer twins and over-counts, and an over-count is recoverable because
+      // the plays are still at both sources. The ceiling covers a nonsense
+      // value for the same reason; `playsBadDuration` reports the population
+      // rather than leaving it to be inferred from a low match rate.
+      if (!Number.isFinite(played) || played < 0 || played > PLAY_MS_MAX) return null;
+      return { start: end - played, end };
+    };
+    const buildPlayTimes = (pick) => {
       const out = {};
       // Keyed by each play's OWN id first. offset/page are ignored upstream so
       // one call cannot repeat itself today, but a repeated play presenting as
@@ -635,22 +754,44 @@ export default async function handler(request) {
       // nothing. A play with no id of its own is dropped rather than keyed on
       // its timestamp: two real plays CAN share a second.
       const seen = new Set();
+      let resolved = 0, unresolved = 0, untracked = 0, badDuration = 0;
       for (const p of playItems) {
         const pid = p?.id ?? p?.streamId;
         if (pid == null || seen.has(pid)) continue;
         seen.add(pid);
         const rec = idToRecord.get(p?.trackId);
-        if (!rec) { playsUnresolved++; continue; }
+        if (!rec) { unresolved++; continue; }
         const tid = trackIdOfRecord(rec);
-        if (!tid) { playsUntracked++; continue; }
-        const ms = Date.parse(p?.endTime);
-        if (!Number.isFinite(ms)) { playsUnresolved++; continue; }
-        (out[tid] ||= []).push(ms);
-        playsResolved++;
+        if (!tid) { untracked++; continue; }
+        const t = startOfPlay(p);
+        if (!t) {
+          // Not finite at all is an unidentifiable play; a usable end time with
+          // an unusable duration is a different fact and gets its own name. A
+          // label must not assert a cause the code did not check.
+          if (!Number.isFinite(Date.parse(p?.endTime))) unresolved++;
+          else badDuration++;
+          continue;
+        }
+        (out[tid] ||= []).push(pick(t));
+        resolved++;
       }
       for (const k of Object.keys(out)) out[k].sort((a, b) => a - b);
-      return out;
+      return { out, resolved, unresolved, untracked, badDuration };
+    };
+    const playTimes = playItems === null ? null : (() => {
+      const r = buildPlayTimes(t => t.start);
+      playsResolved = r.resolved; playsUnresolved = r.unresolved;
+      playsUntracked = r.untracked; playsBadDuration = r.badDuration;
+      return r.out;
     })();
+    // The RAW end times, for the calibration probe only (?playsEnd=1). The
+    // probe has to show the conversion was applied and that it moved the
+    // offsets the predicted way -- raw clustering near one song length, the
+    // converted near zero -- and it cannot do that from the converted figures
+    // alone. Part of the cache key, so a caller asking for it is never served a
+    // payload cached without it. Nothing in production asks for this.
+    const playTimesEnd = (playItems === null || !wantPlaysEnd)
+      ? null : buildPlayTimes(t => t.end).out;
 
     const payload = {
       customId, displayName,
@@ -686,6 +827,16 @@ export default async function handler(request) {
       // those two differently or it either counts every shared play twice or
       // deletes plays nobody can get back.
       playTimes,
+      // WHICH INSTANT THESE ARE, stated in the payload rather than left to a
+      // comment. The whole defect this replaced was a timestamp field that
+      // never said what it measured, so its one consumer read an end time as a
+      // start and the dedup it feeds silently matched nothing. The consumer
+      // REQUIRES this value, so a payload that stops carrying it stands the
+      // dedup down and says so, instead of being read as starts again.
+      playTimesMeans: playItems === null ? null : 'play-start',
+      // Diagnostic, present only when ?playsEnd=1 -- the same plays stamped at
+      // their END, i.e. what playTimes used to hold. Nothing in production asks.
+      ...(playTimesEnd ? { playTimesEnd } : {}),
       playsFrom: playsFromMs ? new Date(playsFromMs).toISOString() : null,
       // How the window went, so a caller never has to infer it from the shape
       // of playTimes. `playsRead` is what Stats.fm returned, `playsResolved`

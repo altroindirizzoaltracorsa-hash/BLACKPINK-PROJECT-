@@ -106,6 +106,25 @@ const nowS   = Math.floor(Date.now() / 1000);
 const todayS = nowS - 300;
 const iso    = (s) => new Date(s * 1000).toISOString();
 
+// EVERY FIXTURE BELOW SITS IN THE PAST, SO IT NEEDS SOME PAST TO SIT IN.
+//
+// The sections build scrobbles at todayS minus a few multiples of a minute and
+// then assert what landed in TODAY's bucket. Run close enough to 00:00 UTC and
+// the oldest of them is yesterday, so it is correctly not counted and the
+// section reports a shortfall -- as a failure of the dedup, which is a cause
+// nobody checked. Seen for real: on 2026-12-29 at 01:14 UTC, section 4 spaced
+// its three plays an HOUR apart, put the third at 23:09 the previous day, and
+// read `daily=1` against correct code. That one is 60s now, like its
+// neighbours, but the class of problem is the clock and not the spacing, so it
+// is named here rather than tuned away section by section.
+const FIXTURE_SPAN_S = 11 * 60;           // oldest fixture play, plus headroom
+const intoDayS = nowS - Math.floor(Date.UTC(
+  new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate()) / 1000);
+check(intoDayS >= FIXTURE_SPAN_S,
+  'the run is far enough into the UTC day to place a fixture in it',
+  `${Math.floor(intoDayS / 60)}m in, needs ${FIXTURE_SPAN_S / 60}m -- ` +
+  'if this is the only failure, nothing is wrong with the code: re-run later');
+
 // ── the fakes ───────────────────────────────────────────────────────────────
 let feed = [];                 // Last.fm scrobbles: { name, artistName, uts }
 let playcount = 1000;
@@ -344,8 +363,14 @@ console.log('\n--- 4. ONE Stats.fm play cancels exactly ONE scrobble');
   // The one-to-one rule. Without it a single Stats.fm play would cancel every
   // scrobble of that song in the window and a repeat listener would read zero.
   const e = fan();
-  feed = [0, 1, 2].map(i => ({ name: jump.track, artistName: jump.artist, uts: todayS - i * 3600 }));
-  sfmPlayTimes = { [JUMP_ID]: [feed[0].uts * 1000 + 2000] };
+  // ALL THREE MUST BE INSIDE THE TOLERANCE, or this section asserts nothing.
+  // It was written with the plays an HOUR apart and a 30s tolerance, so the
+  // other two were never candidates and the one-to-one rule was never
+  // exercised -- the check passed on a mutation that removes the rule
+  // entirely. 10s apart against a 30s tolerance makes all three match the one
+  // Stats.fm report, so only the claim bookkeeping can keep two of them.
+  feed = [0, 1, 2].map(i => ({ name: jump.track, artistName: jump.artist, uts: todayS - i * 10 }));
+  sfmPlayTimes = { [JUMP_ID]: [feed[1].uts * 1000 + 2000] };
   sfmTodayCounts = {}; sfmHttpFails = false; extRows = []; extFails = false;
   const r = await withEnv({ SFM_DEDUP: '1', LFM_DEDUP: '0' }, () => run(e));
   check(r?.scores?.[`daily_${JUMP_ID}`] === 2,

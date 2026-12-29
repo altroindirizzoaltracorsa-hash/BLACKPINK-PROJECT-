@@ -706,6 +706,16 @@ jobs:
         if: always()
         run: node .github/scripts/test_statsfm_lfm_dedup.mjs
 
+      # The live day's cache key used to be the literal string 'today', so for
+      # 20 minutes after 00:00 UTC every Stats.fm fan was served YESTERDAY's
+      # day counts as today's -- and daily counts are high-water marks, so a
+      # fan opening the site in that window froze yesterday's figure as today's
+      # floor. Reported from a screenshot at 00:10 UTC reading JUMP = 114
+      # against the fan's own Stats.fm app reading 1.
+      - name: The Stats.fm cache key changes when the UTC day does
+        if: always()
+        run: node .github/scripts/test_statsfm_day_cache.mjs
+
       # Chartsfy must never appear in the typed-username dropdown: it is
       # OAuth, so a typed row would have no tokens behind it and the fan would
       # read as linked while being uncountable for ever.
