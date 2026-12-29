@@ -2829,6 +2829,117 @@ turned out far cheaper than the one everybody assumed.
     separator. It is a tilde now, with the reason beside it — a deliberately
     unhandled case is the point there, not a realistic one.
 
+## THE WRAPPED'S PICTURES — THE RENDERERS WERE READY AND NOTHING EVER FED THEM
+
+Asked for as *"Can we put pics?"*, 2026-12-29, over a screenshot of the member
+ranking and twelve album cards, all of them text on a dark rectangle.
+`.wr-album img` was styled, `wrAlbumCards` already rendered `a.art`, and the
+server never set it. **A card with no `<img>` is exactly what a card for an
+album with no cover looks like**, which is why it had sat like that since the
+charts shipped and nothing anywhere said so.
+
+- **THE COVERS WERE ALREADY IN OUR OWN DATABASE, which is what made this
+  cheap.** `fetch_artist_streams.py` has written the largest Spotify album
+  image into `artist_tracks.album_art_url` every day since that column was
+  added, and nothing had ever read it back. Measured BEFORE writing any of it
+  (`supabase/2026_12_probe_album_art.sql`, read-only): **69 of 69 catalogue
+  albums carry a cover, 0 track rows without**, and **27 of the chart's top 30
+  resolve** from them — no key, no token, no rate limit, no external call.
+  - **The join is between two naming worlds.** The chart's album names come
+    from **Last.fm** (what a fan's scrobbler reported); the covers from
+    **Spotify**. That is the axis this repo has its worst record on (Power
+    Trip 46% short, the `LiSA` casing, DDU‐DU's look-alike hyphen), so it was
+    measured rather than assumed.
+  - **A RATE IS NOT THE ANSWER ON ITS OWN, and that is why the probe weights
+    by plays and names the misses.** A chart is read from the top: one miss at
+    rank 1 matters and twenty at the tail do not.
+- **THE MISSES ARE A SHAPE, NOT A TAIL — AND THE BIGGEST WAS AT RANK 2.**
+  `artist_tracks` is unique on `(artist, name)` and auto-discovery folds a song
+  re-released under a new id into the row it already has, so **JUMP's row
+  carries `album = DEADLINE` and there is no "JUMP" album row at all**, while
+  fans scrobbled the JUMP single — 293,695 plays, second on the whole chart.
+  `APT.` is the same shape. So "the long tail goes blank" was never the trade
+  on offer, and a fallback was worth building.
+  - **Both candidate fallbacks were tested from a runner before one was
+    picked** (iTunes is refused by the session proxy; `probe-page.yml`'s `url:`
+    input is how to reach it). iTunes `entity=album` returns `JUMP - Single`
+    and `APT. - Single`; Last.fm `album.getInfo` also answers with a real image.
+    **iTunes wins on two grounds**: 600×600 against 300×300, and it is not
+    Pro-gated, so it outlives the key this project stops using on 1 January.
+  - **MATCHED ON BOTH NAMES, NEVER ON `results[0]`.** The live answer to
+    "Rose APT." is `APT. (Minecraft Note Blocks) - Single` **first** and a
+    knockoff `ROSE APT - Single` third. Equality after dropping a
+    `- Single`/`- EP` suffix refuses both; failing to match costs a blank card,
+    which is the recoverable direction. A confidently wrong sleeve is worse
+    than none because nobody reports it.
+- **A LOOSE KEY THAT SEVERAL RELEASES SHARE IS DROPPED, NOT PICKED FROM.**
+  `KILL THIS LOVE` and `KILL THIS LOVE (JP Ver.)` collapse onto one loose key
+  carrying two different sleeves; choosing either is a coin toss served as an
+  answer. The exact map still answers both by name, so the guard costs nothing
+  for the albums really on the chart. **The probe had no such guard**, so its
+  "71 albums matched loosely" is an upper bound on what tier 2 delivers.
+  - The shipped loose rule is the **same regex the probe measured with**, or
+    that 71 would be a figure about a rule nobody shipped.
+- **THE FIVE FACES COME FROM SPOTIFY oEMBED**, pointed at an artist instead of
+  a track — the same no-token trick `api/artwork.js` already uses — returning a
+  320px `thumbnail_url`. Verified against the live endpoint rather than assumed
+  from the track form. The ids come from `tracked_artists` so there is no second
+  hand-written list of the five to forget; `tracked_artists.avatar_url` is NULL
+  for all five and nothing populates it, which is why oEmbed and not that column.
+  - **THE LOOK-ALIKE GUARD WAS MISSING THERE AND THE TEST CAUGHT IT, NOT
+    REVIEW.** `wrNorm` folds case, so a row named `LiSA` resolves to LISA and
+    would have put the Japanese singer's photograph on LISA's row — the merge
+    this file records shipping and reverting on the Stats.fm side. The check is
+    case-**sensitive**, because case is the only thing separating two people.
+  - **A REMEMBERED MISS IS `''` AND "NEVER ASKED" IS ABSENT**, and collapsing
+    them with a truthiness test makes the negative TTL do nothing: every
+    not-found cover would be re-asked on every uncached render. The faces
+    cache needed a separate `known` flag for exactly this; the album cache
+    tests `typeof c === 'string'` first and only then `|| null`.
+- **`CACHE_SHAPE` v13 → v14, AND THIS IS THE EASIEST BUMP IN THE FILE TO
+  SKIP.** The new keys are **optional** and the renderers draw the card without
+  them, so a stale v13 payload renders a perfectly correct, picture-free page
+  for six hours and looks exactly like the change never deployed.
+- **`coverage.albumArt` reports the SPLIT, not a total** — `resolved`, `of`,
+  `fromCatalogue`, `fromItunes` — because a cover that silently fails looks
+  like an album nobody asked about (`api/artwork.js`'s own lesson).
+  **`fromItunes` climbing is the signal** that the catalogue has stopped
+  carrying a release it used to.
+- **Two test files, neither a superset.** `test_wrapped_charts.mjs` §15–§19
+  checks the **resolving** (and needed a per-table Supabase mock, since
+  answering `artist_tracks` with the chart's rows makes the lookup silently
+  find nothing while every assertion still passes); `test_wrapped_page.mjs`
+  checks the **drawing**, in a browser, on a deliberately MIXED fixture — one
+  album and one member with a picture, the rest without. That mix is the only
+  thing that can catch an `<img src="">` drawn for a row that has none, and
+  the empty-box check is what keeps `wrRankRows` safe for its other caller,
+  the Spotify list, whose rows carry no `art` at all.
+  - **The memos had to become resettable from the test**, and the reset is
+    written in the harness's appended export rather than in `api/wrapped.js`:
+    appended code shares the module scope and can assign to its `let`s, so
+    production gains no test-only hook.
+  - **A fixture answering every URL the same way cost two red checks on
+    correct code.** §19 drives the cover lookup and the face lookup at once,
+    and a stub returning `{results:[]}` to both reported "no face" for a
+    reason that was the fixture's, not the code's.
+  - **The Redis stub had to become a REAL in-memory cache.** One that always
+    misses cannot tell a remembered miss from a forgotten one, so the
+    property with an actual cost — re-asking iTunes for every blank card on
+    every render — would have been untestable.
+  - Mutation-tested six ways, every anchor asserted applied exactly once:
+    loose tier removed (3 failures), ambiguity guard removed (2), iTunes
+    taking `results[0]` (2), the look-alike guard removed from the faces (2),
+    the negative cache collapsed to a truthiness test (1), and the face box
+    emitted unconditionally in the browser (1, reading `empty=4`).
+    - **THE AMBIGUITY MUTATION FAILED NOTHING ON THE FIRST RUN, AND THE
+      FIXTURE WAS WHY.** It said `KILL THIS LOVE!`, whose loose key is
+      `kill this love!` — it matched nothing by either key and fell through
+      to the fallback whether the guard was there or not, so both checks
+      passed for the wrong reason. A **bracketed** edition is what actually
+      lands on the shared loose key with no exact match of its own. This
+      file's own rule — *a fixture that removes the case is worse than no
+      fixture* — broken again, and only the mutation found it.
+
 ## THE PERSONAL CHARTS READ `d.you` AND THE FIGURES ARE NOT IN IT — fixed 2026-12-29
 
 Reported the day the charts shipped: *"It's not for single users but it's on

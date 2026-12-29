@@ -3699,7 +3699,11 @@ console.log('\n--- 14. the story skips what did not happen');
     d.artists = {
       totals: { all:      { complete: 1768, group: 900, solo: 868 },
                 campaign: { complete: 1200, group: 700, solo: 500 } },
-      members: [ { name: 'BLACKPINK', streams: 900 }, { name: 'JISOO', streams: 400 },
+      // ONE ROW CARRIES A FACE AND THE REST DO NOT, which is the realistic
+      // mixed case and the only one that can catch an `<img src="">` drawn
+      // for a row with no picture.
+      members: [ { name: 'BLACKPINK', streams: 900, art: 'https://img/bp.jpg' },
+                 { name: 'JISOO', streams: 400 },
                  { name: 'JENNIE', streams: 300 },    { name: 'LISA', streams: 120 },
                  { name: 'ROSÉ', streams: 48 } ],
     };
@@ -3710,7 +3714,10 @@ console.log('\n--- 14. the story skips what did not happen');
     // card rendered "undefined 561", which is the check doing its job: a
     // chart drawn from the right object with the wrong field names looks
     // populated and says nothing.
-    d.albums = [ { album: 'DEADLINE', artist: 'BLACKPINK', streams: 561 },
+    // Same mixed case for the covers: `art` is optional on every row because
+    // a release with no sleeve anywhere is a real outcome, and a blank card is
+    // the honest answer to it.
+    d.albums = [ { album: 'DEADLINE', artist: 'BLACKPINK', streams: 561, art: 'https://img/deadline.jpg' },
                  { album: 'rosie',    artist: 'ROSÉ',      streams: 234 } ];
     // DELIBERATELY LEFT EMPTY. If the renderer ever reads these the test
     // still passes, which would hide the very confusion being fixed -- so
@@ -3722,12 +3729,20 @@ console.log('\n--- 14. the story skips what did not happen');
     wrRenderYou();
     const members = document.getElementById('wr-y-soon-members');
     const albums  = document.getElementById('wr-y-soon-albums');
+    const srcs = (el) => [...el.querySelectorAll('img')].map(i => i.getAttribute('src'));
     const out = {
       membersText:  members.textContent,
       albumsText:   albums.textContent,
       membersSoon:  members.classList.contains('wr-soon'),
       albumsSoon:   albums.classList.contains('wr-soon'),
       albumsStyled: albums.classList.contains('wr-albums'),
+      albumSrcs:    srcs(albums),
+      faceSrcs:     [...members.querySelectorAll('.wr-face img')].map(i => i.getAttribute('src')),
+      memberImgs:   srcs(members).length,
+      // The ranking's own rows, to prove a row without a picture is not given
+      // an empty box: `.wr-song-art` is a 40px bordered square and five of
+      // them with nothing inside would be five holes down the chart.
+      emptyArtBoxes: [...members.querySelectorAll('.wr-song-art')].filter(e => !e.querySelector('img')).length,
     };
     _wrYouData = prev;
     wrRenderYou();
@@ -3779,6 +3794,27 @@ console.log('\n--- 14. the story skips what did not happen');
         `members=${bare.membersSoon} albums=${bare.albumsSoon}`);
   check(!/DEADLINE/.test(bare.albumsText),
         'and no chart content leaks into it');
+
+  // ── the pictures ────────────────────────────────────────────────────────
+  // Both renderers took an optional `art` from the day they were written and
+  // NOTHING EVER SET IT, so every card was text on a dark rectangle for as
+  // long as the charts existed -- and a card with no <img> is exactly what a
+  // card for a coverless album looks like, which is why nothing reported it.
+  // These check the drawing; test_wrapped_charts checks the resolving.
+  check(shaped.albumSrcs.length === 1 && shaped.albumSrcs[0] === 'https://img/deadline.jpg',
+        'an album carrying a cover draws it, and only that one',
+        JSON.stringify(shaped.albumSrcs));
+  check(!shaped.albumSrcs.includes('') && !shaped.albumSrcs.includes(null),
+        'and the coverless album draws no empty <img> in its place');
+  check(shaped.faceSrcs.length === 1 && shaped.faceSrcs[0] === 'https://img/bp.jpg',
+        'a member carrying a face draws it, round', JSON.stringify(shaped.faceSrcs));
+  // THE PROPERTY THAT KEEPS THIS SAFE FOR THE OTHER CALLER. wrRankRows also
+  // draws the Spotify list, whose rows have no `art`; a face box emitted
+  // unconditionally would put four empty 40px squares down this chart and a
+  // row of them down that one.
+  check(shaped.emptyArtBoxes === 0 && shaped.memberImgs === 1,
+        'and the four rows without one get no empty box at all',
+        `empty=${shaped.emptyArtBoxes} imgs=${shaped.memberImgs}`);
   await you.close();
 }
 

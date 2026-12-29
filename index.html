@@ -1481,6 +1481,9 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
   .wr-song-art { border-radius: var(--wr-r-sm); width: 40px; height: 40px; flex-shrink: 0; background: var(--off-black);
                  border: 1px solid var(--border); overflow: hidden; }
   .wr-song-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  /* A member is a face, not a sleeve. Same box, rounded: an artist photo in a
+     square next to album covers in squares reads as another record. */
+  .wr-song-art.wr-face { border-radius: 50%; }
   /* The badge's own artwork, at the size each campaign drew it for. */
   /* NO BOX ROUND A BADGE — "don't put the badges inside squares: it doesn't
      look pretty". The frame and the dark fill are gone; the fixed 40px
@@ -28262,8 +28265,16 @@ function wrRankRows(rows, unit, ofWhat) {
     const share = (r.streams / total) * 100;
     // One decimal under 10%, so a small share does not collapse to "0%".
     const pct = share >= 10 ? Math.round(share) : Math.round(share * 10) / 10;
+    // DRAWN ONLY WHEN THE ROW CARRIES ONE, so this stays safe for the other
+    // caller: the Spotify list goes through here too and has no `art`, and an
+    // empty 40px square on every row of it would be a hole, not a picture.
+    // `.wr-song-art` is the existing sleeve box; `.wr-face` only rounds it.
+    const face = r.art
+      ? `<span class="wr-song-art wr-face"><img src="${escapeHtml(r.art)}" alt="" loading="lazy"></span>`
+      : '';
     return `<div class="wr-song">
       <span class="wr-song-rank">${String(i + 1).padStart(2, '0')}</span>
+      ${face}
       <span class="wr-song-main">
         <span class="wr-song-title">${escapeHtml(r.name)}</span>
         <span class="wr-song-artist">${pct}% ${escapeHtml(ofWhat)}</span>

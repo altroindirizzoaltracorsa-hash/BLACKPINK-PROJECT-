@@ -69,8 +69,17 @@ function strip(src, imports, label) {
 }
 
 const dir = mkdtempSync(join(tmpdir(), 'bu-wrcharts-'));
+// A REAL in-memory Redis rather than one that always misses. The picture
+// lookups cache a MISS as '' with a shorter TTL, and a stub that forgets
+// everything cannot tell that apart from a stub that remembers -- so the one
+// property with a real cost (re-asking iTunes for every blank card on every
+// render) would be untestable.
 const stubs = `
-const Redis = { fromEnv: () => ({ get: async () => null, set: async () => 'OK' }) };
+globalThis.__buFakeRedis = new Map();
+const Redis = { fromEnv: () => ({
+  get: async (k) => globalThis.__buFakeRedis.has(k) ? globalThis.__buFakeRedis.get(k) : null,
+  set: async (k, v) => { globalThis.__buFakeRedis.set(k, v); return 'OK'; },
+}) };
 const createClient = () => null;
 const OG_CUTOFF = '2026-07-01';
 const fetchChartsfyPlays = async () => null;
@@ -78,12 +87,22 @@ const chartsfyCountingEnabled = () => false;
 `;
 writeFileSync(join(dir, 'cron-scrobbles.js'),
   stubs + strip(cronSrc, CRON_IMPORTS, 'api/cron-scrobbles.js'));
+// The reset is written HERE rather than in api/wrapped.js because appended
+// code shares the module's scope and can assign to its `let`s. The two memos
+// exist so the personal panel does not re-read an unchanging table once per
+// fan; a test that could not clear them would measure the first section's
+// fixture for the rest of the run.
 writeFileSync(join(dir, 'wrapped.mjs'),
   stubs + strip(wrappedSrc, WRAPPED_IMPORTS, 'api/wrapped.js')
-  + '\nexport { scrobbleCharts };\n');
+  + '\nexport { scrobbleCharts, attachAlbumArt, memberFaces, wrAlbumKey, wrAlbumKeyLoose };\n'
+  + '\nexport function __resetArtMemos() { _catalogArt = null; _faces = null; }\n');
 
 const mod = await import(join(dir, 'wrapped.mjs'));
-const { wrCreditedTo, scrobbleCharts } = mod;
+const { wrCreditedTo, scrobbleCharts, attachAlbumArt, memberFaces,
+        wrAlbumKey, wrAlbumKeyLoose, __resetArtMemos } = mod;
+check([attachAlbumArt, memberFaces, wrAlbumKey, wrAlbumKeyLoose, __resetArtMemos]
+        .every(f => typeof f === 'function'),
+      'harness: the picture helpers are reachable');
 check(typeof wrCreditedTo === 'function' && typeof scrobbleCharts === 'function',
       'harness: the module loaded and both functions are reachable');
 if (typeof wrCreditedTo !== 'function') process.exit(1);
@@ -186,19 +205,27 @@ console.log('\n--- 4. a segment is matched whole');
 // paged because PostgREST caps a select at 1000 rows and ignores .limit()
 // above it, and a mock that answered any range with the whole set would make
 // every paging assertion below vacuous.
+// `opts.tables` serves a different row set per table, which the picture
+// sections need: artist_tracks and tracked_artists are read alongside the
+// chart and answering all three with the chart's rows would have the cover
+// lookup silently find nothing while every assertion still passed.
 const sbWith = (rows, opts = {}) => {
   const seen = { tables: [], ranges: [], ors: 0 };
   const api = {
     seen,
-    from: (t) => { seen.tables.push(t); return {
+    from: (t) => { seen.tables.push(t); const tableRows = opts.tables?.[t] ?? rows; return {
       select: () => {
         const q = {
           eq: () => q,
+          not: () => q,
           or: () => { seen.ors++; return q; },
           order: () => q,
           limit: () => q,
           range: (a, b) => {
             seen.ranges.push([a, b]);
+            if (opts.tables?.[t]) {
+              return Promise.resolve({ data: tableRows.slice(a, b + 1), error: null });
+            }
             // `endless` hands back a full page forever, which is what a read
             // that cannot terminate looks like from here.
             const slice = opts.endless
@@ -206,7 +233,7 @@ const sbWith = (rows, opts = {}) => {
               : rows.slice(a, b + 1);
             return Promise.resolve({ data: slice, error: opts.error || null });
           },
-          then: (res) => res({ data: rows, error: opts.error || null }),
+          then: (res) => res({ data: tableRows, error: opts.tables?.[t] ? null : (opts.error || null) }),
         };
         return q;
       },
@@ -467,6 +494,220 @@ console.log('\n--- 14. the window travels with the figures');
         String(charts.coverage.windowFrom));
   check(charts.coverage.windowTo === '2027-01-01T00:00:00Z',
         'and ends at the latest', String(charts.coverage.windowTo));
+}
+
+// ── THE PICTURES ───────────────────────────────────────────────────────────
+// The album cards were styled for a cover and rendered `a.art` from the day
+// they were built; nothing set it, so every one was text on a dark rectangle
+// and NOTHING ANYWHERE SAID SO -- a card without an `<img>` is exactly what a
+// card for an album with no cover looks like. These sections guard the three
+// ways of filling it that each produce a page that looks fine and is wrong:
+// a sleeve picked at random from two, a stranger's record off a search, and a
+// face on a row that is not one of the five.
+const art = (album, album_art_url) => ({ album, album_art_url });
+
+// A controlled fetch, because tier 3 and the faces are the only parts that
+// leave the building. Left to the real one it would reach for iTunes on every
+// run and the result would depend on the network rather than on the rule.
+const withFetch = async (impl, fn) => {
+  const real = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url) => { calls.push(String(url)); return impl(String(url)); };
+  try { return { out: await fn(), calls }; } finally { globalThis.fetch = real; }
+};
+const json = (body) => ({ ok: true, json: async () => body });
+// Cleared per section, so one section's cached answer cannot satisfy the
+// next section's fetch assertion by accident.
+const clearCache = () => globalThis.__buFakeRedis.clear();
+
+console.log('\n--- 15. covers come from our own catalogue, exact and loose');
+{
+  clearCache();
+  __resetArtMemos();
+  const albums = [
+    { album: 'BORN PINK', artist: 'BLACKPINK', streams: 9 },
+    // The chart's name is shorter than the catalogue's: the loose key is what
+    // bridges `Ruby` to `Ruby (The Complete Collection)`, and it was measured
+    // as buying 71 albums the exact key missed.
+    { album: 'Ruby', artist: 'Jennie', streams: 8 },
+  ];
+  const { out, calls } = await withFetch(() => json({ results: [] }), () =>
+    attachAlbumArt(sbWith([], { tables: { artist_tracks: [
+      art('BORN PINK', 'https://cat/bornpink.jpg'),
+      art('Ruby (The Complete Collection)', 'https://cat/ruby.jpg'),
+    ] } }), albums));
+  check(albums[0].art === 'https://cat/bornpink.jpg', 'an exact name resolves', String(albums[0].art));
+  check(albums[1].art === 'https://cat/ruby.jpg', 'and a bracketed edition resolves loosely', String(albums[1].art));
+  check(out.fromCatalogue === 2 && out.fromItunes === 0,
+        'both came from the catalogue', JSON.stringify(out));
+  // THE POINT OF TIER 1: no external call at all. A version that reached for
+  // iTunes anyway would produce identical covers and a bill.
+  check(calls.length === 0, 'and nothing left the building to get them', `${calls.length} fetches`);
+}
+
+console.log('\n--- 16. a loose key two releases share is REFUSED, not picked from');
+{
+  clearCache();
+  __resetArtMemos();
+  // `KILL THIS LOVE` and `KILL THIS LOVE (JP Ver.)` collapse onto one loose
+  // key carrying two different sleeves. Choosing either is a coin toss served
+  // as an answer, and a confidently wrong cover is worse than a blank one
+  // because nobody reports it.
+  const tables = { artist_tracks: [
+    art('KILL THIS LOVE', 'https://cat/ktl.jpg'),
+    art('KILL THIS LOVE (JP Ver.)', 'https://cat/ktl-jp.jpg'),
+  ] };
+  // THE FIXTURE HAS TO REACH THE CASE, AND THE FIRST ONE DID NOT. It said
+  // `KILL THIS LOVE!`, whose LOOSE key is "kill this love!" -- it matched
+  // nothing either way and fell through to the fallback whether the guard was
+  // there or not, so both checks below passed for the wrong reason and the
+  // mutation that removes the guard failed NOTHING. A bracketed edition is
+  // what actually lands on the shared loose key with no exact match of its
+  // own. Caught by mutation, not by reading it.
+  const ambiguous = [{ album: 'KILL THIS LOVE (Deluxe)', artist: 'BLACKPINK', streams: 7 }];
+  const r1 = await withFetch(() => json({ results: [] }), () =>
+    attachAlbumArt(sbWith([], { tables }), ambiguous));
+  check(ambiguous[0].art === undefined,
+        'a name that only matches the shared loose key gets NO cover', String(ambiguous[0].art));
+  check(r1.calls.length === 1, 'and falls through to the fallback instead', `${r1.calls.length} fetches`);
+
+  // The exact map still answers both of them by name, so the guard costs
+  // nothing for the albums that are really on the chart.
+  clearCache();
+  __resetArtMemos();
+  const named = [
+    { album: 'KILL THIS LOVE', artist: 'BLACKPINK', streams: 7 },
+    { album: 'KILL THIS LOVE (JP Ver.)', artist: 'BLACKPINK', streams: 6 },
+  ];
+  await withFetch(() => json({ results: [] }), () =>
+    attachAlbumArt(sbWith([], { tables }), named));
+  check(named[0].art === 'https://cat/ktl.jpg' && named[1].art === 'https://cat/ktl-jp.jpg',
+        'while both still resolve exactly, each to its own sleeve',
+        `${named[0].art} | ${named[1].art}`);
+}
+
+console.log('\n--- 17. the iTunes fallback matches on BOTH names, never results[0]');
+{
+  // This is the real answer iTunes gives for "Rose APT.", read off the live
+  // endpoint on 2026-12-29: a Minecraft cover first and a knockoff third.
+  // results[0] would hand the card a stranger's sleeve that looks exactly as
+  // convincing as the real one.
+  const APT = { results: [
+    { collectionName: 'APT. (Minecraft Note Blocks) - Single', artistName: 'Note Block Studio',
+      artworkUrl100: 'https://it/minecraft/100x100bb.jpg' },
+    { collectionName: 'APT. - Single', artistName: 'ROSÉ & Bruno Mars',
+      artworkUrl100: 'https://it/apt/100x100bb.jpg' },
+    { collectionName: 'ROSE APT - Single', artistName: 'Karaoke Crew',
+      artworkUrl100: 'https://it/knockoff/100x100bb.jpg' },
+  ] };
+  clearCache();
+  __resetArtMemos();
+  const albums = [{ album: 'APT.', artist: 'Rosé', streams: 5 }];
+  const { out } = await withFetch(() => json(APT), () =>
+    attachAlbumArt(sbWith([], { tables: { artist_tracks: [] } }), albums));
+  check(albums[0].art === 'https://it/apt/600x600bb.jpg',
+        'the right single resolves, upgraded to 600px', String(albums[0].art));
+  check(out.fromItunes === 1 && out.fromCatalogue === 0,
+        'and is reported as coming from iTunes, not the catalogue', JSON.stringify(out));
+
+  // The artist half, on its own. A title that matches under the WRONG artist
+  // must not resolve -- `GO`, `FLOWER`, `SOLO` and `Rockstar` are our own
+  // album names and half the industry's too.
+  clearCache();
+  __resetArtMemos();
+  const wrong = [{ album: 'Rockstar', artist: 'Lisa', streams: 5 }];
+  await withFetch(() => json({ results: [
+    { collectionName: 'Rockstar', artistName: 'Post Malone', artworkUrl100: 'https://it/pm/100x100bb.jpg' },
+  ] }), () => attachAlbumArt(sbWith([], { tables: { artist_tracks: [] } }), wrong));
+  check(wrong[0].art === undefined,
+        "another artist's album of the same name does NOT resolve", String(wrong[0].art));
+
+  // And an answer with nothing usable leaves the card blank rather than
+  // throwing, because the figures are the page and a cover is decoration.
+  clearCache();
+  __resetArtMemos();
+  const none = [{ album: 'Nothing Like This', artist: 'BLACKPINK', streams: 5 }];
+  const r = await withFetch(() => { throw new Error('network'); }, () =>
+    attachAlbumArt(sbWith([], { tables: { artist_tracks: [] } }), none));
+  check(none[0].art === undefined && r.out.resolved === 0,
+        'a failed lookup leaves the card blank and does not throw', JSON.stringify(r.out));
+
+  // A MISS IS REMEMBERED, OR EVERY BLANK CARD RE-ASKS iTUNES ON EVERY RENDER.
+  // It is stored as '' with a shorter TTL than a hit, because a hit is a fact
+  // about a record and a miss is a fact about one lookup on one day. A
+  // truthiness test on the cached value would collapse '' into "never asked"
+  // and the TTL below would do nothing -- invisibly, since the covers would
+  // still be right.
+  clearCache();
+  __resetArtMemos();
+  const twice = [{ album: 'Nothing Like This', artist: 'BLACKPINK', streams: 5 }];
+  const sb2 = sbWith([], { tables: { artist_tracks: [] } });
+  const miss = () => json({ results: [] });
+  const first  = await withFetch(miss, () => attachAlbumArt(sb2, twice.map(a => ({ ...a }))));
+  const second = await withFetch(miss, () => attachAlbumArt(sb2, twice.map(a => ({ ...a }))));
+  check(first.calls.length === 1 && second.calls.length === 0,
+        'and a remembered miss is not asked again',
+        `first=${first.calls.length} second=${second.calls.length}`);
+}
+
+console.log('\n--- 18. only the five get a face, and only through the normaliser');
+{
+  clearCache();
+  __resetArtMemos();
+  const tracked = [
+    { spotify_artist_id: 'bp', name: 'BLACKPINK' },
+    { spotify_artist_id: 'ro', name: 'ROSÉ' },
+    // A row this file does not recognise cannot put a face on the page. The
+    // ids come from the table precisely so there is no second hand-written
+    // list of the five to forget -- which also means the table is the place a
+    // stray row would arrive from.
+    { spotify_artist_id: 'xx', name: 'Taylor Swift' },
+    // The look-alike, again. Folding case is what the member rule must NOT do
+    // here either; `LiSA` is a different artist and must get no face.
+    { spotify_artist_id: 'jp', name: 'LiSA' },
+  ];
+  const { out: faces, calls } = await withFetch(
+    (url) => json({ thumbnail_url: `https://img/${url.split('%2F').pop()}` }),
+    () => memberFaces(sbWith([], { tables: { tracked_artists: tracked } })));
+  check(faces.get('BLACKPINK') === 'https://img/bp', 'BLACKPINK gets her face', String(faces.get('BLACKPINK')));
+  check(faces.get('ROSÉ') === 'https://img/ro', 'and so does ROSÉ, accent and all', String(faces.get('ROSÉ')));
+  check(faces.size === 2, 'and nobody else does', `${faces.size} faces`);
+  check(!calls.some(u => u.includes('xx') || u.includes('jp')),
+        'a stray row is never even looked up', calls.join(' '));
+}
+
+console.log('\n--- 19. the pictures are reported, so a blank card can be explained');
+{
+  clearCache();
+  __resetArtMemos();
+  // URL-AWARE, because this section drives both lookups at once and a stub
+  // answering everything with `{results:[]}` reports "no face" for a reason
+  // that is the fixture's, not the code's. It cost two red checks to learn.
+  const bothSources = (url) => url.includes('oembed')
+    ? json({ thumbnail_url: 'https://img/bp' })
+    : json({ results: [] });
+  const charts = await withFetch(bothSources, () => scrobbleCharts(sbWith([
+    row({ kind: 'album', artist: 'BLACKPINK', album: 'BORN PINK', plays: 50 }),
+    row({ kind: 'album', artist: 'BLACKPINK', album: 'JUMP', plays: 40 }),
+    row({ kind: 'artist', artist: 'BLACKPINK', plays: 90 }),
+  ], { tables: {
+    artist_tracks:   [art('BORN PINK', 'https://cat/bornpink.jpg')],
+    tracked_artists: [{ spotify_artist_id: 'bp', name: 'BLACKPINK' }],
+  } })));
+  const a = charts.out.coverage.albumArt;
+  // A COVER THAT SILENTLY FAILS LOOKS LIKE AN ALBUM NOBODY ASKED ABOUT, which
+  // is api/artwork.js's own lesson. The SPLIT is reported rather than a total:
+  // `fromItunes` climbing is the sign that the catalogue has stopped carrying
+  // a release it used to.
+  check(a && a.of === 2 && a.resolved === 1 && a.fromCatalogue === 1 && a.fromItunes === 0,
+        'coverage.albumArt reports resolved, of, and where each came from', JSON.stringify(a));
+  check(charts.out.albums[0].art === 'https://cat/bornpink.jpg',
+        'the chart row carries its cover', String(charts.out.albums[0].art));
+  check(charts.out.albums[1].art === undefined,
+        'and the unresolved one carries none rather than a wrong one');
+  check(charts.out.members[0].art, 'the member row carries a face', String(charts.out.members[0].art));
+  check(charts.out.coverage.memberFaces === 1, 'and the face count is reported',
+        String(charts.out.coverage.memberFaces));
 }
 
 console.log(`\n${fails ? `FAILURES: ${fails}` : 'All correct.'}`);

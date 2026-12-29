@@ -61,7 +61,12 @@ const GOAL_HISTORY_KEY = 'bu_goal_history_v1';
 // invisible for six hours, with every figure on the page still right, which is
 // the shape of cache fault this project has already spent two investigations
 // on (the Stats.fm 20-minute cache, and the edge-cached visitor stats).
-const CACHE_SHAPE      = 'v13';
+// v14: album covers (`albums[].art`) and the five faces (`members[].art`),
+// 2026-12-29. Not a new section, which is exactly why the bump is easy to
+// skip: the keys are OPTIONAL and the renderers already draw the card without
+// them, so a stale v13 payload renders a perfectly correct, picture-free page
+// for six hours and looks like the change never deployed.
+const CACHE_SHAPE      = 'v14';
 const CACHE_KEY        = `bu_wrapped_community_${CACHE_SHAPE}`;
 
 // The community aggregate walks the whole user_daily_counts table (~15.5k rows,
@@ -954,6 +959,203 @@ async function readPaged(makeQuery) {
   return { rows, complete: false };
 }
 
+// ── PICTURES ─────────────────────────────────────────────────────────────
+//
+// `.wr-album img` has been styled and `wrAlbumCards` has rendered `a.art`
+// since the cards were built. Nothing ever set it, so every card was text on
+// a dark rectangle. These resolve it, plus a face for each of the five.
+//
+// TWO NAMING WORLDS HAVE TO MEET FOR AN ALBUM. The chart's album names come
+// from LAST.FM -- whatever a fan's scrobbler reported -- and the covers from
+// SPOTIFY, through `artist_tracks.album_art_url`, which fetch_artist_streams.py
+// has written the largest album image into every day since that column was
+// added. Measured before any of this was built
+// (supabase/2026_12_probe_album_art.sql, 2026-12-29): 69 of 69 catalogue
+// albums carry a cover, and 27 of the chart's top 30 resolve from them -- no
+// key, no token, no rate limit and no external call at all.
+//
+// THE MISSES ARE A SHAPE, NOT A TAIL, WHICH IS THE WHOLE REASON TIER 3 EXISTS.
+// `artist_tracks` is unique on (artist, name) and auto-discovery folds a song
+// re-released under a new id into the row it already has -- so JUMP's row
+// carries `album = DEADLINE` and there is NO "JUMP" album row, while fans
+// scrobbled the JUMP single. That put the biggest gap at RANK 2 of the chart
+// (293,695 plays), not at the bottom of it, so "the long tail goes blank" was
+// not the trade on offer. Singles folded away by Spotify's catalogue are
+// exactly what iTunes still lists, which is why that is the fallback.
+const WR_ART_TTL_HIT_S  = 60 * 60 * 24 * 30;  // a released cover does not change
+// A MISS EXPIRES FAR SOONER THAN A HIT, and the asymmetry is deliberate: a hit
+// is a fact about a record, a miss is a fact about one lookup on one day.
+const WR_ART_TTL_MISS_S = 60 * 60 * 24;
+
+const wrAlbumKey = (s) => String(s || '').toLowerCase().replace(/\s+/g, ' ').trim();
+// Drops everything from the first bracket on, because the chart's `Ruby` is
+// the catalogue's `Ruby (The Complete Collection)`. Measured as buying 71
+// albums the exact key missed, so it is in because it earns its place rather
+// than because it sounds sensible -- and it is the SAME rule the probe
+// measured with, or the 71 would be a figure about a regex nobody shipped.
+const wrAlbumKeyLoose = (s) => wrAlbumKey(String(s || '').replace(/\s*[([].*$/, ''));
+
+// The catalogue's covers, read once and memoized for the request's life plus a
+// little. The personal panel calls this per fan, and five rows of an
+// unchanging table should not be a round trip each time.
+const WR_CATALOG_ART_TTL_MS = 10 * 60 * 1000;
+let _catalogArt = null;
+
+async function catalogAlbumArt(sb) {
+  if (_catalogArt && Date.now() - _catalogArt.at < WR_CATALOG_ART_TTL_MS) return _catalogArt;
+  const read = await readPaged(() => sb.from('artist_tracks')
+    .select('album,album_art_url')
+    .not('album_art_url', 'is', null)
+    .order('album', { ascending: true }));
+  const exact = new Map();
+  const looseAll = new Map();
+  for (const r of (read.rows || [])) {
+    if (!r.album || !r.album_art_url) continue;
+    const e = wrAlbumKey(r.album);
+    if (e && !exact.has(e)) exact.set(e, r.album_art_url);
+    const l = wrAlbumKeyLoose(r.album);
+    if (!l) continue;
+    if (!looseAll.has(l)) looseAll.set(l, new Set());
+    looseAll.get(l).add(r.album_art_url);
+  }
+  // A LOOSE KEY THAT SEVERAL RELEASES SHARE IS DROPPED, NOT PICKED FROM.
+  // `KILL THIS LOVE` and `KILL THIS LOVE (JP Ver.)` collapse onto one key
+  // carrying two different sleeves; choosing either is a coin toss served as
+  // an answer, and a confidently wrong cover is worse than none because
+  // nobody reports it. The exact map still answers both of those by name.
+  const loose = new Map();
+  for (const [k, urls] of looseAll) if (urls.size === 1) loose.set(k, [...urls][0]);
+  _catalogArt = { at: Date.now(), exact, loose, rows: (read.rows || []).length, complete: read.complete !== false };
+  return _catalogArt;
+}
+
+// iTunes still lists the singles Spotify's catalogue folded into later albums.
+// MATCHED ON BOTH NAMES, NEVER ON results[0]: a search for "Rose APT." answers
+// with `APT. (Minecraft Note Blocks) - Single` first and a knockoff
+// `ROSE APT - Single` third, and either would hand a card a stranger's sleeve
+// that looks exactly as convincing as the real one. Equality after dropping a
+// `- Single` / `- EP` suffix refuses both; failing to match costs a blank
+// card, which is the recoverable direction.
+async function itunesAlbumArt(artist, album) {
+  const want = wrAlbumKey(album);
+  if (!want) return null;
+  const wantArtist = wrNorm(artist);
+  const url = 'https://itunes.apple.com/search?entity=album&limit=10&term='
+    + encodeURIComponent(`${artist} ${album}`.trim());
+  const r = await fetch(url);
+  if (!r.ok) return null;
+  const d = await r.json();
+  const bare = (n) => wrAlbumKey(String(n || '').replace(/\s*-\s*(single|ep)\s*$/i, ''));
+  const hit = (d.results || []).find(x =>
+    bare(x.collectionName) === want
+    && (!wantArtist || wrNorm(x.artistName).includes(wantArtist)));
+  if (!hit?.artworkUrl100) return null;
+  return String(hit.artworkUrl100).replace('100x100bb.jpg', '600x600bb.jpg');
+}
+
+// Redis around tier 3 only. Tiers 1 and 2 read our own table and are already
+// free, so caching them would only add a way for a stale answer to outlive a
+// catalogue update.
+async function cachedRemoteAlbumArt(artist, album) {
+  const key = `bu_wr_art_v1:${wrNorm(artist)}|${wrAlbumKey(album)}`;
+  if (redis) {
+    try {
+      const c = await redis.get(key);
+      // '' IS A REMEMBERED MISS AND undefined IS "NEVER ASKED". Collapsing the
+      // two with a truthiness test would re-ask iTunes for every blank card on
+      // every uncached render, which is the one thing the negative TTL exists
+      // to stop -- so the string check comes first and only then the `|| null`.
+      if (typeof c === 'string') return c || null;
+    } catch { /* a cache that cannot be read is not a reason to skip the lookup */ }
+  }
+  let url = null;
+  try { url = await itunesAlbumArt(artist, album); } catch { url = null; }
+  if (redis) {
+    try { await redis.set(key, url || '', { ex: url ? WR_ART_TTL_HIT_S : WR_ART_TTL_MISS_S }); } catch {}
+  }
+  return url;
+}
+
+// Only the albums that reach the page are resolved -- `albums` is sliced to
+// WR_ALBUM_LIMIT before this runs -- so this is at most twelve map lookups and
+// the odd iTunes call, nearly always already cached.
+async function attachAlbumArt(sb, albums) {
+  const out = { resolved: 0, of: albums.length, fromCatalogue: 0, fromItunes: 0 };
+  if (!albums.length) return out;
+  try {
+    const cat = await catalogAlbumArt(sb);
+    for (const a of albums) {
+      const url = cat.exact.get(wrAlbumKey(a.album)) || cat.loose.get(wrAlbumKeyLoose(a.album));
+      if (url) { a.art = url; out.fromCatalogue++; }
+    }
+    const missing = albums.filter(a => !a.art);
+    if (missing.length) {
+      await Promise.all(missing.map(async a => {
+        const url = await cachedRemoteAlbumArt(a.artist, a.album);
+        if (url) { a.art = url; out.fromItunes++; }
+      }));
+    }
+  } catch { /* a chart without covers is still the chart */ }
+  out.resolved = albums.filter(a => a.art).length;
+  return out;
+}
+
+// THE FIVE FACES COME FROM SPOTIFY oEMBED, which needs no token and no key --
+// the same trick api/artwork.js uses for a track, pointed at an artist, where
+// it returns a 320px `thumbnail_url`. Verified against the live endpoint
+// before this was written rather than assumed from the track form.
+//
+// The ids come from `tracked_artists` rather than from a map written out here.
+// This file already keeps one hand-written list of the five (WR_MEMBER_BY_NORM,
+// which has to be hand-written: it is a rule about strings) and a second one
+// would be a second thing to forget. Rows are matched through the same
+// normaliser, so a row this file does not recognise cannot put a face on the
+// page.
+const WR_FACE_TTL_MS = 60 * 60 * 1000;
+let _faces = null;
+
+async function memberFaces(sb) {
+  if (_faces && Date.now() - _faces.at < WR_FACE_TTL_MS) return _faces.map;
+  const map = new Map();
+  try {
+    const { data } = await sb.from('tracked_artists').select('spotify_artist_id,name').eq('active', true);
+    // THE LOOK-ALIKE GUARD BELONGS HERE TOO, AND LEAVING IT OUT WAS CAUGHT BY
+    // THE TEST RATHER THAN BY REVIEW. `wrNorm` folds case, so a row named
+    // `LiSA` -- the Japanese singer -- resolves to LISA and would put her
+    // photograph on LISA's row. CLAUDE.md records this repo shipping and
+    // reverting exactly that merge on the Stats.fm side; the check is
+    // case-SENSITIVE, because case is the only thing separating two people.
+    const rows = (data || []).filter(r =>
+      r.spotify_artist_id
+      && WR_MEMBER_BY_NORM.get(wrNorm(r.name))
+      && !WR_NOT_OURS.has(String(r.name || '').trim()));
+    await Promise.all(rows.map(async r => {
+      const member = WR_MEMBER_BY_NORM.get(wrNorm(r.name));
+      const key = `bu_wr_face_v1:${r.spotify_artist_id}`;
+      let url = null;
+      // THE FLAG, NOT `url === null`. A remembered miss is stored as '' and
+      // reads back as null, so testing the value would send every
+      // not-found face to Spotify again on every render and the negative TTL
+      // below would do nothing -- the same collapse the album cache avoids.
+      let known = false;
+      if (redis) {
+        try { const c = await redis.get(key); if (typeof c === 'string') { url = c || null; known = true; } } catch {}
+      }
+      if (!known) {
+        try {
+          const resp = await fetch('https://open.spotify.com/oembed?url='
+            + encodeURIComponent(`https://open.spotify.com/artist/${r.spotify_artist_id}`));
+          if (resp.ok) url = (await resp.json())?.thumbnail_url || null;
+        } catch { url = null; }
+        if (redis) { try { await redis.set(key, url || '', { ex: url ? WR_ART_TTL_HIT_S : WR_ART_TTL_MISS_S }); } catch {} }
+      }
+      if (url) map.set(member, url);
+    }));
+  } catch { /* faces are decoration; the ranking is the page */ }
+  _faces = { at: Date.now(), map };
+  return map;
+}
+
 async function scrobbleCharts(sb, appUserId = null) {
   const lfmTrackIdFor = await campaignMatcher();
   // The community panel reads the POOLED VIEW -- grouping 146,611 rows in
@@ -1079,6 +1281,27 @@ async function scrobbleCharts(sb, appUserId = null) {
     }
   }
 
+  // ALL SONGS ONLY, and there is deliberately no campaign equivalent. The
+  // 24 campaign tracks are spread LISA 8 · JENNIE 5 · BLACKPINK 4 · JISOO 3
+  // · ROSÉ 1, so ranking the five over them puts ROSÉ last for having one
+  // tracked song rather than for anything anyone played.
+  const memberRows = [...members.entries()]
+    .map(([name, streams]) => ({ name, streams }))
+    .sort((a, b) => b.streams - a.streams);
+  // No `tracks` key on an album, which is what wrScrobbleAlbums() in
+  // index.html tests to tell a scrobble chart from the Spotify catalogue
+  // shape it refuses to render.
+  const albumRows = [...byAlbum.values()].sort((a, b) => b.streams - a.streams).slice(0, WR_ALBUM_LIMIT);
+
+  // Pictures last, over the sliced lists, so nothing is resolved for a row
+  // that will not be drawn. Neither call can fail the chart: both swallow and
+  // report instead, because a cover is decoration and the figures are the page.
+  const [albumArt, faces] = await Promise.all([
+    attachAlbumArt(sb, albumRows),
+    memberFaces(sb),
+  ]);
+  for (const m of memberRows) { const f = faces.get(m.name); if (f) m.art = f; }
+
   return {
     ok: true,
     totals: {
@@ -1089,20 +1312,17 @@ async function scrobbleCharts(sb, appUserId = null) {
         ? { complete: cmpComplete, group: cmpGroup, solo: cmpSolo }
         : { complete: null, group: null, solo: null },
     },
-    // ALL SONGS ONLY, and there is deliberately no campaign equivalent. The
-    // 24 campaign tracks are spread LISA 8 · JENNIE 5 · BLACKPINK 4 · JISOO 3
-    // · ROSÉ 1, so ranking the five over them puts ROSÉ last for having one
-    // tracked song rather than for anything anyone played.
-    members: [...members.entries()]
-      .map(([name, streams]) => ({ name, streams }))
-      .sort((a, b) => b.streams - a.streams),
-    // No `tracks` key on an album, which is what wrScrobbleAlbums() in
-    // index.html tests to tell a scrobble chart from the Spotify catalogue
-    // shape it refuses to render.
-    albums: [...byAlbum.values()].sort((a, b) => b.streams - a.streams).slice(0, WR_ALBUM_LIMIT),
+    members: memberRows,
+    albums: albumRows,
     tracks: [...byTrack.values()].sort((a, b) => b.streams - a.streams).slice(0, WR_TRACK_LIMIT),
     coverage: {
       rows: data.length,
+      // A COVER THAT SILENTLY FAILS TO RESOLVE LOOKS LIKE AN ALBUM NOBODY
+      // ASKED ABOUT -- api/artwork.js's own lesson, and the reason the split
+      // is reported rather than the total. `fromItunes` climbing is the sign
+      // that the catalogue has stopped carrying a release it used to.
+      albumArt,
+      memberFaces: faces.size,
       // So a future reader can tell a complete read from a capped one without
       // having to notice that the row count is a round number.
       pagedComplete: read.complete,
