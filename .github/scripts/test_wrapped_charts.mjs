@@ -161,18 +161,38 @@ console.log('\n--- 4. a segment is matched whole');
 // ── 5. the aggregation ─────────────────────────────────────────────────────
 // A fake Supabase that hands back a fixed row set, so the arithmetic is
 // checked rather than the database.
-const sbWith = (rows) => ({
-  from: () => ({
-    select: () => {
-      const q = {
-        limit: () => q,
-        eq: () => q,
-        then: (res) => res({ data: rows, error: null }),
-      };
-      return q;
-    },
-  }),
-});
+// Mirrors the real query chain, INCLUDING .range() -- the production read is
+// paged because PostgREST caps a select at 1000 rows and ignores .limit()
+// above it, and a mock that answered any range with the whole set would make
+// every paging assertion below vacuous.
+const sbWith = (rows, opts = {}) => {
+  const seen = { tables: [], ranges: [], ors: 0 };
+  const api = {
+    seen,
+    from: (t) => { seen.tables.push(t); return {
+      select: () => {
+        const q = {
+          eq: () => q,
+          or: () => { seen.ors++; return q; },
+          order: () => q,
+          limit: () => q,
+          range: (a, b) => {
+            seen.ranges.push([a, b]);
+            // `endless` hands back a full page forever, which is what a read
+            // that cannot terminate looks like from here.
+            const slice = opts.endless
+              ? rows.slice(0, b - a + 1)
+              : rows.slice(a, b + 1);
+            return Promise.resolve({ data: slice, error: opts.error || null });
+          },
+          then: (res) => res({ data: rows, error: opts.error || null }),
+        };
+        return q;
+      },
+    }; },
+  };
+  return api;
+};
 const row = (o) => ({
   kind: 'artist', artist: 'BLACKPINK', album: '', track: '', plays: 0,
   window_from: '2026-06-01T00:00:00Z', window_to: '2027-01-01T00:00:00Z', ...o,
@@ -258,10 +278,8 @@ console.log('\n--- 8. an absent capture is not an empty chart');
         'with a reason, so "not captured" can be told from "played nothing"',
         none.reason);
 
-  const broke = await scrobbleCharts({
-    from: () => ({ select: () => { const q = { limit: () => q, eq: () => q,
-      then: (res) => res({ data: null, error: { message: 'relation does not exist' } }) }; return q; } }),
-  });
+  const broke = await scrobbleCharts(
+    sbWith([], { error: { message: 'relation does not exist' } }));
   check(broke.ok === false && /relation/.test(broke.reason || ''),
         'a failed read reports the error rather than a zero', broke.reason);
 }
@@ -316,7 +334,73 @@ console.log('\n--- 10. a missing matcher gives a dash, never a zero');
         'and the payload says why, so a dash can be told from a real zero');
 }
 
-console.log('\n--- 11. the window travels with the figures');
+console.log('\n--- 11. a truncated read is REFUSED, not served short');
+{
+  // POSTGREST CAPS A SELECT AT 1000 ROWS AND IGNORES .limit() ABOVE IT. The
+  // first live version of scrobbleCharts asked for .limit(200000) and computed
+  // the community panel from exactly 1000 of 146,611 rows -- 0.7% -- with no
+  // error anywhere: BLACKPINK's pooled 1,332,443 plays rendered as a complete
+  // of 23,660 and the whole fandom's campaign total came to 18. Every figure
+  // looked reasonable. A short chart renders as a complete one.
+  const many = [];
+  for (let i = 0; i < 2500; i++) many.push(row({ artist: 'BLACKPINK', plays: 1 }));
+  const paged = await scrobbleCharts(sbWith(many));
+  check(paged.ok === true, 'a 2500-row read succeeds (so paging really pages)');
+  check(paged.totals.all.complete === 2500,
+        'and every row is counted, not the first page',
+        String(paged.totals.all.complete));
+  check(paged.coverage.rows === 2500 && paged.coverage.pagedComplete === true,
+        'with the row count and completeness reported',
+        `${paged.coverage.rows}/${paged.coverage.pagedComplete}`);
+
+  const endless = await scrobbleCharts(sbWith(many, { endless: true }));
+  check(endless.ok === false, 'a read that never runs short is REFUSED');
+  check(/truncat/i.test(endless.reason || ''),
+        'and says it was truncated rather than reporting a total',
+        endless.reason);
+}
+
+console.log('\n--- 12. the community panel reads the POOLED view, not the table');
+{
+  // 146,611 rows cannot be pulled through a 1000-row window at request time,
+  // so the grouping happens in Postgres. The personal panel reads the table,
+  // scoped to one fan, who holds ~1,500 rows at most.
+  const community = sbWith([row({ artist: 'BLACKPINK', plays: 5 })]);
+  await scrobbleCharts(community);
+  check(community.seen.tables.includes('wrapped_scrobble_charts_pooled'),
+        'community -> wrapped_scrobble_charts_pooled', community.seen.tables.join(','));
+
+  const personal = sbWith([row({ artist: 'BLACKPINK', plays: 5 })]);
+  await scrobbleCharts(personal, 'fan-1');
+  check(personal.seen.tables.includes('wrapped_scrobble_charts')
+        && !personal.seen.tables.includes('wrapped_scrobble_charts_pooled'),
+        'personal -> wrapped_scrobble_charts, scoped to the fan',
+        personal.seen.tables.join(','));
+  check(personal.seen.ors > 0 && community.seen.ors > 0,
+        'and both narrow with the artist superset filter in SQL');
+}
+
+console.log('\n--- 13. the SQL superset cannot drop a row the rule would count');
+{
+  // The filter is deliberately loose and the JS rule is strict. What must hold
+  // is that the loose half is a genuine SUPERSET: every string wrCreditedTo
+  // can match contains one of the patterns, because each pattern IS a member's
+  // own name. Proved over the rule's own key set rather than asserted.
+  const staged = readFileSync(join(dir, 'wrapped.mjs'), 'utf8');
+  const pats = (staged.match(/const WR_ARTIST_PATTERNS = \[([^\]]*)\]/) || [])[1] || '';
+  const list = [...pats.matchAll(/'([^']+)'/g)].map(m => m[1]);
+  check(list.length >= 5, 'the pattern list was found in source', list.join(','));
+  const names = ['blackpink', 'jisoo', 'jennie', 'rose', 'lisa'];
+  const uncovered = names.filter(n => !list.some(p => n.includes(p)));
+  check(uncovered.length === 0,
+        'every member name contains one of the SQL patterns, so none is filtered out',
+        uncovered.length ? `UNCOVERED: ${uncovered.join(',')}` : 'all five covered');
+  // And the looseness is intentional, not an accident to be tightened away.
+  check(of('Rosewood') === '' && of('LiSA') === '',
+        'while the loose matches it lets through are still refused in JS');
+}
+
+console.log('\n--- 14. the window travels with the figures');
 {
   const charts = await scrobbleCharts(sbWith([
     row({ artist: 'BLACKPINK', plays: 5, window_from: '2026-11-20T00:00:00Z' }),

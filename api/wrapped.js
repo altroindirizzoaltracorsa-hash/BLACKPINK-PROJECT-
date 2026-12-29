@@ -895,18 +895,75 @@ async function campaignMatcher() {
   return _matcherPromise;
 }
 
+// POSTGREST CAPS A SELECT AT 1000 ROWS AND IGNORES `.limit()` ABOVE IT.
+//
+// Not a theory. The first live version of this function asked for `.limit(200000)`
+// and computed the community panel from EXACTLY 1000 of 146,611 rows -- 0.7% --
+// with no error anywhere. BLACKPINK's pooled 1,332,443 plays rendered as a
+// `complete` of 23,660, the album chart read "rosie 12, Ruby 7", and the entire
+// fandom's campaign total came to 18. Every figure was plausible.
+//
+// This cap has done it before in this repo: it made `?overlap=1` report "largely
+// disjoint" off 1000 extension plays. THE ROUND NUMBER IS THE CLUE both times,
+// which is why the page size is named here and the row count is reported.
+const PGRST_PAGE = 1000;
+// Enough pages for the narrowed reads below with room to spare; a read that
+// needs more than this has changed shape and must be looked at rather than
+// quietly truncated.
+const PGRST_MAX_PAGES = 40;
+
+// A LOOSE SUPERSET, applied in SQL so the strict rule can run in JS.
+//
+// Every string wrCreditedTo() can match necessarily CONTAINS one of these as a
+// substring, because each is a member's own name -- so this cannot drop a row
+// the rule would have counted. It deliberately over-matches (Rosewood, LiSA,
+// Rosalía all come back) and wrCreditedTo then refuses them precisely. SQL
+// narrows, JS decides; putting the rule in SQL would make it un-re-decidable,
+// which is the whole reason the credit strings are stored raw.
+const WR_ARTIST_PATTERNS = ['blackpink', 'jisoo', 'jennie', 'ros', 'lisa'];
+const wrArtistFilter = WR_ARTIST_PATTERNS.map(p => `artist.ilike.%${p}%`).join(',');
+
+// Reads every page, and REFUSES rather than returning a short answer.
+// A truncated chart is wrong, not partial.
+async function readPaged(makeQuery) {
+  const rows = [];
+  for (let page = 0; page < PGRST_MAX_PAGES; page++) {
+    const from = page * PGRST_PAGE;
+    const { data, error } = await makeQuery().range(from, from + PGRST_PAGE - 1);
+    if (error) return { error: error.message };
+    rows.push(...(data || []));
+    if (!data || data.length < PGRST_PAGE) return { rows, complete: true };
+  }
+  return { rows, complete: false };
+}
+
 async function scrobbleCharts(sb, appUserId = null) {
   const lfmTrackIdFor = await campaignMatcher();
-  let q = sb.from('wrapped_scrobble_charts')
-    .select('kind,artist,album,track,plays,window_from,window_to')
-    .limit(200000);
-  if (appUserId) q = q.eq('app_user_id', appUserId);
-  const { data, error } = await q;
+  // The community panel reads the POOLED VIEW -- grouping 146,611 rows in
+  // Postgres rather than pulling them through a 1000-row window. The personal
+  // panel reads the table, scoped to one fan, who holds ~1,500 rows at most.
+  const read = appUserId
+    ? await readPaged(() => sb.from('wrapped_scrobble_charts')
+        .select('kind,artist,album,track,plays,window_from,window_to')
+        .eq('app_user_id', appUserId).or(wrArtistFilter)
+        .order('plays', { ascending: false }))
+    : await readPaged(() => sb.from('wrapped_scrobble_charts_pooled')
+        .select('kind,artist,album,track,plays,window_from,window_to')
+        .or(wrArtistFilter)
+        .order('plays', { ascending: false }));
+
+  const data = read.rows;
   // NULL, NEVER AN EMPTY CHART. A failed read and a fandom that played nothing
   // are opposite facts, and the page renders the honest waiting card for null
   // while an empty array would say "no albums" in a built layout.
-  if (error || !Array.isArray(data) || !data.length) {
-    return { ok: false, reason: error ? error.message : 'no rows captured yet' };
+  if (read.error || !Array.isArray(data) || !data.length) {
+    return { ok: false, reason: read.error ? read.error : 'no rows captured yet' };
+  }
+  // A read that hit the page ceiling is NOT served. A short chart renders as a
+  // complete one and is read as fact -- which is the exact failure this whole
+  // paging block exists because of.
+  if (!read.complete) {
+    return { ok: false, reason: `read truncated at ${data.length} rows (hit the page ceiling)` };
   }
 
   const byAlbum = new Map();
@@ -1000,6 +1057,9 @@ async function scrobbleCharts(sb, appUserId = null) {
     tracks: [...byTrack.values()].sort((a, b) => b.streams - a.streams).slice(0, WR_TRACK_LIMIT),
     coverage: {
       rows: data.length,
+      // So a future reader can tell a complete read from a capped one without
+      // having to notice that the row count is a round number.
+      pagedComplete: read.complete,
       unparsedCredits,
       unparsedPlays,
       windowFrom,

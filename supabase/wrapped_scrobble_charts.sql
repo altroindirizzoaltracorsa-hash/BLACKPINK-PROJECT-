@@ -118,3 +118,37 @@ grant select, insert, update, delete on table wrapped_scrobble_charts to service
 -- service role, so if nothing ever reads it from the browser, dropping this
 -- line is a safe tightening.
 grant select on table wrapped_scrobble_charts to authenticated;
+
+-- ── POOLED ACROSS FANS, BECAUSE POSTGREST CAPS A SELECT AT 1000 ROWS ───────
+--
+-- NOT AN OPTIMISATION. api/wrapped.js first read this table directly with
+-- `.limit(200000)`, and PostgREST's server-side max-rows ignored it: the
+-- community panel computed its totals from EXACTLY 1000 of 146,611 rows --
+-- 0.7% -- and produced figures that looked entirely reasonable. BLACKPINK's
+-- pooled 1,332,443 plays rendered as a `complete` of 23,660, the album chart
+-- read "rosie 12, Ruby 7", and the whole campaign total came to 18.
+--
+-- An arbitrary unsorted slice is indistinguishable from a real answer, which
+-- is exactly how this cap once made the Chartsfy overlap probe report
+-- "largely disjoint" off 1000 extension plays. THE ROUND NUMBER IS THE CLUE,
+-- both times.
+--
+-- So the grouping happens in Postgres and the handful of rows that survive it
+-- come back in one request. The window bounds are aggregated too: min(from)
+-- and max(to) are what a pooled figure's span honestly is, and a pooled count
+-- with no span is the failure this file's own table comment is about.
+create or replace view wrapped_scrobble_charts_pooled as
+  select kind, artist, album, track,
+         sum(plays)::bigint              as plays,
+         count(distinct app_user_id)::int as fans,
+         min(window_from)                 as window_from,
+         max(window_to)                   as window_to
+    from wrapped_scrobble_charts
+   group by kind, artist, album, track;
+
+-- The view is read server-side with the service role. `authenticated` is NOT
+-- granted: the table's RLS policy scopes a fan to their own rows, and a view
+-- runs with its OWNER's rights, so granting it here would expose every fan's
+-- listening to any signed-in reader. A view is not covered by the underlying
+-- table's policy -- that is the whole trap, and it is why this line is narrow.
+grant select on table wrapped_scrobble_charts_pooled to service_role;
