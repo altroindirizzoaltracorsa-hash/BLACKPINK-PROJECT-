@@ -91,7 +91,14 @@ jobs:
           code=$(curl -sS -L --location-trusted -o r.json -w "%{http_code}" \
             -H "Authorization: Bearer $CRON" "$B/api/cron-scrobbles")
           echo "HTTP $code"
-          jq -r '"refreshed=\(.refreshed)  failed=\(.failed)  took=\(.tookMs)ms"' r.json || cat r.json
+          # LENGTHS, NEVER THE ARRAYS. `.refreshed` and `.failed` are lists of
+          # FAN HANDLES, and this repository is public, so an Actions log is
+          # public. Printing them whole dumped ~215 handles -- including two
+          # that are mistyped email addresses -- into a world-readable log on
+          # the first live run. Aggregates only, which is the same rule every
+          # probe in this repo follows.
+          jq -r '"refreshed=\(.refreshed|length)  failed=\(.failed|length)  took=\(.tookMs)ms"' r.json \
+            || echo "(could not parse the refresh response)"
           # curl EXITS 0 ON A 401 -- the HTTP transaction succeeded, the request
           # did not. Without this the step goes green having recomputed nothing,
           # which it did on the first live run: the clear landed, the refresh
