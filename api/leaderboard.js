@@ -9,6 +9,17 @@ import crypto from 'crypto';
 let redis = null, redisInitError = null;
 try { redis = Redis.fromEnv(); } catch (e) { redisInitError = e; }
 const LB_KEY = 'bu_leaderboard_v1';
+// THE SAME LOCK THE SCROBBLE REFRESH TAKES. Spelled here rather than imported:
+// api/cron-scrobbles.js is a sibling route, and importing it would stand up a
+// second Redis client and every one of its module-level constants just to read
+// one string. The copy is pinned by test_clear_today_lock.mjs, which fails if
+// the two files ever spell it differently -- a silent drift here would mean the
+// clear and the refresh each think they hold the board while neither does.
+const CRON_LOCK_KEY = 'bu_scrobble_cron_lock';
+// Short on purpose. The refresh's own TTL is 600s because it can legitimately
+// run for minutes; this writes a handful of keys and should never hold the
+// board for longer than it takes to do that.
+const CLEAR_LOCK_TTL_S = 60;
 const ANALYTICS_KEY = 'bu_analytics_v1';
 const GOAL_HISTORY_KEY = 'bu_goal_history_v1';
 
@@ -1643,6 +1654,46 @@ async function handlerInner(req, res) {
     const sb = supabase();
     if (!sb) return res.status(503).json({ error: 'Server not configured' });
 
+    // ── IT MUST HOLD THE REFRESH LOCK, AND THE FIRST VERSION DID NOT. ──────
+    //
+    // A refresh reads the WHOLE board, updates a slice of it, and writes the
+    // whole thing back. So a clear that lands while one is in flight is
+    // discarded by that run's write, which is carrying the pre-clear copy --
+    // the same hazard api/cron-scrobbles.js documents at CRON_LOCK_KEY: "the
+    // one that finishes second silently discards everything the first did".
+    //
+    // Observed, not reasoned: the Vercel cron fires at 50 * * * *, the first
+    // live clear applied at 01:51:45, and six minutes later the board read
+    // back the identical 253 it had been asked to zero. The endpoint had
+    // reported success, because its own write really did happen.
+    //
+    // The read-only probes in cron-scrobbles.js deliberately sit OUTSIDE this
+    // lock -- a diagnostic that can be blocked by a refresh is one nobody can
+    // use at the moment they need it. That reasoning does not carry to a WRITE,
+    // and applying it here was the mistake.
+    //
+    // REFUSES rather than waits. "Try again in a minute" is a fine answer for a
+    // manual cleanup; a clear that silently did nothing is not.
+    let haveLock = false;
+    if (apply) {
+      try {
+        haveLock = !!(await redis.set(CRON_LOCK_KEY, new Date().toISOString(),
+          { nx: true, ex: CLEAR_LOCK_TTL_S }));
+      } catch (e) {
+        // Unlike the refresh, this does NOT carry on without the lock. The
+        // refresh runs hourly and losing one is survivable; this writes zeroes
+        // that only a later refresh can fill back in.
+        return res.status(503).json({ error: `could not take the refresh lock: ${e.message || e}` });
+      }
+      if (!haveLock) {
+        return res.status(409).json({
+          error: 'a scrobble refresh is running -- its write would discard this clear',
+          retryAfterS: CLEAR_LOCK_TTL_S,
+        });
+      }
+    }
+    try {
+
     const TIDS = ['jump', 'shutdown', 'ddududu', 'ltal', 'go', 'sawadika', 'click', 'fallenangel', 'heaven', 'newtrick', 'v12', 'cobra', 'tarantino', 'cutuoff', 'sweat', 'addicted', 'sth', 'lwm', 'powertrip', 'sunshowers', 'ccety', 'flower', 'solo', 'ttte', 'rockstar'];
     const dayKeyStr = serverStreamDayKey(0);
     const [, mm, dd] = dayKeyStr.split('-');
@@ -1708,11 +1759,19 @@ async function handlerInner(req, res) {
       playsCleared: hit.reduce((n, h) => n + h.total, 0),
       largestRow: hit.length ? hit[0].total : 0,
       boardCleared, archiveCleared, archiveError,
+      heldRefreshLock: haveLock,
       note: apply
-        ? 'Both stores zeroed. Run refresh-scrobbles to recompute from source; '
-          + 'fans with the site open should reload, or their tab may resubmit the old figure.'
+        ? 'Both stores zeroed under the refresh lock. Run refresh-scrobbles to recompute '
+          + 'from source; fans with the site open should RELOAD, or their tab will resubmit '
+          + 'the figure it still holds in memory and undo this.'
         : 'DRY RUN -- nothing written. Pass apply=1 to clear.',
     });
+    } finally {
+      // Released on every path, including a throw. A lock left behind would
+      // block the hourly refresh for its whole TTL, which is a worse outage
+      // than the one this is fixing.
+      if (haveLock) { try { await redis.del(CRON_LOCK_KEY); } catch {} }
+    }
   }
 
   if (req.method === 'POST' && action === 'repair-daily-archive') {

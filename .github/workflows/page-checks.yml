@@ -727,6 +727,14 @@ jobs:
         if: always()
         run: node .github/scripts/test_statsfm_play_start.mjs
 
+      # A refresh reads the whole board and writes the whole thing back, so a
+      # clear that lands mid-run is discarded by that run's write. Observed:
+      # the first live clear reported two rows zeroed and the board read back
+      # the identical figure six minutes later.
+      - name: The today-clear holds the refresh lock
+        if: always()
+        run: node .github/scripts/test_clear_today_lock.mjs
+
       # Chartsfy must never appear in the typed-username dropdown: it is
       # OAuth, so a typed row would have no tokens behind it and the fan would
       # read as linked while being uncountable for ever.
