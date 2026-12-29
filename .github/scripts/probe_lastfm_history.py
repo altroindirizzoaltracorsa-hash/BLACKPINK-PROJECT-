@@ -263,6 +263,61 @@ def main():
         print("  CLIENTS a fan scrobbles with, so it varies per fan and this")
         print("  figure does not transfer. Re-run across a few handles before")
         print("  quoting a board-wide number.")
+    print()
+
+    # ── 5. IS THERE A ONE-CALL ROUTE? ────────────────────────────────────
+    # The volume above is the whole reason to ask. Paging getRecentTracks for
+    # this account's window is ~900 requests; across 184 fans that is tens of
+    # thousands of pages and hours of API time, against a key whose budget is
+    # shared with the live site.
+    #
+    # user.getTopAlbums / getTopArtists return per-album and per-artist
+    # PLAYCOUNTS for a period in ONE call -- which is exactly the shape the
+    # Wrapped's two charts need. The catch is that `period` takes only preset
+    # spans (7day, 1month, 3month, 6month, 12month, overall), NOT the arbitrary
+    # from/to that getRecentTracks accepts, so the window would be Last.fm's
+    # "6month" rather than our stated June -> December.
+    #
+    # So this prints the figures BOTH ways for the same account: the preset
+    # periods, and what the paged route would cost. The comparison is the
+    # result -- a preset that is close enough trades about four weeks at the
+    # start of the window for a 75x cheaper backfill, and that is a decision
+    # somebody has to make with both numbers in front of them.
+    print("=== 5. is there a one-call route? (getTopAlbums / getTopArtists) ===")
+    for method, key, label in (
+        ("user.getTopArtists", "topartists", "artists"),
+        ("user.getTopAlbums", "topalbums", "albums"),
+    ):
+        for period in ("6month", "12month"):
+            payload, err, status = ask({
+                "method": method, "user": user, "period": period, "limit": 8,
+            })
+            if payload is None:
+                print(f"  {label} {period}: call failed (error={err} status={status}) -- unread")
+                continue
+            block = payload.get(key) or {}
+            items = block.get("artist") if label == "artists" else block.get("album")
+            items = items if isinstance(items, list) else ([items] if items else [])
+            attr = block.get("@attr") or {}
+            print(f"  {label} {period}: {attr.get('total', '?')} distinct, top {len(items)} shown")
+            if items:
+                print(f"    fields: {sorted(items[0].keys())}")
+            for it in items:
+                nm = it.get("name", "?")
+                art = ((it.get("artist") or {}).get("name") or "") if label == "albums" else ""
+                low = (nm + " " + art).lower()
+                shown = f"{art} - {nm}" if art else nm
+                if not any(o in low for o in OURS):
+                    shown = "(not one of ours -- name withheld)"
+                print(f"    {it.get('playcount', '?'):>8}  {shown}")
+            print()
+    print("  WHAT TO COMPARE. If a preset period's figures line up with the")
+    print("  windowed ones above, the Wrapped costs 2 calls per fan instead of")
+    print("  hundreds of pages. If they do not, the paged route is the only one")
+    print("  that can honour a stated June -> December span.")
+    print("  NOTE: a preset period is relative to TODAY and keeps moving, so a")
+    print("  figure taken from it is not reproducible after the fact -- which is")
+    print("  its own reason to store whatever it returns rather than re-asking.")
     return 0
 
 
