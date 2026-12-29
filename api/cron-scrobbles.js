@@ -2346,6 +2346,10 @@ async function sfmLfmOverlap({ host, lastfmHandle, statsfmHandle,
       .reduce((n, v) => n + Math.min(v.lastfm, v.statsfm), 0);
     out.perTrackAgreementPct = Math.max(lfmTotal, sfmTotal)
       ? Math.round((shared / Math.max(lfmTotal, sfmTotal)) * 1000) / 10 : null;
+    // The two sides' own tracked totals, because the percentage alone cannot
+    // say whether a low reading means "different listening" or "one side
+    // barely played in this window". A denominator has to travel with a ratio.
+    out.agreementSides = { lastfmTracked: lfmTotal, statsfmTracked: sfmTotal };
     out.lastfmSpan = spanOf(lfmTimes);
     out.statsfmSpan = spanOf(Object.values(sfmClipped).flat());
 
@@ -2495,6 +2499,7 @@ async function sfmLfmScan({ host, rows, endingHoursAgo, hours,
   // because this is one figure per row and not a sweep over tolerances.
   let countNow = 0, countProposed = 0, countRemoved = 0;
   let countRowsAffected = 0, countWorstRow = 0;
+  const agreeRows = [];
 
   for (const e of slice) {
     if (Date.now() - started > budgetMs) { out.stoppedForTime = true; break; }
@@ -2507,6 +2512,10 @@ async function sfmLfmScan({ host, rows, endingHoursAgo, hours,
 
     let rowPaired = false, rowLfmPlays = 0, rowSfmTracked = 0;
     let rowCount = null;
+    // WHERE DO OVERLAPPING AND DISJOINT ROWS SEPARATE? These travel with the
+    // best-overlap handle pair, never pooled across handles, for the reason the
+    // count figure is: a row's handles are routes to one person.
+    let rowAgree = null, rowLfmSide = 0, rowSfmSide = 0;
     let rowProGated = false, rowLfmFailed = false, rowSfmUnread = false;
     for (const lh of lfmHandles) {
       if (Date.now() - started > budgetMs) { out.stoppedForTime = true; break; }
@@ -2542,6 +2551,9 @@ async function sfmLfmScan({ host, rows, endingHoursAgo, hours,
       // handle exists while its siblings are near-silent.
       if (r.countDedup && r.countDedup.wouldRemove > (rowCount?.wouldRemove ?? -1)) {
         rowCount = r.countDedup;
+        rowAgree = r.perTrackAgreementPct;
+        rowLfmSide = r.agreementSides?.lastfmTracked || 0;
+        rowSfmSide = r.agreementSides?.statsfmTracked || 0;
       }
       // STOP AT THE FIRST HANDLE THAT PAIRS, not at the first that answers.
       // The first live run found a row whose FIRST Last.fm handle was silent
@@ -2558,6 +2570,23 @@ async function sfmLfmScan({ host, rows, endingHoursAgo, hours,
     if (rowLfmPlays && rowSfmTracked) tally.rowsWithBothActive++;
     if (rowPaired) tally.rowsThatPairedSomething++;
     if (la.filter(a => a.type === 'statsfm').length > 1) tally.rowsWhereSimUnderstates++;
+    if (rowLfmPlays && rowSfmTracked && rowAgree != null) {
+      // ANONYMISED AND SORTED LATER. No handle, no row key, no title, no
+      // instant -- this repo is public and so is the Actions log, and a scan
+      // touches rows belonging to people other than whoever ran it. What a
+      // threshold needs is the SHAPE of the distribution, which survives
+      // anonymisation intact.
+      agreeRows.push({
+        agreementPct: rowAgree,
+        wouldRemove: rowCount ? rowCount.wouldRemove : 0,
+        // Both sides' volume travels WITH the percentage, because a row where
+        // one side barely played reads low for want of data rather than for
+        // being disjoint, and the percentage alone cannot say which.
+        lastfmTracked: rowLfmSide,
+        statsfmTracked: rowSfmSide,
+        thinnerSide: Math.min(rowLfmSide, rowSfmSide),
+      });
+    }
     if (rowCount) {
       countNow += rowCount.now;
       countProposed += rowCount.proposed;
@@ -2597,6 +2626,52 @@ async function sfmLfmScan({ host, rows, endingHoursAgo, hours,
   // and `worstRowRemoved` is the largest single row, because a pooled total
   // hides whether this is a wide shallow trim or one heavy listener -- the
   // exact mistake the hour-concentration figure made in this file.
+  // ── WHERE DO OVERLAPPING AND DISJOINT ROWS SEPARATE? ──
+  // The question a gate needs answered before the count dedup could ship: a
+  // row whose two accounts carry ONE set of plays must be deduped, and a row
+  // whose accounts carry DIFFERENT listening must not be. Agreement is the
+  // discriminator the owner's own row supplied -- 88.6% where the Spotify
+  // account is confirmed shared, 24-25% on a sibling handle.
+  //
+  // IT REPORTS THE DISTRIBUTION AND REFUSES TO NAME A THRESHOLD. Picking one
+  // from the sorted list is the whole point of looking, and a number computed
+  // here would be a threshold fitted to today's rows -- which is how a figure
+  // gets quoted past what it measured. The caller reads the gap, if there is
+  // one; the body says so in its own words.
+  const agree = agreeRows.slice().sort((a, b) => b.agreementPct - a.agreementPct);
+  const bucketOf = (p) => (p >= 75 ? '75-100' : p >= 50 ? '50-74' : p >= 25 ? '25-49' : '0-24');
+  const buckets = { '75-100': 0, '50-74': 0, '25-49': 0, '0-24': 0 };
+  for (const r of agree) buckets[bucketOf(r.agreementPct)]++;
+  // THE BIGGEST STEP BETWEEN ADJACENT ROWS, which is what "where do they
+  // separate" means when there is a gap at all. Reported WITHOUT a verdict:
+  // with a handful of rows the largest gap is the largest gap whether or not
+  // the population is bimodal, so a label calling it a boundary would assert
+  // a cause nobody checked. Compare it against `spread` before reading it.
+  let widestGap = null;
+  for (let i = 1; i < agree.length; i++) {
+    const d = Math.round((agree[i - 1].agreementPct - agree[i].agreementPct) * 10) / 10;
+    if (!widestGap || d > widestGap.gapPct) {
+      widestGap = { gapPct: d, abovePct: agree[i - 1].agreementPct, belowPct: agree[i].agreementPct };
+    }
+  }
+  out.agreementDistribution = {
+    rows: agree.length,
+    // Sorted and anonymised: the shape is what a threshold is read off, and it
+    // survives having every name removed.
+    sorted: agree,
+    buckets,
+    spread: agree.length
+      ? Math.round((agree[0].agreementPct - agree[agree.length - 1].agreementPct) * 10) / 10
+      : null,
+    widestGap,
+    // A row only appears here when BOTH sides played in the window, so the
+    // rows that are silent are absent rather than scored 0 -- a silent side
+    // and disjoint listening are different facts with opposite responses.
+    caveat: 'one window; a row reads low when a side barely played, which is not '
+      + 'the same as disjoint listening -- read agreementPct against thinnerSide. '
+      + 'And two accounts streaming ONE playlist agree highly while being '
+      + 'different plays, so high agreement is necessary and not sufficient.',
+  };
   out.countDedupPooled = {
     now: countNow,
     proposed: countProposed,

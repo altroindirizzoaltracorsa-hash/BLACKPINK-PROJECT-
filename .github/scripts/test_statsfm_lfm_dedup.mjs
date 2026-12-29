@@ -912,6 +912,16 @@ console.log('\n--- 14. the pooled scan names nobody, and pools observations not 
     { username: H.rowB, appUserId: 'u2', linkedAccounts: [
       { type: 'lastfm', username: H.lfmB }, { type: 'statsfm', username: H.sfmB },
       { type: 'statsfm', username: 'zzqqStatsfmBetaTwo' } ] },
+    // BOTH sources linked and the Stats.fm side SILENT in the window. Without
+    // this row the guard that keeps silent rows out of the distribution is
+    // never exercised, and the mutation that scores them 0 passes -- which is
+    // exactly what happened. A silent side and disjoint listening are
+    // different facts, and a 0 that means "nobody played" would be read as
+    // "these accounts are unrelated", which is the inference this whole probe
+    // exists to stop being made.
+    { username: 'zzqqRowDelta', appUserId: 'u4', linkedAccounts: [
+      { type: 'lastfm', username: 'zzqqLastfmDelta' },
+      { type: 'statsfm', username: 'zzqqStatsfmDelta' } ] },
     // Carries only ONE source, so it must not be scanned at all.
     { username: H.rowC, appUserId: 'u3', linkedAccounts: [
       { type: 'lastfm', username: 'zzqqLonelyLastfm' } ] },
@@ -940,6 +950,10 @@ console.log('\n--- 14. the pooled scan names nobody, and pools observations not 
     // handle contributes a COUNT overlap and no timestamp pair -- which is the
     // live situation, and the only way the ordering above does its job.
     [H.lfmA2]: [1, 2, 3].map(i => ({ at: baseMs - i * 1_800_000, skew: 0 })),
+    // Row delta's Last.fm side plays; its Stats.fm handle resolves to nothing
+    // in the stub, so that side comes back empty -- a silent side, not a
+    // disjoint one.
+    ['zzqqlastfmdelta']: [1, 2].map(i => ({ at: baseMs - i * 600_000, skew: 0 })),
   };
   const realFetch = globalThis.fetch;
   globalThis.fetch = async (url) => {
@@ -979,7 +993,7 @@ console.log('\n--- 14. the pooled scan names nobody, and pools observations not 
     scan = {};
   } finally { globalThis.fetch = realFetch; }
 
-  check(scan.rowsCarryingBothSources === 2,
+  check(scan.rowsCarryingBothSources === 3,
         'only rows carrying BOTH sources are scanned',
         `carrying=${scan.rowsCarryingBothSources} ofBoard=${scan.rowsOnBoard}`);
   check(scan.tally && scan.tally.rowsWithBothActive === 2,
@@ -1026,6 +1040,36 @@ console.log('\n--- 14. the pooled scan names nobody, and pools observations not 
   check(scan.countDedupPooled?.wouldRemove === 6,
         'and the second account does not change what was measured (still 6)',
         String(scan.countDedupPooled?.wouldRemove));
+
+  // ── THE AGREEMENT DISTRIBUTION, which is what a gate threshold is read off ──
+  // Row A agrees 100% (identical sides); row B's Stats.fm side holds 5 of 5
+  // against a 5-play Last.fm side, so it also agrees. The fixture's job here
+  // is the SHAPE and the refusals, not a particular percentage.
+  check(scan.agreementDistribution?.rows === 2,
+        'only rows with BOTH sides active enter the distribution',
+        `rows=${scan.agreementDistribution?.rows} of ${scan.rowsCarryingBothSources}`);
+  const srt = scan.agreementDistribution?.sorted || [];
+  check(srt.length === 2 && srt[0].agreementPct >= srt[1].agreementPct,
+        'it is sorted descending, so a gap can be read straight off it',
+        JSON.stringify(srt.map(r => r.agreementPct)));
+  // A DENOMINATOR TRAVELS WITH EVERY RATIO. A row reads low when one side
+  // barely played, which is not the same fact as disjoint listening, and the
+  // percentage alone cannot tell the two apart.
+  check(srt.every(r => typeof r.thinnerSide === 'number'
+                    && r.lastfmTracked > 0 && r.statsfmTracked > 0),
+        'each row carries both sides volume, not just the percentage',
+        JSON.stringify(srt));
+  check(srt.every(r => typeof r.wouldRemove === 'number'),
+        'and what a threshold above it would cost, per row');
+  // IT MUST NAME NO THRESHOLD. A number computed here is one fitted to today's
+  // rows, which is exactly the "quoted past what it measured" fault.
+  const agreeKeys = Object.keys(scan.agreementDistribution || {});
+  check(!agreeKeys.some(k => /threshold|cutoff|gate|recommend/i.test(k)),
+        'it reports the distribution and names no threshold of its own',
+        agreeKeys.join(','));
+  check(/necessary and not sufficient/.test(scan.agreementDistribution?.caveat || ''),
+        'the body states that high agreement is necessary and not sufficient',
+        scan.agreementDistribution?.caveat || '(none)');
 
   check(!/zzqq/.test(dump),
         'and nothing from the fixture leaks under any other key either');
