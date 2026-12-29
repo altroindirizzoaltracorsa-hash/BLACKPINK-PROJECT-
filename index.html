@@ -1973,6 +1973,42 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
     text-transform: uppercase; color: var(--muted); max-width: 150px;
   }
 
+  .wr-year {
+    position: relative; z-index: 2; flex-shrink: 0; width: 100%;
+    padding: 0 0.8rem 0.55rem; pointer-events: none;
+    opacity: 0; transition: opacity .5s ease;
+  }
+  .wr-year.wr-year-on { opacity: 1; }
+  .wr-year svg { display: block; width: 100%; height: clamp(34px, 7vh, 54px); }
+  /* THE YEAR IS NEUTRAL AND THE NAMED DAYS ARE PINK, which is a legibility fix
+     and a semantic one at once. Drawn pink throughout, the flare had to be told
+     apart from the ridge by brightness alone -- and several slides carry a pink
+     glow along the bottom edge, exactly where this sits, so the quiet end of
+     that range disappeared into the background. Two colours say "the year" and
+     "these days in it" without either having to shout. */
+  .wr-year rect { fill: #F5F0F0; fill-opacity: .30; transition: fill-opacity .35s ease, fill .35s ease; }
+  /* While a slide is pointing at specific days the rest steps back -- far
+     enough to recede, not so far that the year stops being visible. At .07 the
+     ridge vanished on a dark slide and the flares read as marks on nothing,
+     which is the one thing this strip exists not to do. */
+  .wr-year-lit rect { fill-opacity: .18; }
+  .wr-year rect.on {
+    fill: #FF0066; fill-opacity: .9;
+    animation: wrYearFlare 520ms cubic-bezier(.2,.8,.3,1) both;
+    animation-delay: var(--wr-y-delay, 0ms);
+  }
+  /* The axis, so a run of quiet days still reads as days rather than as a gap
+     in the picture. */
+  .wr-year rect.wr-year-base { fill: #FF0066; fill-opacity: .22; }
+  @keyframes wrYearFlare {
+    0%   { fill-opacity: .18; }
+    45%  { fill-opacity: 1; }
+    100% { fill-opacity: .9; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .wr-year rect.on { animation: none; }
+    .wr-year { transition: none; }
+  }
   .wr-story-foot { position: relative; z-index: 2; flex-shrink: 0; pointer-events: none;
                    display: flex; flex-direction: column; align-items: center; gap: 0.55rem; }
   .wr-story-hint { font-family: var(--wr-sans); font-size: 0.55rem; letter-spacing: 0.22em; text-transform: uppercase; color: rgba(245,240,240,0.28); }
@@ -8839,6 +8875,15 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
        convention, and the only one a fan will not have to be told. -->
   <button class="wr-story-zone wr-story-prev" onclick="wrStoryStep(-1)" aria-label="Previous"></button>
   <button class="wr-story-zone wr-story-next" onclick="wrStoryStep(1)" aria-label="Next"></button>
+
+  <!-- THE YEAR, HELD ON SCREEN FOR THE WHOLE STORY. Deliberately NOT a
+       progress bar: slides are not days, so a strip that filled as you tapped
+       forward would assert a march through the year that tapping does not
+       have. It is the real daily shape, kept quiet, that individual slides
+       POINT INTO -- "the loudest day" flares one cell, "we hit the goal N
+       days" flares those N. Built from data, so it is empty rather than
+       decorative when there is no shape to draw. -->
+  <div class="wr-year" id="wr-year" aria-hidden="true"></div>
 
   <div class="wr-story-foot">
     <span class="wr-story-hint" id="wr-story-hint">tap to continue</span>
@@ -29354,11 +29399,17 @@ function wrCommunitySlides(d) {
   if (d.busiestDay) s.push({
     kicker: 'The loudest day',
     lede: _wrDate(d.busiestDay.day, true),
+    yearDays: [d.busiestDay.day],
     sub: `${_wrFmt(d.busiestDay.plays)} streams in a single day.`,
     tone: 'gold',
   });
   if (d.goal?.daysReached > 0) s.push({
     kicker: 'We hit the daily goal', big: d.goal.daysReached, suffix: ' days',
+    // The DATES, not the count: goalDayList is the real list, so the strip
+    // flares the days we actually crossed on. Absent, it flares nothing --
+    // spreading N marks across the year to match a number would be a picture
+    // of a fact nobody checked.
+    yearDays: d.goal.days || [],
     // Said on the slide, not only in the small print: this counts days that
     // crossed the bar, and the days that fell short were never recorded, so
     // it is not a score out of the days available.
@@ -29464,6 +29515,9 @@ function wrYouSlides(d) {
     tone: 'violet' });
   if (y.daysActive) s.push({ kicker: 'You showed up on', big: y.daysActive, suffix: ' days',
     marks: y.daysActive, markKind: 'day',
+    // Taken from the same series the strip is drawn from, so the cells that
+    // light are exactly the days behind the number beside them.
+    yearDays: (y.daily || []).filter(x => x.plays > 0).map(x => x.day),
     sub: y.longestStreak > 1 ? `${y.longestStreak} of them in a row.` : '', tone: 'violet' });
   // The shape of a year says something a total cannot: when you were loudest,
   // and that you kept coming back. Drawn by the panel's own chart function.
@@ -29476,6 +29530,7 @@ function wrYouSlides(d) {
     // assume a stricter rule than the chart uses.
     sub: 'One bar for every day you played at least one campaign song.' });
   if (y.bestDay) s.push({ kicker: 'Your biggest day', lede: _wrDate(y.bestDay.day, true),
+    yearDays: [y.bestDay.day],
     sub: `${_wrFmt(y.bestDay.plays)} streams, just from you.`, tone: 'gold' });
   const top = wrSortSongs(y.songs);
   // ASKED BEFORE IT IS SHOWN. A fan guessing their own top song is the part
@@ -29641,6 +29696,13 @@ function wrOpenStory(scope) {
   // stays the owner of its own display value and we only ever add a rule.
   document.body.classList.add('wr-story-open');
 
+  // THE SERIES SITS IN A DIFFERENT PLACE IN EACH PAYLOAD, which is the one way
+  // this can fail and report nothing: the community response carries `daily` at
+  // the top level and the personal one carries it under `you` (wrYouSlides
+  // opens with `const y = d.you` for the same reason). Reading the wrong one
+  // hands wrYearStrip `undefined`, which is under two days, so it returns
+  // quietly -- no error, no empty box, just a story with no strip in it.
+  wrYearStrip(scope === 'you' ? (src.you || {}).daily : src.daily);
   document.getElementById('wr-story-bars').innerHTML =
     _wrSlides.map(() => '<span class="wr-story-bar"><i></i></span>').join('');
   document.addEventListener('keydown', wrStoryKey);
@@ -29710,10 +29772,107 @@ function wrStartFlips(root) {
   }
 }
 
+// ─── THE YEAR STRIP ────────────────────────────────────────────────────────
+// One chart, kept on screen for the whole story, that the slides annotate.
+//
+// CALENDAR-TRUE, which wrDrawChart deliberately is not. That one filters out
+// days with no plays, because for "what shape was the year" a quiet stretch is
+// dead space. Closing those gaps slides every later day leftward, so the cell
+// sitting at two-thirds across is not the date two-thirds through the year --
+// harmless for a shape, wrong the moment a slide says THIS day, which is the
+// only thing this strip exists to do. So every calendar day between the ends
+// gets a cell, zeros included, and a zero is drawn as a floor rather than
+// omitted: a day nobody played is part of the year's shape.
+//
+// UTC THROUGHOUT, no named timezone anywhere in it. The site's day is 00:00
+// UTC (see CLAUDE.md), and a strip that bucketed by a local hour would put a
+// flare on the wrong cell for anyone east or west of whoever wrote it.
+let _wrYearCell = null;   // day key -> its <rect>, for the slide annotations
+
+function wrYearStrip(daily) {
+  const el = document.getElementById('wr-year');
+  if (!el) return;
+  _wrYearCell = null;
+  el.innerHTML = '';
+  el.classList.remove('wr-year-on', 'wr-year-lit');
+
+  const src = (daily || []).filter(d => d && d.day && d.plays > 0);
+  // Two days is the least that has a shape. One cell is a dot, and a dot that
+  // looks like a chart is worse than no chart.
+  //
+  // DEFENSIVE, NOT LOAD-BEARING, and said so rather than left for the next
+  // reader to discover: the `n < 2` guard below catches a one-day series on its
+  // own, and a zero-day one dies on the isFinite check, so relaxing this line
+  // alone changes no behaviour and the mutation that does it fails nothing.
+  // It stays because it is the legible statement of the rule and it keeps the
+  // NaN paths unreached -- but do not read its passing mutation as a hole.
+  if (src.length < 2) return;
+
+  const by = new Map(src.map(d => [d.day, d.plays]));
+  const t0 = Date.parse(src[0].day + 'T00:00:00Z');
+  const t1 = Date.parse(src[src.length - 1].day + 'T00:00:00Z');
+  if (!isFinite(t0) || !isFinite(t1) || t1 < t0) return;
+  const n = Math.round((t1 - t0) / 86400000) + 1;
+  // A sane window only. A single malformed date would otherwise ask the
+  // browser to lay out tens of thousands of rects.
+  if (n < 2 || n > 1200) return;
+
+  const max = Math.max(...by.values());
+  const H = 60, parts = [];
+  for (let i = 0; i < n; i++) {
+    const k = new Date(t0 + i * 86400000).toISOString().slice(0, 10);
+    const p = by.get(k) || 0;
+    const h = p ? Math.max(2, (p / max) * H) : 1;
+    parts.push(`<rect x="${i}" y="${(H - h).toFixed(2)}" width="1" height="${h.toFixed(2)}"></rect>`);
+  }
+  el.innerHTML = `<svg viewBox="0 0 ${n} ${H}" preserveAspectRatio="none" aria-hidden="true">`
+    + `<rect class="wr-year-base" x="0" y="${H - 0.6}" width="${n}" height="0.6"></rect>`
+    + parts.join('') + `</svg>`;
+
+  // Held by node, not looked up by selector: a date is user data in the
+  // markup's eyes, and an attribute selector built from one is a way to be
+  // wrong about quoting for no benefit here.
+  // The day cells only -- the baseline is a rect too, and indexing past it
+  // would shift every date by one and put every flare on the wrong day.
+  const rects = el.querySelectorAll('rect:not(.wr-year-base)');
+  _wrYearCell = new Map();
+  for (let i = 0; i < n; i++) {
+    _wrYearCell.set(new Date(t0 + i * 86400000).toISOString().slice(0, 10), rects[i]);
+  }
+  el.classList.add('wr-year-on');
+}
+
+// Light the days a slide is about. Called on every slide, so a slide with
+// nothing to point at CLEARS the last one's flare rather than leaving it lit
+// under a figure it has nothing to do with.
+function wrYearMark(days) {
+  const el = document.getElementById('wr-year');
+  if (!el || !_wrYearCell) return;
+  for (const r of el.querySelectorAll('rect.on')) { r.classList.remove('on'); r.style.removeProperty('--wr-y-delay'); }
+  el.classList.remove('wr-year-lit');
+
+  // A date we do not hold a cell for is dropped, never nudged to a neighbour.
+  // The whole claim this strip makes is "that one, there".
+  const list = (days || []).filter(k => _wrYearCell.has(k)).sort();
+  if (!list.length) return;
+
+  // Left to right, so a run of days reads as time passing instead of a row
+  // switching on at once -- and bounded, because 213 days at a readable
+  // stagger would outlast the slide that asked for it.
+  const step = Math.min(24, Math.max(3, Math.round(1100 / list.length)));
+  list.forEach((k, i) => {
+    const r = _wrYearCell.get(k);
+    r.style.setProperty('--wr-y-delay', (i * step) + 'ms');
+    r.classList.add('on');
+  });
+  el.classList.add('wr-year-lit');
+}
+
 function wrStoryShow(i) {
   _wrAt = i;
   const s = _wrSlides[i];
   const stage = document.getElementById('wr-story-stage');
+  wrYearMark(s.yearDays);
 
   const bars = [...document.querySelectorAll('.wr-story-bar')];
   bars.forEach((b, n) => {

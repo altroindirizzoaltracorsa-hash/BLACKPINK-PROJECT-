@@ -3702,6 +3702,122 @@ catalogue"* — which is the decision, and it is better than the rule it replace
     as the harness-load guard: **count what a run asserted, not what it
     failed.**
 
+## THE RECAP STORY'S YEAR STRIP — ONE CHART THE SLIDES POINT INTO
+
+Built 2026-12-29, after the owner sent `blinkwrapped26.pages.dev` with *"I
+wouldn't have minded something dynamic like this"* and *"remember I kept saying
+ours felt empty and not dynamic enough"*. Then, having seen what that site is:
+***"Something else so we don't copy them."***
+
+- **THAT SITE'S FIGURES ARE INVENTED, AND ITS OWN LANDING PAGE SAYS SO** —
+  *"Entertainment experience only — rankings and stats are playfully generated
+  from your username, not real Spotify or X listening data."* You type an X
+  handle, upload a profile picture, and it fabricates your minutes, your top
+  five and a "top 1%" badge. **That is why it can give every visitor twelve
+  full slides in two seconds: nothing has to be true, so nothing can be
+  missing.** Fetched and read rather than described from the screenshot — the
+  session cannot reach `pages.dev`, so it went through `fetch-asset.yml`
+  (shell, 41KB stylesheet, 291KB bundle).
+- **WE WERE NOT SHORT ON CONTENT.** We build **~24 slides** to their 12, every
+  figure measured. We were short on **theatre per slide**: ours were kicker +
+  big number + note; theirs are set pieces (18 keyframes to our 8 — a
+  spaceship, a globe with a plane, a foil pack you peel, a spinning vinyl, a
+  loyalty gauge, 30s previews with equaliser bars, a theme picker). **"Empty"
+  was the wrong word for the amount and the right word for the feel.**
+- **THEIR DEVICES ARE GENERIC, WHICH IS THE ARGUMENT AGAINST COPYING THEM.** A
+  spaceship and a nebula come from no data; any fandom could bolt them on, and
+  the second one to do it looks like the second one. **What we have that a
+  username-seeded generator structurally cannot is 200 days of real dated
+  listening.**
+
+**THE DEVICE: one chart, kept on screen for the whole story, that individual
+slides annotate.** `wrYearStrip` / `wrYearMark` in `index.html`, `.wr-year`.
+The year sits along the foot at low contrast as furniture; "the loudest day"
+flares one cell, "we hit the goal 14 days" flares those fourteen, "you showed
+up on N days" lights every day that carried a play. Spotify-style wrappeds
+throw away a new graphic per slide; this one keeps the year and points at it.
+
+- **IT IS DELIBERATELY NOT A PROGRESS BAR, and the first design was.** The
+  obvious move is to fill the ridge as the fan taps forward, so the thing you
+  advance through is your own year. **Slides are not days.** That bar would
+  assert a march through the year that tapping does not have — the
+  label-asserting-something-nobody-checked fault this file records eight times,
+  arriving as the headline feature. The segmented bars stay as the honest
+  progress indicator.
+- **CALENDAR-TRUE, WHICH `wrDrawChart` DELIBERATELY IS NOT.** That one filters
+  out days with no plays, because for *"what shape was the year"* a quiet
+  stretch is dead space. Reusing it here closes every gap and slides the later
+  days leftward, so the cell a slide lights is no longer where that date falls
+  — harmless for a shape, **wrong the moment a slide says THIS day**, which is
+  the only thing this strip exists to do. Every calendar day gets a cell and a
+  zero is drawn as a floor, never omitted.
+- **THE GOAL SLIDE FLARES THE REAL DATES.** `goal.days` (`goalDayList`) has
+  carried them all along; only the count was ever read. Absent, it flares
+  **nothing** — spreading N marks across the year to match a number would be a
+  picture of a fact nobody checked. A date with no cell is **dropped, never
+  nudged to a neighbour**: the goal history filters on the campaign window,
+  which can begin before the first day that carried a play, so an
+  out-of-range goal date is a production case and snapping it would put a
+  confident flare on a day that is not the day.
+- **THE SERIES IS IN A DIFFERENT PLACE IN EACH PAYLOAD, and that is the one
+  way this fails while reporting nothing.** The community response carries
+  `daily` at the top level; the personal one carries it under `you`
+  (`wrYouSlides` opens `const y = d.you`). Reading the wrong one hands
+  `wrYearStrip` `undefined`, which is under two days, so it returns quietly —
+  no error, no empty box, just a story with no strip in it. **Shipped that
+  way and the test caught it**, because its fixture used the real nested
+  shape; built flat, which is the obvious guess, the personal story had no
+  slides at all and the fault would have read as "the slide does not exist".
+- **UTC THROUGHOUT, no named timezone anywhere in it.** The site's day is
+  00:00 UTC; a strip bucketing by a local hour puts the flare on the wrong
+  cell for anyone east or west of whoever wrote it. The test runs from
+  `America/Sao_Paulo` so that failure is visible.
+- **THE YEAR IS NEUTRAL AND THE NAMED DAYS ARE PINK — a legibility fix and a
+  semantic one, and only the render showed it.** Drawn pink throughout at
+  `.07`, the unlit ridge vanished on a dark slide and the flares read as marks
+  on nothing, which is the single thing this strip exists not to do; several
+  slides also carry a pink glow along the bottom edge, exactly where it sits.
+  Two colours say *the year* and *these days in it* without either shouting.
+- **THE AXIS LINE IS A `<rect>` TOO**, so both the code and the test exclude it
+  by class. Indexing past it shifts every date by one — and would not fail
+  loudly, it would quietly agree with whichever side had made the same
+  mistake.
+- `test_wrapped_year_strip.mjs`, wired into `page-checks.yml`, mutation-tested
+  seven ways: one series path for both payloads (2 failures — the shipped
+  bug), not calendar-true (6), a zero day with no floor (2), the flare never
+  cleared (3), an out-of-range date snapped to the nearest cell (2), the
+  annotator never called (8).
+  - **ITS FIXTURE CARRIES A DELIBERATE NINE-DAY GAP** — span 40, play-days 31,
+    two numbers that cannot be confused. `test_wrapped_page`'s fixture has no
+    gap at all and could never have caught the calendar question.
+  - **ONE MUTATION IS A GENUINE NO-OP AND IS RECORDED AS SUCH rather than
+    "fixed" by weakening the guard it duplicates.** Relaxing `src.length < 2`
+    fails nothing, because `n < 2` catches a one-day series on its own and a
+    zero-day one dies on the `isFinite` check. It stays as the legible
+    statement of the rule; do not read its passing mutation as a hole.
+  - **ONE CHECK PASSED AGAINST BROKEN CODE FIRST**, for this file's own
+    recurring reason: it counted floors as `height <= 1`, which a
+    **zero**-height rect satisfies — an omission with a placeholder in it,
+    occupying the right index and drawing nothing. *Assert the value, not the
+    key.*
+- **TWO HARNESS TRAPS WORTH KEEPING, both of which read as broken features.**
+  (1) `_wrData`, `_wrSlides` and `_wrAt` are top-level `let`s in a classic
+  script, so they live in the global **lexical** scope and are **not**
+  properties of `window` — `window._wrData` is undefined for ever and the wait
+  times out against a page that loaded perfectly. The functions are
+  declarations and really are on `window`; the two look alike and are not.
+  (2) **The Recap opens its story by itself** a second or two after the data
+  lands, and that re-entry restarts at slide 0 — so the first screenshot on
+  each page photographed the cover slide with the flare correctly applied and
+  then correctly cleared, reporting `0 cells lit` for a flare that had worked.
+
+**NOT BUILT, and they are the rest of the answer to "not dynamic enough":**
+slides that type themselves in line by line like the site's own log output
+(our monospace voice turned into motion, and the visual opposite of their
+neon nebula); counters that accumulate in the year's own rhythm rather than
+linearly; 30-second previews, for which the iTunes lookup that already fetches
+our album covers returns a `previewUrl` in the same response.
+
 ## Auto-discovery of new releases
 
 `fetch_artist_streams.py` (the daily `fetch-catalog.yml` job) **auto-detects brand-new releases** so a fresh single/EP is counted from day one — no manual `FIXED_TRACKS` edit needed. This is what fixes the old failure mode where a drop (e.g. Jennie's *Fallen Angel* EP) went uncounted until someone noticed.

@@ -502,6 +502,17 @@ jobs:
         if: always()
         run: node .github/scripts/test_wrapped_page.mjs
 
+      # The story's year strip, which every slide can point into. Everything
+      # that can go wrong with it is a claim about WHICH CELL, and a flare on
+      # the wrong day looks exactly as convincing as one on the right day --
+      # no error, no gap, nothing in any log. It caught a real half-wiring
+      # before this shipped: the community payload carries `daily` at the top
+      # level and the personal one carries it under `you`, so the personal
+      # story silently had no strip at all.
+      - name: The Recap story's year strip points at the right days
+        if: always()
+        run: node .github/scripts/test_wrapped_year_strip.mjs
+
       # Two server-side lists are copies of something in index.html, and both
       # fail silently on drift: a song with no artwork entry renders an empty
       # sleeve, and an Early Supporter badge with no flag entry is simply
