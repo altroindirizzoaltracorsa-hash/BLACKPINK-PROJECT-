@@ -716,6 +716,13 @@ jobs:
         if: always()
         run: node .github/scripts/test_statsfm_day_cache.mjs
 
+      # The SECOND floor, in the fan's own browser, which is what actually kept
+      # the inflated figures alive: three server-side clears were undone by one
+      # localStorage key, because nothing on the server can reach it.
+      - name: The browser's today floor is past the poisoned v1 key
+        if: always()
+        run: node .github/scripts/test_today_floor_key.mjs
+
       # Stats.fm stamps when a play ENDED; the extension, Last.fm, Libre.fm and
       # Chartsfy all stamp when it STARTED. Comparing the two is a song length
       # out, so at a 15s tolerance the Stats.fm dedup would match nothing while

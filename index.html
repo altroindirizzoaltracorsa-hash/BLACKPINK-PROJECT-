@@ -19973,7 +19973,27 @@ function computeDailyCommunityTotal(users) {
 // partial/rate-limited fetch that returns fewer plays must never lower the
 // number we already showed. The floor is stored per-day AND keyed to the set of
 // linked accounts, so removing a scrobbler (a real reason for a drop) resets it.
-const TODAY_FLOOR_KEY = 'bu_today_floor_v1';
+// BUMPED v1 -> v2 ON 2026-12-29 TO DISCARD EVERY POISONED FLOOR, and the bump
+// is the whole fix: this floor lives in the FAN'S BROWSER, so no admin clear,
+// cron recompute or database write can reach it. On 2026-12-29 the Stats.fm
+// cache served yesterday's whole day for the first 20 minutes after 00:00 UTC
+// (see api/statsfm.js, `cacheDay`). Any fan who opened the site in that window
+// had the inflated figures stored here, and from then on EVERY load re-applied
+// them and re-submitted them to the server. Measured: the server row was
+// cleared at 08:45 UTC and recomputed correctly at 08:51, and the browser
+// wrote 115/50/30/57 -- the pre-clear figures, all four identical -- back at
+// 09:06. Three server-side clears could not hold against one localStorage key.
+//
+// So a stale local floor is only reachable by changing the key the page reads.
+// The cost of the bump is one day of floor protection, which exists to stop a
+// partial fetch lowering a number mid-day; the server floor still covers that,
+// and the counts are recomputed from the scrobblers every run either way.
+//
+// IF THE DISPLAYED NUMBER IS EVER STUCK ABOVE WHAT THE BREAKDOWN ADDS UP TO,
+// THIS IS THE FIRST THING TO SUSPECT, and the fingerprint is that the stuck
+// figures are the CORE FIVE and that they do not move while the breakdown
+// underneath climbs.
+const TODAY_FLOOR_KEY = 'bu_today_floor_v2';
 function accountsFingerprint(list) {
   return (list || [])
     .map(a => `${(a.source || a.type || '').toLowerCase()}:${(a.source_username || a.username || '').toLowerCase()}`)
