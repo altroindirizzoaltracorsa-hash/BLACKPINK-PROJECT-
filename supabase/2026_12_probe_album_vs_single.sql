@@ -144,3 +144,36 @@ where n.k not in (select k from cat_album)
   and n.k not in (select k from cat_track)
 order by n.plays desc
 limit 20;
+
+\echo ''
+\echo '== 5. HOW MANY TRACKS EACH RELEASE HOLDS. `album_type` is stored nowhere,'
+\echo '   but a release the catalogue carries SEVERAL tracks for is an album or'
+\echo '   an EP, and one it carries a single track for is a single. That is the'
+\echo '   question sections 2-4 could not answer: `Fallen Angel` is both an EP'
+\echo '   and a song, and a name shared by the two is exactly what a standalone'
+\echo '   single looks like too. Track count tells them apart with data we'
+\echo '   already have.'
+\echo '   READ THE LOW COUNTS SCEPTICALLY: artist_tracks is unique on'
+\echo '   (artist_id, name) and discovery folds a re-release into the row it'
+\echo '   already has, so a song first seen as a single keeps the single name'
+\echo '   and never joins its album -- which DEFLATES the album and INFLATES'
+\echo '   the single. A 1 here is "the catalogue knows one track", not proof. =='
+with cat as (
+  select t.album, a.name as artist, count(distinct t.name) as tracks
+  from artist_tracks t
+  join tracked_artists a on a.spotify_artist_id = t.artist_id
+  where t.album is not null and t.album <> ''
+  group by 1, 2
+),
+chart as (
+  select album, sum(plays)::bigint as plays
+  from wrapped_scrobble_charts where kind = 'album' group by 1
+)
+select c.album, c.artist, c.tracks, ch.plays,
+       case when c.tracks = 1 then 'SINGLE (one track)' else 'album / EP' end as verdict
+from cat c
+join chart ch
+  on regexp_replace(lower(ch.album), '[^a-z0-9]', '', 'g')
+   = regexp_replace(lower(c.album),  '[^a-z0-9]', '', 'g')
+order by ch.plays desc
+limit 30;
