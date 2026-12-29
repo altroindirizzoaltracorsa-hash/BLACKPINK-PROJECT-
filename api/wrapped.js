@@ -985,9 +985,24 @@ async function scrobbleCharts(sb, appUserId = null) {
     if (!credited.size) {
       // Does the raw string mention one of ours at all? If so the rule missed
       // it and that is worth counting; if not, it is simply another artist.
+      // A WHOLE-WORD mention, never a substring -- and the first version of
+      // this counter got it wrong in the one way that matters.
+      //
+      // It used `.includes()`, so every over-match the loose SQL filter lets
+      // through (Rosewood, Rosalia, Lisandro, Rosetta Stone) was reported as a
+      // credit the rule had MISSED. Live, that read `unparsedCredits: 362` --
+      // a number that sends the next reader hunting for a separator bug which
+      // does not exist, when in fact the rule had refused those strings
+      // exactly as it should. A diagnostic asserting a cause nobody checked is
+      // the failure this project keeps recording; here it was a counter.
+      //
+      // So a string only counts as unparsed when one of the five appears as a
+      // whole word that the segment splitter nonetheless failed to isolate --
+      // "Somebody//JENNIE" yes, "Rosewood" no.
       const low = wrNorm(r.artist);
-      if ([...WR_MEMBER_BY_NORM.keys()].some(k => low.includes(k))
-          && !WR_NOT_OURS.has(String(r.artist || '').trim())) {
+      const mentioned = [...WR_MEMBER_BY_NORM.keys()]
+        .some(k => new RegExp(`(^|[^a-z0-9])${k}([^a-z0-9]|$)`).test(low));
+      if (mentioned && !WR_NOT_OURS.has(String(r.artist || '').trim())) {
         unparsedCredits++; unparsedPlays += plays;
       }
       continue;

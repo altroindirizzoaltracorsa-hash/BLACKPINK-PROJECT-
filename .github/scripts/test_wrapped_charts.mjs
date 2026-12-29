@@ -298,6 +298,24 @@ console.log('\n--- 9. a credit the rule could not parse is COUNTED, not dropped 
         'with the plays it cost', String(charts.coverage.unparsedPlays));
   check(charts.totals.all.complete === 10,
         'and it does NOT quietly land in a total', String(charts.totals.all.complete));
+
+  // AND THE COUNTER MUST NOT CRY WOLF. The SQL filter is a loose superset, so
+  // Rosewood and Lisandro come back from the database and the rule correctly
+  // refuses them. The first version of this counter used .includes() and
+  // reported all of them as credits the rule had MISSED -- live, that read 362,
+  // a number that sends the next reader after a separator bug that is not there.
+  const noise = await scrobbleCharts(sbWith([
+    row({ artist: 'BLACKPINK', plays: 10 }),
+    row({ artist: 'Rosewood', plays: 500 }),
+    row({ artist: 'Rosalia', plays: 400 }),
+    row({ artist: 'Lisandro Aristimuno', plays: 300 }),
+    row({ artist: 'Rosetta Stone', plays: 200 }),
+  ]));
+  check(noise.coverage.unparsedCredits === 0,
+        'an over-match the rule rightly refused is NOT reported as unparsed',
+        String(noise.coverage.unparsedCredits));
+  check(noise.totals.all.complete === 10,
+        'and contributes nothing', String(noise.totals.all.complete));
 }
 
 console.log('\n--- 10. a missing matcher gives a dash, never a zero');
