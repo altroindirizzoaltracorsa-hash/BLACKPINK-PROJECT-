@@ -1,0 +1,90 @@
+name: Clear today's inflated counts (and recompute)
+
+# UNDO A DAY THAT OPENED AT YESTERDAY'S FIGURE.
+#
+# Built for the 2026-12-29 Stats.fm cache fault: the live day's cache key was
+# the literal string 'today', so for 20 minutes after 00:00 UTC a payload
+# computed in the last minutes of YESTERDAY was still fresh under that key and
+# was served as today. A fan who opened the site in that window had their
+# browser submit yesterday's whole day -- every track at once, not one.
+#
+# Daily counts are high-water marks, so nothing in the normal path can bring
+# such a day back down: the floor that stops a quiet scrobbler from taking a
+# fan's number away works exactly as well when the wrong number arrives high.
+#
+# SAFE TO RUN because neither store is a source of truth -- both are recomputed
+# from the scrobblers every run, and the plays themselves stay at Stats.fm, in
+# extension_scrobbles and in chartsfy_scrobbles. The cost of clearing is the gap
+# until the next refresh, and if a source is unreachable during that refresh the
+# one after it restores the figure, because the floor only prevents a decrease.
+#
+# DEFAULTS TO A PREVIEW. apply=0 reports exactly what it would clear and writes
+# nothing.
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: '0 = preview only, 1 = actually clear'
+        required: true
+        default: '0'
+      source:
+        description: 'Only rows carrying this linked-account type (statsfm, chartsfy, ...)'
+        required: false
+        default: 'statsfm'
+      all:
+        description: '1 = ignore the source filter and take every row with a figure today'
+        required: false
+        default: '0'
+      refresh:
+        description: '1 = dispatch a scrobble refresh afterwards so the day is recomputed'
+        required: false
+        default: '1'
+
+jobs:
+  clear:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Clear
+        env:
+          BASE:   ${{ secrets.VERCEL_URL }}
+          KEY:    ${{ secrets.ADMIN_KEY }}
+          APPLY:  ${{ github.event.inputs.apply }}
+          SOURCE: ${{ github.event.inputs.source }}
+          ALL:    ${{ github.event.inputs.all }}
+        run: |
+          set -e
+          B="${BASE%/}"
+          code=$(curl -sS -X POST -L --location-trusted -o resp.json -w "%{http_code}" \
+            "$B/api/leaderboard?action=clear-today&key=$KEY&apply=$APPLY&source=$SOURCE&all=$ALL")
+          echo "HTTP $code"
+          # Aggregates only: this repository is public, so Actions logs are
+          # public. The endpoint returns no names and none are printed here.
+          jq -r '"applied=\(.applied)  day=\(.day)  scope=\(.scope)",
+                 "rows matched: \(.rowsMatched)  (with an owner id: \(.rowsWithOwnerId))",
+                 "plays that would be cleared: \(.playsCleared)   largest single row: \(.largestRow)",
+                 "board rows cleared: \(.boardCleared)  archive rows cleared: \(.archiveCleared)",
+                 "archive error: \(.archiveError // "none")",
+                 "\(.note)"' resp.json || cat resp.json
+          if [ "$code" -ge 400 ]; then exit 1; fi
+          # A write that reported an error on one of the two stores has left them
+          # disagreeing, and the survivor will put the inflated figure back on the
+          # next run. Fail loudly rather than let that read as a clean cleanup.
+          if [ "$(jq -r '.archiveError // "none"' resp.json)" != "none" ]; then
+            echo "::error::the board was cleared but user_daily_counts was not"
+            exit 1
+          fi
+
+      # Recompute straight away, so the gap between "cleared" and "correct" is
+      # a minute rather than however long until the next scheduled run.
+      - name: Recompute from source
+        if: ${{ github.event.inputs.apply == '1' && github.event.inputs.refresh != '0' }}
+        env:
+          BASE: ${{ secrets.VERCEL_URL }}
+          KEY:  ${{ secrets.ADMIN_KEY }}
+        run: |
+          set -e
+          B="${BASE%/}"
+          code=$(curl -sS -L --location-trusted -o r.json -w "%{http_code}" \
+            "$B/api/cron-scrobbles?key=$KEY")
+          echo "HTTP $code"
+          jq -r '"refreshed=\(.refreshed)  failed=\(.failed)  took=\(.tookMs)ms"' r.json || cat r.json

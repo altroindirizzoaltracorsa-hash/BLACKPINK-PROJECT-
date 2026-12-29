@@ -1604,6 +1604,117 @@ async function handlerInner(req, res) {
   // (the rollover-archive race). Overrides each user's daily_* in the archived
   // snapshot with the accurate, max-merged user_daily_counts for that day, matched
   // by appUserId. Idempotent; ?dry=1 previews.
+  // ── POST /api/leaderboard?action=clear-today&key=ADMIN[&apply=1] ─────────
+  //
+  // UNDO A DAY THAT OPENED AT YESTERDAY'S FIGURE.
+  //
+  // Built for the 2026-12-29 Stats.fm cache fault: the live day's cache key was
+  // the literal string 'today', so for 20 minutes after 00:00 UTC a payload
+  // computed in the last minutes of YESTERDAY was still fresh under the same
+  // key and was served as today. A fan who opened the site in that window had
+  // their browser submit yesterday's whole day -- every track, not one.
+  //
+  // IT CANNOT UNWIND ITSELF, which is why this exists at all. Daily counts are
+  // high-water marks: the floor is there so a scrobbler that goes briefly quiet
+  // cannot take a fan's number away, and it does its job just as faithfully
+  // when the wrong number arrives HIGH. Nothing in the normal path can lower a
+  // day once it is set.
+  //
+  // CLEARING IS SAFE BECAUSE NOTHING HERE IS A SOURCE OF TRUTH. Both stores are
+  // recomputed from the scrobblers on every run, so zeroing them costs a fan
+  // nothing except the gap until the next refresh -- and if a source happens to
+  // be unreachable during that refresh, the following one restores it, because
+  // the floor only ever prevents a DECREASE. The plays themselves are at
+  // Stats.fm, in extension_scrobbles and in chartsfy_scrobbles throughout.
+  //
+  // BOTH STORES, OR NEITHER. The board (Redis) and user_daily_counts (Supabase)
+  // max-merge against each other through the cron, so clearing one and not the
+  // other just lets the survivor put the inflated figure back on the next run,
+  // and the cleanup reads as having silently failed.
+  //
+  // DRY BY DEFAULT. `apply=1` is required to write; without it this reports
+  // exactly what it would do and changes nothing.
+  //
+  // AGGREGATES ONLY in the response: the repository is public and this is run
+  // from Actions. Counts and totals, never a fan's name or handle.
+  if (req.method === 'POST' && action === 'clear-today') {
+    if (!isAdmin(req)) return res.status(401).json({ error: 'unauthorized' });
+    const apply = req.query.apply === '1';
+    const sb = supabase();
+    if (!sb) return res.status(503).json({ error: 'Server not configured' });
+
+    const TIDS = ['jump', 'shutdown', 'ddududu', 'ltal', 'go', 'sawadika', 'click', 'fallenangel', 'heaven', 'newtrick', 'v12', 'cobra', 'tarantino', 'cutuoff', 'sweat', 'addicted', 'sth', 'lwm', 'powertrip', 'sunshowers', 'ccety', 'flower', 'solo', 'ttte', 'rockstar'];
+    const dayKeyStr = serverStreamDayKey(0);
+    const [, mm, dd] = dayKeyStr.split('-');
+    const todayLabel = `${dd}/${mm}`;
+
+    // WHICH ROWS. Only a fan with a Stats.fm account could have been served the
+    // stale payload, and only a row carrying a figure for TODAY has anything to
+    // clear. `source` is the preferred scope so this stays usable for the next
+    // provider-shaped fault; `all=1` drops the source filter entirely.
+    const source = (req.query.source || 'statsfm').trim().toLowerCase();
+    const anySource = req.query.all === '1';
+
+    const data = (await redis.get(LB_KEY)) || { users: {} };
+    const users = data.users || {};
+    const hit = [];
+    for (const [k, u] of Object.entries(users)) {
+      const s = u?.scores || {};
+      if (s.daily_date !== todayLabel) continue;
+      const total = TIDS.reduce((n, id) => n + (Number(s[`daily_${id}`]) || 0), 0);
+      if (!total) continue;
+      if (!anySource) {
+        const accts = Array.isArray(u.linkedAccounts) ? u.linkedAccounts : [];
+        if (!accts.some(a => String(a?.type || '').toLowerCase() === source)) continue;
+      }
+      hit.push({ key: k, uid: u?.appUserId || null, total });
+    }
+    hit.sort((a, b) => b.total - a.total);
+
+    let boardCleared = 0, archiveCleared = 0, archiveError = null;
+    if (apply && hit.length) {
+      for (const h of hit) {
+        const s = users[h.key].scores;
+        for (const id of TIDS) if (s[`daily_${id}`]) s[`daily_${id}`] = 0;
+        // daily_date STAYS today. Moving it to another day would hide the row
+        // from the goal just as effectively and would be a lie about which day
+        // these zeroes belong to -- and the client reads that field to decide
+        // whether a row counts at all.
+        s.daily_all = 0;
+        boardCleared++;
+      }
+      await redis.set(LB_KEY, data);
+
+      const uids = hit.map(h => h.uid).filter(Boolean);
+      if (uids.length) {
+        // Only the five columns the cron writes back unconditionally. Zeroing a
+        // column nothing recomputes would erase a real figure permanently --
+        // the opposite failure, and the irreversible one.
+        const zero = { jump: 0, shutdown: 0, ddududu: 0, ltal: 0, go: 0,
+                       updated_at: new Date().toISOString() };
+        const { error } = await sb.from('user_daily_counts')
+          .update(zero).eq('day_key', dayKeyStr).in('app_user_id', uids);
+        if (error) archiveError = error.message;
+        else archiveCleared = uids.length;
+      }
+    }
+
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(200).json({
+      applied: apply, day: dayKeyStr, todayLabel,
+      scope: anySource ? 'every row with a figure today' : `rows with a ${source} account`,
+      rowsMatched: hit.length,
+      rowsWithOwnerId: hit.filter(h => h.uid).length,
+      playsCleared: hit.reduce((n, h) => n + h.total, 0),
+      largestRow: hit.length ? hit[0].total : 0,
+      boardCleared, archiveCleared, archiveError,
+      note: apply
+        ? 'Both stores zeroed. Run refresh-scrobbles to recompute from source; '
+          + 'fans with the site open should reload, or their tab may resubmit the old figure.'
+        : 'DRY RUN -- nothing written. Pass apply=1 to clear.',
+    });
+  }
+
   if (req.method === 'POST' && action === 'repair-daily-archive') {
     if (!isAdmin(req)) return res.status(401).json({ error: 'unauthorized' });
     const day = (req.query.day || '').trim();
