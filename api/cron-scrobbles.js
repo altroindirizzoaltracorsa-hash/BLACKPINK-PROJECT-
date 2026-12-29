@@ -2125,6 +2125,7 @@ async function statsfmCalibration({ sb, host, statsfmHandle, appUserId,
 async function sfmLfmOverlap({ host, lastfmHandle, statsfmHandle,
                                endingHoursAgo, hours,
                                statsfmAccountsOnRow = 1,
+                               collectOffsets = false,
                                tolSweepS = null }) {
   // THE LIVE TOLERANCE IS ALWAYS IN THE SWEPT SET, and that union lives HERE
   // rather than at the dispatch so that every caller gets it -- a direct caller
@@ -2272,6 +2273,11 @@ async function sfmLfmOverlap({ host, lastfmHandle, statsfmHandle,
       medianSignedOffsetMs: med(signedSorted),
       maxOffsetMs: r.maxOffsetMs,
       unmatched: scrobbles.length - r.dropped,
+      // THE RAW OFFSETS, for the pooled scan only. They are plain millisecond
+      // deltas -- no title, no artist, no instant -- so they carry nothing
+      // about the fan, but they bloat a single-fan response, and the scan
+      // cannot pool medians (a median of medians is not a median).
+      ...(collectOffsets ? { offsetsMs: sorted, signedOffsetsMs: signedSorted } : {}),
     };
   });
 
@@ -2315,6 +2321,166 @@ async function sfmLfmOverlap({ host, lastfmHandle, statsfmHandle,
     + 'to find and nothing is being double counted either. That binding exists in no table '
     + 'we own, so read the OFFSETS of the pairs that did match -- those transfer -- and '
     + 'read them across several windows before changing SFM_DEDUP_TOL_S.';
+  return out;
+}
+
+// ── THE POOLED SCAN: the same measurement across every both-linked row ───────
+//
+// ONE FAN WAS NEVER ENOUGH, and the single-row probe says so in its own caveat.
+// The first live run made that concrete: the row asked for had an active
+// Stats.fm account (187 plays) and three Last.fm handles that recorded nothing
+// at all, so there were no twins to measure -- a perfectly healthy fan who
+// cannot answer the question.
+//
+// IT NAMES NOBODY. The repository is public and so are Actions logs, and
+// walking the board means touching rows that are not the person running it. So
+// this returns counts, percentages and millisecond offsets and NEVER a handle,
+// a row key, a title or an instant -- not even masked. The single-row probe
+// takes a handle because the caller already typed it; a scan has no such
+// excuse.
+//
+// IT REUSES THE PER-ROW PROBE rather than pairing again, so the pooled figure
+// and the single-fan figure cannot disagree about the same window.
+//
+// POOLED FROM THE RAW OFFSETS, never from the per-row medians: a median of
+// medians is not a median, and with most rows contributing a handful of pairs
+// it would weight a two-pair row equally with a two-hundred-pair one. This file
+// already records a pooled percentage that hid one listener's bedtime; the
+// defence is to pool the observations and report the spread, not to average
+// summaries.
+async function sfmLfmScan({ host, rows, endingHoursAgo, hours,
+                            limit = 8, offset = 0, maxHandlesPerRow = 3,
+                            budgetMs = 200_000 }) {
+  const started = Date.now();
+  const out = {
+    windowFrom: new Date(Date.now() - (endingHoursAgo + hours) * 3600_000).toISOString(),
+    windowTo:   new Date(Date.now() - endingHoursAgo * 3600_000).toISOString(),
+    hours, endingHoursAgo,
+  };
+
+  const candidates = rows.filter((e) => {
+    const la = e.linkedAccounts || [];
+    return la.some(a => a.type === 'lastfm' || a.type === 'librefm')
+        && la.some(a => a.type === 'statsfm');
+  });
+  out.rowsOnBoard = rows.length;
+  out.rowsCarryingBothSources = candidates.length;
+  out.scanFrom = offset;
+
+  const slice = candidates.slice(offset, offset + limit);
+  out.rowsAsked = slice.length;
+
+  // Tallied by CAUSE, because "0 pairs" has several, they need different
+  // actions, and a single total hides which one you are looking at.
+  const tally = {
+    rowsRead: 0,
+    rowsWhereLastfmSilent: 0,       // read fine, genuinely no scrobbles
+    rowsWhereStatsfmSilent: 0,      // read fine, no tracked plays
+    rowsWhereLastfmProGated: 0,     // the key -- says nothing about the fan
+    rowsWhereLastfmFailed: 0,
+    rowsWhereStatsfmUnread: 0,
+    rowsWithBothActive: 0,
+    rowsThatPairedSomething: 0,
+  };
+  // tolerance -> pooled offsets
+  const pooledAbs = new Map();
+  const pooledSigned = new Map();
+  const pooledDen = new Map();      // tolerance -> total tracked Last.fm plays considered
+  const pooledRaw = new Map();      // raw-endTime column, abs only, for the comparison
+
+  for (const e of slice) {
+    if (Date.now() - started > budgetMs) { out.stoppedForTime = true; break; }
+    const la = e.linkedAccounts || [];
+    const lfmHandles = la.filter(a => a.type === 'lastfm' || a.type === 'librefm')
+      .map(a => normHandle(a.username)).filter(Boolean).slice(0, maxHandlesPerRow);
+    const sfmHandle = normHandle(
+      (la.find(a => a.type === 'statsfm') || {}).username || '');
+    if (!sfmHandle || !lfmHandles.length) continue;
+
+    let rowPaired = false, rowLfmPlays = 0, rowSfmTracked = 0;
+    let rowProGated = false, rowLfmFailed = false, rowSfmUnread = false;
+    for (const lh of lfmHandles) {
+      if (Date.now() - started > budgetMs) { out.stoppedForTime = true; break; }
+      const r = await sfmLfmOverlap({
+        host, lastfmHandle: lh, statsfmHandle: sfmHandle,
+        endingHoursAgo, hours, collectOffsets: true,
+        statsfmAccountsOnRow: la.filter(a => a.type === 'statsfm').length,
+      });
+      rowProGated = rowProGated || r.lastfmProGated === true;
+      rowLfmFailed = rowLfmFailed || (!!r.lastfmError && !r.lastfmProGated);
+      rowSfmUnread = rowSfmUnread || r.statsfmRead === false;
+      rowLfmPlays += r.lastfmTrackedPlays || 0;
+      rowSfmTracked = Math.max(rowSfmTracked, r.playsResolved || 0);
+      for (const s of (r.sweepConverted || [])) {
+        if (!pooledAbs.has(s.toleranceS)) {
+          pooledAbs.set(s.toleranceS, []); pooledSigned.set(s.toleranceS, []);
+          pooledDen.set(s.toleranceS, 0);
+        }
+        pooledAbs.get(s.toleranceS).push(...(s.offsetsMs || []));
+        pooledSigned.get(s.toleranceS).push(...(s.signedOffsetsMs || []));
+        pooledDen.set(s.toleranceS, pooledDen.get(s.toleranceS) + (s.ofLastfmTracked || 0));
+      }
+      for (const s of (r.sweepRawEnd || [])) {
+        if (!pooledRaw.has(s.toleranceS)) pooledRaw.set(s.toleranceS, []);
+        pooledRaw.get(s.toleranceS).push(...(s.offsetsMs || []));
+      }
+      // STOP AT THE FIRST HANDLE THAT PAIRS, not at the first that answers.
+      // The first live run found a row whose FIRST Last.fm handle was silent
+      // while the account was real -- taking only handle one would have scored
+      // that row "no overlap" and moved on.
+      if ((r.sweepConverted || []).some(s => s.matched > 0)) { rowPaired = true; break; }
+    }
+    tally.rowsRead++;
+    if (rowProGated) tally.rowsWhereLastfmProGated++;
+    if (rowLfmFailed) tally.rowsWhereLastfmFailed++;
+    if (rowSfmUnread) tally.rowsWhereStatsfmUnread++;
+    if (!rowProGated && !rowLfmFailed && !rowLfmPlays) tally.rowsWhereLastfmSilent++;
+    if (!rowSfmUnread && !rowSfmTracked) tally.rowsWhereStatsfmSilent++;
+    if (rowLfmPlays && rowSfmTracked) tally.rowsWithBothActive++;
+    if (rowPaired) tally.rowsThatPairedSomething++;
+  }
+  out.tally = tally;
+
+  const pct = (arr, p) => {
+    if (!arr.length) return null;
+    const s = [...arr].sort((a, b) => a - b);
+    return s[Math.min(s.length - 1, Math.floor((p / 100) * s.length))];
+  };
+  out.pooledConverted = [...pooledAbs.keys()].sort((a, b) => a - b).map((tolS) => {
+    const abs = pooledAbs.get(tolS), sgn = pooledSigned.get(tolS), den = pooledDen.get(tolS);
+    return {
+      toleranceS: tolS,
+      pairsMatched: abs.length,
+      ofLastfmTrackedPlays: den,
+      matchedPct: den ? Math.round((abs.length / den) * 1000) / 10 : null,
+      // PERCENTILES, not just a median. A tolerance is a decision about the
+      // TAIL -- p50 says where the bulk sits and p90/p99 say what widening
+      // would actually buy, which a median cannot.
+      p50Ms: pct(abs, 50), p90Ms: pct(abs, 90), p99Ms: pct(abs, 99),
+      maxMs: abs.length ? Math.max(...abs) : null,
+      // Signed beside absolute: near-equal means one constant offset to
+      // subtract, near-zero means real spread that only a wider window absorbs.
+      signedP50Ms: pct(sgn, 50),
+    };
+  });
+  out.pooledRawEnd = [...pooledRaw.keys()].sort((a, b) => a - b).map((tolS) => ({
+    toleranceS: tolS,
+    pairsMatched: pooledRaw.get(tolS).length,
+    p50Ms: pct(pooledRaw.get(tolS), 50),
+  }));
+
+  const liveRow = out.pooledConverted.find(x => x.toleranceS === SFM_DEDUP_TOL_S);
+  out.atLiveTolerance = liveRow || null;
+  out.hasMore = offset + slice.length < candidates.length;
+  out.tookMs = Date.now() - started;
+  // SAID IN THE BODY. A scan that paired nothing is not evidence that nobody
+  // double counts -- it is equally a window in which nobody listened on both
+  // services, and the two look identical from here.
+  out.caveat = 'Pooled across rows, one window. Zero pairs does NOT establish that '
+    + 'nobody double counts: it is also what a quiet window looks like, and what it '
+    + 'looks like when each fan\'s Last.fm is fed by a different Spotify account from '
+    + 'the one Stats.fm reads. Read rowsWithBothActive first -- only those rows could '
+    + 'have answered at all.';
   return out;
 }
 
@@ -4183,10 +4349,31 @@ export default async function handler(req, res) {
     // door the refresh comes through. A second, different check here would be
     // one more thing to keep in step.
     const q = req.query || {};
-    const who = normHandle(q.user || q.handle || '');
-    if (!who) return res.status(400).json({ error: 'pass ?sfmlfm=1&user=<board row, Last.fm or Stats.fm handle>' });
     const board = await redis.get(LB_KEY);
     const rows  = Object.values(board?.users || {});
+    const host0 = req.headers['x-forwarded-host'] || req.headers.host;
+
+    // ?scan=1 -- the pooled version, over every row carrying both sources.
+    // NO `user`, and it names nobody: a scan touches rows belonging to people
+    // other than whoever ran it, so it returns counts and millisecond offsets
+    // and never a handle.
+    if (q.scan === '1') {
+      return res.status(200).json({
+        ok: true,
+        sfmDedupEnabled: sfmDedupEnabled(),
+        liveToleranceS: SFM_DEDUP_TOL_MS / 1000,
+        ...(await sfmLfmScan({
+          host: host0, rows,
+          endingHoursAgo: Number(q.ending_hours_ago ?? 2),
+          hours: Math.min(Number(q.hours ?? 6), 48),
+          limit:  Math.min(Number(q.limit ?? 8), 40),
+          offset: Math.max(Number(q.offset ?? 0), 0),
+        })),
+      });
+    }
+
+    const who = normHandle(q.user || q.handle || '');
+    if (!who) return res.status(400).json({ error: 'pass ?sfmlfm=1&user=<board row, Last.fm or Stats.fm handle>, or ?sfmlfm=1&scan=1 for the pooled version' });
     const lc = who.toLowerCase();
     // Matched on the board row or on EITHER source's handle, exact first and
     // then as an unambiguous prefix. Addressing an account by name has cost two
@@ -4227,7 +4414,7 @@ export default async function handler(req, res) {
       });
     }
 
-    const host = req.headers['x-forwarded-host'] || req.headers.host;
+    const host = host0;   // one binding for this block; the scan above uses it too
     const endingHoursAgo = Number(q.ending_hours_ago ?? 2);
     const hours          = Math.min(Number(q.hours ?? 6), 48);
     // EVERY COMBINATION, because production merges the Stats.fm accounts and

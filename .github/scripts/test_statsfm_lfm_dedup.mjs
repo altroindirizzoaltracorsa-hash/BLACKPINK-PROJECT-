@@ -67,7 +67,8 @@ built = prelude + built + `
 // lfmDedupLog is declared with let, so this is a LIVE binding -- the report
 // sections read what the run actually recorded rather than inferring it.
 export { refreshUser, TRACKS, sfmDedupEnabled, lfmDedupEnabled,
-         SFM_DEDUP_TOL_MS, LFM_DEDUP_TOL_MS, lfmDedupLog, sfmLfmOverlap };
+         SFM_DEDUP_TOL_MS, LFM_DEDUP_TOL_MS, lfmDedupLog, sfmLfmOverlap,
+         sfmLfmScan };
 `;
 const dir = mkdtempSync(join(tmpdir(), 'bu-sfmdedup-'));
 const modPath = join(dir, 'cron-scrobbles.mjs');
@@ -879,6 +880,129 @@ console.log('\n--- 13. ?sfmlfm=1 measures THIS pair, and refuses rather than inv
   // A capped sweep that looks complete is how a partial reading gets quoted as
   // a whole one.
   check(/pairsSkipped/.test(bare), 'a capped pair sweep reports what it skipped');
+}
+
+console.log('\n--- 14. the pooled scan names nobody, and pools observations not summaries');
+{
+  check(typeof mod.sfmLfmScan === 'function', 'the scan is reachable from the module');
+
+  // Handles chosen to be UNMISTAKABLE in a JSON dump: if any of these strings
+  // reaches the output, something leaked.
+  const H = {
+    lfmA: 'zzqqLastfmAlpha', lfmB: 'zzqqLastfmBeta',
+    sfmA: 'zzqqStatsfmAlpha', sfmB: 'zzqqStatsfmBeta',
+    rowA: 'zzqqRowAlpha',     rowB: 'zzqqRowBeta',
+    rowC: 'zzqqRowGamma',
+  };
+  const boardRows = [
+    { username: H.rowA, appUserId: 'u1', linkedAccounts: [
+      { type: 'lastfm', username: H.lfmA }, { type: 'statsfm', username: H.sfmA } ] },
+    { username: H.rowB, appUserId: 'u2', linkedAccounts: [
+      { type: 'lastfm', username: H.lfmB }, { type: 'statsfm', username: H.sfmB } ] },
+    // Carries only ONE source, so it must not be scanned at all.
+    { username: H.rowC, appUserId: 'u3', linkedAccounts: [
+      { type: 'lastfm', username: 'zzqqLonelyLastfm' } ] },
+  ];
+
+  const endingHoursAgo = 2, hours = 6;
+  const toMs   = Date.now() - endingHoursAgo * 3600_000;
+  const baseMs = Math.floor((toMs - 3600_000) / 1000) * 1000;
+
+  // TWO ROWS WITH DIFFERENT PAIR COUNTS AND DIFFERENT OFFSETS, which is what
+  // makes the pooling check mean anything: with equal counts, pooling the raw
+  // observations and averaging the two medians give the same answer and the
+  // mutation cannot be caught.
+  //   row A: 1 pair at 1s
+  //   row B: 5 pairs at 9s
+  // WHAT DISCRIMINATES IS THE PAIR COUNT (6 against 2), not the percentile --
+  // measured, not assumed. Pooling the per-row medians gives [1s, 9s], whose
+  // median is also 9s, so the p50 check below agrees with the broken version
+  // and cannot catch it. Said plainly because the obvious claim here ("the
+  // pooled median would be wrong") is false for this fixture, and a comment
+  // asserting it would send the next person looking at the wrong check.
+  const rowPlays = {
+    [H.lfmA]: [{ at: baseMs, skew: 1_000 }],
+    [H.lfmB]: [0, 1, 2, 3, 4].map(i => ({ at: baseMs - i * 300_000, skew: 9_000 })),
+  };
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const u = new URL(url);
+    if (u.pathname === '/api/statsfm') {
+      const who = u.searchParams.get('user');
+      const lfm = who === H.sfmA ? H.lfmA : who === H.sfmB ? H.lfmB : null;
+      const ps = (rowPlays[lfm] || []).map(p => p.at + p.skew);
+      return { ok: true, json: async () => ({
+        customId: 'cid', displayName: who, tracks: {}, today: {}, week: null, since: null,
+        playTimes: { [JUMP_ID]: ps },
+        ...(u.searchParams.get('playsEnd') ? { playTimesEnd: { [JUMP_ID]: ps.map(x => x + 190_000) } } : {}),
+        playTimesMeans: 'play-start',
+        playsRead: ps.length, playsResolved: ps.length,
+      }) };
+    }
+    const q = u.searchParams;
+    if (q.get('method') === 'user.getRecentTracks') {
+      const plays = rowPlays[q.get('user')] || [];
+      const from = parseInt(q.get('from') || '0', 10), to = parseInt(q.get('to') || '9e9', 10);
+      const track = plays
+        .map(p => Math.floor(p.at / 1000))
+        .filter(s => s >= from && s <= to)
+        .sort((a, b) => b - a)
+        .map(s => ({ name: jump.track, artist: { '#text': jump.artist }, date: { uts: String(s) } }));
+      return { ok: true, json: async () => ({ recenttracks: { track, '@attr': { page: '1', totalPages: '1' } } }) };
+    }
+    return realFetch(url);
+  };
+  let scan;
+  try {
+    scan = await mod.sfmLfmScan({
+      host: 'example.test', rows: boardRows, endingHoursAgo, hours, limit: 8,
+    });
+  } catch (e) {
+    bad('the scan returned a result rather than throwing', String(e?.message || e).slice(0, 90));
+    scan = {};
+  } finally { globalThis.fetch = realFetch; }
+
+  check(scan.rowsCarryingBothSources === 2,
+        'only rows carrying BOTH sources are scanned',
+        `carrying=${scan.rowsCarryingBothSources} ofBoard=${scan.rowsOnBoard}`);
+  check(scan.tally && scan.tally.rowsWithBothActive === 2,
+        'and both active rows are recognised as able to answer at all',
+        JSON.stringify(scan.tally));
+
+  // THE PRIVACY PROPERTY, and it is the reason this section exists. A scan
+  // walks rows belonging to people other than whoever ran it, and this
+  // repository is public, so its Actions logs are. The single-row probe may
+  // echo a handle because the caller typed it; a scan has no such excuse.
+  const dump = JSON.stringify(scan);
+  const leaked = Object.entries(H).filter(([, v]) => dump.includes(v)).map(([k]) => k);
+  check(leaked.length === 0,
+        'no handle or row key appears anywhere in the scan output',
+        leaked.length ? `leaked: ${leaked.join(', ')}` : '');
+  check(!/zzqq/.test(dump),
+        'and nothing from the fixture leaks under any other key either');
+
+  // POOLED FROM THE RAW OFFSETS. A median of medians is not a median, and with
+  // most rows contributing a handful of pairs it would weight a 1-pair row
+  // equally with a 200-pair one -- the same pooling fault this repo already
+  // paid for once, where a percentage hid one listener's bedtime.
+  const live = (scan.pooledConverted || []).find(x => x.toleranceS === mod.SFM_DEDUP_TOL_MS / 1000);
+  check(!!live, 'the live tolerance has a pooled row',
+        JSON.stringify((scan.pooledConverted || []).map(x => x.toleranceS)));
+  check(live && live.pairsMatched === 6,
+        'every pair from every row is pooled, not one summary per row',
+        live ? `pairs=${live.pairsMatched}` : '');
+  // A CONSISTENCY CHECK, NOT THE DISCRIMINATOR -- see the fixture note above.
+  check(live && live.p50Ms === 9_000,
+        'the pooled percentile is computed over the observations',
+        live ? `p50=${live.p50Ms}` : '');
+  check(live && live.p99Ms !== null && live.maxMs === 9_000,
+        'the tail is reported too, because a tolerance is a decision about the tail',
+        live ? `p90=${live.p90Ms} p99=${live.p99Ms} max=${live.maxMs}` : '');
+  check(live && live.signedP50Ms === 9_000,
+        'signed alongside absolute, so a constant offset is distinguishable from spread',
+        live ? `signed=${live.signedP50Ms}` : '');
+  check(/Zero pairs does NOT establish/.test(scan.caveat || ''),
+        'the caveat says in the body that zero pairs is not a clean bill of health');
 }
 
 console.log(fails ? `\n${fails} FAILED` : '\nAll correct.');

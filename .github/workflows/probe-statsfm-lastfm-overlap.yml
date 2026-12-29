@@ -61,9 +61,14 @@ name: Probe Stats.fm/Last.fm overlap
 on:
   workflow_dispatch:
     inputs:
+      scan:
+        description: 'Set to 1 for the POOLED scan over every row carrying both sources, ignoring `user`. One fan is rarely enough -- the first live run hit a row whose Stats.fm was busy and whose three Last.fm handles were all silent. The scan names nobody: counts and millisecond offsets only.'
+        required: false
+        default: ''
       user:
-        description: 'Board row username, OR a linked Last.fm or Stats.fm handle (case-insensitive, prefix ok)'
-        required: true
+        description: 'Board row username, OR a linked Last.fm or Stats.fm handle (case-insensitive, prefix ok). Ignored when scan=1.'
+        required: false
+        default: ''
       hours:
         description: 'Window length in hours (max 48)'
         required: false
@@ -76,6 +81,14 @@ on:
         description: 'Cap on handle pairs measured (max 12). One board row carries 38 Last.fm handles, and 38 reads of 12 pages each would spend the key budget on a diagnostic.'
         required: false
         default: '4'
+      limit:
+        description: 'scan=1 only: how many both-linked rows to walk this run (max 40). Paginate with `offset` when hasMore is true.'
+        required: false
+        default: '8'
+      offset:
+        description: 'scan=1 only: skip this many both-linked rows first.'
+        required: false
+        default: '0'
 
 jobs:
   probe:
@@ -84,9 +97,16 @@ jobs:
       - name: Measure the Stats.fm/Last.fm offsets
         run: |
           set -euo pipefail
-          Q="sfmlfm=1&user=$(printf '%s' "${{ inputs.user }}" | jq -sRr @uri)"
-          Q="$Q&hours=${{ inputs.hours }}&ending_hours_ago=${{ inputs.ending_hours_ago }}"
-          Q="$Q&max_pairs=${{ inputs.max_pairs }}"
+          Q="sfmlfm=1&hours=${{ inputs.hours }}&ending_hours_ago=${{ inputs.ending_hours_ago }}"
+          if [ "${{ inputs.scan }}" = "1" ]; then
+            Q="$Q&scan=1&limit=${{ inputs.limit }}&offset=${{ inputs.offset }}"
+          else
+            if [ -z "${{ inputs.user }}" ]; then
+              echo "Pass a user, or set scan=1 for the pooled version." >&2; exit 1
+            fi
+            Q="$Q&user=$(printf '%s' "${{ inputs.user }}" | jq -sRr @uri)"
+            Q="$Q&max_pairs=${{ inputs.max_pairs }}"
+          fi
           # --location-trusted: the endpoint redirects apex -> www, and a plain
           # -L drops the Authorization header across the hop, so the probe would
           # answer 401 and read as "the secret is wrong".
@@ -103,8 +123,12 @@ jobs:
           jq -r '
             "stats.fm dedup currently: \(if .sfmDedupEnabled then "ON" else "OFF (SFM_DEDUP unset)" end)",
             "live tolerance:           \(.liveToleranceS)s",
-            "accounts on this row:     \(.lastfmAccounts) last.fm · \(.statsfmAccounts) stats.fm",
-            "pairs measured:           \(.pairsMeasured) (skipped \(.pairsSkipped) over the cap)",
+            (if .lastfmAccounts then
+               "accounts on this row:     \(.lastfmAccounts) last.fm · \(.statsfmAccounts) stats.fm"
+             else empty end),
+            (if .pairsMeasured then
+               "pairs measured:           \(.pairsMeasured) (skipped \(.pairsSkipped) over the cap)"
+             else empty end),
             ""
           ' out.json || true
 
@@ -132,6 +156,34 @@ jobs:
                "      \($r.toleranceS)s → \($r.matched)/\($r.ofLastfmTracked) (\($r.matchedPct // 0)%), median \($r.medianOffsetMs | secs), signed \($r.medianSignedOffsetMs | secs), widest \($r.maxOffsetMs | secs)")
              else "   (no sweep — see refusals above)" end),
             (if .candidateSetNote then "   NOTE: \(.candidateSetNote)" else empty end),
+            "   \(.caveat)",
+            ""
+          ' out.json || true
+
+          # The pooled scan has its own shape. `tally` is printed BEFORE the
+          # offsets on purpose: a pooled percentage with no denominator beside
+          # it is exactly the reading this repo already got wrong once, and
+          # rowsWithBothActive is the only number that says how many rows could
+          # have answered the question at all.
+          jq -r 'def secs: if . == null then "n/a" else ((. / 1000) | tostring) + "s" end;
+            select(.tally) |
+            "── POOLED SCAN · \(.windowFrom) → \(.windowTo)",
+            "   board rows: \(.rowsOnBoard)  ·  carrying BOTH sources: \(.rowsCarryingBothSources)  ·  asked this run: \(.rowsAsked) (from \(.scanFrom))",
+            "   rows read: \(.tally.rowsRead)",
+            "     both sides active:      \(.tally.rowsWithBothActive)   ← only these could answer",
+            "     paired something:       \(.tally.rowsThatPairedSomething)",
+            "     last.fm silent:         \(.tally.rowsWhereLastfmSilent)",
+            "     stats.fm silent:        \(.tally.rowsWhereStatsfmSilent)",
+            "     last.fm Pro-gated:      \(.tally.rowsWhereLastfmProGated)   ← about the KEY, not the fans",
+            "     last.fm read failed:    \(.tally.rowsWhereLastfmFailed)",
+            "     stats.fm unread:        \(.tally.rowsWhereStatsfmUnread)",
+            (if .stoppedForTime then "   STOPPED EARLY for time — rerun with offset to continue" else empty end),
+            "   more rows left: \(.hasMore)  ·  took \(.tookMs)ms",
+            "   ── pooled: converted start (endTime - playedMs) ──",
+            (.pooledConverted[]? |
+              "      \(.toleranceS)s → \(.pairsMatched) pairs of \(.ofLastfmTrackedPlays) tracked last.fm plays (\(.matchedPct // 0)%), p50 \(.p50Ms | secs), p90 \(.p90Ms | secs), p99 \(.p99Ms | secs), max \(.maxMs | secs), signed p50 \(.signedP50Ms | secs)"),
+            "   ── pooled: raw endTime (for comparison only) ──",
+            (.pooledRawEnd[]? | "      \(.toleranceS)s → \(.pairsMatched) pairs, p50 \(.p50Ms | secs)"),
             "   \(.caveat)",
             ""
           ' out.json || true
