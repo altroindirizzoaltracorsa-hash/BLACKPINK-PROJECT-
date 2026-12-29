@@ -2948,6 +2948,26 @@ charts shipped and nothing anywhere said so.
       file's own rule — *a fixture that removes the case is worse than no
       fixture* — broken again, and only the mutation found it.
 
+- **ON THE PERSONAL PANEL THE ALBUMS COME BEFORE THE MEMBER; ON THE COMMUNITY
+  PANEL THEY DO NOT.** Asked for 2026-12-29 (*"in the user section, the member
+  should go after the albums"*) and done as a **markup** reorder in
+  `index.html` — the renderer targets both boxes by id, so nothing in
+  `wrRenderYou` moved. **The asymmetry is deliberate**: on the community panel
+  the member ranking is the fandom's headline, while on a fan's own page the
+  albums follow from the song list they have just read. Do not "tidy" the two
+  into agreement.
+  - **THE FAILURE WORTH CATCHING IS NOT THE ORDER, IT IS A BOX UNDER THE OTHER
+    ONE'S HEADING.** Each `<h3>` is a plain sibling of its box, so swapping the
+    two headings alone leaves both charts rendering real figures with the album
+    chart labelled *"your member of the year"* — a label asserting something
+    nobody checked, which is this file's most-repeated fault, and an order
+    check passes straight through it. `test_wrapped_page.mjs` §14 asserts
+    **both**: albums first (`compareDocumentPosition`) and each box's own
+    `previousElementSibling` heading. Mutation-tested two ways, and the second
+    is the isolating one — members-first restored fails the order check only
+    (1); the headings swapped with the boxes left put fails the heading check
+    only (1), reporting `albums="Your member of the year"`.
+
 ## THE PERSONAL CHARTS READ `d.you` AND THE FIGURES ARE NOT IN IT — fixed 2026-12-29
 
 Reported the day the charts shipped: *"It's not for single users but it's on

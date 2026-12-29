@@ -8686,11 +8686,18 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
           <p class="wr-sort-note" id="wr-y-sort-note"></p>
           <div class="wr-songs" id="wr-y-songs"></div>
 
-          <h3 class="wr-section-title">Your member of the year</h3>
-          <div class="wr-soon" id="wr-y-soon-members"></div>
-
+          <!-- ALBUMS BEFORE THE MEMBER, on the personal panel only (asked for
+               2026-12-29). The ids are what the renderer targets, so this is a
+               markup order and nothing in wrRenderYou had to move. The
+               community panel above keeps member-then-albums deliberately:
+               there the member ranking is the fandom's headline, while here the
+               fan has just read their own song list and the albums follow from
+               it. -->
           <h3 class="wr-section-title">Your most scrobbled albums</h3>
           <div class="wr-soon" id="wr-y-soon-albums"></div>
+
+          <h3 class="wr-section-title">Your member of the year</h3>
+          <div class="wr-soon" id="wr-y-soon-members"></div>
 
           <h3 class="wr-section-title">What else you did</h3>
           <div class="wr-stat-row" id="wr-y-extras"></div>

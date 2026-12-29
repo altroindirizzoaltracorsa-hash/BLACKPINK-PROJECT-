@@ -3743,6 +3743,16 @@ console.log('\n--- 14. the story skips what did not happen');
       // an empty box: `.wr-song-art` is a 40px bordered square and five of
       // them with nothing inside would be five holes down the chart.
       emptyArtBoxes: [...members.querySelectorAll('.wr-song-art')].filter(e => !e.querySelector('img')).length,
+      // ALBUMS BEFORE THE MEMBER on this panel (asked for 2026-12-29), and
+      // each box's own heading read from the markup rather than assumed.
+      // Swapping the two boxes and leaving the headings put is the failure
+      // worth catching: both sections still render, both fill with real
+      // figures, and the page simply calls the album chart "your member of the
+      // year" -- a label asserting something nobody checked, which is this
+      // file's own most-repeated fault. An order check alone would pass on it.
+      albumsFirst: !!(albums.compareDocumentPosition(members) & Node.DOCUMENT_POSITION_FOLLOWING),
+      albumsHeading:  albums.previousElementSibling?.textContent?.trim(),
+      membersHeading: members.previousElementSibling?.textContent?.trim(),
     };
     _wrYouData = prev;
     wrRenderYou();
@@ -3769,6 +3779,13 @@ console.log('\n--- 14. the story skips what did not happen');
   check(shaped.albumsSoon === false && shaped.albumsStyled === true,
         'and is styled as a chart rather than as a waiting card',
         `soon=${shaped.albumsSoon} albums=${shaped.albumsStyled}`);
+  check(shaped.albumsFirst === true,
+        'on YOUR panel the albums come before the member',
+        `albumsFirst=${shaped.albumsFirst}`);
+  check(/albums/i.test(shaped.albumsHeading || '')
+          && /member/i.test(shaped.membersHeading || ''),
+        'and each box still sits under its own heading',
+        `albums="${shaped.albumsHeading}" members="${shaped.membersHeading}"`);
   // THE OTHER HALF, and the one that makes the four above mean something: a
   // fan with nothing captured must STILL get the honest waiting card. A fix
   // that rendered an empty chart would pass every check so far and would be
