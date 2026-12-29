@@ -112,8 +112,21 @@ console.log('\n--- 4. the artist layout is built ahead of the data');
   // went red the moment the call was hoisted into a variable, on a change
   // that made the code MORE correct. A check that breaks when the code is
   // rearranged is a check on formatting.
-  check(/wrArtistSection\(d\.artists,/.test(p), 'the community panel calls it');
-  check(/wrArtistSection\(y\.artists,/.test(p), 'and so does the personal panel');
+  // BOTH PANELS READ `d.artists`, and the personal one reading `y.artists` is
+  // the bug this check went stale on. The payload puts `artists` and `albums`
+  // at its TOP LEVEL beside `you`, not inside it, so `y.artists` was undefined
+  // for every fan and both personal charts showed their waiting card however
+  // much that fan had captured. Fixed 2026-12-29; this assertion kept
+  // demanding the broken spelling and had been red ever since. So the two
+  // calls differ only in the label they pass, which is what `whose` is for.
+  const calls = [...p.matchAll(/wrArtistSection\(([a-z]+)\.artists,\s*([^)]*)\)/g)];
+  check(calls.length === 2, 'both panels call it', `${calls.length} call sites`);
+  check(calls.every(m => m[1] === 'd'),
+        'each off the payload\'s own top level, never off `you`',
+        calls.map(m => m[1] + '.artists').join(' · '));
+  check(new Set(calls.map(m => m[2])).size === 2,
+        'and they label whose figures these are differently',
+        calls.map(m => m[2]).join(' · '));
   // The waiting card must still be the fallback, not a replaced branch — once
   // per panel.
   check((p.match(/\|\|\s*\n?\s*wrSoon\(/g) || []).length >= 2,

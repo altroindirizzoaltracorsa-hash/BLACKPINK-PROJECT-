@@ -3510,7 +3510,12 @@ console.log('\n--- 13c. the fandom story names who streamed the most');
 {
   const ST = await page.evaluate(async () => {
     const slides = wrCommunitySlides(_wrData);
-    const i = slides.findIndex(x => x.names);
+    // BY KEY, NOT BY `names`. The member ranking is a names slide too since
+    // 2026-12-29 and is pushed earlier, so "the first slide with names"
+    // silently started measuring the artist chart -- three checks failed
+    // against correct code because the test identified a slide by a property
+    // of the arrangement rather than by what it is.
+    const i = slides.findIndex(x => x.key === 'streamers');
     if (i < 0) return { missing: true };
     wrOpenStory('community');
     wrStoryShow(i);
@@ -3561,15 +3566,144 @@ console.log('\n--- 13c. the fandom story names who streamed the most');
   const SHORT = await page.evaluate(() => {
     const d = JSON.parse(JSON.stringify(_wrData));
     d.topStreamers = [{ name: 'solo', streams: 10 }];
-    const one = wrCommunitySlides(d).some(x => x.names);
+    const one = wrCommunitySlides(d).some(x => x.key === 'streamers');
     d.topStreamers = [{ name: 'a', streams: 3 }, { name: 'b', streams: 2 }, { name: 'c', streams: 1 }];
-    const three = wrCommunitySlides(d).find(x => x.names);
+    const three = wrCommunitySlides(d).find(x => x.key === 'streamers');
     return { one, three: !!three, kicker: three?.kicker || '' };
   });
   check(SHORT.one === false, 'one streamer is not a ranking, so no slide is built');
   check(SHORT.three === true, 'but three are', String(SHORT.three));
   check(!/ten/i.test(SHORT.kicker),
         'and the kicker does not promise ten above three rows', SHORT.kicker);
+}
+
+// ── §13d · THE ARTIST AND ALBUM CHARTS ARE IN THE STORY TOO ───────────────
+//
+// Asked for 2026-12-29 ("show them in the story mode too"). The panel had both
+// charts, with pictures, and the story had neither -- while WR_TEASER_LINES has
+// promised YOUR TOP ARTIST / YOUR TOP ALBUMS all along.
+//
+// BOTH BUILDERS, because the personal one is where the last bug in this feature
+// lived: wrRenderYou read the figures off `d.you` when the payload puts them at
+// its top level, so every fan saw a waiting card. A check that drives only the
+// community path and reports on "the story's charts" as a class is the fault
+// this repo keeps paying for.
+console.log('\n--- 13d. the artist and album charts, in the story');
+{
+  const SH = await page.evaluate(() => {
+    const art = {
+      members: [{ name: 'BLACKPINK', streams: 900, art: 'https://img/bp.jpg' },
+                { name: 'JISOO', streams: 400 }, { name: 'LISA', streams: 120 }],
+    };
+    // One cover, one without, and a third so the grid gate is cleared -- the
+    // mixed case is the only one that can catch an <img> drawn with no src.
+    const alb = [{ album: 'DEADLINE', artist: 'BLACKPINK', streams: 561, art: 'https://img/dl.jpg' },
+                 { album: 'rosie', artist: 'ROSÉ', streams: 234 },
+                 { album: 'ME', artist: 'JISOO', streams: 99 }];
+    const look = (slides) => ({
+      artists: slides.find(s => s.key === 'artists') || null,
+      albums:  slides.find(s => s.key === 'albums')  || null,
+    });
+    const us  = (a, b) => look(wrCommunitySlides(Object.assign(
+      JSON.parse(JSON.stringify(_wrData)), { artists: a, albums: b })));
+    // The personal builder needs the minimum `you` block it reads, and the
+    // charts deliberately go BESIDE it rather than inside, which is the whole
+    // point of the fixture.
+    const mine = (a, b) => look(wrYouSlides({
+      window: { from: '2026-06-30', to: '2026-12-31' },
+      you: { plays: 10, daysActive: 2, songs: [], daily: [] },
+      artists: a, albums: b,
+    }));
+    return {
+      us: us(art, alb), mine: mine(art, alb),
+      // THE GATES. Each is a real outcome, and a slide that says "your top
+      // album" over one cover is worse than no slide.
+      oneMember: !!us({ members: [{ name: 'BLACKPINK', streams: 5 }] }, alb).artists,
+      twoAlbums: !!us(art, alb.slice(0, 2)).albums,
+      noCapture: !!us(undefined, undefined).artists || !!us(undefined, undefined).albums,
+      // The Spotify catalogue shape, which this page refuses to render: an
+      // album row carrying a `tracks` key is a catalogue row, and those were
+      // removed on 2026-12-05 for reading as wrong rather than as partial.
+      catalogue: !!us(art, alb.map(a => ({ ...a, tracks: 8 }))).albums,
+    };
+  });
+  check(!!SH.us.artists && !!SH.us.albums, 'the fandom story carries both charts',
+        `artists=${!!SH.us.artists} albums=${!!SH.us.albums}`);
+  check(!!SH.mine.artists && !!SH.mine.albums, 'and so does YOUR story',
+        `artists=${!!SH.mine.artists} albums=${!!SH.mine.albums}`);
+  // THE SCOPE, which is the one thing on these two slides that can mislead.
+  // Every other figure in this story is campaign songs only and says so;
+  // these count every BLACKPINK song scrobbled, so unlabelled they read as
+  // campaign figures and look absurd beside them.
+  for (const [who, g] of [['us', SH.us], ['you', SH.mine]]) {
+    check(/not only the campaign/i.test(g.artists?.sub || ''),
+          `the ${who} artist slide says it is not campaign-only`, g.artists?.sub || '(absent)');
+  }
+  check(SH.oneMember === false, 'one artist is not a ranking, so no slide is built');
+  check(SH.twoAlbums === false, 'and two albums do not fill the grid');
+  check(SH.noCapture === false, 'a fan with nothing captured gets neither slide');
+  check(SH.catalogue === false, 'and a catalogue-shaped album list is refused');
+
+  // RENDERED, because none of the above says a picture reaches the screen.
+  const RE = await page.evaluate(async () => {
+    _wrData.artists = { members: [{ name: 'BLACKPINK', streams: 900, art: 'https://img/bp.jpg' },
+                                  { name: 'JISOO', streams: 400 }, { name: 'LISA', streams: 120 }] };
+    _wrData.albums = [{ album: 'DEADLINE', artist: 'BLACKPINK', streams: 561, art: 'https://img/dl.jpg' },
+                      { album: 'rosie', artist: 'ROSÉ', streams: 234 },
+                      { album: 'ME', artist: 'JISOO', streams: 99 }];
+    const slides = wrCommunitySlides(_wrData);
+    wrOpenStory('community');
+    const read = (key) => {
+      wrStoryShow(slides.findIndex(s => s.key === key));
+      const st = document.getElementById('wr-story-stage');
+      return {
+        text: st.textContent,
+        faces: [...st.querySelectorAll('.wr-s-face img')].map(i => i.getAttribute('src')),
+        emptyFaces: [...st.querySelectorAll('.wr-s-face')].filter(e => !e.querySelector('img')).length,
+        // GEOMETRY, because neither fault this caught was visible in the
+        // markup. `.wr-s-name span` matched the face too, so `flex: 1` beat
+        // its width and every circle rendered as a wide ellipse; rewriting
+        // that as `:not(.wr-s-face)` then matched the no-face SPACER, which
+        // grew and shoved that row's name to the right. Both render from
+        // perfectly correct HTML.
+        faceBoxes: [...st.querySelectorAll('.wr-s-face')].map(e => {
+          const r = e.getBoundingClientRect();
+          return [Math.round(r.width), Math.round(r.height)];
+        }),
+        nameLefts: [...new Set([...st.querySelectorAll('.wr-s-nm')]
+          .map(e => Math.round(e.getBoundingClientRect().left)))],
+        covers: [...st.querySelectorAll('.wr-s-cover > span img')].map(i => i.getAttribute('src')),
+        cells: st.querySelectorAll('.wr-s-cover').length,
+        blankSrc: [...st.querySelectorAll('.wr-s-cover img')].filter(i => !i.getAttribute('src')).length,
+      };
+    };
+    const a = read('artists'), b = read('albums');
+    wrCloseStory();
+    return { a, b };
+  });
+  check(RE.a.faces.length === 1 && RE.a.faces[0] === 'https://img/bp.jpg',
+        'the artist slide draws the face it has', JSON.stringify(RE.a.faces));
+  check(RE.a.emptyFaces === 0,
+        'and no empty circle on the rows without one', `${RE.a.emptyFaces} empty`);
+  check(RE.a.faceBoxes.length > 0 && RE.a.faceBoxes.every(([w, h]) => w === h && w >= 24),
+        'the face is a circle, not a stretched ellipse', JSON.stringify(RE.a.faceBoxes));
+  // ONE LEFT EDGE ACROSS A MIXED LIST. The fixture deliberately has a row
+  // with no face: omitting its slot outright pulls that name left, and a
+  // spacer that grows pushes it right. Both are a broken column and neither
+  // is visible in the HTML.
+  check(RE.a.nameLefts.length === 1,
+        'and every name starts at the same edge, face or no face',
+        JSON.stringify(RE.a.nameLefts));
+  // ASSERT A FIGURE, not a name: a kicker or a caption can carry a member's
+  // name, so a name alone cannot tell a rendered chart from placeholder prose.
+  check(/900/.test(RE.a.text) && /BLACKPINK/.test(RE.a.text),
+        'and the ranking itself', RE.a.text.slice(0, 60).replace(/\s+/g, ' '));
+  check(RE.b.cells === 3 && RE.b.covers.length === 1 && RE.b.covers[0] === 'https://img/dl.jpg',
+        'the album slide draws one cover across three cells',
+        `cells=${RE.b.cells} covers=${JSON.stringify(RE.b.covers)}`);
+  check(RE.b.blankSrc === 0, 'and never an <img> with no src', `${RE.b.blankSrc} blank`);
+  check(/DEADLINE/.test(RE.b.text) && /561/.test(RE.b.text),
+        'with the album named and counted', RE.b.text.slice(0, 60).replace(/\s+/g, ' '));
 }
 
 console.log('\n--- 14. the story skips what did not happen');

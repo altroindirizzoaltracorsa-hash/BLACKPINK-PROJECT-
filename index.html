@@ -2106,10 +2106,65 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
   .wr-s-name b   { font-family: var(--display); font-size: 1.5rem; font-weight: 400;
                    color: var(--pink); width: 1.9rem; flex-shrink: 0; }
   .wr-s-name.top b { color: var(--pink); }
-  .wr-s-name span { font-family: var(--wr-sans); font-size: 1rem; flex: 1; min-width: 0;
+  /* THE NAME, BY ITS OWN CLASS. This used to be a bare `.wr-s-name span`, and
+     the member ranking's face is a span too, so the face took `flex: 1` --
+     whose `flex-basis: 0` beats any width -- and every circle rendered as a
+     wide ellipse. Rewriting it as `span:not(.wr-s-face)` fixed that one case
+     and broke the next in the same render: the no-face spacer is not
+     `.wr-s-face`, so it matched, grew, and shoved that row's name to the
+     right. An exclusion list is a rule that has to be edited every time
+     something new joins the row, and it fails silently when nobody does. */
+  .wr-s-name .wr-s-nm {
+                    font-family: var(--wr-sans); font-size: 1rem; flex: 1; min-width: 0;
                     overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .wr-s-name em  { font-family: var(--display); font-size: 1.45rem; font-style: normal;
                    color: var(--white); text-align: right; min-width: 5.2rem; flex-shrink: 0; }
+  /* A FACE ON A NAME ROW — the member ranking, and the same optional-picture
+     shape the panel's own rank rows use, so the two cannot drift. Drawn only
+     when the row carries one: the top-streamers slide passes no `art` and
+     must not gain an empty circle per row, which is a hole rather than a
+     picture (the panel learnt this the same way). */
+  /* `flex` SPELLED OUT, not left to a width plus flex-shrink. A face in a flex
+     row is sized by its basis, so anything that grants it `flex: 1` silently
+     stretches it however explicit the width is -- which is exactly how these
+     first rendered. Saying `0 0 34px` here makes the circle's size its own
+     property rather than a consequence of what else happens to match it. */
+  .wr-s-name .wr-s-face { flex: 0 0 34px; width: 34px; height: 34px;
+                          border-radius: 50%; overflow: hidden;
+                          background: rgba(245,240,240,0.06); }
+  .wr-s-name .wr-s-face img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  /* The same width and nothing to see: a row whose face could not be resolved
+     keeps the column instead of jumping left. No background, or it reads as a
+     circle that failed to load, which is the thing it exists to avoid. */
+  .wr-s-name .wr-s-facegap { flex: 0 0 34px; }
+  /* Baseline alignment is right for a row of text and wrong the moment a 34px
+     circle joins it. `:has` is the only way to say "this row, because of what
+     is inside it" in CSS, and this file already uses it on .wr-s-collage. */
+     The spacer counts too: without it that one row would stay baseline-aligned
+     while its neighbours centred, so the fix for the horizontal break would
+     have opened a vertical one. */
+  .wr-s-name:has(.wr-s-face), .wr-s-name:has(.wr-s-facegap) { align-items: center; }
+
+  /* ── ALBUMS, WITH THEIR NAMES ──────────────────────────────────────────
+     The song collage deliberately drops titles -- "those are on the slide
+     before it" -- but an album cover is not something the fan has just been
+     shown, so a grid of bare sleeves here would be a guessing game. Cover,
+     name, figure: the panel's own album card at slide scale. */
+  .wr-s-covers { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px;
+                 width: min(86vw, 350px); margin: 1.1rem auto 0.3rem; }
+  .wr-s-cover  { min-width: 0; text-align: left;
+                 animation: wrPartIn 520ms cubic-bezier(.2,.75,.3,1) both;
+                 animation-delay: var(--wr-d0, 0ms); }
+  .wr-s-cover > span { display: block; width: 100%; aspect-ratio: 1;
+                       border-radius: 10px; overflow: hidden;
+                       background: rgba(245,240,240,0.05); }
+  .wr-s-cover > span img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .wr-s-cover b { display: block; font-family: var(--wr-sans); font-weight: 600;
+                  font-size: 0.62rem; letter-spacing: 0.03em; color: var(--white);
+                  margin-top: 0.42rem;
+                  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .wr-s-cover em { display: block; font-family: var(--display); font-style: normal;
+                   font-size: 0.95rem; color: var(--pink); margin-top: 0.08rem; }
   /* A bare number on a badge row is unreadable: "24" of what? The unit rides
      under the figure, the way the panel's own rows carry theirs. */
   /* A second line under a row's title, for what the row is beyond its name.
@@ -29171,10 +29226,91 @@ function wrNamesHold(rows) {
   return Math.max(WR_SLIDE_MS, Math.round(lastSettled + 3800));
 }
 
+// Album covers land faster than names read: a grid fills in rather than
+// counting down, and six cells a quarter-second apart would be a second and a
+// half of watching a grid assemble. The hold is DERIVED from the step for the
+// same reason wrListHold is -- a literal goes stale the first time either
+// changes, and the symptom is a slide that cuts away mid-reveal.
+const WR_COVER_STEP_MS = 150;
+function wrCoversHold(cells) {
+  const lastSettled = (Math.max(1, cells) - 1) * WR_COVER_STEP_MS + 520;
+  return Math.max(WR_SLIDE_MS, Math.round(lastSettled + 3600));
+}
+
 function wrListHold(rows) {
   const lastSettled = (Math.max(1, rows) - 1) * WR_ROW_STEP_MS
                     + 2 * WR_ROW_PART_MS + 520 + 880;
   return Math.max(WR_SLIDE_MS, Math.round(lastSettled + 4200));
+}
+
+// ── THE ARTIST AND ALBUM CHARTS, AS SLIDES ────────────────────────────────
+//
+// Asked for 2026-12-29 ("show them in the story mode too"), once the panel's
+// two charts had pictures. They were the only sections the panel carried and
+// the story did not -- and `WR_TEASER_LINES` has promised `YOUR TOP ARTIST` /
+// `YOUR TOP ALBUMS` (and `THE ARTIST WE PLAYED MOST` / `THE ALBUMS WE PLAYED
+// MOST`) the whole time, with a comment saying to take those lines out rather
+// than ship a promise the Recap opens empty on. So this fulfils a promise
+// already made; the alternative was deleting it.
+//
+// ONE BUILDER FOR BOTH STORIES, like every other shared piece here, so the
+// fandom's slide and a fan's own cannot word the same chart two ways or drift
+// on which figures earn a slide.
+//
+// THE SCOPE CAVEAT IS THE LOAD-BEARING PART. Every other figure in this story
+// is campaign songs only and says so; these two count EVERY BLACKPINK song a
+// fan scrobbled, which is the opposite scope. Unlabelled, they read as
+// campaign figures and look absurdly large next to them -- the same fault
+// CLAUDE.md records three times on this page (the dangling "which", the
+// unscoped total, "% of all plays here"). So the caption names the scope and
+// says what it is NOT.
+//
+// There is deliberately NO per-member campaign ranking and no dedup note. The
+// first is the empty cell test_wrapped_artists exists to protect: the campaign
+// tracks are spread LISA 8 / JENNIE 5 / BLACKPINK 4 / JISOO 3 / ROSÉ 1, so
+// ranking the five over them puts ROSÉ last for having one tracked song. The
+// second is on the panel because the panel shows three TOTALS a reader can
+// try to reconcile; a slide shows a ranking and no total, so there is nothing
+// to reconcile and the caption's one line is better spent on the scope.
+function wrChartSlides(d, whose) {
+  const out = [];
+  const you = whose === 'you';
+  // `d.artists` / `d.albums`, NEVER `d.you.artists`. The personal payload puts
+  // both at its top level beside `you`, which is exactly the binding that made
+  // the panel's two cards read "coming soon" for every fan however much they
+  // had captured. Same keys, same position, both scopes.
+  const members = (d.artists?.members || []).filter(m => m?.name && m.streams > 0);
+  // Two rows is a ranking and one is an answer with nothing to rank it
+  // against, so a fan who played only BLACKPINK gets no slide rather than a
+  // one-row chart.
+  if (members.length >= 2) out.push({
+    key: 'artists',
+    kicker: you ? 'Your most streamed artist' : 'The artist we played most',
+    names: members.slice(0, 5),
+    sub: you ? 'Every BLACKPINK song you scrobbled — not only the campaign tracks.'
+             : 'Every BLACKPINK song this fandom scrobbled — not only the campaign tracks.',
+    tone: 'rose', hold: wrNamesHold(Math.min(5, members.length)) });
+
+  // THE SAME GUARD THE PANEL USES, so the story cannot be fed the Spotify
+  // catalogue shape either: an album row with a `tracks` key is a catalogue
+  // row, and those were removed from this page on 2026-12-05 for reading as
+  // wrong rather than as partial.
+  const albums = wrScrobbleAlbums(d.albums) ? d.albums.filter(a => a?.album && a.streams > 0) : [];
+  // Three fills one row of the grid. Fewer is a part-row, which reads as a
+  // chart that failed to load rather than as a short one.
+  if (albums.length >= 3) out.push({
+    key: 'albums',
+    kicker: you ? 'Your most scrobbled albums' : 'The albums we played most',
+    covers: albums.slice(0, 6).map(a => ({ art: a.art, name: a.album, streams: a.streams })),
+    // SAYS WHEN IT IS SHOWING SIX OF MORE, and says nothing when six is all
+    // there is -- a caveat that is always there is one a reader stops seeing,
+    // which is the rule the targets card's own disclosure line follows.
+    sub: albums.length > 6
+      ? `${you ? 'Your' : 'Our'} top 6 of ${_wrFmt(albums.length)}.`
+      : (you ? 'Every album your scrobbles landed on.'
+             : 'Every album this fandom\u2019s scrobbles landed on.'),
+    tone: 'deep', hold: wrCoversHold(Math.min(6, albums.length)) });
+  return out;
 }
 
 function wrCommunitySlides(d) {
@@ -29228,6 +29364,11 @@ function wrCommunitySlides(d) {
       ? `16 of the ${_wrFmt(top.length)} campaign songs we played.`
       : `${top.length} of the campaign songs we track, between all of us.`,
     tone: 'violet' });
+  // AFTER THE SONGS AND BEFORE THE BADGES, because these are still "what we
+  // listened to" and the badges are what it earned. The board-wins slide was
+  // moved for exactly this reason: the owner read a jump from voting back to
+  // listening as a mistake, which it was.
+  s.push(...wrChartSlides(d, 'us'));
   // Ranked by how many pre-saved, which is the interesting figure across a
   // fandom even though it is one-each for any individual.
   const held = (d.specialBadges?.list || []).filter(b => b.holders > 0);
@@ -29245,6 +29386,16 @@ function wrCommunitySlides(d) {
   // wrong nobody reports.
   const streamers = (d.topStreamers || []).filter(r => r?.name && r.streams > 0);
   if (streamers.length >= 3) s.push({
+    // A MACHINE-READABLE LABEL, because `names` stopped being unique the
+    // moment the member ranking became a slide too. The test used to find
+    // this one as "the first slide with names" and silently started
+    // measuring the artist chart instead -- a check identified by a property
+    // of today's arrangement, which CLAUDE.md records costing three false
+    // regressions on the share card. Identifying it by its KICKER would be
+    // worse: the board-wins kicker was reworded once and pinned three checks
+    // to the old spelling. `key` is for finding a slide, never for drawing
+    // one, so the copy stays free to change.
+    key: 'streamers',
     kicker: streamers.length >= 10 ? 'The ten who streamed the most' : 'Who streamed the most',
     names: streamers.slice(0, 10),
     sub: 'Campaign songs only — the ones this site counts.',
@@ -29340,6 +29491,10 @@ function wrYouSlides(d) {
       ? `16 of the ${_wrFmt(top.length)} campaign songs you played.`
       : `${top.length} of the campaign songs we track, on repeat.`,
     tone: 'violet' });
+  // The wider view of the same listening — every BLACKPINK song rather than
+  // the campaign list — so it sits with the songs and ahead of what they
+  // earned. Same builder as the fandom's story.
+  s.push(...wrChartSlides(d, 'you'));
   // TOPPING THE BOARD IS A STREAMING RESULT, so it closes the streaming run
   // rather than turning up after the votes. It sat below them because that
   // is the order the slides happened to be written in, and the owner read
@@ -29568,6 +29723,20 @@ function wrStoryShow(i) {
   if (s.collage?.length) parts.push('<div class="wr-s-collage">' +
     s.collage.map(id => `<span class="wr-song-art" data-art="${escapeHtml(id)}"></span>`).join('') +
     '</div>');
+  // ALBUM COVERS, WHICH ARE URLS RATHER THAN TRACK IDS. The collage above
+  // resolves `data-art` ids through /api/artwork, which is keyed by track and
+  // cannot answer an album-name question; these arrive already resolved in the
+  // payload. So the markup is a plain <img> and the picture is on screen with
+  // the slide instead of a beat later.
+  // A COVER IS OPTIONAL, EVERY TIME. A release with no sleeve anywhere is a
+  // real outcome, and an empty box is the honest answer -- never an <img>
+  // with no src, which renders as a torn-image glyph.
+  if (s.covers?.length) parts.push('<div class="wr-s-covers">' +
+    s.covers.map((c, n) =>
+      `<div class="wr-s-cover" style="--wr-d0:${n * WR_COVER_STEP_MS}ms">` +
+      `<span>${c.art ? `<img src="${escapeHtml(c.art)}" alt="" loading="lazy">` : ''}</span>` +
+      `<b>${escapeHtml(c.name)}</b><em>${_wrFmt(c.streams)}</em></div>`).join('') +
+    '</div>');
   if (s.lede)   parts.push(`<h2 class="wr-s-lede">${s.lede}</h2>`);
   // The FINAL value is what goes into the DOM; wrCountUp then animates up to
   // it and lands on the same string. Rendering a literal 0 and waiting for the
@@ -29647,9 +29816,27 @@ function wrStoryShow(i) {
   // A ranked list of PEOPLE. Shares the reveal animation with the song rows
   // and nothing else: no flip card, no track lookup.
   if (s.names) {
+    const _anyFace = s.names.some(r => r.art);
     parts.push('<div class="wr-s-names">' + s.names.map((r, n) =>
       `<div class="wr-s-name${n === 0 ? ' top' : ''}" style="--wr-d0:${n * WR_NAME_STEP_MS}ms">` +
-      `<b>${n + 1}</b><span>${escapeHtml(r.name)}</span>` +
+      `<b>${n + 1}</b>` +
+      // ONLY WHEN THE LIST HAS ANY. The member ranking carries faces and the
+      // top-streamers list does not, so this is the same optional-picture
+      // rule as the panel's rank rows -- an empty circle on every streamer
+      // row would be ten holes down the slide, not a picture.
+      // A ROW WITHOUT ONE INSIDE A LIST THAT HAS THEM GETS A TRANSPARENT
+      // SPACER, which is where this goes further than the panel. Omitting it
+      // outright, as the panel does, pulls that one name 44px left and the
+      // column breaks -- visible only in the degraded case, which is a single
+      // face lookup failing. A spacer shows nothing and keeps the column; an
+      // empty circle would show a hole, and those are different things.
+      // A DIRECT URL, not a `data-art` slot: these come resolved in the
+      // payload (our own catalogue, then iTunes, then Spotify oEmbed for the
+      // faces), so there is nothing for wrFillArt to fetch and no flip to
+      // wait on.
+      (r.art ? `<span class="wr-s-face"><img src="${escapeHtml(r.art)}" alt="" loading="lazy"></span>`
+             : _anyFace ? '<span class="wr-s-facegap"></span>' : '') +
+      `<span class="wr-s-nm">${escapeHtml(r.name)}</span>` +
       `<em>${_wrFmt(r.streams)}</em></div>`).join('') + '</div>');
   }
   // The daily shape, drawn by the SAME function as the panel's chart rather

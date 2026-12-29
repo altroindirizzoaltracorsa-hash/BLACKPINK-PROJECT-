@@ -2995,6 +2995,70 @@ charts shipped and nothing anywhere said so.
       negative on `member`**, so the old label cannot come back quietly. It
       matches the one distinguishing word rather than the whole sentence, so
       the copy can still be reworded without a red run.
+- **BOTH CHARTS ARE STORY SLIDES TOO — `wrChartSlides()`, 2026-12-29.** Asked
+  for as *"show them in the story mode too"*, and it closes a promise the page
+  had been making for weeks: `WR_TEASER_LINES` lists `YOUR TOP ARTIST` /
+  `YOUR TOP ALBUMS` (and `THE ARTIST WE PLAYED MOST` / `THE ALBUMS WE PLAYED
+  MOST`) with its own comment calling them *"the only lines here that are not
+  backed by a built section"* and saying to delete them rather than ship the
+  promise. The data exists now, so the slides are the other way out.
+  - **ONE BUILDER FOR BOTH STORIES**, pushed after the song collage and before
+    the badges — still "what we listened to", which is the ordering reason the
+    board-wins slide was moved for.
+  - **THE SCOPE CAVEAT IS THE LOAD-BEARING PART.** Every other figure in the
+    story is campaign songs only and says so; these two count **every**
+    BLACKPINK song scrobbled. Unlabelled they read as campaign figures and look
+    absurd beside them — the fault this file already records three times on
+    this page. So the caption says *"not only the campaign tracks"* and the
+    test fails if it stops.
+  - **No per-member campaign ranking and no dedup note.** The first is the
+    empty cell `test_wrapped_artists` protects. The second is on the PANEL
+    because the panel shows three totals a reader can try to reconcile; a slide
+    shows a ranking and no total, so the one caption line buys more as scope.
+  - **`key` IS A LABEL FOR FINDING A SLIDE, NEVER FOR DRAWING ONE**, and it had
+    to exist before anything else could be tested. §13c found the top-streamers
+    slide as *"the first slide with `names`"*, which was unique until the member
+    ranking became a names slide too — then three checks silently started
+    measuring the artist chart and failed against correct code. Finding it by
+    its KICKER would be worse: this file records a kicker rewording pinning
+    three checks to the old spelling.
+  - **THE TWO REAL BUGS WERE BOTH INVISIBLE IN THE MARKUP AND BOTH CAUGHT BY
+    LOOKING AT THE RENDER.** `.wr-s-name span { flex: 1 }` also matched the
+    member face, and `flex-basis: 0` beats any width, so **every circle drew as
+    a 112×33 ellipse**. Rewriting that as `span:not(.wr-s-face)` fixed it and
+    broke the next thing in the same render: the no-face **spacer** is not
+    `.wr-s-face`, so it matched, grew, and shoved that row's name right. **An
+    exclusion list is a rule somebody must edit every time something new joins
+    the row, and it fails silently when nobody does** — the text span carries
+    its own class now.
+    - **A ROW WITH NO FACE GETS A TRANSPARENT SPACER, which goes further than
+      the panel.** `wrRankRows` omits the slot, so that name jumps 44px left
+      and the column breaks — visible only in the degraded case, which is one
+      oEmbed lookup failing. A spacer shows nothing; an empty circle would show
+      a hole; those are different things. It needs the `:has()` rule too, or
+      the horizontal fix opens a vertical one.
+    - **MUTATION-TESTED, AND THE ELLIPSE NEEDS BOTH HALVES REVERTED.** Putting
+      the generic selector back alone fails **nothing** (the face's own
+      `flex: 0 0 34px` wins on specificity), and removing that flex alone fails
+      nothing (the class no longer collides). Only both together reproduce
+      `[[112,33]]` — same shape as the `bu_lfm_dead_v3` finding: **no single
+      line reverts this bug.**
+    - The checks are **geometric** — the face box is square, and every name
+      starts at the same x in a MIXED list. Nothing structural could see
+      either; both render from perfectly correct HTML.
+  - Mutation-tested ten ways in all, every anchor asserted applied exactly
+    once: slides absent from the personal story (2 failures, the half-wired
+    case), scope caption dropped (2), empty circle on every row (1), a cover
+    `<img>` with no src (2), the catalogue guard dropped (1), the streamers
+    slide's `key` removed (9), both gates relaxed to one row (3), the ellipse
+    (2), the grown spacer (1), the spacer dropped (1).
+  - **A STALE TRIPWIRE WAS RED ON `main` AND WAS BEING CARRIED.**
+    `test_wrapped_artists` §4 demanded `wrArtistSection(y.artists,` — the exact
+    spelling of the bug fixed hours earlier, where the personal panel read the
+    charts off `d.you` and every fan saw a waiting card. It asserts both call
+    sites read `d.artists` now, and that they still pass different `whose`
+    labels. **A known-red check is how a suite becomes background noise**,
+    which this file records costing ten days on `refresh-scrobbles.yml`.
 
 ## THE PERSONAL CHARTS READ `d.you` AND THE FIGURES ARE NOT IN IT — fixed 2026-12-29
 
