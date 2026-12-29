@@ -604,6 +604,158 @@ export default async function handler(req, res) {
     });
   }
 
+  // ── `?library=tracks|artists|albums` — WHAT THOSE ENDPOINTS ACTUALLY HOLD ──
+  //
+  // `?endpoints=1` settles whether a path exists and whether we may read it.
+  // It reports key NAMES and never a value, so it cannot answer the three
+  // questions that decide whether a Chartsfy fan's ALL TIME figure can keep
+  // moving once Last.fm is switched off on 1 January:
+  //
+  //   the values   does BLACKPINK's figure match what the fan's own Last.fm
+  //                says? "Ordered by play count" names the sort, not the span,
+  //                so the count could be lifetime or a window.
+  //   the depth    how far down the list goes, and whether it pages.
+  //   the shape    which field holds the count, and what identifies the artist.
+  //
+  // THE REPO IS PUBLIC, SO THIS LOG IS PUBLIC. A fan's library is their
+  // listening history, and dumping it here would publish it. So: aggregates
+  // and shape by default, and the only named rows ever returned are OUR OWN
+  // five tracked artists -- the figures the campaign is already about and the
+  // only ones that answer the question. Everything else is counted, never
+  // listed. Same rule as `?overlap=1`, where `&titles=1` is a separate flag.
+  if (url.searchParams.get('library')) {
+    const admin = process.env.ADMIN_SECRET;
+    const given = req.headers['x-admin-secret'] || url.searchParams.get('key');
+    if (!admin || given !== admin) return res.status(401).json({ ok: false, error: 'unauthorized' });
+
+    const which = String(url.searchParams.get('library')).trim().toLowerCase();
+    if (!['tracks', 'artists', 'albums'].includes(which)) {
+      return res.status(400).json({ ok: false, error: 'library must be tracks, artists or albums' });
+    }
+    const clientId = process.env.CHARTSFY_CLIENT_ID;
+    const secret   = process.env.CHARTSFY_CLIENT_SECRET;
+    if (!clientId || !secret) return res.status(500).json({ ok: false, error: 'chartsfy client not configured' });
+    const account = url.searchParams.get('account') || '';
+    if (!account) return res.status(400).json({ ok: false, error: 'account is required — a fan can hold several' });
+
+    const sb = supabase();
+    if (!sb) return res.status(500).json({ ok: false, error: 'supabase not configured' });
+    const { data: rows } = await sb.from('chartsfy_tokens')
+      .select('app_user_id, chartsfy_username, access_token, access_expires_at, refresh_token, scope').limit(500);
+    const m = matchChartsfyAccount(rows, account.toLowerCase());
+    if (m.ambiguous) return res.status(409).json({ ok: false, error: `"${account}" is a prefix of ${m.ambiguous} accounts — give the full name` });
+    if (!m.row) return res.status(404).json({ ok: false, error: 'no chartsfy_tokens row for that account' });
+
+    const redis = Redis.fromEnv();
+    let access = m.row.access_token;
+    if (!m.row.access_expires_at || new Date(m.row.access_expires_at).getTime() - 60_000 < Date.now()) {
+      access = await refreshAccessToken(sb, redis, m.row, clientId, secret);
+    }
+    if (!access) return res.status(502).json({ ok: false, error: 'could not obtain an access token' });
+
+    // THE GRANT IS PER ROW, so a narrow row here is not a fact about Chartsfy.
+    // Named before any request goes out, or a 403 below reads as "the endpoint
+    // refuses us" when it means "this particular link was never widened".
+    const rowScope = m.row.scope || '';
+    if (!/library\.read/.test(rowScope)) {
+      return res.status(409).json({
+        ok: false,
+        error: 'this account was not linked with library.read — re-link it via /badges?cfyLibrary=1',
+        scopeOnThisRow: rowScope || null,
+        // The stored string can UNDERSTATE the grant: the callback writes
+        // `tok.body.scope || SCOPES`, so a token response that omits `scope`
+        // is recorded as narrow however wide the consent actually was. The
+        // 200/403 from the endpoint is the ground truth; this is a label.
+        note: 'the stored scope can understate a real grant — ?endpoints=1 answers it from the endpoint itself',
+      });
+    }
+
+    const pages = [];
+    let cursor = '';
+    let items = [];
+    let itemKeys = null;
+    let topKeys = null;
+    // Walk a bounded number of pages: the depth is one of the questions, and a
+    // read that stops at page one cannot tell a short library from a capped
+    // one. `complete` says which happened, so a truncated read is never
+    // reported as the whole library.
+    const MAX_PAGES = Math.min(20, Math.max(1, Number(url.searchParams.get('pages')) || 5));
+    let complete = false;
+    for (let p = 0; p < MAX_PAGES; p++) {
+      const qs = new URLSearchParams({ limit: '100' });
+      if (cursor) qs.set('cursor', cursor);
+      let r, body = null;
+      try {
+        r = await fetch(`${API_BASE}/v1/me/library/${which}?${qs}`, {
+          headers: { Authorization: `Bearer ${access}`, Accept: 'application/json' },
+        });
+        body = await r.json().catch(() => null);
+      } catch (e) {
+        pages.push({ page: p, error: String(e && e.message || e) });
+        break;
+      }
+      if (!r.ok || !body) { pages.push({ page: p, status: r?.status ?? null }); break; }
+      if (!topKeys) topKeys = Object.keys(body);
+      const batch = Array.isArray(body.items) ? body.items : Array.isArray(body) ? body : [];
+      if (!itemKeys && batch[0]) itemKeys = Object.keys(batch[0]);
+      items = items.concat(batch);
+      pages.push({ page: p, status: r.status, got: batch.length });
+      cursor = body.nextCursor || body.next || '';
+      if (!cursor || !batch.length) { complete = true; break; }
+      await new Promise(s => setTimeout(s, 400));
+    }
+
+    // Which field holds the count is READ, not assumed: the docs say "ordered
+    // by play count" and never name the field, and guessing one that is absent
+    // yields zeros that look exactly like "this fan played nothing".
+    const COUNT_FIELDS = ['playCount', 'plays', 'count', 'playcount', 'scrobbles', 'total'];
+    const NAME_FIELDS  = ['name', 'artist', 'title', 'artistName', 'trackName', 'albumName'];
+    const pick = (o, fields) => fields.find(f => o && o[f] !== undefined && o[f] !== null) || null;
+    const countField = items.length ? pick(items[0], COUNT_FIELDS) : null;
+    const nameField  = items.length ? pick(items[0], NAME_FIELDS) : null;
+
+    // OUR FIVE ARTISTS ONLY. Everything else is counted and never named.
+    const OURS = ['blackpink', 'jisoo', 'jennie', 'rosé', 'rose', 'lisa'];
+    const nameOf = (it) => String((nameField && it[nameField]) ||
+      (it && it.artist && (it.artist.name || it.artist)) || '').normalize('NFC');
+    const mine = [];
+    if (nameField || items.some(it => it && it.artist)) {
+      for (const it of items) {
+        const n = nameOf(it);
+        const hay = n.toLowerCase();
+        // `artists` matches the artist itself; `tracks`/`albums` carry a
+        // credited artist, so match on that where it is present.
+        const credit = String(it?.artist?.name || it?.artist || it?.artistName || '').toLowerCase();
+        if (OURS.some(a => hay === a || credit === a || credit.split(/,\s*/).includes(a))) {
+          mine.push({ name: n, credit: credit || null, count: countField ? it[countField] : null });
+        }
+      }
+    }
+
+    return res.status(200).json({
+      ok: true,
+      account: m.row.chartsfy_username,
+      which,
+      scopeOnThisRow: rowScope,
+      itemsRead: items.length,
+      pagesRead: pages.length,
+      complete,
+      // `complete: false` means WE STOPPED, not that the library ends here.
+      depthNote: complete ? 'the cursor was spent, so this is everything Chartsfy holds for this account'
+                          : `stopped at the ${MAX_PAGES}-page cap — the library is deeper than this read`,
+      topKeys,
+      itemKeys,
+      countField,
+      nameField,
+      // A missing count field is reported as missing, never as zero.
+      countFieldFound: !!countField,
+      pages,
+      ours: mine,
+      othersCounted: items.length - mine.length,
+      caveat: 'Aggregates and our own five artists only — this log is public. "Ordered by play count" names the sort, not the span: whether these counts are lifetime or windowed is NOT settled by this response.',
+    });
+  }
+
   if (url.searchParams.get('overlap')) {
     const admin = process.env.ADMIN_SECRET;
     const given = req.headers['x-admin-secret'] || url.searchParams.get('key');
