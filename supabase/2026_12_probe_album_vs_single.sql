@@ -25,12 +25,12 @@ set default_transaction_read_only = on;
 
 \echo '== 1. the chart as it is built today (top 20 by plays, whole board) =='
 with chart as (
-  select name as album, sum(plays)::bigint as plays, count(distinct app_user_id) as fans
+  select album, sum(plays)::bigint as plays, count(distinct app_user_id) as fans, min(artist) as credited
   from wrapped_scrobble_charts
   where kind = 'album'
   group by 1
 )
-select album, plays, fans
+select album, credited, plays, fans
 from chart
 order by plays desc
 limit 20;
@@ -40,7 +40,7 @@ limit 20;
 \echo '   title in the catalogue is a single; `catalogue_album` is where that'
 \echo '   song really lives, i.e. where its plays belong. =='
 with chart as (
-  select name as album, sum(plays)::bigint as plays
+  select album, sum(plays)::bigint as plays
   from wrapped_scrobble_charts
   where kind = 'album'
   group by 1
@@ -53,14 +53,21 @@ norm as (
   from chart
 ),
 cat as (
+  -- The catalogue's artist name travels with it so a title-only match that
+  -- landed on the wrong artist is visible rather than inferred. There are
+  -- five artists and 231 tracks, so a collision is unlikely -- which is a
+  -- reason to print it, not a reason to skip it.
   select distinct
-         regexp_replace(lower(name), '[^a-z0-9]', '', 'g') as k,
-         album as catalogue_album
-  from artist_tracks
-  where album is not null and album <> ''
+         regexp_replace(lower(t.name), '[^a-z0-9]', '', 'g') as k,
+         t.album as catalogue_album,
+         a.name  as catalogue_artist
+  from artist_tracks t
+  join tracked_artists a on a.spotify_artist_id = t.artist_id
+  where t.album is not null and t.album <> ''
 )
 select n.album,
        n.plays,
+       c.catalogue_artist,
        c.catalogue_album,
        case
          when c.catalogue_album is null                                  then 'not a song -- a real release'
@@ -78,7 +85,7 @@ limit 30;
 \echo '   chart rows are singles, what share of all album plays they carry,'
 \echo '   and how many of them have a parent release to merge into. =='
 with chart as (
-  select name as album, sum(plays)::bigint as plays
+  select album, sum(plays)::bigint as plays
   from wrapped_scrobble_charts
   where kind = 'album'
   group by 1
@@ -115,7 +122,7 @@ from j;
 \echo '   match of any kind -- real albums and unreachable singles together,'
 \echo '   and nothing here tells them apart. =='
 with chart as (
-  select name as album, sum(plays)::bigint as plays
+  select album, sum(plays)::bigint as plays
   from wrapped_scrobble_charts
   where kind = 'album'
   group by 1
