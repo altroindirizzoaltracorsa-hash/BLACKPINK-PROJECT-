@@ -2967,6 +2967,34 @@ charts shipped and nothing anywhere said so.
     is the isolating one — members-first restored fails the order check only
     (1); the headings swapped with the boxes left put fails the heading check
     only (1), reporting `albums="Your member of the year"`.
+  - **AND THE HEADING SAID "MEMBER" OVER A RANKING HEADED BY BLACKPINK, WHICH
+    IS NOT A MEMBER.** Reported as *"'your most tracked artist' or streamed
+    artist sounds better"*, and the better word turned out to be an accuracy
+    fix rather than a rewording: `artists.members` lists **BLACKPINK plus the
+    four**, so the label was wrong about the answer it sat above.
+    `Your member of the year` → **`Your most streamed artist`**, and the
+    community panel's `Most played member` → `Most streamed artist` with it,
+    so one chart has one name.
+    - **The rest of the page was already right and the headings were the odd
+      ones out**: the block's own sub-heading reads `By artist`, its empty
+      state reads *"No per-artist figures yet"*, and `WR_TEASER_LINES`
+      promises **`YOUR TOP ARTIST`** / `THE ARTIST WE PLAYED MOST`. So the
+      teaser was promising an artist and the section was delivering a
+      "member".
+    - **"STREAMED", NOT "TRACKED", AND THE REASON IS LOCAL TO THIS REPO.** A
+      *tracked* song here is one the SITE tracks — `TRACKS`, and the waiting
+      copy a few lines below the heading says *"one tracked song"* — so "your
+      most tracked artist" reads as a fact about us rather than about the fan.
+      `streamed` is the page's own word for a scrobble-derived figure
+      (`Who streamed the most`, `YOU STREAMED`).
+    - **Residual, named rather than smoothed over:** the album heading beside
+      it says *scrobbled* while this one says *streamed*, for figures that are
+      both scrobbles. The page already uses both words; `scrobbled` is the
+      parallel alternative if that ever grates.
+    - The test's heading check moved from `/member/i` to `/artist/i` **plus a
+      negative on `member`**, so the old label cannot come back quietly. It
+      matches the one distinguishing word rather than the whole sentence, so
+      the copy can still be reworded without a red run.
 
 ## THE PERSONAL CHARTS READ `d.you` AND THE FIGURES ARE NOT IN IT — fixed 2026-12-29
 

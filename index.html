@@ -8620,7 +8620,9 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
         <h3 class="wr-section-title">Most scrobbled albums <span class="wr-scope-tag ours">this fandom</span></h3>
         <div class="wr-soon" id="wr-c-soon-albums"></div>
 
-        <h3 class="wr-section-title">Most played member <span class="wr-scope-tag ours">this fandom</span></h3>
+        <!-- Renamed with the personal one, so one chart has one name. Same
+             reason: BLACKPINK heads this ranking and is not a member. -->
+        <h3 class="wr-section-title">Most streamed artist <span class="wr-scope-tag ours">this fandom</span></h3>
         <div class="wr-soon" id="wr-c-soon-members"></div>
 
         <h3 class="wr-section-title">Who streamed the most <span class="wr-scope-tag ours">this fandom</span></h3>
@@ -8696,7 +8698,15 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
           <h3 class="wr-section-title">Your most scrobbled albums</h3>
           <div class="wr-soon" id="wr-y-soon-albums"></div>
 
-          <h3 class="wr-section-title">Your member of the year</h3>
+          <!-- ARTIST, NOT MEMBER, and that is an accuracy fix rather than a
+               rewording: the top row of this ranking is BLACKPINK, which is
+               not a member. The block's own sub-heading has said "By artist"
+               all along, and the Recap teaser promises "YOUR TOP ARTIST", so
+               the section heading was the odd one out. STREAMED, not
+               "tracked": in this project a tracked song is one the SITE
+               tracks (the waiting copy below says "one tracked song"), so
+               "most tracked artist" would read as a fact about us. -->
+          <h3 class="wr-section-title">Your most streamed artist</h3>
           <div class="wr-soon" id="wr-y-soon-members"></div>
 
           <h3 class="wr-section-title">What else you did</h3>
@@ -28782,7 +28792,7 @@ function wrRenderYou() {
   const yArtists = wrArtistSection(d.artists, 'your');
   const yMembersEl = document.getElementById('wr-y-soon-members');
   yMembersEl.innerHTML = yArtists
-    || wrSoon('Which member you played the most.', WR_WAITING_MEMBERS);
+    || wrSoon('Which artist you played the most.', WR_WAITING_MEMBERS);
   yMembersEl.classList.toggle('wr-soon', !yArtists);
   document.getElementById('wr-y-soon-albums').innerHTML =
     (wrScrobbleAlbums(d.albums) ? wrAlbumCards(d.albums)

@@ -3780,11 +3780,16 @@ console.log('\n--- 14. the story skips what did not happen');
         'and is styled as a chart rather than as a waiting card',
         `soon=${shaped.albumsSoon} albums=${shaped.albumsStyled}`);
   check(shaped.albumsFirst === true,
-        'on YOUR panel the albums come before the member',
+        'on YOUR panel the albums come before the artist ranking',
         `albumsFirst=${shaped.albumsFirst}`);
+  // ARTIST, NOT MEMBER (renamed 2026-12-29): the top row of this ranking is
+  // BLACKPINK, so "member" was wrong about the answer it was labelling. The
+  // check matches the word that distinguishes the two boxes, not the whole
+  // sentence, so the copy can still be reworded without a red run.
   check(/albums/i.test(shaped.albumsHeading || '')
-          && /member/i.test(shaped.membersHeading || ''),
-        'and each box still sits under its own heading',
+          && /artist/i.test(shaped.membersHeading || '')
+          && !/member/i.test(shaped.membersHeading || ''),
+        'and each box still sits under its own heading, which names an artist',
         `albums="${shaped.albumsHeading}" members="${shaped.membersHeading}"`);
   // THE OTHER HALF, and the one that makes the four above mean something: a
   // fan with nothing captured must STILL get the honest waiting card. A fix
