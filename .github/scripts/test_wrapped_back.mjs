@@ -140,6 +140,13 @@ async function arrive() {
   // The page opens the story by itself a beat after the data lands. That IS
   // the case under test, so it is waited out rather than pre-empted.
   await page.waitForTimeout(2600);
+  // ONE REAL TAP, because a reader has always made one by the time they reach
+  // for back -- the story only advances by tapping. It is also what gives the
+  // document user activation, without which the entry the open pushes is one
+  // Chrome's back GESTURE skips (see wrStoryPushEntry). Section 5 is the case
+  // where that tap has NOT happened yet.
+  await page.mouse.click(215, 500);
+  await page.waitForTimeout(250);
   return page;
 }
 
@@ -264,6 +271,137 @@ console.log('\n4. Opening twice pushes one entry, not two');
   await page.waitForTimeout(900);
   const two = await state(page);
   check(two.path !== '/recap', 'and the next back leaves the page', two.path);
+  await page.close();
+}
+
+console.log('\n5. The entry waits for a touch, because an untouched one is skipped');
+{
+  // THE LIVE REPORT, AND NO goBack() CAN SEE IT. Chrome marks a pushState
+  // entry made with no user activation "skip on back-forward UI": the back
+  // GESTURE jumps past it while a programmatic history.back() steps onto it
+  // happily. So the harness said this worked and a phone said it did not.
+  //
+  // A cold load of /recap auto-opens the story before anyone has touched the
+  // document, which is exactly that case. Pushing an entry there is worse
+  // than pushing none -- the flag would claim an entry the gesture ignores,
+  // and the X would then spend a history.back() on it. So the push waits.
+  const page = await browser.newPage({
+    viewport: { width: 430, height: 950 },
+    timezoneId: 'America/Sao_Paulo',
+    serviceWorkers: 'block',
+  });
+  await page.addInitScript(() => {
+    try {
+      localStorage.setItem('bu_tutorial_seen', '1');
+      localStorage.setItem('bu_sb_help_seen_pages_v1', JSON.stringify(['home', 'leaderboard', 'badges']));
+    } catch {}
+    // THE SIGNAL IS STUBBED, AND THAT IS THE POINT OF THIS SECTION.
+    // A real phone reaching /recap from a tab has no TRANSIENT activation by
+    // the time the auto-open fires a second later, so Chrome flags the entry.
+    // Playwright cannot produce that state: both page.goto() and an in-page
+    // nav arrive with activation granted, `isActive` included -- which is
+    // exactly why the harness passed while the phone did not. So this drives
+    // OUR branch directly and says so, rather than pretending to reproduce
+    // the engine. `hasBeenActive` stays true on purpose: reading that one
+    // instead is the bug this section exists to pin.
+    try {
+      Object.defineProperty(navigator, 'userActivation', {
+        configurable: true,
+        get: () => ({ isActive: false, hasBeenActive: true }),
+      });
+    } catch {}
+  });
+  await page.goto(base + '/recap', { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => typeof window.wrOpenStory === 'function', null, { timeout: 30000 });
+  await page.waitForFunction(() => typeof _wrData !== 'undefined' && !!_wrData, null, { timeout: 30000 });
+  await page.waitForTimeout(2600);
+
+  const cold = await page.evaluate(() => ({
+    open: document.getElementById('wr-story')?.style.display === 'flex',
+    activated: navigator.userActivation ? navigator.userActivation.isActive : 'unsupported',
+    pushed: _wrPushedHistory,
+  }));
+  check(cold.open, 'precondition: the story auto-opened on a cold load');
+  // If the engine ever stops reporting activation this check is meaningless
+  // rather than failing, so it is asserted rather than assumed.
+  check(cold.activated === false, 'precondition: the stub reports no transient activation', String(cold.activated));
+  check(!cold.pushed, 'no entry is pushed while the gesture would skip it');
+
+  await page.mouse.click(215, 500);
+  await page.waitForTimeout(300);
+  const warm = await page.evaluate(() => ({
+    open: document.getElementById('wr-story')?.style.display === 'flex',
+    pushed: _wrPushedHistory,
+  }));
+  check(warm.open, 'the story is still open after the first tap');
+  check(warm.pushed, 'and the first touch pushes the entry');
+
+  // And it still behaves: that entry is a real one, so back consumes it.
+  await page.goBack();
+  await page.waitForTimeout(700);
+  const after = await page.evaluate(() => ({
+    open: document.getElementById('wr-story')?.style.display === 'flex',
+    path: location.pathname,
+    locked: document.body.style.overflow === 'hidden',
+  }));
+  check(!after.open, 'back then closes the story');
+  check(after.path === '/recap', 'and leaves the reader on the Recap', after.path);
+  check(!after.locked, 'and the page scrolls again');
+  await page.close();
+}
+
+console.log('\n6. With no entry of ours, back still leaves the reader on the Recap');
+{
+  // THE SAME-DOCUMENT HALF OF THE REPORT. If the reader reached /recap by
+  // tapping a link in the site (so the previous entry is this document's) and
+  // swiped back before touching the story, there is no entry of ours to
+  // consume: the pop lands on the page BEFORE the Recap. The handler closes
+  // the story and puts the URL back, so the reader stays where they were
+  // looking. Without that they get the Recap's content under the badges URL.
+  const page = await browser.newPage({
+    viewport: { width: 430, height: 950 },
+    timezoneId: 'America/Sao_Paulo',
+    serviceWorkers: 'block',
+  });
+  await page.addInitScript(() => {
+    try {
+      localStorage.setItem('bu_tutorial_seen', '1');
+      localStorage.setItem('bu_sb_help_seen_pages_v1', JSON.stringify(['home', 'leaderboard', 'badges']));
+    } catch {}
+    try {
+      Object.defineProperty(navigator, 'userActivation', {
+        configurable: true, get: () => ({ isActive: false, hasBeenActive: true }),
+      });
+    } catch {}
+  });
+  await page.goto(base + '/badges', { waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => typeof window.showPage === 'function', null, { timeout: 30000 });
+  await page.waitForTimeout(1200);
+  // IN PAGE, so the entry behind the Recap belongs to this document and the
+  // pop fires popstate instead of tearing the document down.
+  await page.evaluate(() => showPage('wrapped'));
+  await page.waitForFunction(() => typeof _wrData !== 'undefined' && !!_wrData, null, { timeout: 30000 });
+  await page.waitForTimeout(2600);
+  const before = await page.evaluate(() => ({
+    open: document.getElementById('wr-story')?.style.display === 'flex',
+    pushed: _wrPushedHistory, path: location.pathname,
+  }));
+  check(before.open, 'precondition: the story is open');
+  check(!before.pushed, 'precondition: untouched, so no entry of ours', String(before.pushed));
+  check(before.path === '/recap', 'precondition: on the Recap', before.path);
+
+  await page.goBack();
+  await page.waitForTimeout(800);
+  const after = await page.evaluate(() => ({
+    open: document.getElementById('wr-story')?.style.display === 'flex',
+    path: location.pathname,
+    recapActive: !!document.getElementById('page-wrapped')?.classList.contains('active'),
+    locked: document.body.style.overflow === 'hidden',
+  }));
+  check(!after.open, 'back closes the story');
+  check(after.path === '/recap', 'and the URL is put back to the Recap', after.path);
+  check(after.recapActive, 'with the Recap still the page showing');
+  check(!after.locked, 'and the page scrolls again');
   await page.close();
 }
 

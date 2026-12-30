@@ -768,6 +768,16 @@ console.log('\n--- 19. the pictures are reported, so a blank card can be explain
     { album: 'KILL THIS LOVE (JP Ver.)', name: 'Kill This Love - JP Ver.' },
     { album: 'KILL THIS LOVE', name: 'Kill This Love' },
     { album: 'KILL THIS LOVE', name: "Don't Know What To Do" },
+    // THE OWNER'S OWN EXAMPLE: a record whose title track the fan only ever
+    // played as the single, so the EP is on no chart row of its own.
+    { album: 'PRESS PLAY', name: 'SaWaDiKa' },
+    { album: 'PRESS PLAY', name: 'V12' },
+    // ONE SONG ON TWO RECORDS. Folding onto a guess here would invent plays
+    // on a release nobody played, so an ambiguous song is dropped as before.
+    { album: 'THE ALBUM', name: 'Lovesick Girls' },
+    { album: 'THE ALBUM', name: 'How You Like That' },
+    { album: 'THE SHOW', name: 'Lovesick Girls' },
+    { album: 'THE SHOW', name: 'Pretty Savage' },
   ];
   __resetArtMemos();
   const shape = await catalogShape(sbWith([], { tables: { artist_tracks: CAT } }));
@@ -779,6 +789,9 @@ console.log('\n--- 19. the pictures are reported, so a blank card can be explain
     row('Ruby (The Complete Collection)', 7367),
     row('KILL THIS LOVE', 12642), row('KILL THIS LOVE (JP Ver.)', 3000),
     row('Rockstar', 13069),
+    // No PRESS PLAY row at all: this fan played the single.
+    row('SaWaDiKa', 96195),
+    row('Lovesick Girls', 5000),
   ];
   console.log('\n--- 20. an album chart holds albums, not singles');
   const r = wrAlbumsOnly(rows, shape);
@@ -812,6 +825,15 @@ console.log('\n--- 19. the pictures are reported, so a blank card can be explain
   // UNKNOWN NAMES ARE KEPT, and this is the check that stands between this
   // rule and CLAUDE.md's record of a marker list deleting JENNIE's album of
   // the year. The catalogue carries no plain `Ruby`.
+  // THE INPUT IS NOT MUTATED. The fold ADDS to a row's figure, so a caller
+  // that reads its own array again -- or calls this twice -- would otherwise
+  // get DEADLINE plus JUMP plus JUMP, climbing every time and plausible every
+  // time.
+  const again = wrAlbumsOnly(rows, shape);
+  const d2 = again.rows.find(x => x.album === 'DEADLINE');
+  check(d2 && d2.streams === 561013 + 293695,
+        'and running it twice gives the same answer', String(d2 && d2.streams));
+
   check(has('Ruby'), 'a release the catalogue does not recognise is KEPT');
   const ruby = r.rows.find(x => x.album === 'Ruby');
   check(ruby && ruby.streams === 69746 + 7367,
@@ -825,9 +847,36 @@ console.log('\n--- 19. the pictures are reported, so a blank card can be explain
   check(ktl && ktl.streams === 12642 && has('KILL THIS LOVE (JP Ver.)'),
         'a different RECORDING is left alone, not folded in',
         String(ktl && ktl.streams));
-  check(r.droppedSingles === 4 && r.merged === 1,
+  // A SINGLE'S PLAYS GO ONTO ITS RECORD, THEY DO NOT LEAVE THE CHART.
+  // Reported live: "Only 21k scrobbles of deadline since June? ... I wonder
+  // if you included the title tracks inside the albums." The title track is
+  // the most played song on a record, so dropping it took the biggest number
+  // off every album while the chart still looked plausible.
+  const deadline = r.rows.find(x => x.album === 'DEADLINE');
+  check(deadline && deadline.streams === 561013 + 293695,
+        'the single JUMP folds its plays onto DEADLINE', String(deadline && deadline.streams));
+  // AND THE RECORD APPEARS EVEN WITH NO ROW OF ITS OWN, which is the common
+  // case: a fan who only ever played the single has no PRESS PLAY row for the
+  // plays to be added to, so there is one to create.
+  const pp = r.rows.find(x => x.album === 'PRESS PLAY');
+  check(pp && pp.streams === 96195, 'and a record charted only through its single appears',
+        String(pp && pp.streams));
+  check(!has('SaWaDiKa') && !has('JUMP'),
+        'while the singles themselves are still not charted as albums');
+  // FOLDED AND DROPPED ARE NEVER ONE NUMBER: one is a play re-homed, the
+  // other a play with nowhere to go, and only the second is a thing to fix.
+  // THE DANGEROUS DIRECTION. A record that gained plays nobody gave it is a
+  // figure nobody can report as wrong, unlike one that is merely short.
+  const album = r.rows.find(x => x.album === 'THE ALBUM');
+  const show = r.rows.find(x => x.album === 'THE SHOW');
+  check(!album && !show, 'a song on two records folds onto neither',
+        JSON.stringify({ album: album && album.streams, show: show && show.streams }));
+  check(r.droppedSingles === 4 && r.folded === 2 && r.foldedPlays === 293695 + 96195
+        && r.merged === 1,
         'and it reports what it did rather than doing it silently',
-        JSON.stringify({ dropped: r.droppedSingles, merged: r.merged, unknown: r.keptUnknown }));
+        JSON.stringify({ dropped: r.droppedSingles, folded: r.folded,
+                         foldedPlays: r.foldedPlays, merged: r.merged,
+                         unknown: r.keptUnknown }));
 
   // A FAILED CATALOGUE READ MUST CHART EVERYTHING, never nothing. `ran:false`
   // has to be readable on its own: a chart with no singles and a chart whose

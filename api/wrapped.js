@@ -70,7 +70,7 @@ const GOAL_HISTORY_KEY = 'bu_goal_history_v1';
 // not merely missing a key -- it holds the OLD CHART, with JUMP and CLICK on
 // it, and would serve that for six hours looking exactly like the change
 // never deployed.
-const CACHE_SHAPE      = 'v15';
+const CACHE_SHAPE = 'v16';
 const CACHE_KEY        = `bu_wrapped_community_${CACHE_SHAPE}`;
 
 // The community aggregate walks the whole user_daily_counts table (~15.5k rows,
@@ -1101,7 +1101,41 @@ async function catalogShape(sb) {
   // song for is a single however many ids that song has.
   const releases = new Set();
   for (const [k, names] of perAlbum) if (names.size >= 2) releases.add(k);
-  _catalogShape = { at: Date.now(), releases, songs,
+
+  // WHERE A SINGLE'S PLAYS BELONG. Reported by the owner, 2026-12-30: "Only
+  // 21k scrobbles of deadline since June? ... I wonder if you included the
+  // title tracks inside the albums." They were not. Last.fm files a scrobble
+  // under whatever release the fan played, so streaming the JUMP single
+  // scrobbles the ALBUM "JUMP" -- a name the catalogue knows as a song, which
+  // the filter below then DROPPED. The plays left the chart with it, and a
+  // title track is the most played song on its record, so every album was
+  // short by its biggest number.
+  //
+  // The catalogue already holds the answer (JUMP's row names DEADLINE), so
+  // this is a reassignment, not a new source of truth -- a scrobble carries
+  // exactly one album string, so nothing is counted twice.
+  const songAlbum = new Map();
+  const albumName = new Map();
+  for (const r of (read.rows || [])) {
+    if (!r.album || !r.name) continue;
+    const ak = wrAlbumKey(r.album);
+    if (!albumName.has(ak)) albumName.set(ak, r.album);
+    if (!releases.has(ak)) continue;         // a single is no home for a single
+    const sk = wrAlbumKey(r.name);
+    // DEFENSIVE AND UNREACHABLE TODAY, recorded as such rather than written
+    // up as proven: removing it fails no check, because a chart row whose name
+    // is also a release hits the `releases.has(k)` branch first and never
+    // reaches the fold. It stays because songAlbum is a map anything could
+    // read, and a song mapped to itself is a trap for the next caller.
+    if (sk === ak) continue;                 // the release is named after it
+    // AMBIGUOUS MEANS DROP, NOT PICK. A live cut and its studio cut can
+    // normalise to one key across two records; folding onto a guess invents
+    // plays on a release nobody played. CLAUDE.md records 12 such collisions,
+    // 8 of them spanning different albums.
+    if (songAlbum.has(sk) && songAlbum.get(sk) !== ak) songAlbum.set(sk, null);
+    else if (!songAlbum.has(sk)) songAlbum.set(sk, ak);
+  }
+  _catalogShape = { at: Date.now(), releases, songs, songAlbum, albumName,
                     rows: (read.rows || []).length, complete: read.complete !== false };
   return _catalogShape;
 }
@@ -1144,16 +1178,49 @@ function wrMergeEditions(rows) {
 // filter that never ran look identical from outside -- and this one declines
 // to run whenever the catalogue could not be read.
 function wrAlbumsOnly(rows, shape) {
-  if (!shape) return { rows, ran: false, droppedSingles: 0, keptKnown: 0, keptUnknown: 0, merged: 0 };
-  let droppedSingles = 0, keptKnown = 0, keptUnknown = 0;
-  const kept = rows.filter(r => {
+  if (!shape) {
+    return { rows, ran: false, droppedSingles: 0, keptKnown: 0, keptUnknown: 0,
+             merged: 0, folded: 0, foldedPlays: 0 };
+  }
+  let droppedSingles = 0, keptKnown = 0, keptUnknown = 0, folded = 0, foldedPlays = 0;
+  // CLONED, because the fold below ADDS to a row's figure and the caller's
+  // array is built once per request and read by more than this. wrMergeEditions
+  // already mutates in place; doing it to rows we own makes that safe rather
+  // than merely unobserved. Identity still separates the clones, which is what
+  // its `base !== r` guard needs.
+  const kept = [];
+  const byKey = new Map();
+  const pending = [];
+  for (const src of rows) {
+    const r = { ...src };
     const k = wrAlbumKey(r.album);
-    if (shape.releases.has(k)) { keptKnown++; return true; }
-    if (shape.songs.has(k))    { droppedSingles++; return false; }
-    keptUnknown++; return true;
-  });
+    if (shape.releases.has(k)) { keptKnown++; kept.push(r); if (!byKey.has(k)) byKey.set(k, r); continue; }
+    if (shape.songs.has(k)) {
+      // A SINGLE, SO IT IS NOT CHARTED AS AN ALBUM -- the owner's rule, and
+      // unchanged. What changed is where its plays go: onto the record the
+      // song is on, instead of off the chart entirely.
+      const home = shape.songAlbum ? shape.songAlbum.get(k) : null;
+      if (home) { pending.push([home, r]); continue; }
+      droppedSingles++; continue;
+    }
+    keptUnknown++; kept.push(r); if (!byKey.has(k)) byKey.set(k, r);
+  }
+  for (const [home, r] of pending) {
+    let target = byKey.get(home);
+    if (!target) {
+      // The record is not on the chart under its own name, which is the
+      // ordinary case for a fan who only ever played the single. It belongs
+      // there now, with the catalogue's spelling of its name.
+      target = { album: (shape.albumName && shape.albumName.get(home)) || r.album,
+                 artist: r.artist, streams: 0 };
+      kept.push(target); byKey.set(home, target);
+    }
+    target.streams += r.streams;
+    folded++; foldedPlays += r.streams;
+  }
   const e = wrMergeEditions(kept);
-  return { rows: e.rows, ran: true, droppedSingles, keptKnown, keptUnknown, merged: e.merged };
+  return { rows: e.rows, ran: true, droppedSingles, keptKnown, keptUnknown,
+           merged: e.merged, folded, foldedPlays };
 }
 
 // iTunes still lists the singles Spotify's catalogue folded into later albums.
@@ -1420,14 +1487,21 @@ async function scrobbleCharts(sb, appUserId = null) {
   // four real albums off a chart that had room for them. The catalogue read
   // cannot fail the chart: wrAlbumsOnly declines to run without it and every
   // row is kept, which is the same safe direction as an unrecognised name.
-  let albumShape = { ran: false, droppedSingles: 0, keptKnown: 0, keptUnknown: 0, merged: 0 };
+  let albumShape = { ran: false, droppedSingles: 0, keptKnown: 0, keptUnknown: 0,
+                     merged: 0, folded: 0, foldedPlays: 0 };
   let albumPool = [...byAlbum.values()];
   try {
     const shaped = wrAlbumsOnly(albumPool, await catalogShape(sb));
     albumPool = shaped.rows;
     albumShape = { ran: shaped.ran, droppedSingles: shaped.droppedSingles,
                    keptKnown: shaped.keptKnown, keptUnknown: shaped.keptUnknown,
-                   merged: shaped.merged };
+                   merged: shaped.merged,
+                   // `folded` is the singles whose plays were re-homed onto
+                   // their album and `droppedSingles` the ones with nowhere to
+                   // go -- different facts with different fixes, so they are
+                   // never one number. droppedSingles climbing is the signal
+                   // that the catalogue has stopped placing a release.
+                   folded: shaped.folded, foldedPlays: shaped.foldedPlays };
   } catch { /* report ran:false and chart everything */ }
   // Re-sorted after the merge, because folding an edition into its album
   // changes that album's figure and therefore its rank -- Ruby's two rows add

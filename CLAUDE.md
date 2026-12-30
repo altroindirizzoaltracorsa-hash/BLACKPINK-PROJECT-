@@ -3931,6 +3931,123 @@ way out of the story rather than an edge case.
 
 ---
 
+## BACK: THE ENTRY THE STORY PUSHES IS ONE CHROME'S GESTURE SKIPS
+
+Reported 2026-12-30, the day after the back hook shipped: *"It didn't work. I
+started the story mode, swiped back and it landed on the page I visited
+previously (my badges)"*. The hook was right and the entry it depends on was
+not there.
+
+- **CHROME MARKS A `pushState` ENTRY MADE WITH NO USER ACTIVATION "skip on
+  back-forward UI"**, to defeat history flooding — and **the back GESTURE
+  honours that flag while a programmatic `history.back()` steps onto it
+  happily.** The Recap opens the story **by itself** a beat after the data
+  lands, so on a cold load of `/recap` the push happens before anybody has
+  touched the document. The swipe jumps straight past it to the page before.
+  - **THAT IS WHY THE HARNESS PASSED AND THE PHONE DID NOT, and no amount of
+    re-running it would have said otherwise.** `page.goBack()` drives
+    `Page.navigateToHistoryEntry`, which goes to a named entry and does not
+    skip. A repro built the same way reproduced nothing — *a second reading
+    through the same instrument is not a second measurement*, which this file
+    already records costing two false hypotheses on the `ttte` board.
+- **THE PUSH NOW WAITS FOR A TOUCH** (`wrStoryPushEntry`, and
+  `wrStoryTouched` on the story's own `pointerdown`). The reader has to tap to
+  advance, so it lands long before they reach for back.
+  - **PUSHING ANYWAY IS WORSE THAN PUSHING NOTHING.** `_wrPushedHistory` would
+    claim an entry the gesture ignores, so the X would spend a
+    `history.back()` on it — taking the reader off the page — and the first
+    touch would never push the entry that does work.
+  - **TRANSIENT ACTIVATION, NOT STICKY, and `hasBeenActive` is the trap.**
+    That one is **already true on a cold load** because the navigation itself
+    counts, so it cannot tell *the reader tapped* from *the reader arrived* —
+    which is the whole distinction. `isActive` is the ~5s window after a real
+    interaction. Gating on it is the conservative read of Chromium's rule: if
+    the engine is in fact laxer, all it costs is pushing one tap later.
+    Mutation `B11` swaps the two and fails 2.
+  - **A `pointerdown` IS A USER GESTURE BY DEFINITION**, so that path forces
+    rather than re-asking the engine. It is a **named function**, not a
+    parameter on the listener: `addEventListener` hands its listener an Event,
+    which is truthy, and a positional boolean would read every tap as forced —
+    the fault `wrCloseStory` already paid for one file down.
+- **AND THE HANDLER NO LONGER DEPENDS ON THE PUSH SURVIVING.** With the story
+  open and no entry of ours, the pop eats the **page's** entry; the handler
+  closes the story and puts the URL back to `_wrStoryHome`. Reachable whenever
+  the reader reached `/recap` in-page (so the previous entry is same-document)
+  and swiped before touching anything — without it they get the Recap's
+  content under the badges URL.
+  - **It cannot help a CROSS-document back**, and that is stated rather than
+    implied: if `/recap` was its own document load, the back tears the
+    document down and nothing of ours runs. The deferred push is what covers
+    that case, by giving the gesture a same-document entry to land on.
+- **THE HARNESS CANNOT PRODUCE AN UNACTIVATED DOCUMENT**, measured rather than
+  assumed: both `page.goto()` and an in-page nav arrive with `isActive` **and**
+  `hasBeenActive` true. So §5 and §6 **stub `navigator.userActivation` and say
+  so** — they drive our branch, not the engine's. The engine half is
+  documented behaviour, not something a test here can show.
+- Six mutations, all biting: push regardless of activation, i.e. the shipped
+  bug (2) · the listener never added (2) · the touch path re-checking
+  activation (2) · the URL restore removed (1) · `hasBeenActive` for
+  `isActive` (1... 2) · `_wrStoryHome` never recorded (1).
+
+---
+
+## AN ALBUM CHART WAS DROPPING EVERY RECORD'S BIGGEST NUMBER
+
+Reported 2026-12-30 against the live chart: *"something doesn't really match in
+the albums. Only 21k scrobbles of deadline since June? Only 3k press play
+scrobbles? Even if my sawadika scrobbles are 10k? I wonder if you included the
+title tracks inside the albums."* They were not, and the owner's own guess was
+the mechanism.
+
+- **LAST.FM FILES A SCROBBLE UNDER WHATEVER RELEASE THE FAN PLAYED.** Streaming
+  the JUMP single scrobbles the **album** `JUMP` — a name the catalogue knows
+  as a **song**, which `wrAlbumsOnly` then dropped along with its plays. **A
+  title track is the most played song on its record**, so every album was short
+  by its biggest number while the chart still looked perfectly plausible.
+- **THE 2026-12-29 SINGLES RULE IS UNCHANGED AND WAS NOT THE ERROR.** The
+  owner's *"they are already being counted as tracks, so no need to include
+  them among albums"* is about what gets **charted**, not about where the plays
+  go. Dropping the row was right; dropping the plays with it was not.
+- **IT IS A REASSIGNMENT, NOT A NEW SOURCE OF TRUTH.** `artist_tracks.album`
+  already says JUMP is on DEADLINE, and **a scrobble carries exactly one album
+  string**, so nothing can be counted twice.
+- **A RECORD IS CREATED IF IT IS NOT ON THE CHART, which is the common case
+  rather than an edge.** A fan who only ever played the single has no PRESS
+  PLAY row for the plays to land on.
+- **AMBIGUOUS MEANS DROP, NEVER PICK.** A live cut and its studio cut can
+  normalise onto one key across two records (CLAUDE.md records 12 such
+  collisions, 8 spanning different albums). **A record that gained plays nobody
+  gave it is a figure nobody can report as wrong**, unlike one that is merely
+  short.
+- **THE ROWS ARE CLONED.** The fold *adds* to a figure, so a caller reading its
+  own array again would get DEADLINE plus JUMP plus JUMP — climbing every time
+  and plausible every time. Pinned by running the filter twice and requiring
+  the same answer; the mutation that drops the clone reads `1,148,403`.
+- **`folded` AND `droppedSingles` ARE NEVER ONE NUMBER.** A play re-homed and a
+  play with nowhere to go are different facts with different fixes, and only
+  the second is a thing to fix. **`droppedSingles` climbing is the signal** that
+  the catalogue has stopped placing a release.
+- **THE RESIDUAL IS REAL AND IS THE CATALOGUE'S, NOT THIS RULE'S.**
+  `artist_tracks` is unique on `(artist, name)` and a **lead single keeps its
+  own name and never joins its EP** — this file already records PRESS PLAY
+  holding 5 of 6, with **SaWaDiKa** the missing one. So a song whose only row
+  names a one-track release still has nowhere to fold.
+  `supabase/2026_12_probe_album_membership.sql` (read-only, Spotify metadata
+  only) measures exactly that. **The real fix is the one already named a
+  section above**: fetch each release's tracklist in `fetch_artist_streams.py`
+  so membership is read rather than inferred.
+- **`CACHE_SHAPE` v15 → v16.** A stale payload holds the **old chart**, not a
+  missing key, so without the bump the fix looks like a failed deploy for six
+  hours.
+- Six mutations in `test_wrapped_charts.mjs` §20: no fold (4) · ambiguity
+  resolved by picking the first (2) · fold only into an existing row (2) · rows
+  not cloned (3) · folded and dropped collapsed into one number (1). The sixth,
+  removing the self-fold guard, is a **no-op** and the source says so: a chart
+  row whose name is also a release hits the release check first and never
+  reaches the fold.
+
+---
+
 ## THE RECAP'S TWO ORDERING GAMES — GUESS BEFORE THE ANSWER
 
 Asked for 2026-12-30, off the back of the wall: *"In the most streamed artist

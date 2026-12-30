@@ -2185,6 +2185,23 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
      while its neighbours centred, so the fix for the horizontal break would
      have opened a vertical one. */
   .wr-s-name:has(.wr-s-face), .wr-s-name:has(.wr-s-facegap) { align-items: center; }
+  /* BIGGER WHERE THERE ARE FACES, asked for in those words -- the artist
+     ranking was five small circles and 1rem names adrift in a 950px screen.
+     SCOPED TO A ROW CARRYING A PICTURE rather than applied to .wr-s-names,
+     because the top-streamers slide uses these same rows with up to TEN of
+     them and no faces: growing those pushes the list off the slide. The
+     spacer grows with them or a row whose face failed to resolve jumps left
+     by the difference. */
+  .wr-s-names:has(.wr-s-face) { gap: 0.75rem; }
+  .wr-s-name:has(.wr-s-face), .wr-s-name:has(.wr-s-facegap) { gap: 1rem; }
+  .wr-s-name:has(.wr-s-face) b,
+  .wr-s-name:has(.wr-s-facegap) b { font-size: 1.95rem; width: 2.2rem; }
+  .wr-s-name:has(.wr-s-face) .wr-s-nm,
+  .wr-s-name:has(.wr-s-facegap) .wr-s-nm { font-size: 1.3rem; }
+  .wr-s-name:has(.wr-s-face) em,
+  .wr-s-name:has(.wr-s-facegap) em { font-size: 1.85rem; min-width: 6.6rem; }
+  .wr-s-name .wr-s-face { flex-basis: 54px; width: 54px; height: 54px; }
+  .wr-s-name .wr-s-facegap { flex-basis: 54px; }
 
   /* ── ALBUMS, WITH THEIR NAMES ──────────────────────────────────────────
      The song collage deliberately drops titles -- "those are on the slide
@@ -12207,7 +12224,24 @@ window.addEventListener('popstate', () => {
   // running. That is safe and not an accident: a popstate needs either a user
   // gesture or a history.back() of ours, and neither can happen before the
   // script that declares them has finished.
-  if (wrStoryOpen()) { wrCloseStory({ fromPop: true }); return; }
+  if (wrStoryOpen()) {
+    const home = _wrStoryHome;
+    wrCloseStory({ fromPop: true });
+    // CHROME SKIPS A pushState ENTRY MADE WITHOUT A USER GESTURE, so the entry
+    // the open pushed is not reliably there to be consumed. Reported from a
+    // phone: "I started the story mode, swiped back and it landed on the page
+    // I visited previously". The push happens at open time, and the Recap
+    // opens the story BY ITSELF a beat after the data lands -- on a cold load
+    // of /recap that document has had no tap yet, so Chrome marks the entry
+    // skippable and the back GESTURE jumps straight past it to the previous
+    // page. A programmatic history.back() does not skip, which is why the
+    // harness could not see this and why the fix must not depend on the push
+    // surviving: if this pop ate the page's own entry, put the URL back.
+    if (home && location.href !== home) {
+      try { history.pushState({ ...(history.state || {}) }, '', home); } catch (e) {}
+    }
+    return;
+  }
   showPage(pathToPage(location.pathname), { replace: true });
 });
 
@@ -29351,7 +29385,11 @@ let _wrGuess = null, _wrGuessAsked = false;
 // THE URL PUSHED IS THE CURRENT ONE. The story is not addressable -- a
 // /recap#story would be a link that opens an empty overlay on someone else's
 // machine, since the slides are built from a payload that has to load first.
-let _wrPushedHistory = false, _wrPoppingSelf = false;
+// `_wrStoryHome` is the URL the story was opened over. It exists because the
+// pushed entry below is not guaranteed to survive a back GESTURE (see the
+// popstate handler), so the handler needs to know where to put the reader
+// back without inferring it from a stack it cannot inspect.
+let _wrPushedHistory = false, _wrPoppingSelf = false, _wrStoryHome = '';
 
 // Read off the inline style because that is the only thing open and close
 // touch. A class would need the two to agree about which class.
@@ -30002,6 +30040,47 @@ function wrYouSlides(d) {
   return s;
 }
 
+// ONE ENTRY, AND ONLY ONCE THE DOCUMENT HAS BEEN TOUCHED.
+//
+// CHROME MARKS A pushState ENTRY MADE WITH NO USER ACTIVATION "skip on back",
+// to defeat history flooding -- and the back GESTURE honours that flag while a
+// programmatic history.back() does not. So an entry pushed by the Recap's own
+// auto-open, on a cold load where nobody has tapped yet, is one the reader's
+// swipe jumps straight past: they land on the page before the Recap, with the
+// story still up. That is the live report, and no harness driving goBack() can
+// see it.
+//
+// Pushing anyway would be WORSE than not pushing: `_wrPushedHistory` would say
+// an entry exists, so closing with the X would spend a history.back() on
+// something the gesture had already skipped, and the first touch would never
+// push the entry that does work.
+// `touched` is the caller saying "I am a user gesture" -- a named function
+// rather than a parameter on the listener, because addEventListener hands its
+// listener an Event, which is truthy, and a positional boolean would silently
+// read every pointerdown as the forced case. (This file has paid for that one
+// already, in wrCloseStory.)
+function wrStoryPushEntry(touched) {
+  if (_wrPushedHistory) return;
+  // TRANSIENT activation, not sticky. `hasBeenActive` is already true on a
+  // cold load -- the navigation itself counts -- so it cannot tell "the
+  // reader tapped" from "the reader arrived", which is the whole distinction
+  // here. `isActive` is the ~5s window after a real interaction, and gating
+  // on it is the conservative read of Chromium's rule: if the engine is in
+  // fact laxer, all this costs is pushing the entry one tap later.
+  // Absent on older engines: then we push, which is what we have always done.
+  if (!touched && navigator.userActivation && !navigator.userActivation.isActive) return;
+  try {
+    history.pushState({ ...(history.state || {}), wrStory: 1 }, '',
+                      location.pathname + location.search + location.hash);
+    _wrPushedHistory = true;
+  } catch (e) { /* a page that cannot push still has a working X */ }
+}
+
+// A POINTERDOWN IS A USER GESTURE BY DEFINITION, so this one does not re-ask
+// the engine whether the reader has interacted. One stable reference, or
+// removeEventListener would not match what was added.
+const wrStoryTouched = () => wrStoryPushEntry(true);
+
 function wrOpenStory(scope) {
   const src = scope === 'you' ? _wrYouData : _wrData;
   if (!src) return;
@@ -30020,18 +30099,21 @@ function wrOpenStory(scope) {
   const st = document.getElementById('wr-story');
   st.style.display = 'flex';
 
-  // ONE ENTRY, AND ONLY IF THERE IS NOT ONE ALREADY. The Recap opens the
-  // story by itself a beat after the data lands, so a second open -- the
-  // auto-open racing a reader's own tap -- must not cost a second back press.
-  // After the early returns above, or an open that never showed a slide would
-  // leave an entry nothing will consume.
-  if (!_wrPushedHistory) {
-    try {
-      history.pushState({ ...(history.state || {}), wrStory: 1 }, '',
-                        location.pathname + location.search + location.hash);
-      _wrPushedHistory = true;
-    } catch (e) { /* a page that cannot push still has a working X */ }
-  }
+  // Placed after the early returns above, or an open that never showed a
+  // slide would leave an entry nothing will consume.
+  //
+  // RECORDED BEFORE THE PUSH, AND EVERY TIME, not only when one is pushed:
+  // this is where back has to leave the reader, and it is the one fact the
+  // popstate handler cannot work out for itself once the URL has moved.
+  _wrStoryHome = location.href;
+  wrStoryPushEntry();
+  // AND AGAIN ON THE FIRST TOUCH, for the open that could not push one. See
+  // wrStoryPushEntry: a cold load of /recap opens the story before the reader
+  // has touched anything, and an entry pushed then is one Chrome's back
+  // gesture jumps straight past. The reader has to tap to advance, so this
+  // fires long before they reach for back. Idempotent, so the duplicate adds
+  // and the taps after the first are no-ops.
+  st.addEventListener('pointerdown', wrStoryTouched);
 
   // Lock the page behind it. Without this a swipe on the slide scrolls the
   // article underneath, and closing the story drops the reader somewhere else.
@@ -30065,6 +30147,7 @@ function wrCloseStory(opts) {
   document.body.style.overflow = '';
   document.body.classList.remove('wr-story-open');
   document.removeEventListener('keydown', wrStoryKey);
+  st.removeEventListener('pointerdown', wrStoryTouched);
   // AND BUILD THE GALLERY, IF IT IS NOT BUILT. Reported from the live site:
   // "you can see the sharable cards only after watching the full story at
   // least once". That could not be reproduced here -- in the harness the
