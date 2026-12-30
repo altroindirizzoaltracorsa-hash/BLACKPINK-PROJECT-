@@ -492,6 +492,17 @@ jobs:
         if: always()
         run: node .github/scripts/test_wrapped_charts.mjs
 
+      # THE CAPTURE THAT FILLS THOSE CHARTS, which nothing covered until
+      # 2026-12-30, when 17 of 47 Stats.fm accounts stored NOTHING because two
+      # rows shared one chart key. Stats.fm keeps several artist records with
+      # the same name, and Postgres rejects an INSERT whose own values collide
+      # on the conflict key. The loud half of that heals itself; a duplicate
+      # straddling the 500-row chunk boundary is two statements and the second
+      # silently overwrites the first.
+      - name: The Wrapped capture (duplicate chart keys)
+        if: always()
+        run: node .github/scripts/test_wrapped_capture.mjs
+
       # The other half, and neither is a superset. test_wrapped.mjs asks the API
       # module what it computes; this asks whether any of it reaches the screen,
       # from São Paulo so a reader-zone date bug shows as a day off by one. It

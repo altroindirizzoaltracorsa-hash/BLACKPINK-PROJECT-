@@ -371,7 +371,11 @@ async function statsfmChartsFor(handle, fromMs, toMs) {
     // some free accounts; a null written as 0 reads as "played it once or
     // twice", a claim the response never made. Counted, not stored.
     if (plays == null || plays === 0) { if (plays == null) sfmNullStreams++; continue; }
-    rows.push({ kind: 'artist', artist: name, album: '', track: '', plays, mbid: null });
+    // srcId is Stats.fm's OWN record id, carried so collapseRows() can tell
+    // "the same record came back twice" (drop) from "two records share a name"
+    // (sum). Without it those two are one duplicate key and indistinguishable.
+    rows.push({ kind: 'artist', artist: name, album: '', track: '', plays, mbid: null,
+                srcId: it?.artist?.id ?? null });
   }
   for (const it of items(albums)) {
     const name = String(it?.album?.name || '').trim();
@@ -379,7 +383,8 @@ async function statsfmChartsFor(handle, fromMs, toMs) {
     const plays = intOf(it?.streams);
     if (!name || !art) { if (!name) sfmUnreadable++; continue; }
     if (plays == null || plays === 0) { if (plays == null) sfmNullStreams++; continue; }
-    rows.push({ kind: 'album', artist: art, album: name, track: '', plays, mbid: null });
+    rows.push({ kind: 'album', artist: art, album: name, track: '', plays, mbid: null,
+                srcId: it?.album?.id ?? null });
   }
   for (const it of items(tracks)) {
     const name = String(it?.track?.name || '').trim();
@@ -387,7 +392,8 @@ async function statsfmChartsFor(handle, fromMs, toMs) {
     const plays = intOf(it?.streams);
     if (!name || !art) { if (!name) sfmUnreadable++; continue; }
     if (plays == null || plays === 0) { if (plays == null) sfmNullStreams++; continue; }
-    rows.push({ kind: 'track', artist: art, album: '', track: name, plays, mbid: null });
+    rows.push({ kind: 'track', artist: art, album: '', track: name, plays, mbid: null,
+                srcId: it?.track?.id ?? null });
   }
   return { rows, albumsErr };
 }
@@ -492,6 +498,58 @@ async function lastfmChartsFor(handle, from) {
   return rows;
 }
 
+// ── TWO ROWS CAN SHARE ONE CHART KEY, AND POSTGRES REFUSES THE WHOLE WRITE ──
+// Live, 2026-12-30: 17 of 47 Stats.fm accounts failed with "ON CONFLICT DO
+// UPDATE command cannot affect row a second time" -- one INSERT carrying two
+// rows with the same conflict key, which Postgres rejects outright rather than
+// resolving. The fan's whole capture was lost, and only because the error was
+// loud; a duplicate that straddled the 500-row chunk boundary would be two
+// separate statements and the second would simply OVERWRITE the first, losing
+// those plays with nothing anywhere to say so.
+//
+// Stats.fm is where it bites because Stats.fm keeps SEVERAL ARTIST RECORDS
+// WITH THE SAME NAME -- CLAUDE.md already records id 164843 and id 29679207
+// both called `LISA` -- so two rows arrive reading (artist, 'LISA', '', '').
+//
+// THE TWO CASES ARE DIFFERENT FACTS AND ARE COUNTED SEPARATELY, because
+// summing is right for one and wrong for the other:
+//
+//   * THE SAME RECORD TWICE (one source id seen twice) is a paging or response
+//     artefact and summing it INVENTS PLAYS NOBODY MADE -- the exact failure
+//     CLAUDE.md records for streams/recent, where a pager re-counted one page
+//     ~10x and turned a real 19 into 110. Dropped, not added.
+//   * TWO RECORDS, ONE NAME is two real sets of plays under a string our chart
+//     treats as one artist. Summed -- and that is not a judgement call: the
+//     READ side (scrobbleCharts in api/wrapped.js) keys its maps on names, so
+//     it sums them anyway. Collapsing here only makes the stored rows agree
+//     with what the page will do with them.
+//
+// Run for EVERY source, not only Stats.fm. The raw-play sources are grouped in
+// Postgres so they cannot duplicate a key today, and Last.fm returned none --
+// but "no duplicates in the one run somebody looked at" is not a property of
+// either source, and this failure is silent in the chunk-straddling case.
+function collapseRows(rows) {
+  const seenId = new Set();
+  const byKey = new Map();
+  let repeatedRecords = 0, mergedNames = 0;
+  for (const r of rows) {
+    if (r.srcId != null) {
+      const idKey = `${r.kind}\u0000${r.srcId}`;
+      if (seenId.has(idKey)) { repeatedRecords++; continue; }
+      seenId.add(idKey);
+    }
+    const key = `${r.kind}\u0000${r.artist}\u0000${r.album}\u0000${r.track}`;
+    const prev = byKey.get(key);
+    if (!prev) { byKey.set(key, { ...r }); continue; }
+    prev.plays += r.plays;
+    // Keep the first mbid rather than the last: a null arriving second must not
+    // erase an identifier the first row carried.
+    if (!prev.mbid && r.mbid) prev.mbid = r.mbid;
+    mergedNames++;
+  }
+  return { rows: [...byKey.values()], repeatedRecords, mergedNames };
+}
+
 // Every source lists its accounts and reads one, so main() does not branch on
 // which source it is holding. `rows` is the same shape from all four and
 // attribution happens nowhere here.
@@ -533,7 +591,9 @@ async function captureSource(source, artistStrings) {
   // which is exactly what the extension is. `kinds` above says what each source
   // can return; this says what it did.
   const st = { source, accounts: 0, ok: 0, empty: 0, missing: 0, gated: 0,
-               failed: 0, rows: 0, plays: 0, byKind: { artist: 0, album: 0, track: 0 },
+               failed: 0, rows: 0, wrote: 0, plays: 0,
+               byKind: { artist: 0, album: 0, track: 0 },
+               repeatedRecords: 0, mergedNames: 0,
                failures: [], notes: [] };
   const accounts = await reader.accounts();
   st.accounts = accounts.length;
@@ -583,6 +643,14 @@ async function captureSource(source, artistStrings) {
     if (extra.trackLimitHit) st.notes.push(`${acc.handle}: hit the ${RAW_TRACK_LIMIT}-track cap, tail cut`);
 
     if (!rows.length) { st.empty++; continue; }
+    // BEFORE the counters, not only before the write: a row that is about to be
+    // merged away is not a row this source gave us, and a per-kind count taken
+    // ahead of the collapse describes a payload nobody stores.
+    const col = collapseRows(rows);
+    rows = col.rows;
+    st.repeatedRecords += col.repeatedRecords;
+    st.mergedNames += col.mergedNames;
+    if (!rows.length) { st.empty++; continue; }
     st.ok++;
     st.rows += rows.length;
     for (const r of rows) {
@@ -610,24 +678,39 @@ async function captureSource(source, artistStrings) {
       // Chunked: a heavy fan returns ~600 albums and a single enormous upsert
       // is the one request most likely to time out, which would lose a fan we
       // cannot re-read after 1 January.
+      let wroteHere = 0;
       for (let i = 0; i < payload.length; i += 500) {
+        const chunk = payload.slice(i, i + 500);
         const { error } = await sb
           .from('wrapped_scrobble_charts')
-          .upsert(payload.slice(i, i + 500),
-                  { onConflict: 'app_user_id,source,handle,kind,artist,album,track' });
+          .upsert(chunk, { onConflict: 'app_user_id,source,handle,kind,artist,album,track' });
         if (error) {
           st.failed++; st.ok--;
           st.failures.push(`${acc.handle}: write failed -- ${error.message}`);
           break;
         }
+        wroteHere += chunk.length;
       }
+      // COUNTED ON SUCCESS ONLY. The 2026-12-30 run reported "rows written:
+      // 5843" for a source where 17 accounts wrote NOTHING -- a figure that
+      // asserted a thing nobody checked, which is this repo's most repeated
+      // fault. Rows read and rows stored are now two numbers.
+      st.wrote += wroteHere;
     }
   }
 
   console.log(`  read OK: ${st.ok}   no plays: ${st.empty}   no such handle: ${st.missing}`
     + `   Pro-gated: ${st.gated}   failed: ${st.failed}`);
-  console.log(`  rows ${WRITE ? 'written' : 'that would be written'}: ${st.rows}`
+  console.log(`  rows read: ${st.rows}`
+    + (WRITE ? `   rows STORED: ${st.wrote}` : '   (dry run, nothing stored)')
     + `   (artist-level plays: ${st.plays})`);
+  // Two different facts with opposite fixes: the same record twice is a
+  // response artefact and summing it would invent plays; two records sharing a
+  // name is real listening our chart treats as one artist. Never one number.
+  if (st.repeatedRecords || st.mergedNames) {
+    console.log(`  collapsed before writing: ${st.repeatedRecords} repeated record(s) DROPPED`
+      + ` · ${st.mergedNames} row(s) merged onto a shared name`);
+  }
   console.log(`  by kind: artist ${st.byKind.artist} · album ${st.byKind.album}`
     + ` · track ${st.byKind.track}   (this source can return: ${reader.kinds.join(', ')})`);
   // A KIND THIS SOURCE CLAIMS TO RETURN AND RETURNED NONE OF is the one state
@@ -659,13 +742,14 @@ async function main() {
   for (const source of SOURCES) stats.push(await captureSource(source, artistStrings));
 
   console.log('── RESULT ────────────────────────────────────────────────────');
-  console.log('  source     accts   ok  empty  404  gated  fail      rows      plays'
+  console.log('  source     accts   ok  empty  404  gated  fail      rows    stored      plays'
     + '   artist   album   track');
   for (const s of stats) {
     console.log(`  ${s.source.padEnd(10)} ${String(s.accounts).padStart(5)} `
       + `${String(s.ok).padStart(4)} ${String(s.empty).padStart(6)} `
       + `${String(s.missing).padStart(4)} ${String(s.gated).padStart(6)} `
       + `${String(s.failed).padStart(5)} ${String(s.rows).padStart(9)} `
+      + `${(WRITE ? String(s.wrote) : '-').padStart(9)} `
       + `${String(s.plays).padStart(10)} ${String(s.byKind.artist).padStart(8)} `
       + `${String(s.byKind.album).padStart(7)} ${String(s.byKind.track).padStart(7)}`);
   }
@@ -699,6 +783,16 @@ async function main() {
   if (gated) {
     console.error('\nThe Last.fm key is Pro-gated, so this capture is INCOMPLETE for that source.');
     return 3;
+  }
+  // A FAILED WRITE MUST NOT GO GREEN. On 2026-12-30 this run exited 0 with 17
+  // Stats.fm accounts having stored nothing -- the whole point is a one-shot
+  // capture of data that stops existing, so a partial store is the failure most
+  // worth shouting about and the least visible from outside.
+  const failed = stats.reduce((n, s) => n + s.failed, 0);
+  if (WRITE && failed) {
+    console.error(`\n${failed} account(s) FAILED. This capture is partial; read the`);
+    console.error('failures above and re-run -- the upsert is idempotent per window.');
+    return 4;
   }
   return 0;
 }
