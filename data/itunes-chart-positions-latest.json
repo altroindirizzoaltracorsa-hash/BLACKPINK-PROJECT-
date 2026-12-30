@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-30T13:52:20.913Z",
+  "generatedAt": "2026-12-30T23:24:43.729Z",
   "date": "2026-12-30",
   "regions": {
     "us": {
@@ -8,7 +8,7 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 161,
+          "position": 184,
           "name": "Dracula (with JENNIE)",
           "artists": "Tame Impala",
           "member": "JENNIE"
@@ -45,7 +45,13 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 100,
+          "position": 108,
+          "name": "Dracula (with JENNIE)",
+          "artists": "Tame Impala",
+          "member": "JENNIE"
+        },
+        {
+          "position": 117,
           "name": "APT.",
           "artists": "ROSÉ & Bruno Mars",
           "member": "ROSÉ"
@@ -76,7 +82,7 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 51,
+          "position": 40,
           "name": "APT.",
           "artists": "ROSÉ & Bruno Mars",
           "member": "ROSÉ"
@@ -93,7 +99,14 @@
       "region": "Hong Kong",
       "cc": "hk",
       "totalEntries": 199,
-      "hits": []
+      "hits": [
+        {
+          "position": 186,
+          "name": "FLOWER",
+          "artists": "JISOO",
+          "member": "JISOO"
+        }
+      ]
     },
     "sg": {
       "region": "Singapore",
@@ -101,16 +114,10 @@
       "totalEntries": 99,
       "hits": [
         {
-          "position": 52,
+          "position": 93,
           "name": "One Of The Girls",
           "artists": "The Weeknd, JENNIE & Lily Rose Depp",
           "member": "JENNIE"
-        },
-        {
-          "position": 87,
-          "name": "Kiss and Make Up",
-          "artists": "Dua Lipa & BLACKPINK",
-          "member": "BLACKPINK"
         }
       ]
     },
@@ -126,7 +133,7 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 4,
+          "position": 3,
           "name": "Christmas Came Early",
           "artists": "LISA",
           "member": "LISA"
@@ -138,45 +145,39 @@
           "member": "LISA"
         },
         {
-          "position": 40,
+          "position": 34,
           "name": "Dream",
           "artists": "LISA",
           "member": "LISA"
         },
         {
-          "position": 58,
-          "name": "One Of The Girls",
-          "artists": "The Weeknd, JENNIE & Lily Rose Depp",
-          "member": "JENNIE"
-        },
-        {
-          "position": 76,
-          "name": "Moonlit Floor",
-          "artists": "LISA",
-          "member": "LISA"
-        },
-        {
-          "position": 83,
+          "position": 55,
           "name": "Leave With Me",
           "artists": "LISA",
           "member": "LISA"
         },
         {
-          "position": 119,
+          "position": 79,
+          "name": "Less than a Lover",
+          "artists": "JENNIE",
+          "member": "JENNIE"
+        },
+        {
+          "position": 93,
           "name": "SaWaDiKa",
           "artists": "LISA",
           "member": "LISA"
         },
         {
-          "position": 133,
-          "name": "Rockstar",
-          "artists": "LISA",
-          "member": "LISA"
+          "position": 137,
+          "name": "One Of The Girls",
+          "artists": "The Weeknd, JENNIE & Lily Rose Depp",
+          "member": "JENNIE"
         },
         {
-          "position": 166,
-          "name": "Priceless",
-          "artists": "Maroon 5 & LISA",
+          "position": 183,
+          "name": "Moonlit Floor",
+          "artists": "LISA",
           "member": "LISA"
         }
       ]
@@ -185,13 +186,39 @@
       "region": "Indonesia",
       "cc": "id",
       "totalEntries": 199,
-      "hits": []
+      "hits": [
+        {
+          "position": 141,
+          "name": "One Of The Girls",
+          "artists": "The Weeknd, JENNIE & Lily Rose Depp",
+          "member": "JENNIE"
+        }
+      ]
     },
     "my": {
       "region": "Malaysia",
       "cc": "my",
       "totalEntries": 199,
-      "hits": []
+      "hits": [
+        {
+          "position": 28,
+          "name": "APT.",
+          "artists": "ROSÉ & Bruno Mars",
+          "member": "ROSÉ"
+        },
+        {
+          "position": 59,
+          "name": "ADDICTED",
+          "artists": "JISOO",
+          "member": "JISOO"
+        },
+        {
+          "position": 129,
+          "name": "FLOWER",
+          "artists": "JISOO",
+          "member": "JISOO"
+        }
+      ]
     },
     "vn": {
       "region": "Vietnam",
@@ -199,7 +226,7 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 90,
+          "position": 194,
           "name": "like JENNIE",
           "artists": "JENNIE",
           "member": "JENNIE"
@@ -212,7 +239,7 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 17,
+          "position": 19,
           "name": "Dracula (with JENNIE)",
           "artists": "Tame Impala",
           "member": "JENNIE"
@@ -225,7 +252,7 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 29,
+          "position": 50,
           "name": "APT.",
           "artists": "ROSÉ & Bruno Mars",
           "member": "ROSÉ"
@@ -298,10 +325,10 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 151,
-          "name": "EYES CLOSED",
-          "artists": "JISOO & ZAYN",
-          "member": "JISOO"
+          "position": 148,
+          "name": "APT.",
+          "artists": "ROSÉ & Bruno Mars",
+          "member": "ROSÉ"
         }
       ]
     },
@@ -347,7 +374,7 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 50,
+          "position": 165,
           "name": "Ice Cream",
           "artists": "BLACKPINK & Selena Gomez",
           "member": "BLACKPINK"
@@ -356,7 +383,7 @@
     }
   },
   "summary": {
-    "totalHits": 19,
+    "totalHits": 23,
     "regionsChecked": 38
   }
 }
