@@ -15,7 +15,14 @@
 -- So there are two failures that look identical from the badges grid (an empty
 -- row) and have completely different causes:
 --   no column  -> v12, cobra, tarantino, cutuoff, sweat
---   no writer  -> flower, solo, ttte, rockstar   <- the claim under test here
+--   no writer  -> flower, solo, ttte, rockstar   <- the original claim, CONFIRMED
+--
+-- BOTH WERE FIXED ON 2026-12-30, so this is now a regression instrument
+-- rather than a diagnosis: every tracked song should report a non-zero
+-- total, and a song sitting at 0/0 while its neighbours climb is this bug
+-- returning. Keep the controls in mind -- a brand-new release legitimately
+-- reads 0 until somebody streams it, so judge a song against the days since
+-- its column landed, never against the table as a whole.
 --
 -- A COLUMN OF ZEROES IS NOT PROOF OF EITHER ONE on its own: a song nobody
 -- streams also sums to zero. What makes this readable is the COMPARISON --
@@ -68,11 +75,21 @@ union all select 'powertrip',   sum(powertrip),   count(*) filter (where powertr
 -- the two controls: newest songs that ARE written
 union all select 'sunshowers',  sum(sunshowers),  count(*) filter (where sunshowers  > 0) from public.user_daily_counts
 union all select 'ccety',       sum(ccety),       count(*) filter (where ccety       > 0) from public.user_daily_counts
--- the four under test: column applied 2026-12-16, writer never added
+-- the four that had a column and no writer until 2026-12-30
 union all select 'flower',      sum(flower),      count(*) filter (where flower      > 0) from public.user_daily_counts
 union all select 'solo',        sum(solo),        count(*) filter (where solo        > 0) from public.user_daily_counts
 union all select 'ttte',        sum(ttte),        count(*) filter (where ttte        > 0) from public.user_daily_counts
 union all select 'rockstar',    sum(rockstar),    count(*) filter (where rockstar    > 0) from public.user_daily_counts
+-- the five PRESS PLAY tracks, columns added 2026-12-30. ADDED TO THIS QUERY
+-- ONLY AFTER THE MIGRATION LANDED: naming them earlier would have made the
+-- whole union fail with "column does not exist", which is the very fault the
+-- probe was written to measure -- and a probe that cannot run says nothing
+-- about anything.
+union all select 'v12',         sum(v12),         count(*) filter (where v12         > 0) from public.user_daily_counts
+union all select 'cobra',       sum(cobra),       count(*) filter (where cobra       > 0) from public.user_daily_counts
+union all select 'tarantino',   sum(tarantino),   count(*) filter (where tarantino   > 0) from public.user_daily_counts
+union all select 'cutuoff',     sum(cutuoff),     count(*) filter (where cutuoff     > 0) from public.user_daily_counts
+union all select 'sweat',       sum(sweat),       count(*) filter (where sweat       > 0) from public.user_daily_counts
 order by total desc nulls last;
 
 -- 3. The window the comparison covers, so "0 rows" can be told from "no rows
