@@ -35,7 +35,10 @@ stored as (
     and d.day_key between '2026-12-26' and '2026-12-30'
 ),
 raw as (
-  select (e.created_at at time zone 'UTC')::date as day_key,
+  -- day_key on user_daily_counts is TEXT, not date -- the fifth type mismatch
+  -- this repo has produced (text vs uuid on app_user_id was the other four), so
+  -- the bucket is cast to text here rather than joined as a date.
+  select ((e.created_at at time zone 'UTC')::date)::text as day_key,
          count(*)                                   as ext_rows,
          count(*) filter (where e.track_id is not null) as ext_tracked,
          count(distinct e.spotify_account)          as accounts
