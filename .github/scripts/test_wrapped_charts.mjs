@@ -1082,5 +1082,126 @@ console.log('\n--- 19. the pictures are reported, so a blank card can be explain
         JSON.stringify({ dropped: stale.droppedSingles }));
 }
 
+// ── 23. ONE RECORD IS ONE ROW, AND A LONG RELEASE NAME IS STILL A SINGLE ───
+//
+// Both reported by the owner, 2026-12-30, from their own chart: "Deadline and
+// deadline ep are the same album" and "Leave with me, goals are singles".
+//
+// THE FIXTURE IS THE LIVE DATA, read off wrapped_scrobble_charts and
+// artist_tracks rather than invented, because the exact-name lookup these two
+// rules extend passes against any tidy fixture:
+//
+//   chart rows   DEADLINE 562761 · DEADLINE - EP 7592 (two sources)
+//                Leave With Me (Featured in Always Lalisa) 23179
+//                Goals (FIFA World Cup 2026) 22724
+//   catalogue    Leave With Me -> album `Leave With Me (Featured in Always
+//                Lalisa)`, Goals -> album `Goals (FIFA World Cup 2026)`
+//                -- one-track releases, so the SONG is short and the RELEASE
+//                is long, and the chart row carries the long one.
+//
+// 361 distinct album strings on the board carry a " - EP" / " - Single" store
+// suffix and 3,490 carry a bracket, so neither shape is a one-off.
+{
+  const CAT = [
+    { album: 'DEADLINE', name: 'JUMP' }, { album: 'DEADLINE', name: 'GO' },
+    // The two the owner named: the song is short, its only release is long.
+    { album: 'Leave With Me (Featured in Always Lalisa)', name: 'Leave With Me' },
+    { album: 'Goals (FIFA World Cup 2026)', name: 'Goals' },
+    // A different RECORDING whose loose key IS a song. Without the marker
+    // guard this rule folds the Japanese EP into the Korean one.
+    { album: 'KILL THIS LOVE', name: 'Kill This Love' },
+    { album: 'KILL THIS LOVE', name: "Don't Know What To Do" },
+    { album: 'KILL THIS LOVE (JP Ver.)', name: 'Kill This Love - JP Ver.' },
+    // A song whose own release is a bracketed single, so a bracket alone
+    // cannot decide: `(with JENNIE)` is the same recording, `(Remix)` is not.
+    { album: 'Dracula (with JENNIE)', name: 'Dracula' },
+  ];
+  __resetArtMemos();
+  const shape = await catalogShape(sbWith([], { tables: { artist_tracks: CAT } }));
+  const row = (album, streams) => ({ album, artist: 'BLACKPINK', streams });
+  // `DEADLINE - EP` DELIBERATELY FIRST. It is the order in which a naive merge
+  // keeps the wrong name, and the one a fixture listing the plain name first
+  // can never reach.
+  const rows = [
+    row('DEADLINE - EP', 7592), row('DEADLINE', 562761),
+    row('Leave With Me (Featured in Always Lalisa)', 23179),
+    row('Goals (FIFA World Cup 2026)', 22724),
+    row('KILL THIS LOVE', 12708), row('KILL THIS LOVE (JP Ver.)', 3000),
+    row('Dracula (with JENNIE)', 14464), row('Dracula (Remix)', 9429),
+  ];
+  console.log('\n--- 23. the store suffix, and a single under its long release name');
+  const r = wrAlbumsOnly(rows, shape);
+  const names = r.rows.map(x => x.album);
+  const has = (n) => names.includes(n);
+  const find = (n) => r.rows.find(x => x.album === n);
+
+  // ONE ROW, CARRYING BOTH FIGURES. Either half alone passes against a bug:
+  // dropping the suffixed row entirely also removes the name, and leaving both
+  // also keeps the total correct in sum.
+  check(!has('DEADLINE - EP') && names.filter(n => n === 'DEADLINE').length === 1,
+        'DEADLINE and DEADLINE - EP are one row', names.join(' · '));
+  const dl = find('DEADLINE');
+  check(dl && dl.streams === 562761 + 7592,
+        'and it carries both figures', String(dl && dl.streams));
+
+  check(!has('Leave With Me (Featured in Always Lalisa)'),
+        'a single under its long release name is not an album');
+  check(!has('Goals (FIFA World Cup 2026)'),
+        'and so is the other one the owner named');
+  check(!has('Dracula (with JENNIE)'),
+        'a bracket that names a FEATURE is the same recording, so it goes too');
+
+  // THE GUARD. `KILL THIS LOVE (JP Ver.)` cuts back to a song name exactly as
+  // the three above do; what separates them is what the bracket SAYS.
+  const ktl = find('KILL THIS LOVE');
+  check(has('KILL THIS LOVE (JP Ver.)') && ktl && ktl.streams === 12708,
+        'a bracket that names a VERSION is a different record and is left alone',
+        String(ktl && ktl.streams));
+  check(has('Dracula (Remix)'),
+        'and so is a remix whose base name is a song');
+
+  // THREE FACTS, THREE COUNTERS. A single total could not say which rule moved.
+  //
+  // `dedupedPlays` IS THE ROW THAT ARRIVED SECOND, so it is 562,761 and not
+  // 7,592: this fixture deliberately feeds `DEADLINE - EP` first, so the plain
+  // `DEADLINE` is the one that merges in. Order-dependent by construction --
+  // what is not order-dependent is the row's final figure, asserted above.
+  check(r.deduped === 1 && r.dedupedPlays === 562761 && r.longNames === 3
+        && r.droppedSingles === 3,
+        'and it reports each rule separately',
+        JSON.stringify({ deduped: r.deduped, dedupedPlays: r.dedupedPlays,
+                         longNames: r.longNames, dropped: r.droppedSingles,
+                         unknown: r.keptUnknown }));
+
+  // THE INPUT IS NOT MUTATED, and this rule adds to a row's figure exactly as
+  // the fold does, so the same trap applies: run it twice, get it twice.
+  const again = wrAlbumsOnly(rows, shape);
+  const dl2 = again.rows.find(x => x.album === 'DEADLINE');
+  check(dl2 && dl2.streams === 562761 + 7592,
+        'and running it twice gives the same answer', String(dl2 && dl2.streams));
+}
+
+// ── 23b. THE MARKER LIST IS ONE TEXT IN TWO FILES ──────────────────────────
+//
+// CLAUDE.md records four title matchers drifting apart for a month, and the
+// lesson taken there was that one text in several places is checkable where
+// several texts are not. `wrAlbumsOnly` is synchronous and api/cron-scrobbles.js
+// can only be imported lazily, so this is a copy -- and this is the check that
+// keeps it one.
+{
+  console.log('\n--- 23b. the different-recording marker list has not drifted');
+  const cron = readFileSync(root + 'api/cron-scrobbles.js', 'utf8');
+  const lit = (src, name) => {
+    const m = src.match(new RegExp(`const ${name} = (/.*/i);`));
+    return m && m[1];
+  };
+  const a = lit(cron, 'DIFFERENT_RECORDING');
+  const b = lit(wrappedSrc, 'WR_OTHER_EDITION');
+  check(Boolean(a) && Boolean(b), 'both literals were found',
+        JSON.stringify({ cron: Boolean(a), wrapped: Boolean(b) }));
+  check(a === b, 'and they are the same text',
+        a === b ? '' : `\n    cron:    ${a}\n    wrapped: ${b}`);
+}
+
 console.log(`\n${fails ? `FAILURES: ${fails}` : 'All correct.'}`);
 process.exit(fails ? 1 : 0);

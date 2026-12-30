@@ -70,7 +70,7 @@ const GOAL_HISTORY_KEY = 'bu_goal_history_v1';
 // not merely missing a key -- it holds the OLD CHART, with JUMP and CLICK on
 // it, and would serve that for six hours looking exactly like the change
 // never deployed.
-const CACHE_SHAPE = 'v17';
+const CACHE_SHAPE = 'v18';
 const CACHE_KEY        = `bu_wrapped_community_${CACHE_SHAPE}`;
 
 // The community aggregate walks the whole user_daily_counts table (~15.5k rows,
@@ -1230,6 +1230,26 @@ function wrMergeEditions(rows) {
   return { rows: out, merged };
 }
 
+// A BRACKET SAYING "DIFFERENT RECORDING", for the loose rule below only.
+//
+// TEXTUALLY IDENTICAL TO `DIFFERENT_RECORDING` IN api/cron-scrobbles.js, and
+// test_wrapped_charts.mjs reads both files and compares the two literals, so
+// this copy cannot drift the way CLAUDE.md records four title matchers drifting
+// for a month. It is a copy rather than an import because `wrAlbumsOnly` is
+// synchronous while that module can only be loaded lazily (it opens with an
+// unguarded `Redis.fromEnv()` -- see campaignMatcher above), and a guard that
+// goes missing when an env var does would silently merge two different records.
+const WR_OTHER_EDITION = /\b(?:remix(?:es|ed)?|live|ver|version|instrumental|acoustic|karaoke|a\s*cappella|demo|reprise|sped\s*up|slowed|music\s*video|performance\s*video|dance\s*practice|mv)\b/i;
+
+// Only the BRACKETS, never the whole name: `Live Nation` would otherwise make
+// a record a live album, and the loose key is itself built by cutting at the
+// first bracket, so the brackets are exactly the text the two rules disagree
+// about.
+const wrIsOtherEdition = (s) => {
+  const b = (String(s || '').match(/\(([^)]*)\)|\[([^\]]*)\]/g) || []).join(' ');
+  return Boolean(b) && WR_OTHER_EDITION.test(b);
+};
+
 // Returns the rows to chart plus what it did, because a silent filter and a
 // filter that never ran look identical from outside -- and this one declines
 // to run whenever the catalogue could not be read.
@@ -1243,10 +1263,11 @@ function wrMergeEditions(rows) {
 function wrAlbumsOnly(rows, shape, extraHomes = null) {
   if (!shape) {
     return { rows, ran: false, droppedSingles: 0, keptKnown: 0, keptUnknown: 0,
-             merged: 0, folded: 0, foldedPlays: 0, foldedByItunes: 0 };
+             merged: 0, folded: 0, foldedPlays: 0, foldedByItunes: 0,
+             deduped: 0, dedupedPlays: 0, longNames: 0 };
   }
   let droppedSingles = 0, keptKnown = 0, keptUnknown = 0, folded = 0, foldedPlays = 0;
-  let foldedByItunes = 0;
+  let foldedByItunes = 0, deduped = 0, dedupedPlays = 0, longNames = 0;
   // CLONED, because the fold below ADDS to a row's figure and the caller's
   // array is built once per request and read by more than this. wrMergeEditions
   // already mutates in place; doing it to rows we own makes that safe rather
@@ -1255,23 +1276,81 @@ function wrAlbumsOnly(rows, shape, extraHomes = null) {
   const kept = [];
   const byKey = new Map();
   const pending = [];
+  // ONE RECORD IS ONE ROW. Two chart rows can resolve to the same release --
+  // "DEADLINE" and "DEADLINE - EP" is the live instance -- and pushing both
+  // put the same album on the chart twice, splitting its figure. byAlbum in
+  // scrobbleCharts keys on the RAW artist+album string, so case and spacing
+  // variants arrive separately too and this is where they come back together.
+  const place = (key, r, rename) => {
+    const prev = byKey.get(key);
+    if (prev) { prev.streams += r.streams; deduped++; dedupedPlays += r.streams; return; }
+    // Renamed ONLY where the row's own spelling was normalised to get here, so
+    // an exact match still charts under the name the scrobblers reported and
+    // this change is invisible to every row that was already right.
+    if (rename) r.album = rename;
+    kept.push(r); byKey.set(key, r);
+  };
+
+  // A single: its plays go onto the record it is on, or nowhere. Factored out
+  // because two different keys now reach it (the row's own name, and the row's
+  // name cut back to the song's) and a second copy is how they would disagree
+  // about which of the two tiers answered.
+  const asSingle = (key, r) => {
+    const home = shape.songAlbum ? shape.songAlbum.get(key) : null;
+    if (home) { pending.push([home, r, false]); return; }
+    // Tier 2. Re-validated against the catalogue, so a stale cached answer
+    // cannot conjure a release.
+    const extra = extraHomes ? extraHomes.get(key) : null;
+    if (extra && shape.releases.has(extra)) { pending.push([extra, r, true]); return; }
+    droppedSingles++;
+  };
+
   for (const src of rows) {
     const r = { ...src };
     const k = wrAlbumKey(r.album);
-    if (shape.releases.has(k)) { keptKnown++; kept.push(r); if (!byKey.has(k)) byKey.set(k, r); continue; }
+    if (shape.releases.has(k)) { keptKnown++; place(k, r); continue; }
+
+    // THE STORE SUFFIX, which is a shop's shelf label and not part of the
+    // record's name. Reported 2026-12-30: "Deadline and deadline ep are the
+    // same album" -- and they are, under two names, because a fan whose
+    // scrobbler reads Apple Music files the plays under "DEADLINE - EP".
+    // Stripping it is safe where the loose key below is not: " - EP" says
+    // nothing about WHICH recording this is, so there is no pair it can
+    // conflate. 361 distinct album strings on the board carry one.
+    const sk = wrAlbumKey(String(r.album || '').replace(WR_ITUNES_SUFFIX, ''));
+    if (sk !== k && shape.releases.has(sk)) {
+      keptKnown++;
+      place(sk, r, (shape.albumName && shape.albumName.get(sk)) || r.album);
+      continue;
+    }
+
     if (shape.songs.has(k)) {
       // A SINGLE, SO IT IS NOT CHARTED AS AN ALBUM -- the owner's rule, and
       // unchanged. What changed is where its plays go: onto the record the
       // song is on, instead of off the chart entirely.
-      const home = shape.songAlbum ? shape.songAlbum.get(k) : null;
-      if (home) { pending.push([home, r, false]); continue; }
-      // Tier 2. Re-validated against the catalogue, so a stale cached answer
-      // cannot conjure a release.
-      const extra = extraHomes ? extraHomes.get(k) : null;
-      if (extra && shape.releases.has(extra)) { pending.push([extra, r, true]); continue; }
-      droppedSingles++; continue;
+      asSingle(k, r); continue;
     }
-    keptUnknown++; kept.push(r); if (!byKey.has(k)) byKey.set(k, r);
+
+    // A SINGLE UNDER ITS LONG RELEASE NAME. Reported in the same message:
+    // "Leave with me, goals are singles". They are, and the exact lookup could
+    // not see it -- the catalogue knows the SONG as `Leave With Me` while the
+    // release it sits on is `Leave With Me (Featured in Always Lalisa)`, so the
+    // chart row's own name matched neither set and fell through as an unknown
+    // album. Same shape: `Goals (FIFA World Cup 2026™)`, `Sun Showers (From
+    // "The Angry Birds Movie 3")`, `Power Trip (from GTAVI: The Album)`.
+    //
+    // THE MARKER GUARD IS WHAT MAKES THIS SAFE, and without it this rule would
+    // undo a decision already taken: `KILL THIS LOVE (JP Ver.)` cuts back to
+    // `kill this love`, which IS a song, so it would be folded into the Korean
+    // EP -- two different recordings merged, which CLAUDE.md flags as exactly
+    // the ambiguity the cover code refuses to resolve. A bracket that names a
+    // version, a remix or a live cut is left alone to chart on its own.
+    const lk = wrAlbumKeyLoose(r.album);
+    if (lk !== k && shape.songs.has(lk) && !wrIsOtherEdition(r.album)) {
+      longNames++; asSingle(lk, r); continue;
+    }
+
+    keptUnknown++; place(k, r);
   }
   for (const [home, r, viaItunes] of pending) {
     let target = byKey.get(home);
@@ -1288,8 +1367,14 @@ function wrAlbumsOnly(rows, shape, extraHomes = null) {
     if (viaItunes) foldedByItunes++;
   }
   const e = wrMergeEditions(kept);
+  // `deduped` and `longNames` are their own counters and not folded into
+  // `merged` or `droppedSingles`: two rows of one record arriving under two
+  // names, a single recognised only by its long release name, and an edition
+  // folding into its base are three different facts with three different
+  // fixes, and a single total could not say which one moved.
   return { rows: e.rows, ran: true, droppedSingles, keptKnown, keptUnknown,
-           merged: e.merged, folded, foldedPlays, foldedByItunes };
+           merged: e.merged, folded, foldedPlays, foldedByItunes,
+           deduped, dedupedPlays, longNames };
 }
 
 // iTunes still lists the singles Spotify's catalogue folded into later albums.
@@ -1708,7 +1793,8 @@ async function scrobbleCharts(sb, appUserId = null) {
   // row is kept, which is the same safe direction as an unrecognised name.
   let albumShape = { ran: false, droppedSingles: 0, keptKnown: 0, keptUnknown: 0,
                      merged: 0, folded: 0, foldedPlays: 0,
-                     itunesAsked: 0, itunesPlaced: 0, foldedByItunes: 0 };
+                     itunesAsked: 0, itunesPlaced: 0, foldedByItunes: 0,
+                     deduped: 0, dedupedPlays: 0, longNames: 0 };
   let albumPool = [...byAlbum.values()];
   try {
     const shape = await catalogShape(sb);
@@ -1727,6 +1813,12 @@ async function scrobbleCharts(sb, appUserId = null) {
                    // tell those apart, and they have opposite fixes.
                    itunesAsked: extra.asked, itunesPlaced: extra.placed,
                    foldedByItunes: shaped.foldedByItunes,
+                   // Two rows of one record met under one name (the " - EP"
+                   // store suffix), and singles recognised only by their long
+                   // release name. Both climb when a new scrobbler spells a
+                   // release a new way, which is the thing to watch.
+                   deduped: shaped.deduped, dedupedPlays: shaped.dedupedPlays,
+                   longNames: shaped.longNames,
                    // `folded` is the singles whose plays were re-homed onto
                    // their album and `droppedSingles` the ones with nowhere to
                    // go -- different facts with different fixes, so they are
