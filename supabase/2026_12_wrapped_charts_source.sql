@@ -28,11 +28,25 @@ alter table wrapped_scrobble_charts
 
 -- An ALLOWLIST, so a typo in the capture script fails at the database rather
 -- than quietly creating a fifth source nothing reads.
+--
+-- WIDENED 2026-12-30 FOR listenbrainz, and the omission is this repo's own
+-- recorded fault arriving a second time: "linked_accounts.source carries a
+-- CHECK constraint and 'chartsfy' was not in it ... the constraint had already
+-- been widened once, in a separate file, in SQL, that nothing in the JS half
+-- references." Same shape here. A DRY RUN CANNOT CATCH IT -- nothing is
+-- written, so the first write run is where it surfaces, with every account
+-- reported as failed and `rows STORED: 0`.
+--
+-- test_wrapped_capture.mjs now compares the keys of READERS in the capture
+-- script against this list, so the next source added fails a test instead of
+-- a production run. musicat is deliberately NOT here: nothing writes it yet,
+-- and a constraint listing a source no reader produces is a promise with
+-- nothing behind it.
 alter table wrapped_scrobble_charts
   drop constraint if exists wrapped_charts_source_chk;
 alter table wrapped_scrobble_charts
   add constraint wrapped_charts_source_chk
-  check (source in ('lastfm', 'statsfm', 'extension', 'chartsfy'));
+  check (source in ('lastfm', 'statsfm', 'extension', 'chartsfy', 'listenbrainz'));
 
 -- Repointed only when it is not already right. A bare drop-and-add would work
 -- too, but it drops the unique index for the length of the rebuild on every

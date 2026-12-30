@@ -360,5 +360,37 @@ console.log('\n8. the write accounting');
         'and the workflow asks for it by default, or nobody would run it');
 }
 
+// ── 7. EVERY READER'S NAME IS IN THE DATABASE'S ALLOWLIST ──────────────────
+//
+// wrapped_scrobble_charts.source carries a CHECK constraint, and adding the
+// ListenBrainz reader without widening it made the first write run fail every
+// single account with `rows STORED: 0`. That is this repo's own recorded fault
+// arriving a second time -- CLAUDE.md: "linked_accounts.source carries a CHECK
+// constraint and 'chartsfy' was not in it ... in a separate file, in SQL, that
+// nothing in the JS half references".
+//
+// A DRY RUN CANNOT CATCH IT, which is what makes a test the only guard: with
+// WRITE=0 nothing is written, so the constraint is never consulted and the run
+// reports every row read and looks perfectly healthy.
+{
+  console.log('\n--- 7. every reader is in the source CHECK constraint');
+  const sql = readFileSync(root + 'supabase/2026_12_wrapped_charts_source.sql', 'utf8');
+  const m = sql.match(/check \(source in \(([^)]*)\)\)/);
+  const allowed = m ? m[1].split(',').map(x => x.trim().replace(/^'|'$/g, '')) : [];
+  check(allowed.length > 0, 'the allowlist was found in the migration',
+        allowed.join(', '));
+  const readers = Object.keys(READERS || {});
+  check(readers.length >= 5, 'and the readers were loaded from the real module',
+        readers.join(', '));
+  const missing = readers.filter(r => !allowed.includes(r));
+  check(missing.length === 0,
+        'every source the capture writes is one the table will accept',
+        missing.length ? `NOT ALLOWED: ${missing.join(', ')}` : '');
+  // THE OTHER DIRECTION IS NOT AN ERROR AND IS NOT CHECKED. A name in the
+  // allowlist with no reader behind it is a widening somebody applied ahead of
+  // the code, which is the safe order; failing on it would make that order
+  // impossible.
+}
+
 console.log(fails ? `\nFAILURES: ${fails}` : '\nAll correct.');
 process.exit(fails ? 1 : 0);
