@@ -1,22 +1,42 @@
 name: Repair finalized daily board
 
-# Rebuilds a finalized daily board that froze early-birds' next-day counts, using
-# the accurate user_daily_counts store. Run dry=1 to preview, dry=0 to apply.
+# Rebuilds a finalized daily board from the accurate user_daily_counts store.
+#
+# WHY A RANGE MODE EXISTS (2026-12-30)
+# The leaderboard's past-day view, and the Recap's "you topped the board N
+# times" slide, are both served from leaderboard_archive -- a `users` blob
+# FROZEN ONCE at ~23:53 on the day itself. Nothing recomputes it from
+# user_daily_counts. So the Last.fm day-by-day backfill run on 2026-12-30, which
+# added 1,363,507 plays to user_daily_counts across 30 June -> 29 December,
+# reached NONE of those snapshots: every day in the window still ranked fans on
+# understated totals. Repairing one day at a time was never going to cover that.
+#
+# Run dry=1 first, always. Each day is guarded independently by the endpoint,
+# which REFUSES (409) rather than lowering a same-day entry.
 on:
   workflow_dispatch:
     inputs:
       day:
-        description: 'Day to repair, YYYY-MM-DD'
+        description: 'Single day to repair, YYYY-MM-DD (ignored when from/to are set)'
         required: true
         default: '2026-08-13'
       dry:
         description: '1 = preview only, 0 = apply'
         required: true
         default: '1'
+      from:
+        description: 'Range mode: first day, YYYY-MM-DD (leave blank for single-day)'
+        required: false
+        default: ''
+      to:
+        description: 'Range mode: last day, YYYY-MM-DD (inclusive)'
+        required: false
+        default: ''
 
 jobs:
   repair:
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     steps:
       - name: Call repair endpoint
         env:
@@ -24,19 +44,107 @@ jobs:
           KEY:  ${{ secrets.ADMIN_KEY }}
           DAY:  ${{ github.event.inputs.day }}
           DRY:  ${{ github.event.inputs.dry }}
+          FROM: ${{ github.event.inputs.from }}
+          TO:   ${{ github.event.inputs.to }}
         run: |
-          set -e
+          set -euo pipefail
           B="${BASE%/}"
-          code=$(curl -sS -X POST -L --location-trusted -o resp.json -w "%{http_code}" \
-            "$B/api/leaderboard?action=repair-daily-archive&key=$KEY&day=$DAY&dry=$DRY")
-          echo "HTTP $code"
+
+          # One day. Returns the HTTP code; prints the day's own summary line.
           # trackColumns/skippedTracks/loweredCount only exist on the widened
           # endpoint (2026-12-30). A `?` for trackColumns means the deploy
-          # PREDATES the fix and this run still summed five songs -- never that
-          # there was nothing to report. Read that field before the table below.
-          jq -r '"dry=\(.dry)  day=\(.day)  changed=\(.changedCount)  unrecoverable=\(.unrecoverable)  trackColumns=\(.trackColumns // "?")  skippedTracks=\(if .skippedTracks == null then "(not checked)" else (.skippedTracks | join(",") // "none") end)  LOWERED=\(.loweredCount // "?")"' resp.json || cat resp.json
-          echo "--- would LOWER a same-day entry (must be empty) ---"
-          jq -r '.lowered[]? | "  !! \(.name)  \(.was) -> \(.now)"' resp.json || true
-          echo "--- changed (top 60): was -> now (wasDate) ---"
-          jq -r '.changed[]? | "  \(.name)  \(.was) -> \(.now)  (\(.wasDate))"' resp.json || true
-          if [ "$code" -ge 400 ]; then exit 1; fi
+          # PREDATES that fix and the run still summed five songs -- never that
+          # there was nothing to report. Read that field before anything else.
+          one_day () {
+            local d="$1" out="$2"
+            local code
+            code=$(curl -sS -X POST -L --location-trusted -o "$out" -w "%{http_code}" \
+              "$B/api/leaderboard?action=repair-daily-archive&key=$KEY&day=$d&dry=$DRY" || echo 000)
+            echo "$code"
+          }
+
+          summarize () {
+            jq -r '"dry=\(.dry)  day=\(.day)  changed=\(.changedCount)  unrecoverable=\(.unrecoverable)  trackColumns=\(.trackColumns // "?")  skippedTracks=\(if .skippedTracks == null then "(not checked)" else ((.skippedTracks | join(",")) | if . == "" then "none" else . end) end)  LOWERED=\(.loweredCount // "?")"' "$1" 2>/dev/null || cat "$1"
+          }
+
+          if [ -z "${FROM}" ] || [ -z "${TO}" ]; then
+            code=$(one_day "$DAY" resp.json)
+            echo "HTTP $code"
+            summarize resp.json
+            echo "--- would LOWER a same-day entry (must be empty) ---"
+            jq -r '.lowered[]? | "  !! \(.name)  \(.was) -> \(.now)"' resp.json || true
+            echo "--- changed (top 60): was -> now (wasDate) ---"
+            jq -r '.changed[]? | "  \(.name)  \(.was) -> \(.now)  (\(.wasDate))"' resp.json || true
+            if [ "$code" -ge 400 ]; then exit 1; fi
+            exit 0
+          fi
+
+          # ISO dates compare correctly as strings, and this is a HARD STOP, not
+          # tidiness: the loop advances `cur` and breaks on `cur == TO`, so a TO
+          # earlier than FROM would never match and would POST at the endpoint
+          # forever.
+          if [[ "$FROM" > "$TO" ]]; then
+            echo "from ($FROM) is after to ($TO)"; exit 1
+          fi
+
+          for v in "$FROM" "$TO"; do
+            if ! [[ "$v" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+              echo "not a YYYY-MM-DD date: $v"; exit 1
+            fi
+          done
+
+          echo "RANGE MODE  $FROM .. $TO  (dry=$DRY)"
+          echo
+          cur="$FROM"
+          days=0; touched=0; changed_total=0; nosnap=0
+          while :; do
+            code=$(one_day "$cur" d.json)
+            days=$((days+1))
+
+            # 404 = no snapshot for that day. Expected before the archive began
+            # (2026-06-24) and for any day the cron never finalized. Skipping is
+            # right; failing the sweep on it would stop at the first such day.
+            if [ "$code" = "404" ]; then
+              nosnap=$((nosnap+1))
+              printf '%s  no snapshot\n' "$cur"
+            elif [ "$code" = "200" ]; then
+              ch=$(jq -r '.changedCount // 0' d.json)
+              lo=$(jq -r '.loweredCount // -1' d.json)
+              tc=$(jq -r '.trackColumns // -1' d.json)
+              sk=$(jq -r '(.skippedTracks // []) | join(",")' d.json)
+
+              # STOP, do not continue past any of these. A sweep that carries on
+              # after one bad day writes 180 more before anybody reads the log.
+              if [ "$lo" != "0" ]; then
+                echo "!! $cur  loweredCount=$lo -- STOPPING"; summarize d.json
+                jq -r '.lowered[]? | "   !! \(.name)  \(.was) -> \(.now)"' d.json || true
+                exit 1
+              fi
+              if [ "$tc" != "25" ]; then
+                echo "!! $cur  trackColumns=$tc (expected 25; stale deploy or a song lost its column) -- STOPPING"
+                summarize d.json; exit 1
+              fi
+              if [ -n "$sk" ]; then
+                echo "!! $cur  skippedTracks=$sk -- STOPPING"; exit 1
+              fi
+
+              if [ "$ch" != "0" ]; then
+                touched=$((touched+1)); changed_total=$((changed_total+ch))
+                printf '%s  changed=%s\n' "$cur" "$ch"
+                jq -r '.changed[]? | "     \(.name)  \(.was) -> \(.now)"' d.json | head -5 || true
+              else
+                printf '%s  -\n' "$cur"
+              fi
+            else
+              echo "!! $cur  HTTP $code -- STOPPING"; cat d.json || true; exit 1
+            fi
+
+            [ "$cur" = "$TO" ] && break
+            cur=$(date -u -d "$cur +1 day" +%Y-%m-%d)
+            # The endpoint pages user_daily_counts and rewrites a blob per call;
+            # 180 back-to-back calls is the request most likely to be throttled.
+            sleep 1
+          done
+
+          echo
+          echo "SWEPT $days day(s): $touched changed, $changed_total entr(ies) raised, $nosnap with no snapshot"
