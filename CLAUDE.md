@@ -4740,10 +4740,90 @@ used on 1 January**, so this window is the whole opportunity.
     as an **absence**: no day outside the fixture's own two. *A fixture that
     removes the case is worse than no fixture*, again.
 
+**THE FIRST WRITE RUN COMPUTED 185,417 PLAYS AND STORED NONE OF THEM, AND THE
+CAUSE IS POSTGREST RATHER THAN THE SCHEMA.** `null value in column "jump" of
+relation "user_daily_counts" violates not-null constraint`, at batch 0 — on a
+column that plainly carries `default 0`.
+
+- **A BATCH UPSERT USES THE UNION OF THE PAYLOAD'S KEYS, AND FILLS A KEY A ROW
+  LACKS WITH `NULL`, NOT WITH THE COLUMN'S DEFAULT** — then writes that `NULL`
+  back through `DO UPDATE SET col = excluded.col`. So a row carrying only the
+  songs its fan played failed two ways at once: rejected outright on a not-null
+  column, **and**, on any row that did insert, it would have **zeroed every song
+  that fan did not play that day.** The second is the dangerous one — it reads
+  as a successful write and silently empties a day.
+- **A DRY RUN CANNOT SEE EITHER.** Nothing is sent, so no constraint is
+  consulted and no column is overwritten; the 6-handle dry run immediately
+  before reported 23 rows and looked perfect. **Same shape as the ListenBrainz
+  CHECK constraint one day earlier**, and the lesson is the same: a constraint
+  and an overwrite are both properties of the WRITE, so only a write tests them.
+- **The fix is a complete key set on every row**: an unplayed song takes the
+  **stored** figure, never 0; a brand-new row gets 0, which is the truth. A
+  figure can still only rise.
+- **A whole-row write is only safe where nothing else writes that row, so a
+  window reaching today is now REFUSED.** Nothing writes a past day (the
+  Chartsfy day-end repair touches yesterday and only rows that already exist);
+  today's row belongs to the hourly cron, which recomputes it from every source,
+  so the gap between this script's read and its write could hand back a figure
+  the cron had just raised. **The guard is inside `main()`, not beside the
+  constants** — a module-scope `process.exit` makes the module unimportable, and
+  the test harness died on the import instead of running a single check.
+- **EVERY OTHER BATCH UPSERT IN THIS REPO IS SAFE, CHECKED RATHER THAN ASSUMED.**
+  The all-tracks write in `api/cron-scrobbles.js` loops `writable` for **every**
+  id, so its rows are uniform by construction; `api/leaderboard.js`'s `core` and
+  the per-release blocks are single objects of fixed shape. The property that
+  saves them is **uniform keys**, which looks incidental and is load-bearing —
+  do not "optimise" one of those loops into skipping a zero.
+- Mutation-tested three more ways on top of the eight above: only played columns
+  written, i.e. the shipped bug (3 failures, naming the missing columns), an
+  unplayed column zeroed rather than kept (6), the today guard removed (1).
+  - **The key-set check first printed its detail through a 90-character slice**,
+    so two complete key sets truncated and read exactly like a short row — a
+    label that manufactures the failure it is looking for. It reports a count and
+    the missing names now.
+
 **WHAT THIS DOES NOT REPAIR, stated rather than implied away.** The other
 scrobblers' share of those days is unaffected and was never missing — only
 Last.fm's was. And a fan whose Last.fm handle is one of the ~90 dead ones is
-unreachable by this or anything else: the handle has to be corrected.
+unreachable by this or anything else: the handle has to be corrected. The first
+full run measured that population exactly: **93 of 355 handles failed, 83 of
+them `error 6: User not found`** — `remspot32`, `Humah kim`, a pasted profile
+URL, two first names — which matches the dead-handle count this file records
+from a completely different probe.
+
+---
+
+## THE WRAPPED WAS APOLOGISING FOR DATA IT NOW HAS
+
+Two stale claims, both corrected 2026-12-30, both user-visible with the Recap
+days from going live.
+
+- **`NO_DAILY_HISTORY` still held the five PRESS PLAY EP tracks.** Their
+  migration landed 2026-12-29, they are written by the generic column-driven
+  write, and the raw-play backfill filled their history — so the page was
+  telling fans their day-by-day was missing for songs it had. **`test_wrapped.mjs`
+  §8 pins each entry against `user_daily_counts.sql` AND the migrations and had
+  gone red the moment those columns appeared**, which is exactly what that check
+  is for: a stale entry is a line nobody deleted.
+  - **The section is INVERTED rather than deleted**, because the hazard is
+    permanent — the next release shipped ahead of its migration belongs on the
+    list and then has to come off it again.
+  - **AND THE DETECTOR IS NOW SELF-TESTED, because with the list empty the
+    "nothing stale" verdict is vacuously true.** It would pass against a detector
+    that answers `false` to everything, which is how a tripwire quietly stops
+    being one. It is asked for a column that exists (`v12`) and one that cannot.
+  - **The list stays DECLARED rather than derived.** `api/wrapped.js` learns
+    which songs exist from the table's own columns (`trackIdsOf`), so by
+    construction it cannot notice a song that has no column; there is nothing to
+    derive it from.
+- **Both Wrapped waiting cards said Last.fm's API was *"paused for us right
+  now"*.** Pro was bought on the 29th and the charts ship, so those cards now
+  render **only for a fan whose scrobbler we could not READ** — most often a
+  handle that answers 404 — and against that fan the sentence blamed an outage
+  that had ended, **sending the one person who could fix it off to wait
+  instead.** They name the real blocker now and point at the linked-accounts
+  handle. `test_wrapped_artists.mjs` matches on the **claim** (`paused`) rather
+  than on the wording, so the copy can still be reworded without a red run.
 
 ---
 
