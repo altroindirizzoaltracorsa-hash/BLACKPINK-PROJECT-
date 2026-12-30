@@ -63,7 +63,7 @@ for (const [from, to] of CUTS) {
   }
   built = built.replace(from, to);
 }
-built += `\nexport { collapseRows };\n`;
+built += `\nexport { collapseRows, listenbrainzChartsFor, READERS };\n`;
 
 const dir = mkdtempSync(join(tmpdir(), 'wrcap-'));
 const file = join(dir, 'capture.mjs');
@@ -75,14 +75,16 @@ writeFileSync(file, built);
 process.env.SUPABASE_URL ||= 'https://example.invalid';
 process.env.SUPABASE_SERVICE_KEY ||= 'test-only-not-a-key';
 
-let collapseRows;
+let collapseRows, listenbrainzChartsFor, READERS;
 try {
-  ({ collapseRows } = await import(file));
+  ({ collapseRows, listenbrainzChartsFor, READERS } = await import(file));
 } catch (err) {
   console.log(`FAIL harness: could not load the staged capture script: ${err?.message || err}`);
   process.exit(1);
 }
 check(typeof collapseRows === 'function', 'precondition: collapseRows loaded from the real module');
+check(typeof listenbrainzChartsFor === 'function',
+      'precondition: listenbrainzChartsFor loaded from the real module');
 
 const r = (kind, artist, album, track, plays, srcId, mbid) => {
   const row = { kind, artist, album, track, plays, mbid: mbid ?? null };
@@ -236,6 +238,126 @@ console.log('\n8. the write accounting');
     'read and stored are printed as two numbers, not one');
   check(/if \(WRITE && failed\)/.test(src) && /return 4;/.test(src),
     'a write failure fails the run: a partial capture of data that stops existing must not go green');
+}
+
+// ── 6. LISTENBRAINZ: the source the capture was not reading ────────────────
+//
+// Added 2026-12-30 on the owner's "you need to sum scrobbles from
+// lastfm+musicat+listenbrainz+chartsfy+extension". Nine fans carry it, and a
+// fan whose only scrobbler was listenbrainz had no personal Wrapped at all.
+//
+// TWO THINGS ARE PINNED HERE AND BOTH FAIL SILENTLY. A short read is
+// indistinguishable from a quiet fan, and the upsert OVERWRITES -- so a
+// truncated page walk replaces a good capture with a smaller one, for good.
+// And an album row written for a listen that carried no release_name puts
+// every such play on one nameless record, which looks like a real album.
+{
+  console.log('\n--- 6. the ListenBrainz reader');
+  const realFetch = globalThis.fetch;
+  // Three pages, the last one short -- so the walk really pages rather than
+  // stopping at the first response, which a single-page fixture cannot tell
+  // apart. LB_PAGE is 1000, so a page shorter than that ends the walk; the
+  // cap is reached here by handing back a FULL page forever, below.
+  const listen = (ts, artist, track, release) => ({
+    listened_at: ts,
+    track_metadata: { artist_name: artist, track_name: track,
+                      ...(release === undefined ? {} : { release_name: release }) },
+  });
+  const PAGES = [
+    [listen(2000, 'BLACKPINK', 'JUMP', 'DEADLINE'),
+     listen(1999, 'BLACKPINK', 'JUMP', 'DEADLINE')],
+    [listen(1500, 'ROSÉ', 'toxic till the end', 'rosie'),
+     // NO release_name at all: the shape a scrobbler that does not report one
+     // produces, and the one that must not become an album row.
+     listen(1400, 'ROSÉ', 'toxic till the end')],
+    [listen(1000, 'LISA', 'Rockstar', '')],
+  ];
+  let calls = 0; const asked = [];
+  globalThis.fetch = async (url) => {
+    asked.push(String(url));
+    const page = PAGES[calls++] || [];
+    return { ok: true, json: async () => ({ payload: { listens: page } }) };
+  };
+  let out = null, err = null;
+  try { out = await listenbrainzChartsFor('somefan', 1); } catch (e) { err = e; }
+  globalThis.fetch = realFetch;
+
+  check(!err && out, 'it reads without throwing', err ? String(err.message) : '');
+  const pick = (kind, artist, album = '', track = '') => (out?.rows || []).find(
+    x => x.kind === kind && x.artist === artist && x.album === album && x.track === track);
+
+  // A SHORT PAGE ENDS THE WALK, so only the first page is read here -- which
+  // is correct, and is why the fixture's first page is the one every figure
+  // below is asserted against. A reader that stopped before even that would
+  // still return rows and look entirely reasonable.
+  check(calls === 1 && asked.length === 1,
+        'a short page ends the walk rather than asking again', String(calls));
+  check(out && out.listens === 2, 'and it reports what it read',
+        String(out && out.listens));
+  // THE WINDOW REALLY TRAVELS. A reader that drops min_ts returns the fan's
+  // whole history and every figure still looks plausible.
+  check(asked[0] && asked[0].includes('min_ts=1'), 'and the window is sent',
+        asked[0] ? asked[0].slice(asked[0].indexOf('?')) : '');
+
+  const jump = pick('track', 'BLACKPINK', '', 'JUMP');
+  check(jump && jump.plays === 2, 'repeats of one track are counted, not deduped',
+        String(jump && jump.plays));
+  const dl = pick('album', 'BLACKPINK', 'DEADLINE');
+  check(dl && dl.plays === 2, 'and the album row carries the same plays',
+        String(dl && dl.plays));
+  const bp = pick('artist', 'BLACKPINK');
+  check(bp && bp.plays === 2, 'an artist row counts every listen of theirs',
+        String(bp && bp.plays));
+
+  // AN ALBUM ONLY WHERE THE LISTEN CARRIED ONE. Driven over all three pages
+  // by handing them back as one full page below is not possible, so the two
+  // album-less shapes (missing, and present-but-empty) are fed directly.
+  const noAlbum = [listen(9, 'ROSÉ', 'toxic till the end'),
+                   listen(8, 'LISA', 'Rockstar', '')];
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({ payload: { listens: noAlbum } }) });
+  let bare = null;
+  try { bare = await listenbrainzChartsFor('somefan', 1); } catch { bare = null; }
+  globalThis.fetch = realFetch;
+  const bareAlbums = (bare?.rows || []).filter(x => x.kind === 'album');
+  check(bareAlbums.length === 0,
+        'a listen with no release_name, or an empty one, makes NO album row',
+        JSON.stringify(bareAlbums));
+  check((bare?.rows || []).some(x => x.kind === 'track' && x.track === 'Rockstar'),
+        'while its track and artist rows are still counted');
+
+  // IT REFUSES RATHER THAN RETURNING SHORT. The upsert overwrites, so storing
+  // what it managed would replace a good capture with a smaller one.
+  // A FULL page every time is what makes the walk never end, which is exactly
+  // the shape of a fan with more listens than the cap allows.
+  // THE CAP IS LOWERED FOR THIS CHECK, and the reader reads it at call time
+  // for exactly that reason: at the real 300 this walks 300,000 fixture
+  // listens and the whole suite takes a minute per run.
+  const prev = process.env.LB_MAX_PAGES;
+  process.env.LB_MAX_PAGES = '3';
+  const full = Array.from({ length: 1000 }, (_, i) => listen(100000 - i, 'BLACKPINK', 'JUMP', 'DEADLINE'));
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({ payload: { listens: full } }) });
+  let overran = null;
+  try { await listenbrainzChartsFor('somefan', 1); } catch (e) { overran = e; }
+  globalThis.fetch = realFetch;
+  if (prev === undefined) delete process.env.LB_MAX_PAGES; else process.env.LB_MAX_PAGES = prev;
+  check(overran && /ran out of pages/i.test(String(overran.message)),
+        'running out of pages throws rather than storing a short read',
+        overran ? String(overran.message).slice(0, 64) : 'no throw');
+
+  // AND IT IS WIRED IN. A reader nobody can select is a reader nobody runs,
+  // and every behavioural check above passes either way.
+  check(READERS && READERS.listenbrainz
+        && typeof READERS.listenbrainz.read === 'function',
+        'listenbrainz is a registered reader');
+  check(READERS && READERS.listenbrainz
+        && JSON.stringify(READERS.listenbrainz.kinds) === JSON.stringify(['artist', 'album', 'track']),
+        'declaring all three kinds, so a missing album chart reads as missing',
+        JSON.stringify(READERS?.listenbrainz?.kinds));
+  check(/const ALL_SOURCES\s*=\s*\[[^\]]*'listenbrainz'/.test(src),
+        'and selectable: it is in ALL_SOURCES, which is an allowlist');
+  const wf = readFileSync(root + '.github/workflows/capture-wrapped-charts.yml', 'utf8');
+  check(/default:\s*'lastfm,statsfm,extension,chartsfy,listenbrainz'/.test(wf),
+        'and the workflow asks for it by default, or nobody would run it');
 }
 
 console.log(fails ? `\nFAILURES: ${fails}` : '\nAll correct.');

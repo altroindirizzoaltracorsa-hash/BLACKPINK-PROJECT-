@@ -123,7 +123,7 @@ const LIMIT_FANS   = Number(process.env.LIMIT_FANS || 0);
 // AN ALLOWLIST, SO A TYPO RUNS NOTHING RATHER THAN EVERYTHING. `SOURCES=statfm`
 // silently reading all four would be the worst outcome of a misspelling here,
 // since the write is the irreversible half.
-const ALL_SOURCES  = ['lastfm', 'statsfm', 'extension', 'chartsfy'];
+const ALL_SOURCES  = ['lastfm', 'statsfm', 'extension', 'chartsfy', 'listenbrainz'];
 const SOURCES      = (process.env.SOURCES || ALL_SOURCES.join(','))
   .split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
 
@@ -457,6 +457,91 @@ async function rawChartsFor(source, uid) {
   return { rows, trackLimitHit: tracks >= RAW_TRACK_LIMIT };
 }
 
+// ── LISTENBRAINZ ───────────────────────────────────────────────────────────
+//
+// WHY IT IS HERE. Reported by the owner, 2026-12-30: "you need to sum scrobbles
+// from lastfm+musicat+listenbrainz+chartsfy+extension". This capture read four
+// of those six, and a fan whose only scrobbler is one of the missing two gets no
+// personal Wrapped at all -- nine fans carry listenbrainz, twelve carry musicat.
+//
+// WHAT IT GIVES THAT THE RAW TABLES CANNOT: an album. ListenBrainz keeps the
+// full listen history with timestamps, free and ungated, and every listen
+// carries artist_name, track_name AND release_name -- so unlike the extension
+// and Chartsfy (which store no album string) a ListenBrainz fan gets a real
+// album chart. It is also the only source here that needs no key.
+//
+// PAGED BACKWARDS AND IT REFUSES RATHER THAN RETURNING SHORT. The upsert
+// OVERWRITES, so a truncated read would replace a good earlier capture with a
+// smaller one, silently and permanently -- the same failure CLAUDE.md records
+// for the 1000-row PostgREST cap, which "looks like an answer". Running out of
+// pages therefore throws and the account is reported as failed.
+const LB = 'https://api.listenbrainz.org/1/';
+const LB_RATE = Math.max(1, Number(process.env.LB_RATE_PER_SEC || 4));
+const LB_PAGE = Math.min(1000, Math.max(1, Number(process.env.LB_PAGE || 1000)));
+let lbLast = 0, lbCalls = 0;
+
+async function lbGet(path, params) {
+  const gap = 1000 / LB_RATE;
+  const wait = lbLast + gap - Date.now();
+  if (wait > 0) await sleep(wait);
+  lbLast = Date.now();
+  lbCalls++;
+  const qs = '?' + new URLSearchParams(params);
+  const r = await fetch(LB + path + qs, { headers: { Accept: 'application/json' } });
+  if (!r.ok) throw new Error(`ListenBrainz HTTP ${r.status}`);
+  return r.json();
+}
+
+async function listenbrainzChartsFor(handle, from) {
+  // READ HERE, NOT AT MODULE SCOPE, so the refusal below can be driven by a
+  // test without walking 300 real pages to reach it. A check that takes a
+  // minute is a check that gets commented out.
+  const maxPages = Math.max(1, Number(process.env.LB_MAX_PAGES || 300));
+  const artist = new Map(), album = new Map(), track = new Map();
+  const bump = (m, key, parts) => {
+    const cur = m.get(key);
+    if (cur) { cur.plays++; return; }
+    m.set(key, { ...parts, plays: 1 });
+  };
+  let maxTs = WIN_TO, pages = 0, listens = 0;
+  for (;;) {
+    if (pages >= maxPages) {
+      throw new Error(`ran out of pages at ${listens} listens (LB_MAX_PAGES=${maxPages}); `
+                      + 'refusing to store a short read');
+    }
+    pages++;
+    const d = await lbGet(`user/${encodeURIComponent(handle)}/listens`,
+                          { min_ts: from, max_ts: maxTs, count: LB_PAGE });
+    const page = d?.payload?.listens || [];
+    if (!page.length) break;
+    for (const l of page) {
+      const m = l?.track_metadata || {};
+      const a = String(m.artist_name || '').trim();
+      const t = String(m.track_name || '').trim();
+      const al = String(m.release_name || '').trim();
+      if (!a) continue;
+      bump(artist, a, { kind: 'artist', artist: a, album: '', track: '' });
+      if (t) bump(track, a + '\u0000' + t, { kind: 'track', artist: a, album: '', track: t });
+      // An album row only where the listen carried one. A missing release_name
+      // is a property of the CLIENT the fan scrobbles with, so coverage varies
+      // per fan -- writing a blank album would put every such play on one
+      // nameless record.
+      if (al) bump(album, a + '\u0000' + al, { kind: 'album', artist: a, album: al, track: '' });
+    }
+    listens += page.length;
+    if (page.length < LB_PAGE) break;
+    const oldest = page[page.length - 1]?.listened_at;
+    if (!Number.isFinite(oldest)) break;
+    maxTs = oldest - 1;
+    if (maxTs <= from) break;
+  }
+  const rows = [];
+  for (const m of [artist, album, track]) {
+    for (const r of m.values()) rows.push({ ...r, mbid: null });
+  }
+  return { rows, listens };
+}
+
 async function lastfmChartsFor(handle, from) {
   // THREE calls, and the third earns its keep. The page has an ALL SONGS /
   // CAMPAIGN toggle and the campaign side cannot be built from artist-level
@@ -579,6 +664,15 @@ const READERS = {
     note: 'no album string in chartsfy_scrobbles; the store began 2026-12-28, so this is days not months',
     accounts: () => rawFans('chartsfy'),
     read: async (acc) => rawChartsFor('chartsfy', acc.uid),
+  },
+  // Claims all three kinds, and the album half is conditional on the fan's own
+  // scrobbler sending release_name -- so `!!` on albums here means "none of
+  // this source's fans scrobble with a client that reports an album", not a
+  // broken extractor. Worth distinguishing before anyone chases it.
+  listenbrainz: {
+    kinds: ['artist', 'album', 'track'],
+    accounts: () => linkedAccounts('listenbrainz'),
+    read: async (acc) => listenbrainzChartsFor(acc.handle, acc.from),
   },
 };
 
@@ -753,7 +847,7 @@ async function main() {
       + `${String(s.plays).padStart(10)} ${String(s.byKind.artist).padStart(8)} `
       + `${String(s.byKind.album).padStart(7)} ${String(s.byKind.track).padStart(7)}`);
   }
-  console.log(`  Last.fm calls: ${calls}   Stats.fm calls: ${sfmCalls}`);
+  console.log(`  Last.fm calls: ${calls}   Stats.fm calls: ${sfmCalls}   ListenBrainz calls: ${lbCalls}`);
   if (sfmUnreadable || sfmNullStreams) {
     // A SOURCE THAT SILENTLY YIELDS NOTHING LOOKS LIKE A FAN WHO PLAYED
     // NOTHING. These two say which: an item whose shape we could not read is a

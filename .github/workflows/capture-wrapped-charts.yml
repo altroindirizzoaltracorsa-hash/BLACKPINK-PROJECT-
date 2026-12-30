@@ -34,9 +34,9 @@ on:
         required: false
         default: '2027-01-01'
       sources:
-        description: 'Which scrobblers to read (comma-separated): lastfm,statsfm,extension,chartsfy'
+        description: 'Which scrobblers to read (comma-separated): lastfm,statsfm,extension,chartsfy,listenbrainz'
         required: false
-        default: 'lastfm,statsfm,extension,chartsfy'
+        default: 'lastfm,statsfm,extension,chartsfy,listenbrainz'
       only_handle:
         description: 'Just one handle/account, for a cheap first look'
         required: false
