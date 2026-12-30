@@ -1828,17 +1828,45 @@ async function handlerInner(req, res) {
     if (aerr) return res.status(500).json({ error: aerr.message });
     if (!arch) return res.status(404).json({ error: 'No archive for that day' });
 
+    // EVERY TRACKED SONG, NOT FIVE.
+    //
+    // The board's own daily_all is sumTracks(todayCounts) over the WHOLE TRACKS
+    // list (api/cron-scrobbles.js), so recomputing it from jump/shutdown/
+    // ddududu/ltal/go -- which is what this endpoint did until 2026-12-30 --
+    // replaces a 25-song total with a 5-song subset and cuts every fan whose
+    // plays were in the other twenty. Measured on 2026-12-29 before the fix: it
+    // would have RAISED 3 entries and LOWERED 28, among them gotouchgrass102
+    // 4207 -> 1208, Almaxbnk 2014 -> 408 and yana 82 -> 0, while correctly
+    // fixing blinksunited 0 -> 1848. Fifth instance in this repo of a
+    // hand-written track list silently narrowing a published figure.
+    //
+    // THE COLUMNS COME FROM THE ROWS, not from a list spelled here: PostgREST
+    // rejects an entire request over one unknown column, so naming a song whose
+    // migration has not landed would make the repair fail outright instead of
+    // skipping it -- the fault the Chartsfy day-end repair shipped with, where
+    // one unmigrated column threw the whole repair away on every pass that had
+    // work to do, green every time.
+    const trackIds = rankTids();
     const udc = {};
+    let colsSeen = null;
     for (let from = 0; ; from += 1000) {
       const { data: rows, error } = await sb
         .from('user_daily_counts')
-        .select('app_user_id,jump,shutdown,ddududu,ltal,go')
+        .select('*')
         .eq('day_key', day)
         .range(from, from + 999);
       if (error) return res.status(500).json({ error: error.message });
-      for (const r of (rows || [])) udc[r.app_user_id] = r;
+      for (const r of (rows || [])) {
+        udc[r.app_user_id] = r;
+        if (!colsSeen) colsSeen = new Set(Object.keys(r));
+      }
       if (!rows || rows.length < 1000) break;
     }
+    // null when NO row was read at all, so nothing could be checked; [] when
+    // every tracked song has a column. Absent is not the same as none, and a
+    // bare `repaired: 40` would read as a complete job either way.
+    const skippedTracks = colsSeen ? trackIds.filter(id => !colsSeen.has(id)) : null;
+    const haveCol = (id) => !colsSeen || colsSeen.has(id);
 
     const [, M, D] = day.split('-');
     const dayDDMM = `${D}/${M}`;
@@ -1857,17 +1885,26 @@ async function handlerInner(req, res) {
         // Flipped entries hold the WRONG day's counts → replace outright with the
         // durable day counts. Same-day entries → take the max so a repair can never
         // LOWER a value the finalized board legitimately floored higher.
-        const nj  = flipped ? (c.jump||0)     : Math.max(s.daily_jump||0,     c.jump||0);
-        const nsd = flipped ? (c.shutdown||0) : Math.max(s.daily_shutdown||0, c.shutdown||0);
-        const nd  = flipped ? (c.ddududu||0)  : Math.max(s.daily_ddududu||0,  c.ddududu||0);
-        const nl  = flipped ? (c.ltal||0)     : Math.max(s.daily_ltal||0,     c.ltal||0);
-        const ng  = flipped ? (c.go||0)       : Math.max(s.daily_go||0,       c.go||0);
-        const newAll = nj + nsd + nd + nl + ng;
+        //
+        // A song with no column yet KEEPS its archived figure rather than
+        // contributing 0, or a missing migration would lower the total by that
+        // song's plays -- which is the very failure this whole block is being
+        // widened to stop, arriving one level down.
+        const next = {};
+        let newAll = 0;
+        for (const id of trackIds) {
+          const was = Number(s['daily_' + id] || 0);
+          const v = !haveCol(id) ? was
+                  : flipped      ? Number(c[id] || 0)
+                                 : Math.max(was, Number(c[id] || 0));
+          next[id] = v;
+          newAll += v;
+        }
         if (newAll !== (s.daily_all || 0) || s.daily_date !== dayDDMM) {
           changed.push({ name: u.displayName || k, was: s.daily_all || 0, now: newAll, wasDate: s.daily_date, flipped });
           if (!dry) {
-            s.daily_jump = nj; s.daily_shutdown = nsd; s.daily_ddududu = nd;
-            s.daily_ltal = nl; s.daily_go = ng; s.daily_all = newAll; s.daily_date = dayDDMM;
+            for (const id of trackIds) s['daily_' + id] = next[id];
+            s.daily_all = newAll; s.daily_date = dayDDMM;
           }
         }
       } else if (flipped) {
@@ -1875,13 +1912,44 @@ async function handlerInner(req, res) {
       }
     }
     changed.sort((a, b) => b.now - a.now);
+
+    // A SAME-DAY ENTRY MUST NEVER GO DOWN, AND THIS REFUSES RATHER THAN TRUSTS.
+    //
+    // The per-track rule is a max, so a same-day entry can only drop if the sum
+    // is taken over fewer songs than the board used -- i.e. exactly the defect
+    // being fixed here, returning by some other route (a renamed column, a
+    // narrowed rankTids(), a day whose rows were all unreadable). This writes to
+    // FINALIZED history for the whole board and a bad run is not something a
+    // re-run undoes, so the drop is a refusal, not a warning: nothing is stored
+    // and the entries are named. `flipped` is excluded because replacing another
+    // day's counts outright is supposed to be able to lower the figure.
+    const lowered = changed.filter(c => !c.flipped && c.now < c.was);
+    if (!dry && lowered.length && req.query.force !== '1') {
+      res.setHeader('Cache-Control', 'no-store');
+      return res.status(409).json({
+        error: 'refusing to lower finalized history',
+        day, changedCount: changed.length, loweredCount: lowered.length,
+        skippedTracks, lowered: lowered.slice(0, 20),
+        hint: 'a same-day entry can only drop if a tracked song stopped being counted; read skippedTracks first, and pass force=1 only once the drop is understood',
+      });
+    }
+
     if (!dry && changed.length) {
       const { error: uerr } = await sb.from('leaderboard_archive')
         .update({ users }).eq('period', 'daily').eq('period_key', day);
       if (uerr) return res.status(500).json({ error: uerr.message });
     }
     res.setHeader('Cache-Control', 'no-store');
-    return res.status(200).json({ dry, day, changedCount: changed.length, unrecoverable, changed: changed.slice(0, 60) });
+    return res.status(200).json({
+      dry, day, changedCount: changed.length, unrecoverable,
+      // Reported apart from `changed`: "nothing dropped" and "a song is not
+      // being counted" are different facts with different fixes, and either
+      // read as a clean run when folded into one number.
+      loweredCount: lowered.length, skippedTracks,
+      trackColumns: trackIds.filter(haveCol).length,
+      lowered: lowered.slice(0, 20),
+      changed: changed.slice(0, 60),
+    });
   }
 
   // ── POST /api/leaderboard?action=purge-handle-keys&key=ADMIN[&dry=1] ──

@@ -30,7 +30,13 @@ jobs:
           code=$(curl -sS -X POST -L --location-trusted -o resp.json -w "%{http_code}" \
             "$B/api/leaderboard?action=repair-daily-archive&key=$KEY&day=$DAY&dry=$DRY")
           echo "HTTP $code"
-          jq -r '"dry=\(.dry)  day=\(.day)  changed=\(.changedCount)  unrecoverable=\(.unrecoverable)"' resp.json || cat resp.json
+          # trackColumns/skippedTracks/loweredCount only exist on the widened
+          # endpoint (2026-12-30). A `?` for trackColumns means the deploy
+          # PREDATES the fix and this run still summed five songs -- never that
+          # there was nothing to report. Read that field before the table below.
+          jq -r '"dry=\(.dry)  day=\(.day)  changed=\(.changedCount)  unrecoverable=\(.unrecoverable)  trackColumns=\(.trackColumns // "?")  skippedTracks=\(if .skippedTracks == null then "(not checked)" else (.skippedTracks | join(",") // "none") end)  LOWERED=\(.loweredCount // "?")"' resp.json || cat resp.json
+          echo "--- would LOWER a same-day entry (must be empty) ---"
+          jq -r '.lowered[]? | "  !! \(.name)  \(.was) -> \(.now)"' resp.json || true
           echo "--- changed (top 60): was -> now (wasDate) ---"
           jq -r '.changed[]? | "  \(.name)  \(.was) -> \(.now)  (\(.wasDate))"' resp.json || true
           if [ "$code" -ge 400 ]; then exit 1; fi
