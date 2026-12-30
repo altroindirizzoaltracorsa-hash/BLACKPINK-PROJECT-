@@ -3868,6 +3868,103 @@ little bit of everything", and the only thing on this site that makes a sound.
     answered `?preview=` with an art payload — which is exactly what *"no
     preview exists"* looks like from the page. The preview branch goes first.
 
+## THE RECAP'S TWO ORDERING GAMES — GUESS BEFORE THE ANSWER
+
+Asked for 2026-12-30, off the back of the wall: *"In the most streamed artist
+can we have the 5 artist images ... and people have to put them in order from
+(what they think) it's their most streamed to the least one? While for albums
+the same, but let's ask them which ones they think they made it in their top 6
+instead without them having to rank it."* Both built, in both stories, each
+asked on the slide BEFORE its own answer. The song quiz's shape, extended from
+one tap to several — which is where every new failure comes from.
+
+- **TAP TO RANK, NOT DRAG, and that is about the surface rather than taste.**
+  The story stage is a tap surface: two full-height zones drive it
+  (`.wr-story-prev` / `.wr-story-next`) and a swipe steps it, so a drag would
+  be competing with both for one gesture — and **a drag misread as a swipe
+  throws the reader out of the question they were answering**, onto the slide
+  holding its answer, with no way back to the question. Tapping 1..5 needs no
+  affordance to teach, works from a keyboard, and the number landing on the
+  face IS the feedback.
+- **INDICES IN THE HANDLERS, NEVER NAMES.** `wrRankTap(2)`, not
+  `wrRankTap('rosie')`. `escapeHtml` writes an apostrophe as `&#39;`, the HTML
+  parser turns that back into `'` **before** the JS in the attribute is
+  parsed, and the button cuts its own handler in half. Albums are called
+  `Ruby (The Complete Collection)` today and nothing stops the next one
+  carrying an apostrophe. The test's fixture puts `Girls' Night` in the
+  **answer set**, so the case is exercised rather than reasoned about.
+- **BUILD EMITS AN EMPTY BOARD; `wrPaintRank`/`wrPaintPick` WRITE EVERY PIECE
+  OF STATE.** One painter, called from the tap handler AND from `wrStoryShow`.
+  `wrStoryShow` rebuilds the slide from scratch every time it is shown, so
+  without the second call stepping back to check something and forward again
+  comes back to a **blank board with the reader's work gone**. Two drawers
+  would disagree the first time either changed.
+- **AN INCOMPLETE ANSWER IS A SKIP.** Someone who placed two faces and tapped
+  past did not answer; "you placed 1 of 5 right" marks them on three they
+  never gave. The verdict is gated on `_wrRank.length === s.names.length` and
+  `_wrPicks.length === WR_PICK_N`.
+- **`rankVerdict`/`pickVerdict` ARE FLAGS SET BY THE BUILDER THAT EMITTED THE
+  QUESTION, never "this slide has names".** The **top-streamers slide is a
+  names slide too** and nobody was ever asked about it. With exactly five
+  streamers its row count matches the ranking's, and a verdict derived from
+  the shape announces a score on it for a question that was never put. The
+  default fixture has no streamers at all, which is why the flag could be
+  removed without failing anything until §10 was written.
+- **FLOORS: three members, nine albums.** Two members is a coin flip; with
+  fewer than three albums to leave out of six there is nothing to get wrong.
+  Twelve albums is the ceiling — four columns of three rows is what the slide
+  holds above its own button, measured at 430x932. The live community chart
+  holds **eleven**, so the gate had to clear a realistic number rather than a
+  convenient one. Under either floor: no game, and the reveal carries no
+  verdict flag.
+- **A SCORE IS NOT A FAILURE.** `.wr-s-verdict.wrong` paints in `--muted`,
+  which is right for the song quiz ("You said JUMP" only records an answer)
+  and wrong for a result: it made *4 of 6* read as an error message, in dead
+  grey, under a brighter caption, on the slide it is the payoff of. Its own
+  `.score` class now. Asserted on the computed colour, because nothing about
+  the rendered text changes if the class comes back.
+- **`wrIsQuestion(s)` IS ONE PREDICATE FOR THREE SITES** — the progress bar
+  must hold, the hint must say what to do, and the auto-advance must not
+  answer on the reader's behalf. The song quiz spelled `s.quiz` out at all
+  three; a second kind of question is exactly when that costs something, and
+  missing one site times the slide out mid-answer.
+- **BOTH GIVEAWAY GUARDS ARE UNREACHABLE DEAD CODE TODAY, MEASURED, AND
+  KEPT.** A seeded shuffle that returns the order it went in hands the ranking
+  over left to right, and the seed is fixed, so it would happen for every
+  reader on every open for as long as that payload stood. Removing either
+  guard failed **nothing** on the first mutation run — and the cause was not a
+  weak fixture:
+
+  | | |
+  |---|---|
+  | permutations of 5 the LCG can reach | **50 of 120** |
+  | identity among them | **no** (2M uniform seeds) |
+  | top six left in the first six cells | **0 of 2,000,000** (fair ≈ 4,300) |
+
+  `wrShuffleSeeded`'s LCG (`h*1103515245 + 12345`, `h % (i+1)`) has strongly
+  correlated low bits — the low bit strictly alternates — so most permutations
+  are simply not in its image. **That is an accident of a poor PRNG nobody
+  chose for the property.** 50 of 120 is a fair reason to replace the shuffle,
+  and the commit that improves it makes the identity reachable again. So the
+  guards stay, `test_wrapped_guess.mjs` §9 **re-measures** the reachability
+  rather than quoting it, and the only thing that can catch their removal
+  today is a **source assertion** next to the behavioural one — a mirrored
+  check cannot detect the loss of the branch it mirrors.
+- **MY OWN MUTATION RUNNER COUNTED LINES STARTING `FAIL`, WHICH MATCHES
+  `FAILURES: 0`.** So the three no-op mutations above reported `fails=1` and
+  read as caught. This file's own rule — *count what a run asserted, not what
+  it failed* — broken inside the runner written to enforce it, for the second
+  time this week. Match `FAIL ` with the space.
+- Ten mutations, all biting: identity guard gone (1, on the source
+  assertion), pick guard gone (1, likewise), no repaint on show (5), auto-
+  advance on questions (2), a partial answer scored (2), verdict from the
+  shape (1), no six-cap (5), no take-back (3), lock always open (3), score
+  painted as a failure (2). The six-cap mutation **crashed** the harness first
+  — the lock is disabled at seven picks and `page.click` timed out, printing a
+  Node stack and no `FAILURES:` line — so that click is guarded now.
+
+---
+
 ## Auto-discovery of new releases
 
 `fetch_artist_streams.py` (the daily `fetch-catalog.yml` job) **auto-detects brand-new releases** so a fresh single/EP is counted from day one — no manual `FIXED_TRACKS` edit needed. This is what fixes the old failure mode where a drop (e.g. Jennie's *Fallen Angel* EP) went uncounted until someone noticed.

@@ -515,6 +515,13 @@ jobs:
       # purpose: a wrong sleeve is a wrong picture, a wrong preview plays a
       # stranger's song out loud, so this one requires BOTH names and has no
       # results[0] fallback at all.
+      # The two ordering games. Both are answered over several taps, so the
+      # failures a single-pick quiz cannot have: an answer lost on a
+      # re-render, a half-answer scored, a question that times out.
+      - name: The Recap's ordering games keep the reader's answer
+        if: always()
+        run: node .github/scripts/test_wrapped_guess.mjs
+
       - name: A preview only ever plays the song it says it will
         if: always()
         run: node .github/scripts/test_preview_match.mjs

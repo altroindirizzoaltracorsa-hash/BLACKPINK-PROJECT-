@@ -2335,6 +2335,77 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
     .wr-s-opt:hover { transform: none; }
   }
 
+  /* ── RANK THE FIVE ──────────────────────────────────────────────────────
+     TAP IN ORDER, NOT DRAG. The stage is a tap surface: two full-height zones
+     drive the story and a swipe steps it, so a drag would be competing with
+     both for the same gesture -- and a drag misread as a swipe throws the
+     reader out of the question they were answering. Tapping 1..5 needs no
+     affordance to teach, works from a keyboard, and the number landing on the
+     face IS the feedback, so nothing has to explain what a tap did. */
+  .wr-s-rank { display: flex; justify-content: center; gap: 8px;
+               width: min(92vw, 400px); margin: 1.4rem auto 0; }
+  .wr-s-rankopt { position: relative; flex: 1 1 0; min-width: 0; padding: 0;
+                  background: none; border: none; cursor: crosshair;
+                  display: flex; flex-direction: column; align-items: center; gap: 0.42rem;
+                  opacity: 0.62; transition: opacity 0.18s ease; }
+  .wr-s-rankopt > span { display: block; width: 100%; aspect-ratio: 1;
+                         border-radius: 50%; overflow: hidden;
+                         background: rgba(245,240,240,0.07);
+                         border: 2px solid transparent; transition: border-color 0.18s ease; }
+  .wr-s-rankopt img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .wr-s-rankopt b { font-family: var(--mono); font-size: 0.52rem; letter-spacing: 0.05em;
+                    text-transform: uppercase; color: var(--white); font-weight: 400;
+                    width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .wr-s-rankopt.on { opacity: 1; }
+  .wr-s-rankopt.on > span { border-color: var(--pink); }
+  .wr-s-rankopt i { position: absolute; top: -5px; right: -2px; display: none;
+                    width: 20px; height: 20px; border-radius: 50%; background: var(--pink);
+                    color: #fff; font-family: var(--display); font-style: normal;
+                    font-size: 0.8rem; line-height: 21px; text-align: center; }
+  .wr-s-rankopt.on i { display: block; }
+
+  /* ── PICK THE SIX ───────────────────────────────────────────────────────
+     Select, never rank: the ask was explicitly "which ones, without having to
+     put them in order". Four columns because a dozen sleeves in three is four
+     rows and the slide runs out of screen before the button does. */
+  .wr-s-pick { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px;
+               width: min(92vw, 400px); margin: 1.2rem auto 0; }
+  .wr-s-pickopt { position: relative; min-width: 0; padding: 0; background: none;
+                  border: none; cursor: crosshair; text-align: left;
+                  opacity: 0.55; transition: opacity 0.18s ease; }
+  .wr-s-pickopt > span { display: block; width: 100%; aspect-ratio: 1;
+                         border-radius: 9px; overflow: hidden;
+                         background: rgba(245,240,240,0.07);
+                         border: 2px solid transparent; transition: border-color 0.18s ease; }
+  .wr-s-pickopt img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .wr-s-pickopt b { display: block; margin-top: 0.3rem; font-family: var(--mono);
+                    font-size: 0.46rem; letter-spacing: 0.04em; text-transform: uppercase;
+                    font-weight: 400; color: var(--white);
+                    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .wr-s-pickopt.on { opacity: 1; }
+  .wr-s-pickopt.on > span { border-color: var(--pink); }
+  .wr-s-pickopt i { position: absolute; top: -4px; right: -4px; display: none;
+                    width: 17px; height: 17px; border-radius: 50%; background: var(--pink);
+                    color: #fff; font-style: normal; font-size: 0.62rem; line-height: 17px;
+                    text-align: center; }
+  .wr-s-pickopt.on i { display: block; }
+
+  /* The lock-in. IT SAYS WHAT IS STILL MISSING rather than sitting dead: a
+     greyed-out button with no reason beside it reads as broken, and on a
+     screen where every other tap does something it is the one place a reader
+     will conclude the slide is stuck. */
+  .wr-s-lock { display: block; margin: 1.1rem auto 0; padding: 0.6rem 1.5rem;
+               border-radius: 999px; border: 1px solid var(--pink);
+               background: rgba(255,0,102,0.16); color: var(--white);
+               font-family: var(--mono); font-size: 0.64rem; letter-spacing: 0.1em;
+               text-transform: uppercase; cursor: crosshair; }
+  .wr-s-lock[disabled] { opacity: 0.45; border-color: rgba(245,240,240,0.25);
+                         background: rgba(245,240,240,0.05); cursor: default; }
+  @media (prefers-reduced-motion: reduce) {
+    .wr-s-rankopt, .wr-s-pickopt,
+    .wr-s-rankopt > span, .wr-s-pickopt > span { transition: none; }
+  }
+
   /* ── FLIP CARDS ─────────────────────────────────────────────────────────
      The answer turns over rather than appearing. Three rules keep it honest:
 
@@ -2432,6 +2503,12 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
                   text-transform: uppercase; margin-top: 0.9rem; }
   .wr-s-verdict.right { color: #18c964; }
   .wr-s-verdict.wrong { color: var(--muted); }
+  /* A SCORE IS NOT A FAILURE, so it does not get the failure treatment. The
+     song quiz's `wrong` is `--muted` and that is right for it: "You said
+     JUMP" only records what they answered. "You picked 4 of these 6" is a
+     result, and greying it out makes a decent one read as an error message --
+     in muted, under a brighter caption, on the slide it is the payoff of. */
+  .wr-s-verdict.score { color: rgba(245,240,240,0.92); font-size: 0.78rem; }
 
   .wr-s-chart { width: min(86vw, 440px); margin: 0.6rem auto 0; }
   /* THE YEAR DRAWS ITSELF. transform-box: fill-box is what makes
@@ -29249,6 +29326,13 @@ let _wrSlides = [], _wrAt = 0, _wrTimer = null, _wrStoryScope = 'community';
 // What they guessed, and what they were asked. Cleared when a story opens, so
 // replaying it is a fresh go rather than a reveal that already knows.
 let _wrGuess = null, _wrGuessAsked = false;
+// THE TWO ORDERING GAMES. Separate from _wrGuess because each is answered
+// over several taps rather than one, and because the reveal has to tell an
+// abandoned half-answer from a real one: an incomplete array is a skip and
+// draws no verdict, which is the only honest reading of "they stopped".
+let _wrRank = [], _wrPicks = [];
+// How many albums the pick game asks for, and the number the reveal shows.
+const WR_PICK_N = 6;
 // Filled by the YOU panel once each badge's own check() has run in the
 // browser. null means "not resolved yet", which is not the same as "none" —
 // a story opened before the panel finished simply leaves the slide out
@@ -29271,18 +29355,92 @@ function wrGuessPick(id) {
 // to where their finger already was. Seeding off the answer id also means the
 // arrangement is the same if they replay, which reads as one fixed question
 // rather than a new one each time.
-function wrQuizOptions(songs, answerId) {
-  const pool = songs.slice(0, 4).map(t => t.id);
-  if (!pool.includes(answerId)) { pool.pop(); pool.push(answerId); }
+function wrShuffleSeeded(arr, seed) {
   let h = 0;
-  for (const c of String(answerId)) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  const out = pool.slice();
+  for (const c of String(seed)) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  const out = arr.slice();
   for (let i = out.length - 1; i > 0; i--) {
     h = (h * 1103515245 + 12345) >>> 0;
     const j = h % (i + 1);
     [out[i], out[j]] = [out[j], out[i]];
   }
   return out;
+}
+
+function wrQuizOptions(songs, answerId) {
+  const pool = songs.slice(0, 4).map(t => t.id);
+  if (!pool.includes(answerId)) { pool.pop(); pool.push(answerId); }
+  return wrShuffleSeeded(pool, answerId);
+}
+
+// WHICH SLIDE IS A QUESTION. Three places need to know -- the progress bar
+// must not run, the hint must say what to do, and the auto-advance must not
+// answer it on the reader's behalf -- and the song quiz spelled `s.quiz` out
+// at all three. A second kind of question is exactly when that costs
+// something: miss one site and the slide times out mid-answer.
+const wrIsQuestion = (s) => !!(s.quiz?.length || s.rank?.length || s.pick?.length);
+
+// BY INDEX, NEVER BY NAME. These go into an onclick attribute, and an album
+// is called `Ruby (The Complete Collection)` or `rosie` today but nothing
+// stops the next one carrying an apostrophe: escapeHtml writes &#39;, the
+// HTML parser turns that back into ' before the JS is parsed, and the button
+// breaks its own handler. An integer cannot.
+function wrRankTap(n) {
+  const s = _wrSlides[_wrAt], o = s?.rank?.[n];
+  if (!o) return;
+  const at = _wrRank.indexOf(o.name);
+  // Tapping a placed face takes it back, and everything after it renumbers.
+  // Without that the first mistake is permanent, on a question that cannot
+  // be re-asked because the slide after it is the answer.
+  if (at >= 0) _wrRank.splice(at, 1);
+  else if (_wrRank.length < s.rank.length) _wrRank.push(o.name);
+  wrPaintRank();
+}
+
+function wrPickTap(n) {
+  const s = _wrSlides[_wrAt], o = s?.pick?.[n];
+  if (!o) return;
+  const at = _wrPicks.indexOf(o.name);
+  if (at >= 0) _wrPicks.splice(at, 1);
+  else if (_wrPicks.length < WR_PICK_N) _wrPicks.push(o.name);
+  wrPaintPick();
+}
+
+// ONE PAINTER, CALLED FROM BOTH PLACES. The markup is built with its badges
+// empty and this fills in every piece of state, so re-entering the slide --
+// step back to check something, step forward again -- restores exactly what
+// a tap would have drawn. Two drawers would disagree the first time either
+// changed, and the symptom is a reader's answer vanishing when they go back
+// to look at it.
+function wrPaintRank() {
+  const s = _wrSlides[_wrAt];
+  if (!s?.rank?.length) return;
+  document.querySelectorAll('#wr-story-stage .wr-s-rankopt').forEach((b, n) => {
+    const pos = _wrRank.indexOf(s.rank[n].name);
+    b.classList.toggle('on', pos >= 0);
+    b.querySelector('i').textContent = pos >= 0 ? String(pos + 1) : '';
+    b.setAttribute('aria-label',
+      s.rank[n].name + (pos >= 0 ? `, your number ${pos + 1}` : ', not placed'));
+  });
+  wrPaintLock(s.rank.length - _wrRank.length, 'to place');
+}
+
+function wrPaintPick() {
+  const s = _wrSlides[_wrAt];
+  if (!s?.pick?.length) return;
+  document.querySelectorAll('#wr-story-stage .wr-s-pickopt').forEach((b, n) => {
+    const on = _wrPicks.includes(s.pick[n].name);
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+  wrPaintLock(WR_PICK_N - _wrPicks.length, 'more to pick');
+}
+
+function wrPaintLock(left, what) {
+  const lock = document.querySelector('#wr-story-stage .wr-s-lock');
+  if (!lock) return;
+  lock.disabled = left !== 0;
+  lock.textContent = left > 0 ? `${left} ${what}` : 'Lock it in';
 }
 const WR_SLIDE_MS = 5200;
 // Between one song in the top five and the next. Started at 110ms, where the
@@ -29413,8 +29571,41 @@ function wrChartSlides(d, whose) {
   // Two rows is a ranking and one is an answer with nothing to rank it
   // against, so a fan who played only BLACKPINK gets no slide rather than a
   // one-row chart.
+  // THE RANKING GAME, asked before the answer. Three is the floor: two is a
+  // coin flip dressed up as a question. The faces are the whole interaction,
+  // so a member the payload could not resolve a photograph for still shows --
+  // a named circle is playable, and dropping them would change the answer.
+  const rankOpts = members.slice(0, 5);
+  const askRank = rankOpts.length >= 3;
+  if (askRank) {
+    const order = wrShuffleSeeded(rankOpts, rankOpts.map(m => m.name).join('|'));
+    // A SHUFFLE CAN COME BACK IN THE ORDER IT WENT IN, and here that hands
+    // the answer over -- the options would be the ranking, left to right. The
+    // seed is fixed, so were it to happen it would happen for every reader on
+    // every open for as long as that payload stood.
+    //
+    // MEASURED, AND IT CANNOT HAPPEN TODAY: wrShuffleSeeded's LCG reaches
+    // only 50 of the 120 permutations of five items, and the identity is not
+    // one of them (2M uniform seeds, none). So this line is unreachable with
+    // the shuffle as it stands -- and it is kept, not deleted, because that
+    // is an ACCIDENT of a poor PRNG nobody chose for the property. Replace
+    // the LCG with anything decent (50 of 120 is a fair reason to) and the
+    // identity becomes reachable in the same commit that removes the reason
+    // it was safe. Rotated rather than reshuffled: another shuffle can land
+    // on it again, a rotation of a 3+ list never can.
+    if (order.every((o, i) => o === rankOpts[i])) order.push(order.shift());
+    out.push({
+      key: 'rankartists',
+      kicker: 'Before we tell you',
+      lede: (you ? 'WHO DID YOU' : 'WHO DID WE') +
+            '<br><span style="color:var(--pink)">PLAY MOST?</span>',
+      rank: order.map(m => ({ name: m.name, art: m.art })),
+      sub: 'Tap them in order, most played first — tap a face again to take it back.',
+      tone: 'violet' });
+  }
   if (members.length >= 2) out.push({
     key: 'artists',
+    rankVerdict: askRank,
     kicker: you ? 'Your most streamed artist' : 'The artist we played most',
     names: members.slice(0, 5),
     sub: you ? 'Every BLACKPINK song you scrobbled — not only the campaign tracks.'
@@ -29428,8 +29619,40 @@ function wrChartSlides(d, whose) {
   const albums = wrScrobbleAlbums(d.albums) ? d.albums.filter(a => a?.album && a.streams > 0) : [];
   // Three fills one row of the grid. Fewer is a part-row, which reads as a
   // chart that failed to load rather than as a short one.
+  // THE PICK GAME. NINE IS THE FLOOR because the answer is six: with fewer
+  // than three to leave out there is nothing to get wrong. Twelve is the
+  // ceiling because four columns of three rows is what a slide holds above
+  // its own button -- measured at 430x932, not chosen.
+  const pickPool = albums.slice(0, 12);
+  const askPick = albums.length >= 9;
+  if (askPick) {
+    const answer = albums.slice(0, WR_PICK_N).map(a => a.album);
+    const opts = wrShuffleSeeded(pickPool, pickPool.map(a => a.album).join('|'));
+    // The same giveaway as the ranking, in the only form it takes here: the
+    // list arrives sorted by plays, so if the shuffle leaves all six answers
+    // in the first six cells the top row IS the answer. Bounded by the list
+    // length so it terminates whatever comes in.
+    //
+    // Also unreachable today, and measured the same way: 0 of 2,000,000
+    // uniform seeds leave the top six in the first six cells, where a fair
+    // shuffle would give about 4,300. Kept for the same reason as the line
+    // above -- it is the PRNG's bias protecting this, not a decision.
+    for (let g = 0; g < opts.length &&
+         opts.slice(0, WR_PICK_N).every(a => answer.includes(a.album)); g++) {
+      opts.push(opts.shift());
+    }
+    out.push({
+      key: 'pickalbums',
+      kicker: 'One more guess',
+      lede: 'WHICH ALBUMS MADE<br><span style="color:var(--pink)">' +
+            (you ? 'YOUR TOP 6?' : 'OUR TOP 6?') + '</span>',
+      pick: opts.map(a => ({ name: a.album, art: a.art })),
+      sub: `Pick ${WR_PICK_N}, in any order — tap one again to drop it.`,
+      tone: 'violet' });
+  }
   if (albums.length >= 3) out.push({
     key: 'albums',
+    pickVerdict: askPick,
     kicker: you ? 'Your most scrobbled albums' : 'The albums we played most',
     covers: albums.slice(0, 6).map(a => ({ art: a.art, name: a.album, streams: a.streams })),
     // SAYS WHEN IT IS SHOWING SIX OF MORE, and says nothing when six is all
@@ -29751,7 +29974,7 @@ function wrOpenStory(scope) {
   const src = scope === 'you' ? _wrYouData : _wrData;
   if (!src) return;
   _wrStoryScope = scope;
-  _wrGuess = null; _wrGuessAsked = false;
+  _wrGuess = null; _wrGuessAsked = false; _wrRank = []; _wrPicks = [];
   _wrSlides = scope === 'you' ? wrYouSlides(src) : wrCommunitySlides(src);
   if (!_wrSlides.length) return;
 
@@ -29915,7 +30138,8 @@ const WR_WALL_COLS = 4;
 function wrSlideHasArt(s) {
   return !!((s.marks > 0 && s.marks <= WR_MARKS_MAX) ||
             s.list || s.names || s.chart || s.art ||
-            s.collage?.length || s.covers?.length || s.quiz?.length || s.badges?.length);
+            s.collage?.length || s.covers?.length || s.quiz?.length || s.badges?.length ||
+            s.rank?.length || s.pick?.length);
 }
 
 // The URLs to tile. Albums and faces arrive RESOLVED in the payload (our own
@@ -29992,7 +30216,7 @@ function wrStoryShow(i) {
     b.classList.toggle('done', n < i);
     b.classList.remove('live');
     b.classList.remove('hold');
-    if (n === i && s.quiz?.length) { b.classList.add('hold'); return; }
+    if (n === i && wrIsQuestion(s)) { b.classList.add('hold'); return; }
     if (n === i) {
       b.style.setProperty('--wr-dur', (s.hold || WR_SLIDE_MS) + 'ms');
       // Reflow between remove and add, or re-entering a slide leaves the
@@ -30171,6 +30395,23 @@ function wrStoryShow(i) {
              `<span>${escapeHtml(m.title)}</span></button>`;
     }).join('') + '</div>');
   }
+  // THE TWO BOARDS ARE DRAWN EMPTY and wrPaintRank/wrPaintPick fill in every
+  // piece of state below, so there is exactly one place that decides what a
+  // badge says. The lock button starts with no label for the same reason.
+  if (s.rank?.length) {
+    parts.push('<div class="wr-s-rank">' + s.rank.map((o, n) =>
+      `<button class="wr-s-rankopt" onclick="wrRankTap(${n})">` +
+      `<span>${o.art ? `<img src="${escapeHtml(o.art)}" alt="" loading="lazy">` : ''}</span>` +
+      `<b>${escapeHtml(o.name)}</b><i></i></button>`).join('') + '</div>');
+    parts.push('<button class="wr-s-lock" onclick="wrStoryStep(1)" disabled></button>');
+  }
+  if (s.pick?.length) {
+    parts.push('<div class="wr-s-pick">' + s.pick.map((o, n) =>
+      `<button class="wr-s-pickopt" onclick="wrPickTap(${n})" aria-pressed="false">` +
+      `<span>${o.art ? `<img src="${escapeHtml(o.art)}" alt="" loading="lazy">` : ''}</span>` +
+      `<b>${escapeHtml(o.name)}</b><i>\u2713</i></button>`).join('') + '</div>');
+    parts.push('<button class="wr-s-lock" onclick="wrStoryStep(1)" disabled></button>');
+  }
   // THE VERDICT IS BUILT HERE, NOT IN THE SLIDE. The slides are made once when
   // the story opens and the guess happens afterwards, so a line baked in at
   // build time would always say they had not answered.
@@ -30180,6 +30421,31 @@ function wrStoryShow(i) {
     parts.push(`<p class="wr-s-verdict ${right ? 'right' : 'wrong'}">` +
       (right ? `You called it — you said ${escapeHtml(said)}`
              : `You said ${escapeHtml(said)}`) + '</p>');
+  }
+  // THE ORDERING GAMES' VERDICTS. `rankVerdict` is a FLAG set by the builder
+  // that emitted the question, never "this slide has names" -- the top
+  // streamers slide is a names slide too and nobody was ever asked about it,
+  // so deriving the verdict from the shape would have it announce a score
+  // for a question that was never put.
+  //
+  // AN INCOMPLETE ANSWER IS A SKIP. Someone who placed two faces and tapped
+  // past did not answer, and "you placed 1 of 5 right" would be scoring them
+  // on four they never gave.
+  if (s.rankVerdict && s.names && _wrRank.length === s.names.length) {
+    const answer = s.names.map(r => r.name);
+    const right = _wrRank.filter((n, i) => n === answer[i]).length;
+    parts.push(`<p class="wr-s-verdict ${right === answer.length ? 'right' : 'score'}">` +
+      (right === answer.length
+        ? 'You had them in exactly the right order'
+        : `You placed ${right} of ${answer.length} right`) + '</p>');
+  }
+  if (s.pickVerdict && s.covers && _wrPicks.length === WR_PICK_N) {
+    const answer = s.covers.map(c => c.name);
+    const right = _wrPicks.filter(n => answer.includes(n)).length;
+    parts.push(`<p class="wr-s-verdict ${right === answer.length ? 'right' : 'score'}">` +
+      (right === answer.length
+        ? `You called all ${answer.length}`
+        : `You picked ${right} of these ${answer.length}`) + '</p>');
   }
   if (s.note)  parts.push(`<p class="wr-s-note">${escapeHtml(s.note)}</p>`);
   if (s.share) parts.push(
@@ -30202,6 +30468,11 @@ function wrStoryShow(i) {
   const box = stage.firstElementChild;
   requestAnimationFrame(() => box.classList.add('wr-s-on'));
 
+  // From state, not from the markup above: this is what makes stepping back
+  // to an answered question show the answer rather than a blank board.
+  if (s.rank?.length) wrPaintRank();
+  if (s.pick?.length) wrPaintPick();
+
   if (s.big != null) wrCountUp(document.getElementById('wr-s-num'), s.big, { suffix: s.suffix || '' });
   if (s.chart) { wrDrawChart('wr-s-chart', s.chart); wrAnimateChartBars(stage); }
   wrAnimateMarks(stage);
@@ -30219,7 +30490,9 @@ function wrStoryShow(i) {
   }
 
   document.getElementById('wr-story-hint').textContent =
-    s.quiz?.length ? 'pick one — or tap past to skip'
+    s.rank?.length ? 'tap them in order — or tap past to skip'
+    : s.pick?.length ? `pick ${WR_PICK_N} — or tap past to skip`
+    : s.quiz?.length ? 'pick one — or tap past to skip'
     : i === _wrSlides.length - 1 ? 'tap to close' : 'tap to continue';
 
   clearTimeout(_wrTimer);
@@ -30229,7 +30502,7 @@ function wrStoryShow(i) {
   // the same complaint as a screen that moves.
   // A question waits for an answer. Timing one out would answer it for them,
   // and on the slowest reader's behalf every time.
-  if (i < _wrSlides.length - 1 && !wrReduced() && !s.quiz?.length) {
+  if (i < _wrSlides.length - 1 && !wrReduced() && !wrIsQuestion(s)) {
     // `hold` where a slide needs longer than the rest -- the top five spends
     // its first ~2.5s dealing itself out, so the default would leave barely
     // half the slide to actually read it. The bar above uses the same figure,
