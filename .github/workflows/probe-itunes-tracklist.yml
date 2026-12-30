@@ -1,0 +1,119 @@
+name: Probe iTunes tracklist
+
+# READ-ONLY. Which RELEASE is a given song on, according to iTunes?
+#
+# WHY THIS QUESTION EXISTS. The Wrapped's album chart folds a single's plays
+# onto the record the song is on, using artist_tracks.album. That table is
+# unique on (artist_id, name) and auto-discovery folds a re-release into the row
+# it already has, so A LEAD SINGLE KEEPS THE SINGLE'S NAME AND NEVER JOINS ITS
+# EP: SaWaDiKa's row names the album "SaWaDiKa", so PRESS PLAY stays short by
+# every play of its biggest song. 25 chart rows are in that state.
+#
+# WHY A PROBE AND NOT STRAIGHT TO CODE. Two iTunes routes answer it and they
+# cost very differently: per-song `entity=song` search (one call per unplaced
+# single) versus per-release tracklist lookup (a search for the collectionId
+# plus a lookup, times ~69 releases). The cheap one is only usable if iTunes
+# really returns the ALBUM's collectionName among a song's results -- iTunes
+# lists the single release too, so its first result may well be the single
+# itself, which is the thing being resolved away. That is measured here rather
+# than assumed, exactly as itunesAlbumArt's own "never results[0]" comment was.
+#
+# It prints every distinct collectionName per song with its own artistName and
+# trackName, so the answer is read rather than inferred from a match count.
+on:
+  workflow_dispatch:
+    inputs:
+      pairs:
+        description: 'artist=song pairs separated by ||| (max 12)'
+        required: true
+        default: 'LISA=SaWaDiKa|||ROSÉ=APT.|||BLACKPINK=JUMP|||JISOO=CLICK|||JISOO=ADDICTED|||ROSÉ=new trick|||JISOO=Sun Showers|||LISA=Rockstar'
+      entity:
+        description: 'iTunes entity (song or album)'
+        required: false
+        default: 'song'
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ask iTunes
+        env:
+          PAIRS: ${{ inputs.pairs }}
+          ENTITY: ${{ inputs.entity }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys, time, urllib.parse, urllib.request
+
+          pairs = [p.strip() for p in os.environ['PAIRS'].split('|||') if p.strip()]
+          if len(pairs) > 12:
+              sys.exit('refusing more than 12 pairs')
+          entity = os.environ.get('ENTITY', 'song').strip() or 'song'
+          if entity not in ('song', 'album'):
+              sys.exit('entity must be song or album')
+
+          def norm(s):
+              return ' '.join(str(s or '').lower().split())
+
+          # Mirrors wrAlbumKeyLoose: drop a trailing bracket, and drop the
+          # "- Single" / "- EP" suffix iTunes appends to a single release.
+          def bare(s):
+              s = str(s or '')
+              import re
+              s = re.sub(r'\s*[([].*$', '', s)
+              s = re.sub(r'\s*-\s*(single|ep)\s*$', '', s, flags=re.I)
+              return norm(s)
+
+          for pair in pairs:
+              if '=' not in pair:
+                  print(f'  SKIPPED (no "="): {pair}')
+                  continue
+              artist, song = pair.split('=', 1)
+              artist, song = artist.strip(), song.strip()
+              term = f'{artist} {song}'
+              url = ('https://itunes.apple.com/search?entity=' + entity
+                     + '&limit=50&term=' + urllib.parse.quote(term))
+              print('=' * 72)
+              print(f'{artist} — {song}')
+              try:
+                  with urllib.request.urlopen(url, timeout=30) as r:
+                      body = json.load(r)
+              except Exception as e:
+                  print(f'  FETCH FAILED: {e}')
+                  continue
+              results = body.get('results') or []
+              print(f'  results: {len(results)}')
+
+              # EXACT matches first, on BOTH names, because a collectionName
+              # taken from an unmatched result is a stranger's album.
+              hits = []
+              for it in results:
+                  tn = it.get('trackName') if entity == 'song' else it.get('collectionName')
+                  an = it.get('artistName')
+                  if bare(tn) != bare(song):
+                      continue
+                  if norm(artist) not in norm(an):
+                      continue
+                  hits.append(it)
+              print(f'  matched on artist AND title: {len(hits)}')
+              seen = {}
+              for it in hits:
+                  cn = it.get('collectionName') or ''
+                  key = norm(cn)
+                  if key in seen:
+                      continue
+                  seen[key] = True
+                  kind = 'SINGLE-SHAPED' if bare(cn) == bare(song) else 'album'
+                  print(f'    [{kind:13}] collection={cn!r}')
+                  print(f'                    artist={it.get("artistName")!r} '
+                        f'track={it.get("trackName")!r} '
+                        f'trackNo={it.get("trackNumber")}/{it.get("trackCount")}')
+              if not hits:
+                  # Show what DID come back, or an empty table reads as "iTunes
+                  # does not have this song" when the matcher is what refused.
+                  print('    nothing matched; first 5 raw results:')
+                  for it in results[:5]:
+                      print(f'      artist={it.get("artistName")!r} '
+                            f'track={it.get("trackName")!r} '
+                            f'collection={it.get("collectionName")!r}')
+              time.sleep(0.4)
+          PY
