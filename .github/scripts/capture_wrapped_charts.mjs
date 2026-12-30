@@ -526,8 +526,15 @@ const READERS = {
 
 async function captureSource(source, artistStrings) {
   const reader = READERS[source];
+  // PER KIND, BECAUSE A TOTAL CANNOT SAY WHICH ONE IS MISSING. Stats.fm's
+  // top/albums is the only endpoint here whose existence was a guess, and a
+  // 200 carrying a shape the extractor does not recognise yields no rows
+  // SILENTLY -- indistinguishable from a source that has no albums by design,
+  // which is exactly what the extension is. `kinds` above says what each source
+  // can return; this says what it did.
   const st = { source, accounts: 0, ok: 0, empty: 0, missing: 0, gated: 0,
-               failed: 0, rows: 0, plays: 0, failures: [], notes: [] };
+               failed: 0, rows: 0, plays: 0, byKind: { artist: 0, album: 0, track: 0 },
+               failures: [], notes: [] };
   const accounts = await reader.accounts();
   st.accounts = accounts.length;
   console.log(`── ${source.toUpperCase()} ─────────────────────────────────────────────`);
@@ -579,6 +586,7 @@ async function captureSource(source, artistStrings) {
     st.ok++;
     st.rows += rows.length;
     for (const r of rows) {
+      if (st.byKind[r.kind] !== undefined) st.byKind[r.kind]++;
       if (r.kind !== 'artist') continue;
       st.plays += r.plays;
       artistStrings.set(r.artist, (artistStrings.get(r.artist) || 0) + r.plays);
@@ -620,6 +628,17 @@ async function captureSource(source, artistStrings) {
     + `   Pro-gated: ${st.gated}   failed: ${st.failed}`);
   console.log(`  rows ${WRITE ? 'written' : 'that would be written'}: ${st.rows}`
     + `   (artist-level plays: ${st.plays})`);
+  console.log(`  by kind: artist ${st.byKind.artist} · album ${st.byKind.album}`
+    + ` · track ${st.byKind.track}   (this source can return: ${reader.kinds.join(', ')})`);
+  // A KIND THIS SOURCE CLAIMS TO RETURN AND RETURNED NONE OF is the one state
+  // worth shouting about: it means the endpoint answered and the extractor
+  // could not read it, which looks exactly like a source that has no such data.
+  for (const k of reader.kinds) {
+    if (st.ok && !st.byKind[k]) {
+      console.log(`  !! ${source} CAN return ${k} rows and returned ZERO.`
+        + ' The endpoint answered and nothing was extracted -- read its shape before trusting this run.');
+    }
+  }
   for (const n of st.notes) console.log(`  ! ${n}`);
   if (st.failures.length) {
     console.log('  failures (first 10):');
@@ -640,13 +659,15 @@ async function main() {
   for (const source of SOURCES) stats.push(await captureSource(source, artistStrings));
 
   console.log('── RESULT ────────────────────────────────────────────────────');
-  console.log('  source     accts   ok  empty  404  gated  fail      rows      plays');
+  console.log('  source     accts   ok  empty  404  gated  fail      rows      plays'
+    + '   artist   album   track');
   for (const s of stats) {
     console.log(`  ${s.source.padEnd(10)} ${String(s.accounts).padStart(5)} `
       + `${String(s.ok).padStart(4)} ${String(s.empty).padStart(6)} `
       + `${String(s.missing).padStart(4)} ${String(s.gated).padStart(6)} `
       + `${String(s.failed).padStart(5)} ${String(s.rows).padStart(9)} `
-      + `${String(s.plays).padStart(10)}`);
+      + `${String(s.plays).padStart(10)} ${String(s.byKind.artist).padStart(8)} `
+      + `${String(s.byKind.album).padStart(7)} ${String(s.byKind.track).padStart(7)}`);
   }
   console.log(`  Last.fm calls: ${calls}   Stats.fm calls: ${sfmCalls}`);
   if (sfmUnreadable || sfmNullStreams) {
