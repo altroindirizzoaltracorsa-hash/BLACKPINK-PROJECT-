@@ -4463,6 +4463,197 @@ detected.
 
 ---
 
+## ONE RECORD WAS TWO ROWS, AND A LONG RELEASE NAME HID A SINGLE
+
+Reported 2026-12-30 against the owner's own chart: *"Deadline and deadline ep
+are the same album"* and *"Leave with me, goals are singles"*. Both true, both
+in `wrAlbumsOnly`, and they are **two different faults** that happen to produce
+the same symptom — a card that should not be there.
+
+- **THE STORE SUFFIX IS A SHOP'S SHELF LABEL, NOT PART OF THE NAME.** A fan
+  whose scrobbler reads Apple Music files the plays under `DEADLINE - EP`; a
+  Spotify-fed one files them under `DEADLINE`. The exact-name lookup saw an
+  album it did not know, kept it as an unknown, and the record's figure was
+  split across two cards — **562,761 and 7,592, the second one on two sources**.
+  Measured: **361 distinct album strings** on the board carry a
+  ` - EP` / ` - Single` suffix and 3,490 carry a bracket, so neither shape is a
+  one-off.
+  - **Stripping it is safe where the loose key below is not**, and that is the
+    whole reason they are separate rules: `- EP` says nothing about WHICH
+    recording this is, so there is no pair it can conflate.
+- **THE CATALOGUE KNOWS THE SONG BY ITS SHORT NAME AND THE RELEASE BY ITS LONG
+  ONE.** `artist_tracks` holds `Leave With Me` on the album `Leave With Me
+  (Featured in Always Lalisa)` and `Goals` on `Goals (FIFA World Cup 2026™)` —
+  one-track releases — so the CHART row carries the long name, which matched
+  neither the release set nor the song set and fell through as an album. Same
+  shape: `Sun Showers (From "The Angry Birds Movie 3")`, `Power Trip (from
+  GTAVI: The Album)`, `EYES CLOSED (with ZAYN)`, `Dracula (with JENNIE)`.
+- **THE MARKER GUARD IS WHAT MAKES THE SECOND RULE SAFE, and without it the
+  rule undoes a decision already taken.** `KILL THIS LOVE (JP Ver.)` cuts back
+  to `kill this love`, which IS a song, so it would be folded into the Korean
+  EP — two different recordings merged, which this file already flags as the
+  ambiguity the cover code refuses to resolve. **What separates them is what
+  the bracket SAYS**, so the different-recording marker list decides: a
+  version, remix or live cut is left alone to chart on its own.
+  - **ONE TEXT IN TWO FILES.** `WR_OTHER_EDITION` in `api/wrapped.js` is
+    textually identical to `DIFFERENT_RECORDING` in `api/cron-scrobbles.js` and
+    `test_wrapped_charts.mjs` §23b reads both files and compares the literals.
+    It is a copy rather than an import because `wrAlbumsOnly` is synchronous
+    while that module can only be loaded lazily (unguarded `Redis.fromEnv()`),
+    and a guard that goes missing when an env var does would silently merge two
+    different records.
+- **ROWS THAT RESOLVE TO ONE RECORD NOW MERGE.** `scrobbleCharts` keys
+  `byAlbum` on the RAW `artist + album` string, so case and spacing variants
+  arrive separately too; this is where they come back together. The merged row
+  takes the CATALOGUE's spelling, and **only where the row's own name had to be
+  normalised to get there** — an exact match still charts under the name the
+  scrobblers reported, so the change is invisible to every row that was right.
+- **`deduped` AND `longNames` ARE THEIR OWN COUNTERS**, never folded into
+  `merged` or `droppedSingles`: two rows of one record under two names, a
+  single recognised only by its long name, and an edition folding into its base
+  are three different facts with three different fixes.
+- **LIVE 2026-12-30: `deduped: 67, dedupedPlays: 24,216, longNames: 7`**,
+  `shape: v18`, and a probe with `forbid` on all three reported names passes.
+  The chart reads SQUARE UP · Ruby · PRESS PLAY · ME · Fallen Angel · DEADLINE ·
+  BORN PINK · Alter Ego · AMORTAGE.
+- **KNOWN RESIDUAL, named rather than smoothed over:** `EYES CLOSED (with ZAYN)
+  [BARE/UNVEILED]` still charts, because its loose key is not a catalogue song
+  name — an unrecognised name is KEPT, which is the direction that cannot
+  delete JENNIE's album of the year.
+- **`CACHE_SHAPE` v17 → v18.** A stale payload holds the **old chart**, not a
+  missing key, so without the bump the fix looks like a failed deploy for six
+  hours.
+- Mutation-tested six ways, every anchor asserted applied exactly once and
+  `api/wrapped.js` md5-verified back: suffix never stripped, i.e. the shipped
+  bug (4 failures), loose rule removed, the other shipped bug (4), marker guard
+  dropped (5), rows pushed instead of merged (4), merged row keeping the
+  suffixed name (3), the marker list drifting (3).
+
+---
+
+## "YOU'RE UNDER COUNTING STREAMS" — PART OF IT WAS THE WINDOW AND PART OF IT WAS REAL
+
+Reported 2026-12-30 against a Recap slide reading **158,068** next to a badges
+page whose per-song all-time figures sum to **~390,412**:
+*"you're definitely under counting streams. I told you You need to sum scrobbles
+from lastfm+musicat+listenbrainz+chartsfy+extension!!!!!!!!"*
+
+**THE TWO FIGURES ARE NOT THE SAME MEASUREMENT, AND SAYING SO IS NOT AN ANSWER.**
+The badges page is all-time, as the scrobblers report it — one integer per song
+with no dates inside it, covering a fan's whole listening life, which for a
+Last.fm account reaches back years. The Recap covers **2026-06-30 onward**. So
+part of the gap is correct by construction. The rest had to be measured, and it
+was: `2026_12_probe_wrapped_undercount.sql`.
+
+- **NINE TRACKED SONGS CARRIED ALMOST NO HISTORY, every one of them `first_day`
+  2026-12-30** — the day the writer that had never written them was fixed.
+  Board-wide window plays before the repair: `tarantino 270 · flower 119 ·
+  rockstar 108 · ttte 108 · solo 66 · cutuoff 16 · cobra 8 · sweat 3 · v12 2`.
+- **AND THE LOSS WAS CONCENTRATED WHERE IT HURT MOST.** The campaign became
+  eight tracks on 2026-12-15, and the four added that day — FLOWER, SOLO, toxic
+  till the end, Rockstar — are exactly four of the nine. **A fan streaming the
+  current campaign had a fortnight of it recorded as nothing.**
+- **SIZED OVER THE SAME WINDOW, not against the all-time figure**, using the
+  captured charts (`2026_12_probe_wrapped_undercount2.sql`). For the reporting
+  fan: `lastfm 11,051 · extension 12,097 · statsfm 2,861 · chartsfy 105` of
+  those nine songs — **~12,800 taking the largest source per song, ~26,100
+  summing them**, against ~108 recorded. The all-time figure for the same nine
+  is 55,279, so **quoting that as the hole would have overstated it 2–4×**.
+
+**THE REPAIR: `2026_12_backfill_daily_from_raw.sql`, APPLIED 2026-12-30,
++78,047 PLAYS ACROSS 222 FANS.** `extension_scrobbles` and `chartsfy_scrobbles`
+are OUR tables, hold one row per play with a timestamp and already carry the
+resolved `track_id`, so a day-by-day backfill from them is exact arithmetic over
+data we already have — no API budget, no third party.
+
+| | before | after |
+|---|---|---|
+| flower | 119 | **10,745** |
+| ttte | 108 | **9,682** |
+| tarantino | 270 | **7,093** |
+| rockstar | 108 | **5,889** |
+| solo | 66 | **5,018** |
+| v12 / cobra / cutuoff / sweat | 2 / 8 / 16 / 3 | ~**1,000** each |
+| board-wide window total | 1,471,807 | **1,549,854** |
+| the reporting fan's own total | 158,176 | **190,611** (+20.5%, +10 days) |
+
+- **THE 16 SONGS ALREADY BEING WRITTEN GAINED TOO** — jump +10,661, shutdown
+  +4,754, click +3,691, go +3,686 — because the extension had seen days the
+  daily store had not, **including 2026-08-09 to 08-12, four days older than
+  the store's own first row.**
+- **IT CANNOT INFLATE A DAY, which is the only reason it was safe to apply.**
+  Every write is `greatest(recorded, observed)`, so a column only ever rises, and
+  only to a count of real rows that fan's own extension really sent on that UTC
+  day. This file is explicit that a daily figure is a high-water mark and an
+  inflated one can never be lowered — which is exactly why the merge is
+  `greatest()` and **not a sum**, and why extension and Chartsfy are maxed
+  against each other rather than added (the live pipeline dedups one against the
+  other for a fan who routes one Spotify account through both).
+- **DRY BY DEFAULT, AND THE DRY RUN IS THE APPLY.** The last line of the file is
+  `rollback`; flipping that one word to `commit` applies it. So the report is
+  produced by the same statements that will run, rather than by a second query
+  that could disagree with them. Re-running is a no-op.
+- **THE COLUMN LIST IS READ FROM THE TABLE**, driven off `information_schema`, 
+  because a hand-kept list of 25 ids is the precise fault being repaired.
+
+**WHAT IS STILL MISSING, STATED RATHER THAN IMPLIED AWAY.** This is a FLOOR, not
+the whole repair. Last.fm, Stats.fm and ListenBrainz hold the rest of those nine
+songs' window history and each needs a paged per-fan read; `user.getRecentTracks`
+is the only Last.fm method with dates in it and a day-level backfill across 356
+handles is tens of thousands of calls. **Not done.** The practical consequence:
+a fan whose plays went only to Last.fm still has those nine songs short for the
+window, and the daily figures are high-water marks so nothing repairs it later.
+
+**AND THE CAPTURE WAS READING FOUR SOURCES OUT OF SIX.** The owner's list names
+six; `READERS` held `lastfm, statsfm, extension, chartsfy`. Measured:
+`lastfm 184 fans · statsfm 48 · musicat 12 · listenbrainz 9 · chartsfy 6 ·
+librefm 4`.
+- **ListenBrainz is now read** (2026-12-30), and it is the only one of the two
+  missing sources that can give a real **album** chart — full listen history
+  with timestamps, free and ungated, every listen carrying `artist_name`,
+  `track_name` AND `release_name`, where `extension_scrobbles` and
+  `chartsfy_scrobbles` store no album string at all. Live: **490 rows stored
+  across 5 fans, 91 artist · 150 album · 249 track**; the other 5 handles are
+  genuine 404s, the same dead-handle population as the Last.fm side.
+  - **IT REFUSES RATHER THAN RETURNING SHORT.** The upsert OVERWRITES, so a
+    truncated page walk would replace a good capture with a smaller one,
+    silently and for good — the same shape as the 1000-row PostgREST cap that
+    *"looks like an answer"*. Running out of pages throws and the account is
+    reported as failed.
+  - **An album row is written only where the listen carried a `release_name`.**
+    A missing one is a property of the CLIENT the fan scrobbles with, so writing
+    a blank would put every such play on one nameless record that looks real.
+  - The page cap is read **at call time, not module scope**, so the refusal can
+    be driven without walking 300,000 fixture listens — the suite went from a
+    minute a run to one second, and a check that slow is a check that gets
+    removed.
+- **MUSICAT IS STILL NOT READ, DELIBERATELY.** Its API takes an arbitrary
+  `range: {start, end}`, so a windowed read is possible — but only for the five
+  artists we hold UUIDs for and for **10 of the 25 campaign songs**
+  (`MC_TRACKS` in `api/proxy-image.js`), with **no albums at all**. A reader
+  that quietly stops at ten songs is its own kind of wrong number, and the id
+  tables would have to be shared with the capture first. 12 fans. **Decide it
+  rather than inherit this paragraph.**
+
+**THE WRITE RUN FAILED EVERY ACCOUNT ON A CHECK CONSTRAINT, AND THAT IS THIS
+FILE'S OWN RECORDED FAULT ARRIVING A SECOND TIME.** `wrapped_scrobble_charts`
+carries `wrapped_charts_source_chk`, an allowlist, and `listenbrainz` was not in
+it: `read OK: 0 · failed: 10 · rows STORED: 0`. The note above about
+`linked_accounts.source` says the same thing in the same words — *"the
+constraint had already been widened once, in a separate file, in SQL, that
+nothing in the JS half references"*.
+- **A DRY RUN CANNOT CATCH IT**, which is what makes a test the only guard: with
+  `WRITE=0` nothing is written, the constraint is never consulted, and the run
+  reports every row read and looks perfectly healthy. The dry run immediately
+  before it did exactly that.
+- `test_wrapped_capture.mjs` §7 now reads the allowlist out of the migration and
+  compares it against the keys of `READERS`. **The other direction is
+  deliberately not checked**: a name allowed with no reader behind it is a
+  widening applied ahead of the code, which is the safe order, and failing on it
+  would make that order impossible.
+
+---
+
 ## THE RECAP'S TWO ORDERING GAMES — GUESS BEFORE THE ANSWER
 
 Asked for 2026-12-30, off the back of the wall: *"In the most streamed artist
