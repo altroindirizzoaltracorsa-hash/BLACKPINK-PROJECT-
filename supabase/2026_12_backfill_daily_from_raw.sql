@@ -168,5 +168,20 @@ select count(*) as rows_in_window,
 from public.user_daily_counts where day_key >= '2026-06-30';
 
 \echo ''
-\echo '*** DRY RUN -- rolling back. Change the last line to `commit` to apply. ***'
-rollback;
+-- APPLIED 2026-12-30. The dry run (last line `rollback`) reported +78,047
+-- plays board-wide across 222 fans, every one of them a row this fan's own
+-- extension really sent on that UTC day:
+--
+--   flower  119 -> 10,745   ttte      108 -> 9,682   tarantino 270 -> 7,093
+--   rockstar 108 -> 5,889   solo       66 -> 5,018   v12   2 -> 1,077
+--   cobra      8 -> 1,017   cutuoff    16 ->   963   sweat 3 ->   915
+--
+-- and the 16 songs already being written gained too (jump +10,661,
+-- shutdown +4,754, click +3,691, go +3,686), because the extension had seen
+-- days the daily store had not -- including 2026-08-09 to 08-12, which are
+-- older than the store's own first row.
+--
+-- Re-running is safe and is a no-op: greatest() of the same observed counts
+-- against figures that now already hold them.
+\echo '*** APPLYING. Change the last line back to `rollback` for a dry run. ***'
+commit;
