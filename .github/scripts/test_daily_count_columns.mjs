@@ -37,11 +37,26 @@
 //      gate makes a fan read as having streamed less than they have, and the
 //      gate is what decides eligibility.
 //
-// NOT CHECKED: which of the three upsert shapes writes a given column. There
-// are three legitimate ones — the core write, the grouped new-release write,
-// and a per-column isolated write — and pinning a shape would reject the next
-// correct one. A column is written from the cron's day object either way, and
-// A is what proves it is in there.
+//   D. every column that EXISTS must be WRITTEN by both writers. This is the
+//      direction the first three missed, and it cost four songs: `flower`,
+//      `solo`, `ttte` and `rockstar` passed A, B and C from 2026-12-16 --
+//      computed by the cron, read by api/user-week.js, summed by the gate --
+//      and NOTHING EVER WROTE THEM, because the chain of per-column upserts in
+//      api/cron-scrobbles.js and api/leaderboard.js simply stopped at `ccety`.
+//      Measured 2026-12-30: 0 plays on 0 rows across 1,162 rows and 15 days,
+//      against `ccety` -- a NEWER column, same shape -- at 13,705 across 135.
+//      An unwritten column and an unstreamed song both read as an empty row.
+//
+// WHY D IS NOT A PER-COLUMN CHECK, which is the lesson of the paragraph it
+// replaces. That paragraph said the write SHAPE was deliberately unchecked,
+// because three shapes are legitimate and pinning one would reject the next
+// correct one. That reasoning was right and the conclusion was too weak: it
+// left "no shape at all" indistinguishable from "some shape". Rather than
+// enumerate shapes, D requires each writer to end with a GENERIC write driven
+// by the table's own columns -- after which every column is written by
+// construction and no per-column list can go stale again. So D is two checks
+// for the whole file instead of one per column, and the next release needs no
+// edit in either writer.
 //
 // Static analysis only. No browser, no network.
 
@@ -54,13 +69,18 @@ let fails = 0;
 const ok  = (m, d) => console.log(`  ok   ${m}${d ? ` (${d})` : ''}`);
 const bad = (m, d) => { fails++; console.log(`  FAIL ${m}${d ? ` (${d})` : ''}`); };
 
-// The PRESS PLAY EP has no columns, and that is on the record as an open
-// decision rather than a slip: 2026_11_addicted_stream_column.sql says so in
-// as many words ("a bigger scope decision than one single ... left to be taken
-// deliberately rather than smuggled in beside it"). They are excused from A
-// and from nothing else. Taking that decision means adding a migration and
-// deleting the ids from here, in that order.
-const NO_COLUMN_YET = new Set(['v12', 'cobra', 'tarantino', 'cutuoff', 'sweat']);
+// THE PRESS PLAY DECISION WAS TAKEN ON 2026-12-30 AND THIS SET IS NOW EMPTY.
+// It held v12, cobra, tarantino, cutuoff and sweat, excused from A because six
+// migrations in a row called their absence "a bigger scope decision than one
+// single ... left to be taken deliberately rather than smuggled in beside it".
+// The owner took it; 2026_12_pressplay_stream_columns.sql adds all five, and
+// the instruction that stood here -- "adding a migration and deleting the ids
+// from here, in that order" -- is what this line is.
+//   It stays as an empty set rather than being deleted, because the next song
+// that ships ahead of its column needs somewhere to be excused, and an
+// exemption list with a paragraph attached is how that stays a decision
+// instead of a slip.
+const NO_COLUMN_YET = new Set([]);
 
 const NOT_A_TRACK = new Set(['app_user_id', 'day_key', 'updated_at', 'by_source']);
 
@@ -106,6 +126,19 @@ for (const col of claimed) {
     : bad(`  ${col} has no column`,
           'the cron computes it every run and throws it away — add a migration, or add it to NO_COLUMN_YET on purpose');
 }
+// A STALE EXEMPTION IS WORSE THAN NO EXEMPTION, because it reads as a decision
+// somebody is still standing behind. An id excused from A whose column now
+// exists is just a line nobody deleted — and the migrations that excused the
+// PRESS PLAY five said in as many words that taking the decision means
+// "adding a migration and deleting the ids from here, in that order". This is
+// what makes the second half of that sentence enforceable rather than hoped
+// for: forget it and the list grows a lie about what is still open.
+for (const col of NO_COLUMN_YET) {
+  exists.has(col)
+    ? bad(`  ${col} is excused from A but its column exists`,
+          `added by ${exists.get(col)} — delete it from NO_COLUMN_YET`)
+    : ok(`  ${col} is excused and really has no column`);
+}
 
 // ── B. every column that exists reaches the badges grid ────────────────────
 console.log('\n--- B. every column that exists is returned by api/user-week.js');
@@ -134,6 +167,29 @@ for (const col of trackCols) {
   const inAll = voteSums.length === 2 && voteSums.every((s) => s.includes(`coalesce(${col},0)`));
   inAll ? ok(`  ${col}`)
         : bad(`  ${col}`, 'missing from the gate, so a fan streaming it reads as having streamed less than they have');
+}
+
+// ── D. every column that exists is written by both writers ─────────────────
+// Not per column, for the reason given at the top: what is required is a
+// generic write driven by the table's own columns, after which every column
+// is covered by construction. Each anchor is COUNTED, so one that silently
+// stops matching reads as a failure rather than as a pass.
+console.log('\n--- D. both writers write every column the table has');
+{
+  const cron = read('api/cron-scrobbles.js');
+  const lb   = read('api/leaderboard.js');
+  const cronAsks = (cron.match(/const sample = allEx && allEx\[0\] \? new Set\(Object\.keys\(allEx\[0\]\)\) : null;/g) || []).length;
+  cronAsks === 1
+    ? ok('the cron asks the table which per-track columns it has')
+    : bad('the cron asks the table which per-track columns it has', `matched ${cronAsks}x`);
+  const cronWrites = (cron.match(/for \(const t of writable\) row\[t\.id\] = Math\.max\(n\[t\.id\] \|\| 0, e\[t\.id\] \|\| 0\);/g) || []).length;
+  cronWrites === 1
+    ? ok('  and writes every one of them')
+    : bad('  and writes every one of them', `matched ${cronWrites}x — a column with no writer reads as an empty row, not as an error`);
+  const lbWrites = (lb.match(/for \(const id of rankTids\(\)\) if \(id in ae\) all\[id\] = Math\.max\(val\(id\), Number\(ae\[id\]\) \|\| 0\);/g) || []).length;
+  lbWrites === 1
+    ? ok('the live submit does the same')
+    : bad('the live submit does the same', `matched ${lbWrites}x`);
 }
 
 console.log(fails ? `\n${fails} FAILED` : '\nAll columns accounted for.');

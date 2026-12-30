@@ -1301,6 +1301,45 @@ async function handlerInner(req, res) {
             ccety: Math.max(val('ccety'), Number((ccEx && ccEx[0])?.ccety) || 0) };
           await sb.from('user_daily_counts').upsert(cr, { onConflict: 'app_user_id,day_key' });
         } catch (_) { /* ccety column not migrated yet */ }
+        // EVERY REMAINING TRACKED SONG, BY ASKING THE TABLE WHICH ONES IT HAS.
+        //
+        // The chain of per-song blocks above stopped at `ccety`, so nine
+        // tracked songs were persisted by nothing at all — and in two ways that
+        // look the same from the badges grid. Measured 2026-12-30: flower,
+        // solo, ttte and rockstar HAVE columns (applied 2026-12-16) and read
+        // 0 plays on 0 rows over 1,162 rows and 15 days, while ccety — newer,
+        // same shape — read 13,705 across 135; v12, cobra, tarantino, cutuoff
+        // and sweat had no column at all until
+        // 2026_12_pressplay_stream_columns.sql.
+        //
+        // Filtering on the columns the table really has gives the same
+        // isolation the per-song blocks give — a missing column drops that
+        // song and nothing else — but per column instead of per block, in one
+        // round trip for all of them, and it covers the NEXT release with
+        // nothing here to edit. That last part is the actual fix: the bug was
+        // never a broken block, it was a list nobody extended. The overlap
+        // with the blocks above is harmless, since every write max-merges
+        // against the value just read.
+        try {
+          const { data: aEx } = await sb
+            .from('user_daily_counts')
+            .select('*')
+            .eq('app_user_id', user.id).eq('day_key', dk).limit(1);
+          // Read by key only, never spread into the write: the row below is
+          // built field by field, so `*` cannot carry by_source, updated_at or
+          // chartsfy_counts into an upsert with no business rewriting them.
+          const ae = (aEx && aEx[0]) || null;
+          // No row means this fan has nothing stored for today yet, so there
+          // is no sample to read the column set from. Writing a GUESSED set is
+          // what rejects a whole batch, so this stands down for one submit —
+          // the core upsert above has already landed, and the cron's own pass
+          // fills these in within the hour.
+          if (ae) {
+            const all = { app_user_id: user.id, day_key: dk };
+            for (const id of rankTids()) if (id in ae) all[id] = Math.max(val(id), Number(ae[id]) || 0);
+            await sb.from('user_daily_counts').upsert(all, { onConflict: 'app_user_id,day_key' });
+          }
+        } catch (_) { /* some tracked column is not migrated yet */ }
       }
     } catch (e) {
       console.error('user_daily_counts live persist failed:', e?.message || e);

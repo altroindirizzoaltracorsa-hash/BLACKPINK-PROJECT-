@@ -458,7 +458,11 @@ async function storeChartsfyBaseline(sb, chartsfyByUser, dayFrom) {
 // Adds (now - baseline) onto yesterday's stored row. Returns what it did, so a
 // run that repairs nothing can be told from one that was never asked to.
 async function repairYesterdayChartsfy(sb, chartsfyByUser, dayFrom) {
-  const out = { considered: 0, repaired: 0, noBaseline: 0, plays: 0, atHours: null };
+  // `skippedTracks` starts NULL, not []. An empty array means "checked, every
+  // tracked song has a column"; null means the check never ran because this
+  // returned early. Absent is not zero — the same rule the baseline below is
+  // built on.
+  const out = { considered: 0, repaired: 0, noBaseline: 0, plays: 0, atHours: null, skippedTracks: null };
   if (!sb || !chartsfyByUser.size) return out;
   // Outside the window there is nothing left to catch, and re-reading every
   // fan's row all day would spend Supabase round trips to compute zero.
@@ -478,17 +482,49 @@ async function repairYesterdayChartsfy(sb, chartsfyByUser, dayFrom) {
   if (!ids.length) return out;
   out.considered = ids.length;
 
-  // Only the columns a repair can touch — the tracked songs. Selected by name
-  // because a `select('*')` here would carry `by_source` and `updated_at` into
-  // an upsert that has no business rewriting them.
-  const cols = TRACKS.map(t => t.id);
+  // SELECTED AS `*`, AND WHICH COLUMNS COME BACK IS THE POINT.
+  //
+  // This used to name all 25 TRACKS ids, so ONE unmigrated column threw the
+  // whole repair away — every fan, every song. Found 2026-12-30: it had been
+  // answering `column user_daily_counts.v12 does not exist` on every pass that
+  // had work to do, caught into the payload, run still green. It read as
+  // healthy because the passes OUTSIDE the 6h window return at the check above
+  // without ever querying (`atHours: null`), so three runs in four looked
+  // clean; of the runs that had something to repair it was failing 1 for 1.
+  // That is exactly the failure each of the seven guarded per-track upserts
+  // further down this file avoids with its own try/catch, and the repair was
+  // the one path that never got the treatment.
+  //
+  // `*` IS SAFE HERE, and the comment it replaces was right about a thing this
+  // function does not do. It warned that `*` would carry `by_source` and
+  // `updated_at` into a write with no business rewriting them — true of a
+  // `{ ...stored }`, and the row below is built field by field. `stored` is
+  // read BY KEY ONLY (`stored[t.id]`, `stored.chartsfy_counts`) and never
+  // spread, so nothing unasked-for can reach the upsert.
+  //
+  // And it answers the question for free: the keys that come back ARE this
+  // table's columns, read from the data instead of from a second hand-written
+  // list that would go stale the next time a song ships ahead of its migration.
   const { data: existing, error } = await sb
     .from('user_daily_counts')
-    .select(['app_user_id', ...cols, 'chartsfy_counts'].join(','))
+    .select('*')
     .eq('day_key', yKey)
     .in('app_user_id', ids);
   if (error) throw error;
   const exMap = new Map((existing || []).map(r => [r.app_user_id, r]));
+
+  // The songs this table can actually hold, taken from a row rather than from
+  // a list. Every row of one table carries the same keys, so any one answers
+  // it; with NO rows there is nothing to repair anyway, because every fan
+  // below hits the `!stored` continue. So an empty set costs nothing here and
+  // cannot invent a column.
+  const present = new Set(existing && existing[0] ? Object.keys(existing[0]) : []);
+  const repairable = TRACKS.filter(t => present.has(t.id));
+  // NAMED, NEVER SILENT. A song with no column is a day of its Chartsfy plays
+  // lost for good — Chartsfy holds about five days, so nothing recovers them
+  // later — and a repair reporting `repaired: 3` with no mention of what it
+  // could not touch reads as a complete job.
+  out.skippedTracks = TRACKS.filter(t => !present.has(t.id)).map(t => t.id);
 
   const rows = [];
   for (const id of ids) {
@@ -510,22 +546,37 @@ async function repairYesterdayChartsfy(sb, chartsfyByUser, dayFrom) {
     // readings. It only grows as Chartsfy catches up; a SMALLER re-read is a
     // play deleted upstream, not a retraction to act on, and subtracting would
     // take away plays a different scrobbler contributed.
+    //
+    // OVER `repairable`, NOT `TRACKS`: a song with no column cannot be written
+    // and must not be counted as moved either, or `out.plays` would report
+    // plays this pass did not recover.
     const merged = {};
     let moved = 0;
-    for (const t of TRACKS) {
+    for (const t of repairable) {
       const b = base[t.id] || 0;
       const n = now[t.id]  || 0;
       merged[t.id] = Math.max(b, n);
       moved += merged[t.id] - b;
     }
+    // DEFENSIVE, not load-bearing, and marked so rather than left to read as
+    // essential: `merged` replaces the stored baseline, so dropping a key would
+    // make this row's `chartsfy_counts` forget a song it had recorded. Nothing
+    // reads a past day's baseline once its window closes, so no figure depends
+    // on this — it keeps the column honest as a record. Carried at its RECORDED
+    // value, never max'd with `now`: the baseline means "what we have written
+    // for this song", and for a song with no column that is nothing.
+    for (const t of TRACKS) if (!(t.id in merged) && base[t.id] != null) merged[t.id] = base[t.id];
     if (!moved) continue;
 
     // `others` is derived, never stored: whatever the row holds minus the part
     // that was Chartsfy's. So a figure some OTHER source raised in the
     // meantime is carried along untouched, which is the half that makes this
     // safe to run repeatedly.
+    //
+    // `repairable` again: naming a column this table does not have is what
+    // made the upsert reject the whole batch.
     const row = { app_user_id: id, day_key: yKey, chartsfy_counts: merged };
-    for (const t of TRACKS) {
+    for (const t of repairable) {
       const others = (stored[t.id] || 0) - (base[t.id] || 0);
       row[t.id] = Math.max(0, others) + merged[t.id];
     }
@@ -5709,6 +5760,83 @@ export default async function handler(req, res) {
         }
       } catch (eCc) {
         console.error('user_daily_counts ccety upsert skipped (column migrated yet?):', eCc.message || eCc);
+      }
+
+      // ── EVERY REMAINING TRACKED SONG, BY ASKING THE TABLE ──────────────────
+      //
+      // NINE SONGS REACHED THIS TABLE THROUGH NOTHING AT ALL, and they failed
+      // in two different ways that look identical from the badges grid.
+      // Measured 2026-12-30 over 1,162 rows and 15 days:
+      //
+      //   flower, solo, ttte, rockstar  — column EXISTS (the 2026-12-16
+      //     migration was applied, api/user-week.js reads all four, the voting
+      //     board sums them) and NO WRITER EVER SET IT. 0 plays on 0 rows,
+      //     while `ccety` — migrated ten days LATER, same upsert shape — read
+      //     13,705 across 135 rows in the same window. The chain of per-song
+      //     blocks above simply stopped at ccety and nobody noticed, because
+      //     an unwritten column and an unstreamed song both read zero.
+      //   v12, cobra, tarantino, cutuoff, sweat — the five PRESS PLAY tracks,
+      //     no column until 2026_12_pressplay_stream_columns.sql.
+      //
+      // WHY THIS IS ONE BLOCK AND NOT NINE MORE. The per-song blocks exist so
+      // one unmigrated column cannot discard another song's counts, which is
+      // right and is the reason none of them is being removed here. But they
+      // buy that isolation at two round trips per song, and they buy it only
+      // for songs somebody remembered to add — which is the failure above.
+      // Filtering on the columns the table actually HAS gives the same
+      // isolation per column rather than per block, at two round trips for all
+      // of them, and covers the NEXT song automatically: add it to TRACKS and
+      // it is written the day its column lands, with nothing here to edit.
+      //
+      // It deliberately covers every TRACKS id, overlapping the blocks above.
+      // That is harmless — every write is a max-merge against the value just
+      // read, so writing the same figure twice converges on the same number —
+      // and it means this block is the general case rather than a tenth
+      // special case. Folding the seven older blocks into it is a tidy-up
+      // worth doing, and not on the day before a launch.
+      try {
+        // `*` so the keys that come back tell us which songs this table can
+        // hold. Safe because nothing below spreads a stored row: each value is
+        // read by key and the written row is built field by field.
+        const { data: allEx, error: allExErr } = await sb
+          .from('user_daily_counts')
+          .select('*')
+          .eq('day_key', todayKey)
+          .in('app_user_id', ids);
+        if (allExErr) throw allExErr;
+        const allMap = new Map((allEx || []).map(r => [r.app_user_id, r]));
+        // Taken from a row, never from a second hand-written list — a list is
+        // what went stale here in the first place.
+        //
+        // NO ROWS SHOULD BE IMPOSSIBLE: the core upsert at the top of this try
+        // has already written a row for every one of these ids under this same
+        // day_key. So an empty read means something other than "no data yet",
+        // and the one thing not to do about it is write a GUESSED column set —
+        // naming a column the table lacks rejects the entire batch, which is
+        // the fault this whole block exists to stop. It stands down and says
+        // so instead.
+        //   UNREACHABLE TODAY, AND MARKED SO RATHER THAN LEFT TO READ AS
+        // LOAD-BEARING: mutating this guard away fails nothing, exactly
+        // because that core upsert runs first. It is here for the day
+        // something is inserted between the two.
+        const sample = allEx && allEx[0] ? new Set(Object.keys(allEx[0])) : null;
+        if (!sample) throw new Error(`no today row came back for ${ids.length} id(s); not guessing which columns exist`);
+        const writable = TRACKS.filter(t => sample.has(t.id));
+        const allRows = ids.map(id => {
+          const n = dailyByUser.get(id) || {};
+          const e = allMap.get(id) || {};
+          const row = { app_user_id: id, day_key: todayKey };
+          for (const t of writable) row[t.id] = Math.max(n[t.id] || 0, e[t.id] || 0);
+          return row;
+        });
+        if (allRows.length) {
+          const { error: allErr } = await sb
+            .from('user_daily_counts')
+            .upsert(allRows, { onConflict: 'app_user_id,day_key' });
+          if (allErr) throw allErr;
+        }
+      } catch (eAll) {
+        console.error('user_daily_counts all-tracks upsert skipped (columns migrated yet?):', eAll.message || eAll);
       }
     } catch (e) {
       console.error('user_daily_counts upsert failed:', e.message || e);

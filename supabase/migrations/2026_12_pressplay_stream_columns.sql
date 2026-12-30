@@ -1,0 +1,102 @@
+-- 2026-12-30 — make the five PRESS PLAY EP tracks count per-user, like every
+-- other tracked song.
+--
+-- Adds `v12`, `cobra`, `tarantino`, `cutuoff` and `sweat` to
+-- user_daily_counts.
+--
+-- THIS IS THE SCOPE DECISION SIX EARLIER MIGRATIONS DELIBERATELY LEFT OPEN,
+-- and it was taken by the owner on 2026-12-30 rather than smuggled in. Every
+-- per-track migration since 2026-11 carries the same paragraph —
+--
+--   "NOT ADDED HERE: the five PRESS PLAY EP tracks (v12, cobra, tarantino,
+--    cutuoff, sweat) still have no columns, so they remain missing from this
+--    grid and from that gate. Still a deliberate open scope decision, not
+--    something to smuggle in beside a single."
+--
+-- — in `addicted`, `sth`, `lwm`, `powertrip`, `sunshowers` and `ccety`. Those
+-- notes are what this file closes. They are left in place: the record of a
+-- decision being deferred six times is worth more than a tidy history, and a
+-- reader who finds one should be able to find its answer here.
+--
+-- WHAT IT TURNS ON, which is the whole of the decision:
+--   * the badges "Today's Challenge" grid gains five rows — api/user-week.js
+--     reads them from this migration onward;
+--   * the voting board's streamed-ever eligibility gate and its per-row
+--     "streams today" start counting them, via the \ir below;
+--   * the Chartsfy day-end repair can finally recover their last-hour plays.
+--
+-- WHY IT WAS RAISED NOW, AND IT WAS NOT THE GRID. The Chartsfy day-end repair
+-- in api/cron-scrobbles.js was crashing on `column user_daily_counts.v12 does
+-- not exist` — it named all 25 TRACKS ids in one SELECT, so ONE missing
+-- column threw the repair away for every fan and every song, caught into the
+-- payload with the run still green. The repair is fixed separately and no
+-- longer depends on this migration (it asks the table which columns it has),
+-- so these two changes are independent: neither waits on the other.
+--
+-- A SECOND, DIFFERENT GAP WAS FOUND ON THE WAY, and it is NOT fixed by any
+-- ALTER. The four 1 Billion Project targets (`flower`, `solo`, `ttte`,
+-- `rockstar`) have had columns since 2026_12_targets_stream_columns.sql was
+-- applied on 2026-12-16 — and nothing ever wrote them. Measured read-only
+-- (supabase/2026_12_probe_unwritten_track_columns.sql), over 1,162 rows and
+-- 15 days since that migration:
+--
+--   ccety       13,705 plays   135 rows   <- control: NEWER column, written
+--   flower           0             0
+--   solo             0             0
+--   ttte             0             0
+--   rockstar         0             0
+--
+-- A column of zeroes proves nothing on its own, because a song nobody streams
+-- sums to zero too; the control is what makes it readable. The cause was in
+-- the writers, not the schema: both api/cron-scrobbles.js and
+-- api/leaderboard.js persist each song through its own guarded upsert, and
+-- both chains stopped at `ccety`. So nine tracked songs reached this table
+-- through nothing at all, by two different routes that look identical from
+-- the grid (an empty row). Both writers now ask the table which per-track
+-- columns it HAS and write every one of them, which is also what stops the
+-- next release needing an edit in either file.
+--
+-- ORDER DOES NOT MATTER between this file and that code change. Applied
+-- first, the five columns sit at 0 until the next cron pass fills them;
+-- deployed first, the writers skip five columns they cannot see and write the
+-- other twenty.
+--
+-- NO `also:` SPELLING LIST EXISTS FOR THESE FIVE, a known gap rather than an
+-- oversight — the same one 2026_12_targets_stream_columns.sql records for the
+-- four targets. audit-track-spellings.yml finds a song's other Last.fm
+-- spellings and needs the API key; the key works again as of 2026-12-29, so
+-- that audit is now runnable and has not been run. These are 2021 catalogue
+-- tracks with years of scrobbles behind them, so splits are likely — Power
+-- Trip was 46% short from exactly this. The fingerprint is all-time low while
+-- daily looks right.
+--
+-- TITLES ARE SPOTIFY'S, matching TRACKS in api/cron-scrobbles.js:
+--   v12        — LISA, "V12"        (2021, LALISA)
+--   cobra      — LISA, "Cobra"      (2021, LALISA)
+--   tarantino  — LISA, "Tarantino"  (2021, LALISA)
+--   cutuoff    — LISA, "Cut U Off"  (2021, LALISA)
+--   sweat      — LISA, "Sweat"      (2021, LALISA)
+--
+-- THE SECOND HALF OF THIS FILE IS THE PART THAT SILENTLY DOES NOTHING IF
+-- FORGOTTEN. The `\ir` re-applies the voting board's definitions so these
+-- five join its streamed-ever eligibility gate — but that gate's two sums
+-- LIST EVERY COLUMN BY HAND. On ccety the re-apply ran green (ALTER TABLE,
+-- CREATE FUNCTION, done., under ON_ERROR_STOP=1) while the new single counted
+-- zero toward eligibility, because nobody had added it to the sums. Both sums
+-- in supabase/vma_user_votes.sql now carry all five, and that file says so at
+-- the sums — including the line that used to explain the EP's absence, which
+-- this migration makes untrue.
+--
+-- Idempotent; safe to re-run. Apply via the "Apply SQL" workflow with
+--   file: supabase/migrations/2026_12_pressplay_stream_columns.sql
+-- or paste into the Supabase SQL editor.
+
+alter table public.user_daily_counts add column if not exists v12       integer not null default 0;
+alter table public.user_daily_counts add column if not exists cobra     integer not null default 0;
+alter table public.user_daily_counts add column if not exists tarantino integer not null default 0;
+alter table public.user_daily_counts add column if not exists cutuoff   integer not null default 0;
+alter table public.user_daily_counts add column if not exists sweat     integer not null default 0;
+
+-- Re-apply the function definitions now that the columns exist. Relative to
+-- this file's directory (supabase/migrations/), so ../ points at supabase/.
+\ir ../vma_user_votes.sql

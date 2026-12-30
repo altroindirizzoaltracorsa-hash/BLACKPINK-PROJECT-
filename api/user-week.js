@@ -145,6 +145,23 @@ export default async function handler(req, res) {
       if (!r_rockstar.error) for (const row of (r_rockstar.data || [])) rockstarByDay[row.day_key] = row.rockstar || 0;
     } catch {}
 
+    // The five PRESS PLAY EP tracks (LISA, 2021), columns added 2026-12-30 by
+    // supabase/migrations/2026_12_pressplay_stream_columns.sql after six
+    // earlier migrations deliberately left that scope decision open.
+    //
+    // ONE QUERY FOR ALL FIVE, not five queries, and the grouping is the same
+    // judgement the sawadika/click/fallenangel/heaven query above makes: they
+    // land together in a single migration, so "one of them is missing" and
+    // "all of them are missing" are the same state. A column that arrives on
+    // its own gets its own query; a set that arrives together shares one, and
+    // this endpoint is per-visitor so each extra round trip is paid on every
+    // badges page load.
+    const ppByDay = {};
+    try {
+      const r_pp = await runQuery('day_key,v12,cobra,tarantino,cutuoff,sweat');
+      if (!r_pp.error) for (const row of (r_pp.data || [])) ppByDay[row.day_key] = row;
+    } catch {}
+
     const days = {};
     for (const row of (data || [])) {
       days[row.day_key] = {
@@ -168,6 +185,11 @@ export default async function handler(req, res) {
         solo:        soloByDay[row.day_key] || 0,
         ttte:        ttteByDay[row.day_key] || 0,
         rockstar:    rockstarByDay[row.day_key] || 0,
+        v12:         ppByDay[row.day_key]?.v12       || 0,
+        cobra:       ppByDay[row.day_key]?.cobra     || 0,
+        tarantino:   ppByDay[row.day_key]?.tarantino || 0,
+        cutuoff:     ppByDay[row.day_key]?.cutuoff   || 0,
+        sweat:       ppByDay[row.day_key]?.sweat     || 0,
         by_source: hasBySource ? (row.by_source || null) : null,
       };
     }

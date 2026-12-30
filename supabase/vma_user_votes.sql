@@ -116,9 +116,13 @@ as $$
       -- ever_streams sum is the rank gate; today_streams is display only. newtrick
       -- (ROSÉ), addicted (JISOO), sth (JENNIE, "Someone to Hold") and lwm (LISA,
       -- "Leave With Me") are included
-      -- so a blink streaming them counts toward voting eligibility. The PRESS PLAY
-      -- EP has no columns yet, so it is absent here too — not an omission, a
-      -- migration that has not been taken.
+      -- so a blink streaming them counts toward voting eligibility. THE PRESS
+      -- PLAY EP IS NOW HERE TOO: its five columns (`v12`, `cobra`,
+      -- `tarantino`, `cutuoff`, `sweat`) arrived with
+      -- 2026_12_pressplay_stream_columns.sql on 2026-12-30, after the owner
+      -- took the scope decision six earlier migrations had deliberately left
+      -- open. The line that used to sit here said the EP was absent because
+      -- that migration "has not been taken"; it has.
       -- THESE TWO SUMS LIST EVERY COLUMN BY HAND, so a migration that adds a
       -- column and re-applies this file changes NOTHING here unless the
       -- column is also added to both lines. That is a silent miss: the
@@ -133,14 +137,16 @@ as $$
       -- `ccety` (LISA, "Christmas Came Early") with
       -- 2026_12_ccety_stream_column.sql, and the four 1 Billion Project
       -- targets (`flower`, `solo`, `ttte`, `rockstar`) with
-      -- 2026_12_targets_stream_columns.sql, each
+      -- 2026_12_targets_stream_columns.sql, and the five PRESS PLAY EP
+      -- tracks (`v12`, `cobra`, `tarantino`, `cutuoff`, `sweat`) with
+      -- 2026_12_pressplay_stream_columns.sql, each
       -- of which ALTERs its column before re-applying this file. Re-running an
       -- OLDER migration that also \ir's this file on a database without those
       -- columns would fail here. Apply forward.
       sum(coalesce(jump,0)+coalesce(shutdown,0)+coalesce(ddududu,0)+coalesce(ltal,0)+coalesce(go,0)
-          +coalesce(sawadika,0)+coalesce(click,0)+coalesce(fallenangel,0)+coalesce(heaven,0)+coalesce(newtrick,0)+coalesce(addicted,0)+coalesce(sth,0)+coalesce(lwm,0)+coalesce(powertrip,0)+coalesce(sunshowers,0)+coalesce(ccety,0)+coalesce(flower,0)+coalesce(solo,0)+coalesce(ttte,0)+coalesce(rockstar,0))  as all_streams,
+          +coalesce(sawadika,0)+coalesce(click,0)+coalesce(fallenangel,0)+coalesce(heaven,0)+coalesce(newtrick,0)+coalesce(addicted,0)+coalesce(sth,0)+coalesce(lwm,0)+coalesce(powertrip,0)+coalesce(sunshowers,0)+coalesce(ccety,0)+coalesce(flower,0)+coalesce(solo,0)+coalesce(ttte,0)+coalesce(rockstar,0)+coalesce(v12,0)+coalesce(cobra,0)+coalesce(tarantino,0)+coalesce(cutuoff,0)+coalesce(sweat,0))  as all_streams,
       sum((coalesce(jump,0)+coalesce(shutdown,0)+coalesce(ddududu,0)+coalesce(ltal,0)+coalesce(go,0)
-           +coalesce(sawadika,0)+coalesce(click,0)+coalesce(fallenangel,0)+coalesce(heaven,0)+coalesce(newtrick,0)+coalesce(addicted,0)+coalesce(sth,0)+coalesce(lwm,0)+coalesce(powertrip,0)+coalesce(sunshowers,0)+coalesce(ccety,0)+coalesce(flower,0)+coalesce(solo,0)+coalesce(ttte,0)+coalesce(rockstar,0)))
+           +coalesce(sawadika,0)+coalesce(click,0)+coalesce(fallenangel,0)+coalesce(heaven,0)+coalesce(newtrick,0)+coalesce(addicted,0)+coalesce(sth,0)+coalesce(lwm,0)+coalesce(powertrip,0)+coalesce(sunshowers,0)+coalesce(ccety,0)+coalesce(flower,0)+coalesce(solo,0)+coalesce(ttte,0)+coalesce(rockstar,0)+coalesce(v12,0)+coalesce(cobra,0)+coalesce(tarantino,0)+coalesce(cutuoff,0)+coalesce(sweat,0)))
         filter (where day_key::date = (now() at time zone 'America/New_York')::date)                    as today_streams
     from user_daily_counts
     group by app_user_id

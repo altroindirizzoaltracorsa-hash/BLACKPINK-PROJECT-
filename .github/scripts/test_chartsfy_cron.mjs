@@ -274,15 +274,44 @@ const dayFromInWindow  = SEC() - 3600;
 const dayFromTooLate   = SEC() - (7 * 3600);
 
 // Minimal Supabase stand-in: records what was asked for and what was written.
-function fakeSb(existingRows) {
+//
+// IT REFUSES A COLUMN THE ROWS DO NOT HAVE, EXACTLY AS POSTGREST DOES, and
+// that is not decoration -- without it this harness passed against the real
+// production bug. Until 2026-12-30 the repair named all 25 TRACKS ids in its
+// SELECT and `column user_daily_counts.v12 does not exist` killed it on every
+// pass that had work to do. Reinstating that select as a mutation failed
+// NOTHING here, because the old stand-in recorded the column list and then
+// handed back the fixture rows whatever had been asked for. A fake more
+// forgiving than the service it stands in for cannot see the one failure the
+// code is written to survive.
+//
+// Modelled narrowly on purpose: only a TRACKS id missing from the fixture row
+// is refused. A select naming some other column stays permissive, so this
+// cannot start failing sections that are about something else.
+function fakeSb(existingRows, trackIds) {
   const calls = { selected: null, upserts: [] };
+  const known = existingRows && existingRows[0] ? new Set(Object.keys(existingRows[0])) : null;
   return {
     calls,
     from() {
+      let missing = null;
       const q = {
-        select(cols) { calls.selected = cols; return q; },
+        select(cols) {
+          calls.selected = cols;
+          if (known && trackIds && cols !== '*') {
+            const asked = String(cols).split(',').map(c => c.trim());
+            missing = asked.find(c => trackIds.includes(c) && !known.has(c)) || null;
+          }
+          return q;
+        },
         eq()  { return q; },
-        in()  { return Promise.resolve({ data: existingRows, error: null }); },
+        in()  {
+          // PostgREST rejects the whole request, naming one column; it does
+          // not return a partial row.
+          if (missing) return Promise.resolve({ data: null,
+            error: { message: `column user_daily_counts.${missing} does not exist` } });
+          return Promise.resolve({ data: existingRows, error: null });
+        },
         upsert(rows) { calls.upserts.push(rows); return Promise.resolve({ error: null }); },
       };
       return q;
@@ -506,8 +535,21 @@ console.log('\n--- 16. the share is kept in the row, not in a second store');
   check(!/bu_cfy_day_v1/.test(cron),
         'no Redis baseline key survives',
         'bu_cfy_day_v1 absent');
-  check(/chartsfy_counts/.test(cron) && /select\(\[\x27app_user_id\x27, \.\.\.cols, \x27chartsfy_counts\x27\]/.test(cron),
-        'the repair reads the share from the day row it is about to rewrite');
+  // RE-ANCHORED 2026-12-30, and the claim did not change. This used to match
+  // the repair's literal column list, `select(['app_user_id', ...cols,
+  // 'chartsfy_counts']`. That select now reads `*` — because naming all 25
+  // TRACKS ids meant one unmigrated column (`v12`) threw the entire repair
+  // away — so the old anchor stopped matching while the thing it asserts
+  // stayed true. Anchored on the two statements that ARE the claim: the share
+  // is read off `stored`, which is a row of `user_daily_counts` for the day
+  // being rewritten, and written back into that same row.
+  //   Each is counted, not merely tested, so an anchor that silently stops
+  // matching reads as a failure rather than as a pass.
+  const readsShareOffRow  = (cron.match(/const base = stored\.chartsfy_counts;/g) || []).length;
+  const writesShareToRow  = (cron.match(/day_key: yKey, chartsfy_counts: merged/g) || []).length;
+  check(readsShareOffRow === 1 && writesShareToRow === 1,
+        'the repair reads the share from the day row it is about to rewrite',
+        `read=${readsShareOffRow} write=${writesShareToRow}`);
 }
 
 // ── THE WATERMARK ITSELF ────────────────────────────────────────
@@ -675,6 +717,146 @@ console.log('\n--- 22. the read can never outrun the dedup window');
   const pruneUses = (cron.match(/if \(!Number\.isFinite\(t\) \|\| t < floorMs\) delete seen\[k\]/g) || []).length;
   check(pruneUses === 1, 'and the dedup prunes against that same floor',
         `matched ${pruneUses}x`);
+}
+
+// ── ONE UNMIGRATED COLUMN MUST NOT TAKE THE WHOLE REPAIR DOWN ──────────────
+//
+// THIS RAN BROKEN IN PRODUCTION AND REPORTED SUCCESS. The repair named all 25
+// TRACKS ids in one SELECT, so `column user_daily_counts.v12 does not exist`
+// rejected it outright -- every fan, every song -- and the handler caught that
+// into `chartsfyRepair.error` with the run still green. Found 2026-12-30, and
+// it had never once worked: the passes that look clean are the ones OUTSIDE
+// the 6h window, which return before querying at all (`atHours: null`), so
+// three runs in four read as healthy while the ones with work to do failed
+// 1 for 1.
+//
+// `sweat` is the absent column in this fixture. It is a real TRACKS id, but
+// which one does not matter -- the fixture row decides what the table has, by
+// carrying the keys it carries, exactly as PostgREST would.
+console.log('\n--- 23. a missing column skips its own song and nothing else');
+{
+  // EVERY TRACKED COLUMN BUT ONE -- the real shape, where 20 of 25 exist.
+  // A row carrying only `jump` also "works": the filter skips 24 songs and
+  // every check below still passes, including a filter broken so badly it
+  // skips everything. Then `skippedTracks` can be asserted as EXACTLY
+  // ['sweat'], which is the claim -- one missing column costs its own song
+  // and no other.
+  const allButSweat = {};
+  for (const t of mod.TRACKS) if (t.id !== 'sweat') allButSweat[t.id] = 0;
+  // The second argument arms the stand-in's PostgREST behaviour: ask for a
+  // TRACKS column this row does not have and the whole request is refused,
+  // which is what the repair has to survive.
+  const sb = fakeSb([{
+    ...allButSweat,
+    app_user_id: 'uid-1',
+    [JUMP]: 26,
+    // no `sweat` key: this table does not have that column
+    chartsfy_counts: { [JUMP]: 4, sweat: 0 },
+  }], mod.TRACKS.map(t => t.id));
+  const map = new Map([['uid-1', {
+    today:     { [JUMP]: 0,  sweat: 0 },
+    yesterday: { [JUMP]: 7,  sweat: 50 },
+  }]]);
+  let threw = null;
+  let out = null;
+  try { out = await mod.repairYesterdayChartsfy(sb, map, dayFromInWindow); }
+  catch (e) { threw = e; }
+  check(!threw, 'the repair does not throw on a column the table lacks',
+        threw ? String(threw.message || threw) : 'returned');
+  const row = sb.calls.upserts[0]?.[0];
+  // The repairable song still gets repaired: others(26-4=22) + max(4,7)=7.
+  check(row?.[JUMP] === 29, 'the songs that DO have columns are still repaired',
+        `jump=${row?.[JUMP]}`);
+  // And the absent one is not named in the write, which is what made PostgREST
+  // reject the batch.
+  check(row && !('sweat' in row), 'and the absent column is never named in the write',
+        row ? `keys=${Object.keys(row).length} written, sweat=${'sweat' in row}` : 'no row written');
+  // The other 24 are all still written. Without this, a filter that kept only
+  // `jump` would pass every check above.
+  const wrote = mod.TRACKS.filter(t => row && (t.id in row)).length;
+  check(wrote === mod.TRACKS.length - 1,
+        'and every other tracked column IS written',
+        `wrote ${wrote} of ${mod.TRACKS.length - 1}`);
+  // REPORTED, NOT SILENT. A song that cannot be repaired is a day of its
+  // Chartsfy plays gone for good, and `repaired: 1` with no mention of what
+  // was skipped reads as a complete job.
+  check(Array.isArray(out?.skippedTracks)
+          && out.skippedTracks.length === 1 && out.skippedTracks[0] === 'sweat',
+        'exactly the one missing song is named in the report -- no others',
+        `skippedTracks=${JSON.stringify(out?.skippedTracks)}`);
+  // `out.plays` must not claim the 50 it could not write. Counting them would
+  // report plays this pass did not recover -- a figure that reads as success.
+  check(out?.plays === 3, 'and its plays are NOT counted as recovered',
+        `plays=${out?.plays} (3 = jump only, 53 would include sweat)`);
+}
+
+console.log('\n--- 23b. [] and null are different answers');
+{
+  // ABSENT IS NOT ZERO, the rule the baseline itself is built on. An empty
+  // array means "checked, every tracked song has a column"; null means the
+  // check never ran. A single value for both would make a repair that
+  // returned early indistinguishable from one that found nothing wrong.
+  const every = {};
+  for (const t of mod.TRACKS) every[t.id] = 0;
+  const sbAll = fakeSb([{ app_user_id: 'uid-1', ...every, chartsfy_counts: { [JUMP]: 1 } }]);
+  const mapAll = new Map([['uid-1', { today: {}, yesterday: { [JUMP]: 9 } }]]);
+  const outAll = await mod.repairYesterdayChartsfy(sbAll, mapAll, dayFromInWindow);
+  check(Array.isArray(outAll?.skippedTracks) && outAll.skippedTracks.length === 0,
+        'every column present -> [] (checked, nothing skipped)',
+        `skippedTracks=${JSON.stringify(outAll?.skippedTracks)}`);
+
+  const sbLate = fakeSb([{ app_user_id: 'uid-1', [JUMP]: 1, chartsfy_counts: { [JUMP]: 0 } }]);
+  const mapLate = new Map([['uid-1', { today: {}, yesterday: { [JUMP]: 9 } }]]);
+  const outLate = await mod.repairYesterdayChartsfy(sbLate, mapLate, dayFromTooLate);
+  check(outLate?.skippedTracks === null,
+        'outside the window -> null (the check never ran)',
+        `skippedTracks=${JSON.stringify(outLate?.skippedTracks)}`);
+}
+
+console.log('\n--- 23c. the select cannot go back to naming its columns');
+{
+  // Behaviour cannot catch this. A select that names the 20 columns which
+  // happen to exist today passes every check in 17 and 17b, and breaks on the
+  // next song that ships ahead of its migration -- which is this bug, again,
+  // on a date nobody is watching. So the source says the column set comes from
+  // the data.
+  const cron = readFileSync(root + 'api/cron-scrobbles.js', 'utf8');
+  const fromRow = (cron.match(/const present = new Set\(existing && existing\[0\] \? Object\.keys\(existing\[0\]\) : \[\]\);/g) || []).length;
+  check(fromRow === 1, 'the repair reads its column set off the returned row',
+        `matched ${fromRow}x`);
+  const filtered = (cron.match(/const repairable = TRACKS\.filter\(t => present\.has\(t\.id\)\);/g) || []).length;
+  check(filtered === 1, 'and both of its loops run over that, not over TRACKS',
+        `matched ${filtered}x`);
+  // The two writers had the same disease by a different route: their chains of
+  // per-song guarded upserts simply stopped at `ccety`, so nine tracked songs
+  // were persisted by nothing at all. Measured 2026-12-30: flower, solo, ttte
+  // and rockstar had columns since 2026-12-16 and read 0 plays on 0 rows over
+  // 1,162 rows and 15 days, while ccety -- newer, same shape -- read 13,705
+  // across 135. Both now ask the table which per-track columns it HAS, which
+  // is also what stops the next release needing an edit in either file.
+  const lb = readFileSync(root + 'api/leaderboard.js', 'utf8');
+  const cronFilter = (cron.match(/const writable = TRACKS\.filter\(t => sample\.has\(t\.id\)\);/g) || []).length;
+  check(cronFilter === 1, 'the cron writes every tracked column the table has',
+        `matched ${cronFilter}x`);
+  const lbFilter = (lb.match(/for \(const id of rankTids\(\)\) if \(id in ae\)/g) || []).length;
+  check(lbFilter === 1, 'and so does the live submit', `matched ${lbFilter}x`);
+  // AND THAT IT ACTUALLY WRITES. The two checks above only say the column set
+  // is filtered; they hold just as well for a block that computes `writable`
+  // and then upserts nothing, which is how this bug looked for the four
+  // targets -- a column, a reader, a sum, and no writer. Mutation-tested:
+  // emptying the row list alone failed nothing until these three existed.
+  //   Nothing here can be driven behaviourally: this write sits deep inside
+  // the cron handler, past a Last.fm refresh of a whole board, and no harness
+  // in this repo reaches it. Source assertions are what is available, and
+  // saying so beats implying the behaviour is covered.
+  const builtFromIds = (cron.match(/const allRows = ids\.map\(id => \{/g) || []).length;
+  check(builtFromIds === 1, 'from a row per fan this run touched',
+        `matched ${builtFromIds}x`);
+  const assigns = (cron.match(/for \(const t of writable\) row\[t\.id\] = Math\.max\(n\[t\.id\] \|\| 0, e\[t\.id\] \|\| 0\);/g) || []).length;
+  check(assigns === 1, 'carrying each of those columns, max-merged against what is stored',
+        `matched ${assigns}x`);
+  const upserts = (cron.match(/\.upsert\(allRows, \{ onConflict: 'app_user_id,day_key' \}\)/g) || []).length;
+  check(upserts === 1, 'and upserted', `matched ${upserts}x`);
 }
 
 console.log(fails ? `\nFAILURES: ${fails}` : '\nAll correct.');
