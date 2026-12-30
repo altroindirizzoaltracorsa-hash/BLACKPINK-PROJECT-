@@ -12192,6 +12192,22 @@ function showPage(page, { replace = false } = {}) {
 
 // Browser back/forward — switch pages without re-pushing history
 window.addEventListener('popstate', () => {
+  // OUR OWN history.back(), from closing the story any other way. Routing on
+  // it would re-render the page underneath for no reason -- and showPage()
+  // re-runs its whole body even when the page is unchanged, which on /recap
+  // can auto-open the story again, i.e. a close that reopens itself.
+  if (_wrPoppingSelf) { _wrPoppingSelf = false; return; }
+  // THE STORY IS A LAYER OVER THE PAGE, NOT A PAGE. Back takes the layer off
+  // and leaves the reader on the Recap. Without this the handler below walks
+  // off the article while the overlay stays up over whatever loads next --
+  // with the page still scroll-locked, because only wrCloseStory clears that.
+  //
+  // These three names are declared with the story code much further down this
+  // file, so they are in their temporal dead zone while the script is still
+  // running. That is safe and not an accident: a popstate needs either a user
+  // gesture or a history.back() of ours, and neither can happen before the
+  // script that declares them has finished.
+  if (wrStoryOpen()) { wrCloseStory({ fromPop: true }); return; }
   showPage(pathToPage(location.pathname), { replace: true });
 });
 
@@ -29326,6 +29342,22 @@ let _wrSlides = [], _wrAt = 0, _wrTimer = null, _wrStoryScope = 'community';
 // What they guessed, and what they were asked. Cleared when a story opens, so
 // replaying it is a fresh go rather than a reveal that already knows.
 let _wrGuess = null, _wrGuessAsked = false;
+// ── BACK CLOSES THE STORY AND LEAVES THE READER ON THE RECAP ───────────
+// One entry pushed on open, one consumed on close, so the two always balance:
+// a reader who closes with the X does not then owe a back press that looks
+// like nothing happening, and one who presses back gets the layer taken off
+// rather than the page walked off.
+//
+// THE URL PUSHED IS THE CURRENT ONE. The story is not addressable -- a
+// /recap#story would be a link that opens an empty overlay on someone else's
+// machine, since the slides are built from a payload that has to load first.
+let _wrPushedHistory = false, _wrPoppingSelf = false;
+
+// Read off the inline style because that is the only thing open and close
+// touch. A class would need the two to agree about which class.
+const wrStoryOpen = () =>
+  document.getElementById('wr-story')?.style.display === 'flex';
+
 // THE TWO ORDERING GAMES. Separate from _wrGuess because each is answered
 // over several taps rather than one, and because the reveal has to tell an
 // abandoned half-answer from a real one: an incomplete array is a skip and
@@ -29987,6 +30019,20 @@ function wrOpenStory(scope) {
 
   const st = document.getElementById('wr-story');
   st.style.display = 'flex';
+
+  // ONE ENTRY, AND ONLY IF THERE IS NOT ONE ALREADY. The Recap opens the
+  // story by itself a beat after the data lands, so a second open -- the
+  // auto-open racing a reader's own tap -- must not cost a second back press.
+  // After the early returns above, or an open that never showed a slide would
+  // leave an entry nothing will consume.
+  if (!_wrPushedHistory) {
+    try {
+      history.pushState({ ...(history.state || {}), wrStory: 1 }, '',
+                        location.pathname + location.search + location.hash);
+      _wrPushedHistory = true;
+    } catch (e) { /* a page that cannot push still has a working X */ }
+  }
+
   // Lock the page behind it. Without this a swipe on the slide scrolls the
   // article underneath, and closing the story drops the reader somewhere else.
   st._wrScrollY = window.scrollY;
@@ -30002,7 +30048,13 @@ function wrOpenStory(scope) {
   wrStoryShow(0);
 }
 
-function wrCloseStory() {
+// AN OPTIONS OBJECT, NOT A POSITIONAL BOOLEAN. Every call site today passes
+// nothing, but `addEventListener('click', wrCloseStory)` hands the function an
+// Event -- which is truthy, and under a boolean parameter would silently mean
+// "this close came from a pop" and leave the pushed entry behind for ever. An
+// Event has no `.fromPop`.
+function wrCloseStory(opts) {
+  const fromPop = opts?.fromPop === true;
   const st = document.getElementById('wr-story');
   // Hiding the story does not stop an <Audio>: it is not in the DOM, so a
   // preview would keep playing over the page behind it with nothing on screen
@@ -30022,6 +30074,21 @@ function wrCloseStory() {
   // moment the panel is certainly both present and unobstructed.
   // wrRenderCardStrip is a no-op once a scope has been built.
   setTimeout(() => wrRenderCardStrip(_wrScope), 0);
+
+  // UNWIND THE ENTRY WE PUSHED -- unless this close IS the pop that consumed
+  // it, in which case there is nothing left to unwind and calling back() again
+  // would take the reader off the page they just chose to stay on.
+  if (_wrPushedHistory && !fromPop) {
+    _wrPushedHistory = false;
+    _wrPoppingSelf = true;
+    try { history.back(); } catch (e) { _wrPoppingSelf = false; }
+    // A back() that never lands would leave the flag set and swallow the
+    // reader's NEXT real back press -- a page that silently stops going back.
+    // popstate fires within a task; this is three orders of magnitude of room.
+    setTimeout(() => { _wrPoppingSelf = false; }, 400);
+  } else {
+    _wrPushedHistory = false;
+  }
 }
 
 function wrStoryKey(e) {

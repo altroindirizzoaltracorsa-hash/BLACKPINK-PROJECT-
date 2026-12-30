@@ -518,6 +518,12 @@ jobs:
       # The two ordering games. Both are answered over several taps, so the
       # failures a single-pick quiz cannot have: an answer lost on a
       # re-render, a half-answer scored, a question that times out.
+      # On a phone, back IS the close gesture, so this is the commonest way
+      # out of the story rather than an edge case.
+      - name: Back closes the Recap story and stays on the Recap
+        if: always()
+        run: node .github/scripts/test_wrapped_back.mjs
+
       - name: The Recap's ordering games keep the reader's answer
         if: always()
         run: node .github/scripts/test_wrapped_guess.mjs

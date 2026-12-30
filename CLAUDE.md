@@ -3868,6 +3868,69 @@ little bit of everything", and the only thing on this site that makes a sound.
     answered `?preview=` with an art payload — which is exactly what *"no
     preview exists"* looks like from the page. The preview branch goes first.
 
+## BACK CLOSES THE RECAP STORY AND STAYS ON THE RECAP
+
+Asked for 2026-12-30: *"if you're watching the story mode and you go back (not
+clicking the x) please remain on the recap static page, do not go back in
+pages"*. **On a phone, back IS the close gesture**, so this is the commonest
+way out of the story rather than an edge case.
+
+- **THE STORY IS A LAYER OVER /recap, NOT A PAGE.** The router's `popstate`
+  handler knew nothing about it, so back walked off the article **while the
+  overlay stayed up over whatever loaded next** — and the page stayed
+  scroll-locked, because only `wrCloseStory` clears `body.overflow`. The
+  reader's way out was to leave the site.
+- **ONE ENTRY PUSHED ON OPEN, ONE CONSUMED ON CLOSE**, so the two always
+  balance. Without the unwind, closing with the X leaves an entry behind and
+  the reader's next back press is spent rendering nothing — **a page that
+  silently stops going back is worse than one that goes back too far**,
+  because nothing on screen changes and they just press harder.
+- **THE URL PUSHED IS THE CURRENT ONE.** The story is not addressable: a
+  `/recap#story` would be a link that opens an empty overlay on someone
+  else's machine, since the slides are built from a payload that has to load
+  first.
+- **ONLY IF THERE IS NOT ONE ALREADY** (`!_wrPushedHistory`). The Recap opens
+  the story by itself a beat after the data lands, and a reader's own tap
+  landing after that must not cost a second back press. That re-entry is not
+  hypothetical — it is the same one that already cost two checks in the wall
+  suite.
+- **`_wrPoppingSelf` SUPPRESSES THE ROUTE ON OUR OWN `history.back()`.**
+  `showPage()` re-runs its whole body even when the page is unchanged: it
+  re-renders, **scrolls to the top**, and on /recap can auto-open the story
+  again — a close that undoes itself a second later, which from the sofa looks
+  like the X doing nothing. Cleared on a 400ms timer as well, because a
+  `back()` that never lands would leave the flag set and swallow the reader's
+  next real back press.
+- **AN OPTIONS OBJECT, NOT A POSITIONAL BOOLEAN** (`wrCloseStory({fromPop:
+  true})`). Every call site passes nothing today, but
+  `addEventListener('click', wrCloseStory)` hands the function an Event —
+  truthy, and under a boolean parameter that silently means *"this close came
+  from a pop"*, leaving the pushed entry behind for ever. An Event has no
+  `.fromPop`.
+- **THE THREE NAMES ARE IN THEIR TEMPORAL DEAD ZONE** when the popstate
+  listener is registered (line ~12199 against declarations at ~29354). Safe
+  and deliberate: a popstate needs either a user gesture or a `history.back()`
+  of ours, and neither can happen before the script declaring them has run.
+- **THE SCROLL POSITION IS NOT A WITNESS FOR THIS, AND THE FIRST VERSION OF
+  THE TEST CAUGHT NOTHING BECAUSE OF IT.** Both history entries carry the same
+  URL, so when the pop lands **the browser restores the scroll it had at that
+  entry** — 206 either way, after `showPage` had already set it to 0. The
+  mutation that removes the guard failed **zero** checks. *A side effect that
+  something else quietly undoes is not evidence.* The witness is `showPage`
+  itself, wrapped in the test: top-level declarations in a classic script are
+  properties of `window`, so the router's bare `showPage(...)` resolves
+  through the wrapper. The wrapper is proved live first — if the assignment
+  did not take, the counter stays empty for ever and every check passes
+  against anything.
+- `test_wrapped_back.mjs`, mutation-tested six ways: hook removed (4), nothing
+  pushed (6), no unwind (1), **the unwind routes (1, and 0 before the witness
+  changed)**, a pop-close unwinding again (3), every open pushing (1). The
+  harness **arrives from /streams first** — a test whose first entry is /recap
+  can only go back to about:blank, so every check about leaving would pass for
+  a reason that is the harness's.
+
+---
+
 ## THE RECAP'S TWO ORDERING GAMES — GUESS BEFORE THE ANSWER
 
 Asked for 2026-12-30, off the back of the wall: *"In the most streamed artist
