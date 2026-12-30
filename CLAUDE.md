@@ -4654,6 +4654,99 @@ nothing in the JS half references"*.
 
 ---
 
+## THE PRO GATE TOOK 113 FANS OUT OF THE DAILY STORE FOR 27 DAYS, AND THE LEADERBOARD LOOKED FINE THE WHOLE TIME
+
+Reported 2026-12-30 as *"yesterday streams. Blinksunited misses entirely from
+29/12, blackpinkshazam has VERY LOW streams, and i think my account is under
+counted as well... I'm sure our works on scrobblers and dedupes and duplicates
+messed everything up."* The symptom was real. The cause was not the dedup work,
+and chasing that first would have been a day spent in the wrong file.
+
+**MEASURED** (`supabase/2026_12_probe_daily_row_shape.sql`, read-only). Rows in
+`user_daily_counts`, per day:
+
+| | |
+|---|---|
+| 2026-11-27 … 12-01 | **171 171 171 171 171** |
+| 2026-12-02 … 12-28 | **58 59 59 59 59 58 … 60 60** |
+| 2026-12-29 | **172** |
+| 2026-12-30 | 213 |
+
+A cliff of 171 → 58 overnight on 2 December, holding flat for 27 days, and
+recovering the day Pro came back. **2026-12-01 is the day Last.fm's API went
+Pro-only (error 33)**, and this file already records those runs: 55 refreshed,
+119 failed. So **~113 fans have NO DAILY ROW AT ALL for 2–28 December.**
+
+- **THE ASYMMETRY IS WHY NOBODY SAW IT, AND IT IS ALREADY WRITTEN DOWN ONE
+  SECTION UP.** *"A failed user keeps their row"* — `refreshUser` throws, the
+  caller catches, and an established fan keeps their last successful **board**
+  values. So the leaderboard stayed fully populated with stale numbers and the
+  endpoint answered `200 {ok:true}`, while the **durable per-day store** — which
+  the badges grid, `/api/user-week`, the voting gate and the whole Recap read —
+  simply had nothing. One outage, two stores, and only the quiet one broke.
+- **THE DEDUP WAS RULED OUT BY READING THE LOG, NOT BY ARGUING.** Refresh run
+  `52745628251`: `lastfm dedup: extension ON · statsfm off`, and exactly **one
+  fan's dedup fired** — `gotouchgrass102 — dropped 100 (widest 1s of the 15s
+  tolerance)`. One fan, one hundred plays. That cannot move a board, so
+  *"dedupes and duplicates messed everything up"* is not what the evidence
+  shows. **The owner's instinct about the symptom was right and their guess at
+  the mechanism was wrong, and both halves had to be said.**
+- **29 DECEMBER IS NOT LOW BOARD-WIDE** — 13,852 against 14,231 and 13,217 on
+  the two days before it. What is low is particular fans, which is what the
+  window of the repair has to cover.
+- **A BOARD ROW KEY IS NOT A PROFILE USERNAME, which cost two empty probes.**
+  `blinksunited` and `blackpinkshazam` have **no `profiles.username` row at
+  all**; they exist only as `linked_accounts.source_username`
+  (`lastfm/Blinksunited`, `lastfm/blackpinkshazam`,
+  `listenbrainz/blackpinkshazam`). A probe keyed on the name the owner reads off
+  the board returns nothing and looks exactly like a fan with no data.
+
+**THE REPAIR: `backfill_lastfm_daily.mjs` / `backfill-lastfm-daily.yml`.**
+`user.getRecentTracks` is the only Last.fm method with dates inside it, so it is
+the only way those 27 days can be recovered at all — and **the key stops being
+used on 1 January**, so this window is the whole opportunity.
+
+- **ONE MATCHER, IMPORTED, NEVER COPIED.** `lfmTrackIdFor` comes from
+  `api/cron-scrobbles.js`, so the backfill and the hourly board cannot disagree
+  about what a campaign play is. That module opens with an **unguarded
+  `Redis.fromEnv()`**, which is why the workflow sets dummy Upstash variables:
+  the client is constructed and never used. It also means `npm install` has to
+  put `node_modules` at the **repo root** — Node resolves a bare import from the
+  importing module's own directory upward, and the matcher lives in `api/`.
+- **GREATEST, NEVER A SUM, and this is the one direction that cannot be
+  undone.** A daily figure is a high-water mark (`Math.max` at
+  `api/cron-scrobbles.js:3035`), so a day inflated by double counting keeps its
+  floor for ever while a day left short can be raised by any later run. For the
+  ~113 fans with no other scrobbler the two are identical anyway — their Last.fm
+  figure IS their figure. **A fan's OWN handles are summed with each other**,
+  because a fan runs several precisely to get past Last.fm's daily scrobble cap.
+- **Dry by default; re-running is a genuine no-op** (a row whose every column is
+  already ≥ ours is not written at all, rather than written identically). A
+  column the table lacks is **skipped AND NAMED** — PostgREST rejects a whole
+  request over one unknown column, which is how the Chartsfy day-end repair did
+  nothing for its entire life.
+- **Validated against the real API before writing anything**: 6 handles, 90
+  calls, deepest handle **57 pages** against a 400 cap, 17,085 scrobbles of which
+  12,590 tracked, 23 rows created + 25 raised, +2,177 plays. One handle answered
+  `error 6: User not found` — a genuinely dead handle, counted and named.
+- **Mutation-tested eight ways**: merge sums instead of taking the greater (5
+  failures), unknown column written (2), no-op row written (2), now-playing
+  stamped with now (2), window bound unenforced (2), `totalPages` ignored (4),
+  page cap returning a partial window (1), error 33 not flagged per run (1).
+  - **THE NOW-PLAYING MUTATION PASSED AT FIRST — fails=0 — AND THE FIXTURE WAS
+    WHY.** With a window ending before today, a play fabricated at "now" falls
+    **outside** it and the window filter drops it, so the bug was invisible. The
+    harness's window end is in the future on purpose now, and the check is stated
+    as an **absence**: no day outside the fixture's own two. *A fixture that
+    removes the case is worse than no fixture*, again.
+
+**WHAT THIS DOES NOT REPAIR, stated rather than implied away.** The other
+scrobblers' share of those days is unaffected and was never missing — only
+Last.fm's was. And a fan whose Last.fm handle is one of the ~90 dead ones is
+unreachable by this or anything else: the handle has to be corrected.
+
+---
+
 ## THE RECAP'S TWO ORDERING GAMES — GUESS BEFORE THE ANSWER
 
 Asked for 2026-12-30, off the back of the wall: *"In the most streamed artist
