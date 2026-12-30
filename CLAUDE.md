@@ -4048,6 +4048,224 @@ the mechanism.
 
 ---
 
+## THE CATALOGUE CANNOT SAY WHICH RECORD A LEAD SINGLE IS ON — iTUNES CAN
+
+Reported 2026-12-30, the same day the fold above shipped: *"Only 3k press play
+scrobbles? Even if my sawadika scrobbles are 10k?"* Correct, and the fold could
+not reach it. `artist_tracks` is unique on `(artist_id, name)` and
+auto-discovery folds a re-release into the row it already has, so **a lead
+single keeps the single's name and never joins its EP**: SaWaDiKa's row names
+the album `SaWaDiKa`, PRESS PLAY holds 5 of its 6 tracks, and the missing one is
+the biggest. 25 chart rows were in that state. Fixed with a second tier
+(`itunesSongHome` / `resolveUnplacedSingles` in `api/wrapped.js`).
+
+- **MEASURED BEFORE IT WAS BUILT, because the obvious objection is fatal:
+  iTunes lists the single release too, so its own first result is the very
+  thing being resolved away.** `probe-itunes-tracklist.yml` (read-only) asks
+  `search?entity=song` and prints every distinct `collectionName` per song with
+  its own `artistName` and `trackName`. It lists **both**:
+
+  | asked | iTunes returned |
+  |---|---|
+  | LISA · SaWaDiKa | `SaWaDiKa - Single` **and `PRESS PLAY - EP`** (1/6) |
+  | ROSÉ · APT. | `APT. - Single` **and `rosie`** (6/12) |
+  | BLACKPINK · JUMP | `JUMP - Single` **and `DEADLINE - EP`** (1/5) |
+  | LISA · Rockstar | **`Alter Ego`** (2/15) |
+  | JISOO · CLICK / ADDICTED / Sun Showers, ROSÉ · new trick | **only their own single** |
+
+  So the four that matter resolve, and the four that do not are genuinely
+  standalone singles and correctly **stay unplaced** rather than being forced
+  onto something.
+- **THE CATALOGUE ADJUDICATES; iTUNES ONLY NOMINATES.** A `collectionName` is
+  used only if the catalogue already knows it as a release, so iTunes can never
+  introduce an album to the chart however confidently it answers. That is not
+  theoretical: the same probe returned **`MONA LISA` by *M Lisa & Motive*** and
+  **`Lisa Ellis` by *Lisa Ellis*** among LISA's Rockstar results.
+- **THE ARTIST IS MATCHED THROUGH `wrCreditedTo`, NOT BY SUBSTRING — and the
+  probe itself got that wrong.** It used `norm(artist) in norm(artistName)`,
+  and "lisa" is inside both of those impostors, so both passed. Comparing the
+  member **sets** of the two credit strings reuses the rule the rest of the file
+  attributes with (one rule, not two), matches a segment whole, and keeps the
+  Japanese `LiSA` out via `WR_NOT_OURS`. It also accepts iTunes **widening** a
+  credit: our `ROSÉ` against their `ROSÉ & Bruno Mars` intersects, and refusing
+  that would lose APT., the second-biggest row on the real chart.
+  - **Two guards, deliberately, where one would do today.** Both impostors are
+    refused by the catalogue check as well, since neither is a release we know.
+    The test isolates the artist rule by handing it an impostor claiming a
+    release the catalogue **does** know — only the artist rule can refuse that
+    one.
+- **AMBIGUOUS MEANS DROP, NOT PICK**, the same rule as the catalogue tier: two
+  of our own releases both claiming one song is a question iTunes cannot settle,
+  and a record that gained plays nobody gave it is a figure nobody can report as
+  wrong.
+- **ASKED BEFORE THE RULE RUNS, not inside it.** `wrAlbumsOnly` stays
+  synchronous and `extraHomes` is an optional third argument, so every existing
+  caller and test behaves exactly as before — and the part worth pinning is the
+  rule, not the lookup.
+- **RE-VALIDATED AT THE POINT OF USE.** The answers are cached for a week keyed
+  on (artist, song) alone, so an entry naming a release the catalogue has since
+  stopped knowing is ignored rather than acted on; acting on it creates a chart
+  row with no album name behind it.
+- **One lookup per unplaced single, biggest first, capped at 30 and paced in
+  batches of 6.** The cap costs the tail rather than the leaders, because a
+  chart is read from the top. iTunes throttles by IP and a Vercel IP is shared,
+  so thirty at once is the request most likely to come back 403 for everyone on
+  it.
+- **`itunesAsked` AND `itunesPlaced` ARE SEPARATE NUMBERS.** "asked 25, placed
+  0" is iTunes refusing a shared IP; "asked 3, placed 3" is the catalogue having
+  got better. One figure cannot tell those apart and they have opposite fixes.
+  `foldedByItunes` is likewise counted apart from the catalogue's own folds.
+- **THE RESIDUAL, named rather than smoothed over:** a release the catalogue
+  knows **only** under a bracketed edition name is unreachable, because the
+  match is exact after the `- Single` / `- EP` strip and nothing loosens it.
+  `Ruby` is that shape. A loose fallback was deliberately **not** built: no
+  known chart row needs it, and `KILL THIS LOVE` / `KILL THIS LOVE (JP Ver.)`
+  share a loose key while being different recordings, so the fallback would need
+  its own ambiguity rule to test against no real instance.
+- **`CACHE_SHAPE` v16 → v17.** A stale payload holds the **old chart**, not a
+  missing key, so without the bump the fix looks like a failed deploy for six
+  hours.
+- **§21 NEEDED ITS OWN FIXTURE, because §20's catalogue has SaWaDiKa on PRESS
+  PLAY** — it exercises tier 1 and can say nothing at all about tier 2. The new
+  one is the live residual: PRESS PLAY one track short, SaWaDiKa its own
+  release. *A fixture that removes the case is worse than no fixture*, again.
+- Mutation-tested ten ways, every anchor asserted applied exactly once and
+  `api/wrapped.js` md5-verified back: tier never consulted (2 failures), artist
+  matched by substring i.e. the probe's own bug (2), ambiguity resolved by
+  picking the first (1), the `- Single`/`- EP` suffix not stripped (3),
+  catalogue adjudication removed (1), no re-validation at the point of use (1),
+  negative cache collapsed to a truthiness test (1), tier 1 not checked first
+  (2), `foldedByItunes` folded into `folded` (1).
+  - **One is a genuine NO-OP and the source says so rather than reading as
+    load-bearing:** accepting the single's own release as a home fails nothing,
+    because a song only reaches that line when the catalogue does *not* know its
+    name as a release — that is the branch `wrAlbumsOnly` took to get there — so
+    `ck === wantSong` implies the catalogue check refuses it anyway. It stays
+    because the function is exported and takes `releases` as an argument. Same
+    shape, and the same reasoning, as the `sk === ak` guard in `catalogShape`.
+
+---
+
+## THE WRAPPED CAPTURE READ LAST.FM ONLY, AND THAT LEFT 58 ACTIVE FANS WITH NOTHING
+
+Asked for 2026-12-30: *"On pulling from all scrobblers: agreed, and it's not
+done. Then try to do it so we can detect issues. Also remember to pull the
+extension numbers!"*
+
+Measured first (`supabase/2026_12_probe_other_scrobbler_sources.sql`,
+read-only): **122 fans have captured charts, 176 were active this month, so 58
+have no personal Wrapped at all** — **32** of them are on Stats.fm with no
+Last.fm handle, and the extension's **411,229 plays across 12 fans** had never
+been read. `capture_wrapped_charts.mjs` now reads four sources.
+
+| source | accounts | read OK | 404 | artist rows | album rows | track rows | artist-level plays |
+|---|---|---|---|---|---|---|---|
+| lastfm | 184 handles | (already captured) | — | — | — | — | — |
+| **statsfm** | 70 | **47** | 20 | 1,506 | **1,262** | 3,075 | 173,434 |
+| **extension** | 12 fans | 12 | 0 | 179 | 0 | 669 | 411,290 |
+| **chartsfy** | 6 | 6 | 0 | 87 | 0 | 226 | 3,237 |
+
+- **STATS.FM HAS A `top/albums` ENDPOINT. That was a guess and it is now
+  measured** — 1,262 album rows, so a Stats.fm fan gets a real album chart and
+  not only an artist one. Nothing in this repo had ever called it.
+  - **A 200 CARRYING A SHAPE THE EXTRACTOR CANNOT READ YIELDS NO ROWS
+    SILENTLY**, and that is indistinguishable from a source which has no albums
+    by design — as the extension genuinely does. So each reader **declares what
+    it CAN return** (`kinds`) and the run prints what it DID, per kind, with a
+    `!!` line when a source returns zero of a kind it claims. The first dry run
+    had only a row total and could not have told those apart.
+- **TWO SHAPES, NOT FOUR CODE PATHS.** Last.fm and Stats.fm are API reads per
+  account; the extension and Chartsfy are one RPC per fan over a raw-play table.
+  `READERS` holds the four, every one returning the same row shape, so `main()`
+  never branches on which source it is holding.
+- **A STORED STATS.FM HANDLE IS A VANITY NAME, NOT THE ID THE `top/` ENDPOINTS
+  TAKE.** `api/statsfm.js` has resolved it through `/users/{handle}` → `customId`
+  all along. Skipping that hop returns 404 for a perfectly good account, which
+  reads as *"this fan deleted their Stats.fm"* — a cause nobody checked.
+- **GROUPED IN POSTGRES, because PostgREST can neither `GROUP BY` nor `SELECT
+  DISTINCT`** and `extension_scrobbles` holds 411,229 rows: counting them in
+  JavaScript would be 411 requests of a thousand rows each.
+  `wrapped_raw_fans()` / `wrapped_raw_counts()` take the window as a parameter —
+  a hardcoded date inside a view is exactly the kind of fact that outlives what
+  it describes. **Called per fan**, so the 1000-row cap cannot bite; the caller
+  checks the returned count against `p_track_limit` rather than assuming.
+- **`source` GOES IN THE PRIMARY KEY, NOT BESIDE IT.** `handle` means a
+  different thing per source — a Last.fm handle, a Stats.fm user id, a Spotify
+  account name — and nothing stops two being the same string. A fan whose
+  Last.fm and Stats.fm are both `blackpinkshazam` is ordinary, and without
+  `source` one would silently overwrite the other, last writer wins. That is the
+  failure `handle` itself was added to the key to prevent, arriving one axis
+  over. Default `'lastfm'`, because every existing row is one.
+- **THE EXTENSION POOLS A FAN'S SPOTIFY ACCOUNTS UNDER `'(all accounts)'` while
+  Chartsfy keeps its real username, and the asymmetry is the point.** `handle`
+  exists so two sources cannot overwrite each other, and for Last.fm it also
+  preserves a distinction that is unrecoverable after 1 January. The extension's
+  raw rows are **ours** and keep `spotify_account` on every row, so pooling
+  loses nothing — while one fan's **57** Spotify accounts would otherwise
+  multiply this table by 57 for a chart that sums them anyway.
+- **NO ALBUM ROWS FROM THE RAW-PLAY TABLES, and this is a real gap, not an
+  oversight.** Neither stores an album string. Resolving a title to an album at
+  capture would put attribution at ingest, which this table's own header warns
+  against and which cost 10,962 extension plays a one-off `UPDATE`. The track
+  rows carry everything an album chart needs, so `api/wrapped.js` can derive it
+  later against whatever the catalogue says then. **Said plainly: an
+  extension-only fan has no album chart until that is built, and there is
+  exactly one such fan today.**
+- **20 OF 70 STATS.FM HANDLES ANSWER 404** — counted, never itemised, for the
+  same reason the Last.fm side counts them: identical lines are how a real
+  finding goes unread.
+- **A SOURCE NOBODY HAS LINKED IS NOT AN ERROR; A RUN THAT REACHED NOBODY AT
+  ALL IS.** The per-source report replaced a single whole-run tally, so a
+  Pro-gated Last.fm no longer hides a healthy Stats.fm — but it still fails the
+  run, because an incomplete capture of data that stops existing must not go
+  green.
+
+### THE SOURCES ARE SUMMED, IT CAN DOUBLE COUNT, AND THAT IS THE OWNER'S CALL
+
+A fan whose Spotify feeds both Last.fm and the extension is counted twice and
+nothing dedups them. Measured per fan per artist, 2026-12-30: of **400,164**
+extension plays on the **10** fans carrying both, taking the per-artist **MAX**
+instead of the sum would remove **231,794 — 58%**.
+
+| fan | ext plays | last.fm plays | agreement | its ceiling | Spotify accounts |
+|---|---|---|---|---|---|
+| 1 | 164,514 | 67,018 | 40.7% | **40.7%** | 10 |
+| 2 | 160,647 | 91,478 | 56.3% | 56.9% | **57** |
+| 3 | 39,633 | 97,452 | 40.1% | 40.7% | 20 |
+| 4 | 27,370 | 138,790 | 19.7% | **19.7%** | 6 |
+| 6 | 2,436 | 167,771 | 1.5% | **1.5%** | 4 |
+
+**The sum is kept, and not by default:**
+
+- **EVERY ROW SITS AT ITS OWN AGREEMENT CEILING** (`thinner/thicker`), so the
+  agreement figure is **saturated and carries almost no information**. Over five
+  artists it could hardly do otherwise — two unrelated Spotify accounts both
+  streaming BLACKPINK agree perfectly on the artist axis. CLAUDE.md records this
+  exact misreading costing a wrong conclusion on the Stats.fm↔Last.fm pair.
+- **THE HEAVIEST FAN REPORTS FAR MORE ON THE EXTENSION THAN ON LAST.FM** —
+  164,514 against 67,018, across 10 Spotify accounts. If these were one
+  account's listening Last.fm would be the **superset** and therefore larger. It
+  is far smaller, which is Last.fm's **daily scrobble cap (error 5)** refusing
+  them — and that refusal is the whole reason the extension exists.
+- **NOTHING IN ANY TABLE BINDS A SPOTIFY ACCOUNT TO A LAST.FM HANDLE**, so
+  neither choice is provable. Summing over-counts and is **reversible**, because
+  every row now carries its source; cutting 58% off a one-shot capture is not.
+
+So the decision is made on the **read**, not at capture, and
+`wrapped_scrobble_charts_sources` + `coverage.sources` (with
+`multiSourceFans`) is what makes it a number instead of a guess. **That is what
+"so we can detect issues" asked for**: a silent sum is exactly what cannot be
+detected.
+
+- `artist_plays` is reported **artist-kind only**: `sum(plays)` over every kind
+  counts one play up to three times (as an artist, as an album, as a track) and
+  would be a headline figure that means nothing.
+- On the personal panel `multiSourceFans` is **null, not 0** — that read is one
+  fan and cannot know how many fans carry several sources, and a 0 would assert
+  that none do.
+
+---
+
 ## THE RECAP'S TWO ORDERING GAMES — GUESS BEFORE THE ANSWER
 
 Asked for 2026-12-30, off the back of the wall: *"In the most streamed artist
