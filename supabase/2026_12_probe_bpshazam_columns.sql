@@ -16,12 +16,6 @@ with fan as (
   from linked_accounts la
   where lower(la.source_username) = 'blackpinkshazam'
 ),
-camp as (
-  select c.column_name
-  from information_schema.columns c
-  where c.table_name = 'user_daily_counts'
-    and c.column_name in ('jump','shutdown','go','ddududu','flower','rockstar','solo','ttte')
-),
 stored as (
   select d.day_key,
          (to_jsonb(d) ->> 'jump')     as jump,
@@ -56,8 +50,8 @@ from stored s
 left join raw r on r.day_key = s.day_key
 order by s.day_key;
 
--- And the count of campaign columns found, so a silently-empty column list
--- cannot read as "the columns are all zero".
-select count(*) as campaign_columns_found from camp;
+-- A column the table lacks comes back NULL from `to_jsonb ->> key` and prints
+-- blank, which is already distinguishable from a real 0 -- so no separate
+-- column-count guard is needed (and a second statement cannot see the CTEs).
 
 rollback;
