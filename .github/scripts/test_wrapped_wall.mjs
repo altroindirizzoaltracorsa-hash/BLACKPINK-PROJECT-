@@ -101,7 +101,11 @@ const MOCK_PERSONAL = {
     firstDay: DAILY[0].day,
     bestDay: { day: LOUD, plays: 90000 },
     daily: DAILY,
-    songs: SONGS,
+    // A DIFFERENT TOP SONG FROM THE COMMUNITY'S, and `go` is the one the
+    // fixture has no preview for. With both stories topping out on `jump`
+    // the "no preview, so no button" check passes without ever meeting the
+    // case -- it reported "no such slide" and read as green.
+    songs: [{ ...SONGS[1], plays: 999999, perDay: 9999 }, ...SONGS.filter((_, i) => i !== 1)],
     shareOfCommunity: 0.0035,
   },
   community: {
@@ -130,6 +134,18 @@ const spaPaths = new Set(vercel.rewrites.map(r => r.source).filter(s => !s.inclu
 
 const server = createServer(async (req, res) => {
   const p = decodeURIComponent(req.url.split('?')[0]);
+  // BEFORE the art branch, which matches on the path alone and would
+  // otherwise answer `?preview=` with an art payload -- which is exactly
+  // what "no preview exists" looks like from the page.
+  // One song has a preview and the rest do not, so "a button appears" and "no
+  // button when there is nothing to play" are both real cases in one fixture.
+  if (p === '/api/artwork' && new URL('http://x' + req.url).searchParams.get('preview')) {
+    const ids = (new URL('http://x' + req.url).searchParams.get('preview') || '').split(',').filter(Boolean);
+    const preview = {};
+    for (const id of ids) if (id === 'jump') preview[id] = 'https://audio.test/jump.m4a';
+    res.writeHead(200, { 'content-type': 'application/json' });
+    return res.end(JSON.stringify({ preview, missing: ids.filter(i => !preview[i]) }));
+  }
   if (p === '/api/artwork') {
     const ids = (new URL('http://x' + req.url).searchParams.get('ids') || '').split(',').filter(Boolean);
     // ONE URL PER ID, and they must differ. wrWallArt dedups, so a fixture
@@ -221,6 +237,19 @@ async function openStory(scope, { body = null } = {}) {
   if (scope === 'you') await page.addInitScript(SIGNED_IN_STUB);
   await page.addInitScript(() => {
     try { localStorage.setItem('bu_tutorial_seen', '1'); localStorage.setItem('bu_sb_help_seen_pages_v1', JSON.stringify(['home', 'leaderboard', 'badges'])); } catch {}
+    // AUDIO IS STUBBED AND RECORDS. Headless Chromium has no output device and
+    // the fixture's URL is not a real file, so a real <Audio> would reject and
+    // the page would correctly stand the preview down -- which looks exactly
+    // like the button being broken. What is under test is which URL the page
+    // reaches for and whether it pauses, not whether a sound comes out.
+    window.__audio = [];
+    window.Audio = function (src) {
+      const me = { src, volume: 1, paused: true, plays: 0, pauses: 0,
+                   play() { this.paused = false; this.plays++; return Promise.resolve(); },
+                   pause() { this.paused = true; this.pauses++; } };
+      window.__audio.push(me);
+      return me;
+    };
   });
   // SCOPED TO THE ONE ENDPOINT. A broad page.route('**') aborts the main
   // document too and leaves a near-empty body on which every check but the
@@ -405,6 +434,96 @@ console.log('\n5. a short figure on a bare slide is set poster size');
   check(short?.px > long?.px, 'so the short figure is the bigger of the two',
         `${short?.px}px vs ${long?.px}px`);
   await page.close();
+}
+
+// ── 6. the preview button ────────────────────────────────────────────
+// THE ONE THAT MATTERS IS THE STOP. The story advances itself every 5.2s, so
+// audio that outlives its slide plays under the next four and then under the
+// Recap behind them, with nothing on screen to stop it -- a reader can only
+// fix that by leaving the page.
+console.log('\n6. the preview plays on a tap and stops when the slide does');
+{
+  const page = await openStory('us');
+  await settled(page);
+  // The button is drawn only once the URL has landed, and the fetch is not
+  // awaited by the opener.
+  await page.waitForFunction(
+    () => typeof _wrPv !== 'undefined' && Object.values(_wrPv).some(Boolean),
+    null, { timeout: 15000 }).catch(() => {});
+
+  const songAt = await gotoKicker(page, 'most played of all');
+  await page.waitForTimeout(600);
+  const btn = await page.evaluate(() => {
+    const b = document.querySelector('.wr-s-play');
+    return b ? { text: b.textContent.trim(), bars: b.querySelectorAll('.wr-eq i').length } : null;
+  });
+  check(songAt >= 0, 'the top-song slide exists', `#${songAt}`);
+  check(!!btn, 'and carries a play button');
+  check(/30/.test(btn?.text || ''), 'that says what it does in words, not a bare glyph', btn?.text);
+  check(btn?.bars === 4, 'with the equaliser bars', `${btn?.bars}`);
+
+  if (!btn) {
+    bad('cannot test the rest without a button -- stopping this section here');
+  } else {
+  await page.click('.wr-s-play');
+  await page.waitForTimeout(400);
+  const playing = await page.evaluate(() => ({
+    made: window.__audio.length,
+    src: window.__audio.at(-1)?.src,
+    plays: window.__audio.at(-1)?.plays,
+    paused: window.__audio.at(-1)?.paused,
+    lit: !!document.querySelector('.wr-s-play.playing'),
+  }));
+  check(playing.made === 1, 'tapping it starts one audio', `${playing.made}`);
+  check(playing.src === 'https://audio.test/jump.m4a', 'from the URL the API gave', playing.src);
+  check(playing.plays === 1 && !playing.paused, 'and it is playing');
+  check(playing.lit, 'and the button shows it');
+
+  // Move on. This is the check the whole section is for.
+  await page.evaluate(() => wrStoryShow(_wrAt + 1));
+  await page.waitForTimeout(300);
+  const after = await page.evaluate(() => ({
+    paused: window.__audio.at(-1)?.paused,
+    pauses: window.__audio.at(-1)?.pauses,
+    lit: !!document.querySelector('.wr-s-play.playing'),
+    extra: window.__audio.length,
+  }));
+  check(after.paused && after.pauses >= 1, 'changing slide stops it');
+  check(!after.lit, 'and nothing is left showing as playing');
+  check(after.extra === 1, 'and no second audio was created', `${after.extra}`);
+
+  // And closing the story, which hides an element the <Audio> was never in.
+  // IT HAS TO BE PLAYING WHEN CLOSE IS CALLED. The first version of this went
+  // back to the song slide with wrStoryShow first -- which stops the audio by
+  // itself -- so removing the stop from wrCloseStory failed NOTHING. Caught by
+  // the mutation, not by review: a check that cannot fail looks like a check.
+  await page.evaluate(() => { wrStoryShow(_wrAt - 1); });
+  await page.waitForTimeout(200);
+  await page.click('.wr-s-play');
+  await page.waitForTimeout(300);
+  const before = await page.evaluate(() => window.__audio.some(a => !a.paused));
+  check(before, 'precondition: something is playing when the story is closed');
+  await page.evaluate(() => wrCloseStory());
+  const closed = await page.evaluate(() => window.__audio.every(a => a.paused));
+  check(closed, 'closing the story leaves nothing playing');
+  }
+
+  // A song with no preview must draw NO button: one that answers a tap with
+  // silence is worse than none, because the reader cannot tell it from broken.
+  const page2 = await openStory('you');
+  await settled(page2);
+  await page2.waitForTimeout(1200);
+  const none = await page2.evaluate(() => {
+    const i = (typeof _wrSlides !== 'undefined' ? _wrSlides : [])
+      .findIndex(s => s.preview && !(typeof _wrPv !== 'undefined' && _wrPv[s.preview]));
+    if (i < 0) return 'no such slide';
+    wrStoryShow(i);
+    return document.querySelector('.wr-s-play') ? 'drew one anyway' : 'none';
+  });
+  // REQUIRES THE SLIDE TO EXIST. Accepting 'no such slide' is how this
+  // passed while testing nothing.
+  check(none === 'none', 'a song with no preview draws no button', String(none));
+  await page.close(); await page2.close();
 }
 
 await browser.close();

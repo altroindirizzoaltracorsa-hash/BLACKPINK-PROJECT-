@@ -1,8 +1,9 @@
 // Cover art for a tracked song.
 //
-// Two shapes:
-//   /api/artwork?id=jump        -> { url }            (the original, unchanged)
-//   /api/artwork?ids=jump,go    -> { art: { id: url } }
+// Three shapes:
+//   /api/artwork?id=jump         -> { url }            (the original, unchanged)
+//   /api/artwork?ids=jump,go     -> { art: { id: url } }
+//   /api/artwork?preview=jump    -> { preview: { id: url } }   30s from iTunes
 //
 // THE BATCH FORM EXISTS BECAUSE THE WRAPPED NEEDS TWENTY AT ONCE. Twenty
 // separate round trips on a page whose whole job is a ranking is twenty
@@ -105,10 +106,84 @@ async function resolve(info) {
   return null;
 }
 
+// ── 30-SECOND PREVIEWS ──────────────────────────────────────────────────────
+// iTunes hands back `previewUrl` in the SAME song search tier 3 above already
+// uses for artwork -- but artwork almost never reaches tier 3, because Spotify
+// oEmbed answers first. So this is its own lookup rather than a field plucked
+// off a response we already had.
+//
+// MATCHED ON BOTH NAMES, AND NEVER ON results[0]. A wrong cover is a wrong
+// picture; a wrong preview PLAYS A STRANGER'S SONG at a fan, which is the one
+// failure here that cannot be mistaken for a loading state. The artwork
+// matcher above is allowed its `|| results[0]` fallback for exactly that
+// reason and this one is not: no match means no preview, which costs a play
+// button and is the recoverable direction.
+const pvNorm = (s) => String(s || '')
+  .normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+  .toLowerCase()
+  // The bracketed release names only -- `Power Trip (from GTAVI: The Album)`
+  // is the same recording under a longer title. A ` - Remix` suffix keeps its
+  // letters and therefore stops matching, which is the behaviour we want and
+  // the same rule trackKey follows in cron-scrobbles.js.
+  .replace(/\(.*?\)|\[.*?\]/g, ' ')
+  .replace(/[^a-z0-9]+/g, '');
+
+// A DIFFERENT RECORDING IS NOT THE SONG, and here that is stricter than it is
+// anywhere else in this repo. `trackKey` strips brackets, so `JUMP (Live)`
+// normalises onto `JUMP` and the day/week counters deliberately include it --
+// a decision recorded in CLAUDE.md, and the right one for a play count. Out
+// loud it is not: a slide reading "your song of the year" that plays a live
+// cut is wrong in a way a fan can hear. Inspected on BOTH sides of the strip,
+// because `Power Trip (from GTAVI: The Album)` is the same recording under a
+// longer release name and must keep matching.
+const PV_OTHER = /\b(remix|live|ver|version|instrumental|acapella|acoustic|karaoke|tribute|sped\s*up|slowed|reverb|demo|mix|rehearsal)\b/i;
+const pvDifferentRecording = (name) => {
+  const s = String(name || '');
+  const inBrackets = (s.match(/\((.*?)\)|\[(.*?)\]/g) || []).join(' ');
+  // A spaced dash, or `DDU-DU DDU-DU` splits on its own hyphens.
+  const afterDash = s.split(/\s+-\s+/).slice(1).join(' ');
+  return PV_OTHER.test(inBrackets) || PV_OTHER.test(afterDash);
+};
+
+async function resolvePreview(info) {
+  try {
+    const term = `${info.artist} ${info.track}`;
+    const r = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(term)}&entity=song&limit=15`);
+    if (!r.ok) return null;
+    const d = await r.json();
+    const wantT = pvNorm(info.track);
+    const wantA = info.artist.toLowerCase();
+    const hit = (d.results || []).find(x =>
+      x.previewUrl
+      && pvNorm(x.trackName) === wantT
+      && !pvDifferentRecording(x.trackName)
+      && (x.artistName || '').toLowerCase().includes(wantA));
+    return hit?.previewUrl || null;
+  } catch { return null; }
+}
+
 export default async function handler(req, res) {
   // A week at the edge, a day in the browser. A cover does not change, and
   // the alternative is every visitor paying for three upstream lookups.
   const CACHE = 'public, max-age=86400, s-maxage=604800, stale-while-revalidate=86400';
+
+  // ── previews ─────────────────────────────────────────────────────
+  // Its own shape, not a field bolted onto the art response: the two have
+  // different resolvers and different failure modes, and a caller that wants
+  // one should not pay an iTunes lookup for the other.
+  //   /api/artwork?preview=jump,go -> { preview: { id: url }, missing: [...] }
+  const pv = (req.query.preview || '').trim();
+  if (pv) {
+    const ids = [...new Set(pv.split(',').map(s => s.trim()).filter(s => TRACKS[s]))].slice(0, 40);
+    const found = await Promise.all(ids.map(async id => [id, await resolvePreview(TRACKS[id])]));
+    const preview = {};
+    for (const [id, url] of found) if (url) preview[id] = url;
+    res.setHeader('Cache-Control', CACHE);
+    // Named, for the same reason `missing` is named below: a song whose
+    // preview did not resolve has to be distinguishable from one nobody
+    // asked about, or the page cannot tell "no preview" from "not fetched".
+    return res.status(200).json({ preview, missing: ids.filter(id => !preview[id]) });
+  }
 
   // ── batch ────────────────────────────────────────────────────────
   const idsParam = (req.query.ids || '').trim();

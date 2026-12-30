@@ -3806,11 +3806,67 @@ failure pattern is the useful part and it cost two days.
     again in a new file. `openStory` now waits it out and `gotoKicker` clears
     the auto-advance.
 
-**NOT BUILT: song previews.** The iTunes lookup that already fetches our album
-covers returns a `previewUrl` in the same response, so 30 seconds of the real
-song on the top-song and top-five slides is nearly free. It needs a tap to
-start (browsers block autoplay) and it only suits the song slides, not the
-number ones.
+**AND 30 SECONDS OF THE REAL SONG, on the top-song slide
+(`/api/artwork?preview=`, `wrPlayPreview`).** The fourth of the owner's "a
+little bit of everything", and the only thing on this site that makes a sound.
+
+- **BEHIND A TAP, ALWAYS.** Browsers refuse audio nobody asked for, so an
+  autoplay attempt is a silent failure on most devices — and a story that
+  starts playing music at someone on a bus is a worse surprise than a quiet
+  one. The button says *"Play 30 seconds"* in words rather than carrying a ▶:
+  on a screen whose entire surface already advances on tap, a bare glyph is
+  not distinguishable from a "next" control.
+- **ITS OWN LOOKUP, not a field plucked off a response we already had.**
+  iTunes returns `previewUrl` in the same song search `api/artwork.js` uses as
+  its third artwork tier — but artwork almost never reaches tier 3, because
+  Spotify oEmbed answers first. One request per song, edge-cached a week.
+- **STRICTER THAN THE COVER MATCHER BESIDE IT, deliberately.** The artwork
+  resolver is allowed its `|| results[0]` fallback: a wrong sleeve is a wrong
+  picture and a missing one is a blank box. **A wrong preview plays a
+  stranger's song at a fan, out loud** — the one failure here that cannot be
+  mistaken for a loading state. So this requires BOTH the artist and the title
+  and has no fallback: no match means no preview, which costs a play button.
+  - **AND IT REFUSES A DIFFERENT RECORDING, which is stricter than anywhere
+    else in this repo.** `trackKey` strips brackets, so `JUMP (Live)`
+    normalises onto `JUMP` and the day/week counters deliberately include it —
+    recorded above, and right for a play count. Out loud it is not: a slide
+    reading *"your song of the year"* that plays a live cut is wrong in a way
+    a fan can hear. Checked on BOTH sides of the strip, because
+    `Power Trip (from GTAVI: The Album)` is the same recording under a longer
+    release name and must keep matching.
+  - **The real responses were read from a GitHub runner before any of this was
+    trusted**: BLACKPINK/JUMP, JENNIE/Power Trip and BLACKPINK/DDU-DU DDU-DU
+    all resolve, including the suffixed credit and the hyphens. The session
+    cannot reach iTunes, so `fetch-asset.yml` is how.
+- **STOPPED ON EVERY SLIDE CHANGE AND ON CLOSE, and that is the half with
+  teeth.** The story advances itself every 5.2s and the song is thirty, so
+  audio that outlives its slide plays under the next four and then under the
+  Recap behind them — with nothing on screen to stop it, which a reader can
+  only fix by leaving the page. Closing needs its own call: the `<Audio>` is
+  not in the DOM, so hiding the story does nothing to it. Tapping play also
+  **holds the slide** (`clearTimeout(_wrTimer)`), or the one thing a reader
+  deliberately asked for is the thing that gets interrupted.
+- **DRAWN ONLY ONCE THERE IS SOMETHING TO PLAY.** A button that answers a tap
+  with silence is worse than no button: the reader cannot tell a song with no
+  preview from a broken one, and will keep tapping.
+- **`test_preview_match.mjs` (the rule) and `test_wrapped_wall.mjs` §6 (the
+  button), mutation-tested eight ways** — no stop on slide change (1), no stop
+  on close (1), button drawn unconditionally (1), the `results[0]` fallback
+  (10), no title check (1), no artist check (2), different recordings allowed
+  (6), brackets not stripped (1).
+  - **TWO OF MY OWN CHECKS PASSED AGAINST BROKEN CODE FIRST, both for reasons
+    this file already records.** The no-preview case said *"no such slide"* and
+    read as green, because both stories topped out on the same song and the
+    case did not exist in the fixture — *a fixture that removes the case is
+    worse than no fixture*. And removing the stop-on-close failed **nothing**,
+    because the check went back to the song slide with `wrStoryShow` first,
+    which stops the audio by itself: the precondition is asserted now.
+  - **A missing button must FAIL, not throw.** `page.click` on a locator that
+    never appears kills the harness with no `FAILURES:` line, and a crash reads
+    as a pass to anything counting them.
+  - The wall fixture's `/api/artwork` branch matched on the path alone and
+    answered `?preview=` with an art payload — which is exactly what *"no
+    preview exists"* looks like from the page. The preview branch goes first.
 
 ## Auto-discovery of new releases
 

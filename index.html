@@ -2003,6 +2003,43 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
      edges at the base clamp, and the vw term here would push it off them. */
   .wr-s-big.poster { font-size: clamp(5.4rem, 33vw, 13rem); }
   .wr-s-lede { font-family: var(--display); font-size: clamp(2.4rem, 11vw, 4.2rem); line-height: 1.0; letter-spacing: 0.03em; }
+
+  /* ── THE PREVIEW BUTTON ─────────────────────────────────────────────────
+     The only sound on this page, so it says what it is in words rather than
+     relying on a ▶ glyph: a reader who has never met one of these has to be
+     able to tell it from a "next" control on a screen whose whole surface
+     already advances on tap. */
+  .wr-s-play {
+    display: inline-flex; align-items: center; gap: 0.7rem;
+    margin-top: 1.3rem; padding: 0.62rem 1.25rem;
+    background: rgba(255,0,102,0.12); border: 1px solid rgba(255,0,102,0.55);
+    border-radius: 999px; cursor: crosshair; color: var(--white);
+    font-family: var(--wr-sans); font-size: 0.72rem; letter-spacing: 0.16em;
+    text-transform: uppercase; transition: background .25s ease, border-color .25s ease;
+  }
+  .wr-s-play:hover { background: rgba(255,0,102,0.22); border-color: var(--pink); }
+  .wr-s-play.playing { background: rgba(255,0,102,0.26); border-color: var(--pink); }
+  /* The bars stand still until it plays, so the button's state is visible
+     from across the room and not only from the label. */
+  .wr-eq { display: inline-flex; align-items: flex-end; gap: 2px; height: 13px; }
+  /* UNEVEN AT REST, which is the difference between an equaliser and an
+     ellipsis. All four at 4px rendered as "...." beside the label -- read off
+     the render, where it looked like the button was still loading. */
+  .wr-eq i { display: block; width: 3px; border-radius: 1px; background: var(--pink); }
+  .wr-eq i:nth-child(1) { height: 6px; }
+  .wr-eq i:nth-child(2) { height: 11px; }
+  .wr-eq i:nth-child(3) { height: 4px; }
+  .wr-eq i:nth-child(4) { height: 9px; }
+  .wr-s-play.playing .wr-eq i { animation: wrEq 620ms ease-in-out infinite alternate; }
+  .wr-s-play.playing .wr-eq i:nth-child(2) { animation-duration: 420ms; }
+  .wr-s-play.playing .wr-eq i:nth-child(3) { animation-duration: 780ms; }
+  .wr-s-play.playing .wr-eq i:nth-child(4) { animation-duration: 520ms; }
+  @keyframes wrEq { from { height: 3px; } to { height: 13px; } }
+  @media (prefers-reduced-motion: reduce) {
+    /* The bars stop; the button still changes colour, so the state is not
+       carried by motion alone. */
+    .wr-s-play.playing .wr-eq i { animation: none; height: 11px; }
+  }
   /* THE ITALIC SERIF STAYS HERE, and it is the ONE face on a slide that does.
      It was taken out with the typewriter face on 2026-12-13 and put straight
      back the same day: shown both, the owner marked this caption OK and the
@@ -29447,6 +29484,11 @@ function wrCommunitySlides(d) {
   if (top[0]) {
     const m = _wrTrackMeta(top[0].id);
     s.push({ kicker: 'Most played of all', art: top[0].id, lede: m.title,
+             // THE ONE SLIDE THAT MAKES A SOUND. A 30s preview, behind a tap,
+             // because browsers refuse audio a reader did not ask for -- and
+             // because a story that starts playing music while someone is on
+             // a bus is a worse surprise than a silent one.
+             preview: top[0].id,
              reveal: top[0].id,
              sub: `${m.artist} · ${_wrFmt(_wrSort === 'perday' ? Math.round(top[0].perDay) : top[0].plays)} ${_wrSort === 'perday' ? 'a day' : 'plays'}`,
              tone: 'rose' });
@@ -29569,6 +29611,7 @@ function wrYouSlides(d) {
   if (top[0]) {
     const m = _wrTrackMeta(top[0].id);
     s.push({ kicker: 'Your song of the year', art: top[0].id, lede: m.title,
+             preview: top[0].id,
              reveal: top[0].id,
              sub: `${m.artist} · ${_wrFmt(_wrSort === 'perday' ? Math.round(top[0].perDay) : top[0].plays)} ${_wrSort === 'perday' ? 'a day' : 'plays'}`,
              tone: 'rose' });
@@ -29716,6 +29759,8 @@ function wrOpenStory(scope) {
   // before showing its first slide is worse than one whose background arrives
   // a beat late -- the wall fades in over 800ms either way.
   wrBuildWall(src);
+  // One request, for the one song a slide will offer.
+  wrLoadPreview(_wrSlides.find(x => x.preview)?.preview);
 
   const st = document.getElementById('wr-story');
   st.style.display = 'flex';
@@ -29736,6 +29781,10 @@ function wrOpenStory(scope) {
 
 function wrCloseStory() {
   const st = document.getElementById('wr-story');
+  // Hiding the story does not stop an <Audio>: it is not in the DOM, so a
+  // preview would keep playing over the page behind it with nothing on screen
+  // to stop it.
+  wrStopPreview();
   st.style.display = 'none';
   clearTimeout(_wrTimer); _wrTimer = null;
   document.body.style.overflow = '';
@@ -29796,6 +29845,61 @@ function wrStartFlips(root) {
     }
   }
 }
+// ── 30 SECONDS OF THE REAL SONG ─────────────────────────────────────────────
+// Behind a tap, always. Browsers refuse audio nobody asked for, so an autoplay
+// attempt would be a silent failure on most devices -- and a story that starts
+// playing music at someone on a bus is a worse surprise than a quiet one.
+let _wrPv = {};          // track id -> preview URL ('' = asked, none exists)
+let _wrAudio = null;
+
+// Fetched when the story opens, for the ONE song the slide will offer, so the
+// button is live by the time anyone reaches it. Not awaited: a slide without
+// its preview yet simply has no button, and gets one when the answer lands.
+async function wrLoadPreview(id) {
+  if (!id || id in _wrPv) return;
+  _wrPv[id] = '';          // claim it, so two opens do not both fetch
+  try {
+    const r = await fetch('/api/artwork?preview=' + encodeURIComponent(id));
+    if (!r.ok) return;
+    const d = await r.json();
+    _wrPv[id] = (d.preview || {})[id] || '';
+    // The button is drawn at render time, so a late answer needs the slide
+    // redrawn to show it -- but only if that slide is still the one on screen.
+    if (_wrPv[id] && _wrSlides[_wrAt]?.preview === id) wrStoryShow(_wrAt);
+  } catch { /* a slide reads perfectly well without a preview */ }
+}
+
+// STOPPED ON EVERY SLIDE CHANGE AND ON CLOSE. Audio outliving its slide is the
+// one failure here a reader cannot fix except by leaving the page: the story
+// advances by itself every 5.2s, so a preview left running would play under
+// the next four slides and then under the Recap behind them.
+function wrStopPreview() {
+  if (!_wrAudio) return;
+  try { _wrAudio.pause(); } catch {}
+  _wrAudio = null;
+  document.querySelector('.wr-s-play.playing')?.classList.remove('playing');
+}
+
+function wrPlayPreview(id) {
+  const btn = document.querySelector('.wr-s-play');
+  if (_wrAudio) { wrStopPreview(); return; }
+  const url = _wrPv[id];
+  if (!url) return;
+  const a = new Audio(url);
+  a.volume = 0.85;
+  a.onended = wrStopPreview;
+  // A refused or broken play must put the button back, or it sits reading
+  // "playing" in silence and the reader taps it again to stop nothing.
+  a.onerror = wrStopPreview;
+  _wrAudio = a;
+  btn?.classList.add('playing');
+  a.play().catch(() => wrStopPreview());
+  // The slide turns itself over in a few seconds and the song is thirty, so
+  // tapping play HOLDS the slide -- otherwise the one thing a reader
+  // deliberately asked for is the thing that gets interrupted.
+  try { clearTimeout(_wrTimer); } catch {}
+}
+
 // ── THE WALL ────────────────────────────────────────────────────────────────
 // Sleeves and faces, drifting behind the slides that carry no picture of their
 // own. Built ONCE per story: the tiles never change between slides, only
@@ -29876,6 +29980,9 @@ async function wrBuildWall(src) {
 }
 
 function wrStoryShow(i) {
+  // BEFORE ANYTHING ELSE. The story advances itself every 5.2s, so a preview
+  // left running would play under the next four slides.
+  wrStopPreview();
   _wrAt = i;
   const s = _wrSlides[i];
   const stage = document.getElementById('wr-story-stage');
@@ -29935,6 +30042,13 @@ function wrStoryShow(i) {
       `<b>${escapeHtml(c.name)}</b><em>${_wrFmt(c.streams)}</em></div>`).join('') +
     '</div>');
   if (s.lede)   parts.push(`<h2 class="wr-s-lede">${s.lede}</h2>`);
+  // DRAWN ONLY ONCE THERE IS SOMETHING TO PLAY. A button that answers a tap
+  // with silence is worse than no button: the reader cannot tell a song with
+  // no preview from a broken one, and will keep tapping.
+  if (s.preview && _wrPv[s.preview]) parts.push(
+    `<button class="wr-s-play" onclick="wrPlayPreview('${escapeHtml(s.preview)}')">`
+    + `<span class="wr-eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span>`
+    + `<em>Play 30 seconds</em></button>`);
   // The FINAL value is what goes into the DOM; wrCountUp then animates up to
   // it and lands on the same string. Rendering a literal 0 and waiting for the
   // animation is the same mistake wrSetNum exists to avoid on the scrolling
