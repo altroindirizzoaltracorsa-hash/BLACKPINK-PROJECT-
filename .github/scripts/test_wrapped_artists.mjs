@@ -90,6 +90,17 @@ console.log('\n--- 3. the empty sections are honest, not blank');
         'the member placeholder explains the ROSÉ distortion in the copy');
   check(/WR_WAITING_ALBUMS\s*=/.test(page) && /scrobbler/i.test(page),
         'and the album placeholder names what it is waiting for');
+  // AND IT MUST NOT NAME A BLOCKER THAT IS OVER. Both sentences said Last.fm's
+  // API was paused for us; Pro was bought 2026-12-29 and the charts ship, so
+  // these now render only for a fan whose scrobbler we could not READ -- and
+  // blaming an ended outage sends the one person who can fix it off to wait.
+  // Matched on the claim, not on the wording, so the copy can still be reworded.
+  const wait = (page.match(/const WR_WAITING_(?:ALBUMS|MEMBERS)\s*=[\s\S]*?;/g) || []).join('\n');
+  check(wait.length > 200, 'precondition: both waiting strings were found',
+        `${wait.length} chars`);
+  check(!/\bpaused\b/i.test(wait),
+        'and neither waiting string still claims the API is paused',
+        (wait.match(/[^.]*\bpaused\b[^.]*\./i) || ['none'])[0].trim().slice(0, 60));
   // A placeholder that renders a 0 is the failure it exists to prevent.
   check(!/wrSoon\([^)]*\b0\b/.test(page), 'and no placeholder shows a zero');
 }

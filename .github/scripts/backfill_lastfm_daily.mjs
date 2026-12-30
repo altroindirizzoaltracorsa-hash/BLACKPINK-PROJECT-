@@ -90,6 +90,15 @@ const RATE     = Math.max(1, Number(process.env.LASTFM_RATE_PER_SEC || 4));
 // 80,000 plays in the window for one handle -- far past any real fan.
 const MAX_PAGES = Math.max(1, Number(process.env.MAX_PAGES || 400));
 
+// TODAY IS REFUSED, because every row is now written WHOLE (see mergeRows) and a
+// whole-row write is only safe where nothing else is writing that row. For a day
+// in the past nothing is: user_daily_counts rows are written for the CURRENT day
+// (the Chartsfy day-end repair touches yesterday, and only rows that already
+// exist). Today's row is written by the hourly cron, which recomputes it from
+// every source -- so a backfill has nothing to add there and could, in the gap
+// between its read and its write, hand back a figure the cron had just raised.
+const TODAY_UTC = new Date().toISOString().slice(0, 10);
+
 const dayToUnix = (d) => Math.floor(Date.parse(d + 'T00:00:00Z') / 1000);
 const FROM = dayToUnix(FROM_DAY);
 const TO   = dayToUnix(TO_DAY);
@@ -98,6 +107,8 @@ if (!Number.isFinite(FROM) || !Number.isFinite(TO) || TO <= FROM) {
   process.exit(1);
 }
 const dayKeyOf = (uts) => new Date(uts * 1000).toISOString().slice(0, 10);
+
+
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
 // ── Last.fm ────────────────────────────────────────────────────────────────
@@ -217,18 +228,36 @@ export function mergeRows(perFan, existing, colSet, nowIso = new Date().toISOStr
   const perDayGain = new Map();
   const skippedCols = new Set();
   let rowsNew = 0, rowsRaised = 0, playsGained = 0;
+  const cols = [...colSet];
   for (const [uid, days] of perFan) {
     for (const [day, counts] of days) {
       const prev = existing.get(uid + '\u0000' + day) || null;
       const row = { app_user_id: uid, day_key: day, updated_at: nowIso };
       let gained = 0, changed = false;
-      for (const [id, n] of Object.entries(counts)) {
-        if (!colSet.has(id)) { skippedCols.add(id); continue; }
+      // EVERY ROW CARRIES EVERY COLUMN, and this is not tidiness.
+      //
+      // PostgREST builds ONE insert from the whole batch using the UNION of the
+      // payload's keys, fills a key a row lacks with NULL -- not with the
+      // column's DEFAULT -- and then writes that NULL back through
+      // `DO UPDATE SET col = excluded.col`. So a row carrying only the songs its
+      // fan played did two things at once: it was rejected outright on a
+      // not-null column (`null value in column "jump"`, which is how this was
+      // found -- the whole 185,417-play write failed at batch 0), and for a row
+      // that did insert it would have ZEROED every song the fan did not play
+      // that day. The second is the dangerous one: it reads as a successful
+      // write and silently empties a day.
+      //
+      // So an unplayed column takes the STORED figure, never 0, and a figure can
+      // still only rise. For a brand-new row there is nothing stored and 0 is
+      // the truth.
+      for (const id of cols) {
         const was = Number(prev?.[id] || 0);
+        const n = Number(counts[id] || 0);
         const now = Math.max(was, n);
         if (now !== was) { changed = true; gained += now - was; }
         row[id] = now;
       }
+      for (const id of Object.keys(counts)) if (!colSet.has(id)) skippedCols.add(id);
       if (!changed) continue;
       if (prev) rowsRaised++; else rowsNew++;
       playsGained += gained;
@@ -241,6 +270,16 @@ export function mergeRows(perFan, existing, colSet, nowIso = new Date().toISOStr
 
 async function main() {
   console.log(`WRITE=${WRITE ? 1 : 0}  window: ${FROM_DAY} -> ${TO_DAY} (exclusive)`);
+  // CHECKED HERE RATHER THAN AT MODULE SCOPE. A `process.exit` beside the
+  // constants makes the module unimportable, so the test harness -- which loads
+  // it to drive mergeRows and dailyCountsFor, and never calls main -- died on
+  // the import instead of running a single check.
+  if (TO_DAY > TODAY_UTC) {
+    console.error(`::error::TO (${TO_DAY}) must not reach past today (${TODAY_UTC}). `
+                  + 'Today\'s row belongs to the hourly cron, which recomputes it from '
+                  + 'every source; a whole-row backfill write would race it. Nothing read.');
+    return 2;
+  }
   if (!WRITE) console.log('DRY RUN -- nothing is written. Set WRITE=1 to store.\n');
 
   const cols = await trackColumns();

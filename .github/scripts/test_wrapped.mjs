@@ -330,38 +330,50 @@ console.log('\n--- 7. the window and the all-time totals stay separate measureme
 // ── 8. what is missing is reported, not hidden ──────────────────────────
 console.log('\n--- 8. the songs with no daily history are named in the payload');
 {
-  // The five PRESS PLAY EP tracks have no user_daily_counts column at all:
-  // api/cron-scrobbles.js kept the EP out of the durable columns, and unlike the
-  // Fallen Angel EP they never got the follow-up migration. Their all-time
-  // totals are real and on the board; only the day-by-day is absent.
+  // THE LIST IS EMPTY SINCE 2026-12-30, AND THIS SECTION IS WHAT EMPTIED IT.
+  // It held the five PRESS PLAY EP tracks; their migration landed 2026-12-29 and
+  // the check below went red the same day, exactly as its comment promised. The
+  // section is INVERTED rather than deleted: the hazard is permanent, because the
+  // next release shipped ahead of its migration belongs on this list and then has
+  // to come off it again.
   //
   // A page that ranked songs from the daily table without saying this would show
-  // a fan an EP they played as if they had not touched it.
-  check(Array.isArray(m.NO_DAILY_HISTORY) && m.NO_DAILY_HISTORY.length === 5,
-        'five tracks are declared', m.NO_DAILY_HISTORY.join(','));
-  for (const id of ['v12', 'cobra', 'tarantino', 'cutuoff', 'sweat']) {
-    check(m.NO_DAILY_HISTORY.includes(id), `${id} is declared as having no daily history`);
-  }
-  // Pin it against the schema rather than against my memory: if a migration adds
-  // these columns later, this fails and the list must shrink - otherwise the
-  // Wrapped keeps apologising for data it now has.
-  const schema = readFileSync('.github/../supabase/user_daily_counts.sql', 'utf8')
-    + Object.values({}).join('');
-  let migrated = [];
+  // a fan an EP they played as if they had not touched it. So an entry is still
+  // required to be honest in both directions:
+  //   * whatever is on the list really has no column (below), and
+  //   * nothing is on it that does (below, same check).
+  check(Array.isArray(m.NO_DAILY_HISTORY),
+        'the list exists', `${m.NO_DAILY_HISTORY.length} entr(y|ies)`);
+  // Pin it against the schema rather than against my memory: an id here whose
+  // column now exists is a line nobody deleted, and the Wrapped goes on
+  // apologising for data it has.
+  const schema = readFileSync('.github/../supabase/user_daily_counts.sql', 'utf8');
+  let migrationText = '';
   try {
     const { readdirSync } = await import('node:fs');
     for (const f of readdirSync('.github/../supabase/migrations')) {
       const t = readFileSync('.github/../supabase/migrations/' + f, 'utf8');
-      if (!/user_daily_counts/.test(t)) continue;
-      for (const id of m.NO_DAILY_HISTORY) {
-        if (new RegExp(`add column if not exists\\s+${id}\\b`, 'i').test(t)) migrated.push(id);
-      }
+      if (/user_daily_counts/.test(t)) migrationText += '\n' + t;
     }
   } catch {}
-  const inBase = m.NO_DAILY_HISTORY.filter(id => new RegExp(`^\\s+${id}\\s`, 'm').test(schema));
-  check(migrated.length === 0 && inBase.length === 0,
-        'and none of them actually has a column yet',
-        [...migrated, ...inBase].join(',') || 'none');
+  const hasColumn = (id) =>
+    new RegExp(`add column if not exists\\s+${id}\\b`, 'i').test(migrationText)
+    || new RegExp(`^\\s+${id}\\s`, 'm').test(schema);
+
+  // THE DETECTOR IS SELF-TESTED, because with the list empty the verdict below
+  // is vacuously true and would pass against a detector that answers `false` to
+  // everything -- a check that passes on nothing, which is how this repo loses a
+  // tripwire. `v12` is a column (its migration landed 2026-12-29, which is what
+  // emptied the list); the second name is one no migration can ever add.
+  check(hasColumn('v12') === true,
+        'precondition: the column detector finds a column that exists');
+  check(hasColumn('bu_no_such_column_ever') === false,
+        'precondition: and does not find one that cannot');
+
+  const stale = m.NO_DAILY_HISTORY.filter(hasColumn);
+  check(stale.length === 0,
+        'and nothing on the list actually has a column',
+        stale.join(',') || 'none');
 }
 
 // ── 9. the window start ─────────────────────────────────────────────────

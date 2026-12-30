@@ -110,6 +110,73 @@ const fanMap = (o) => new Map(Object.entries(o).map(([u, days]) => [u, new Map(O
         JSON.stringify({ raised: r.rowsRaised, created: r.rowsNew }));
 }
 
+// ── 1b. every row carries every column ─────────────────────────────────────
+//
+// THE ONE THAT COST A WHOLE RUN. PostgREST builds one insert from the batch using
+// the UNION of the payload's keys, fills a key a row lacks with NULL rather than
+// with the column's DEFAULT, and writes that NULL back through
+// `DO UPDATE SET col = excluded.col`. A row carrying only the songs its fan
+// played therefore (a) was rejected outright -- `null value in column "jump"`,
+// which failed a 185,417-play write at batch 0 -- and (b) would have ZEROED every
+// song that fan did not play that day on any row that did insert. The second is
+// the dangerous one: it looks like a successful write.
+//
+// AND A DRY RUN CANNOT SEE EITHER OF THEM. Nothing is sent, so no constraint is
+// consulted and no column is overwritten; the dry run before this reported 23
+// rows and looked perfect. The same shape as the ListenBrainz CHECK constraint
+// the day before.
+{
+  console.log('\n--- 1b. an unplayed column is written as the STORED figure, never 0');
+  const existing = new Map([['u1\u00002026-12-10',
+    { app_user_id: 'u1', day_key: '2026-12-10', jump: 100, shutdown: 40, flower: 7 }]]);
+  const r = mergeRows(fanMap({
+    u1: { '2026-12-10': { jump: 150 } },          // only one song played
+    u2: { '2026-12-10': { flower: 3 } },          // a different song, new row
+  }), existing, COLS, 'T');
+
+  check(r.writes.length === 2, 'both rows are written', String(r.writes.length));
+  const want = new Set([...COLS, 'app_user_id', 'day_key', 'updated_at']);
+  const keySets = r.writes.map(w => Object.keys(w).sort().join(','));
+  const wantKeys = [...want].sort().join(',');
+  const wrongRows = r.writes.filter(w => Object.keys(w).sort().join(',') !== wantKeys);
+  // REPORTED AS A COUNT AND A DIFF, never as the key strings themselves: at 25
+  // real columns two full key sets run past any sensible slice, and a truncated
+  // one reads exactly like a short row.
+  check(wrongRows.length === 0,
+        `every row carries the identical, complete key set (${want.size} keys)`,
+        wrongRows.length
+          ? `${wrongRows.length} row(s) wrong, first missing: `
+            + [...want].filter(k => !(k in wrongRows[0])).join(',')
+          : 'all match');
+
+  const u1 = r.writes.find(w => w.app_user_id === 'u1');
+  check(u1 && u1.jump === 150, 'the played song is raised', String(u1 && u1.jump));
+  check(u1 && u1.shutdown === 40 && u1.flower === 7,
+        'and the songs NOT played keep their stored figures rather than going to 0',
+        JSON.stringify({ shutdown: u1 && u1.shutdown, flower: u1 && u1.flower }));
+  const u2 = r.writes.find(w => w.app_user_id === 'u2');
+  check(u2 && u2.flower === 3 && u2.jump === 0 && u2.ttte === 0,
+        'and on a brand-new row the unplayed songs are 0, which is the truth',
+        JSON.stringify({ flower: u2 && u2.flower, jump: u2 && u2.jump }));
+  check(r.playsGained === 53, 'the gain counts only the real rises',
+        String(r.playsGained));
+}
+
+// ── 1c. today is refused outright ──────────────────────────────────────────
+{
+  console.log('\n--- 1c. a window reaching today is refused');
+  check(/if \(TO_DAY > TODAY_UTC\) \{/.test(src),
+        'the guard is in the source');
+  check(/must not reach past today/.test(src) && /process\.exit\(1\)/.test(src),
+        'and it refuses before reading anything');
+  // WHY: every row is now written WHOLE, and a whole-row write is safe only
+  // where nothing else writes that row. Nothing writes a PAST day; today's row
+  // is the hourly cron's, which recomputes it from every source -- so between
+  // this script's read and its write the cron could raise a figure that the
+  // write would then hand back.
+  check(/hourly cron/.test(src), 'and the source says why, where the guard is');
+}
+
 // ── 2. a day with no row at all ────────────────────────────────────────────
 // The whole point: ~113 fans have NO row for 27 days, so most of the work is
 // creating rows rather than raising them.

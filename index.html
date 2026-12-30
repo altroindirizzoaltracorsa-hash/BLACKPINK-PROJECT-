@@ -28801,14 +28801,21 @@ function wrSoon(what, why) {
 
 // Written once and used by both panels, so the two can never give different
 // accounts of the same blocker.
+//
+// BOTH SAID LAST.FM'S API WAS PAUSED UNTIL 2026-12-30, which stopped being true
+// when Pro was bought on the 29th. The charts ship now, so these render only for
+// a fan whose scrobbler we have not managed to READ — most often a handle that
+// answers 404 — and against that fan the old sentence blamed an outage that had
+// ended. A placeholder has to name the blocker it really has, or it sends the
+// one person who can fix it off to wait instead.
 const WR_WAITING_ALBUMS =
   'Albums need the album behind every song you played, and that lives with your scrobbler rather than with us. '
-  + 'Last.fm has it for most of you and its API is paused for us right now; Stats.fm has it for about a quarter of the board. '
-  + 'This fills in as soon as one of those opens up.';
+  + 'We have not managed to read yours yet — most often that is a username that no longer answers. '
+  + 'Check the handle on your linked accounts and this fills in on the next refresh.';
 const WR_WAITING_MEMBERS =
   'This has to count every BLACKPINK song, not just the campaign tracks — ranking members on those would put ROS\u00c9 last '
   + 'for having one tracked song rather than for anything anyone played. The full per-member counts come from your scrobbler, '
-  + 'and that is the same thing currently paused.';
+  + 'and that is the same thing we have not been able to read for you yet.';
 
 // ── the artist ranking: three totals and a ranking of the five ───────────
 //

@@ -121,15 +121,25 @@ export const trackIdsOf = (row) => Object.keys(row || {})
   .filter(k => !NON_TRACK_COLUMNS.has(k) && typeof row[k] === 'number');
 
 // Songs with no per-day column at all, so no daily shape exists for them however
-// the window is sliced. The five PRESS PLAY EP tracks: api/cron-scrobbles.js
-// deliberately kept the EP out of the durable columns ("the Fallen Angel EP's
-// treatment"), but Fallen Angel's two got their migration a week later and these
-// five never did. Every release since has one.
+// the window is sliced.
 //
-// Reported rather than hidden. Their all-time totals are real and on the board;
-// it is only the day-by-day that is missing, and a page that ranked songs without
+// EMPTY SINCE 2026-12-30, AND THE TEST IS WHAT EMPTIED IT. It held the five
+// PRESS PLAY EP tracks (`v12`, `cobra`, `tarantino`, `cutuoff`, `sweat`), which
+// api/cron-scrobbles.js had kept out of the durable columns while Fallen Angel's
+// two got their migration a week later. Their migration landed 2026-12-29, they
+// are written by the generic column-driven write, and the raw-play backfill
+// filled their history -- so the page was apologising for data it now has.
+// test_wrapped.mjs §8 pins each entry against user_daily_counts.sql AND the
+// migrations and FAILED the moment those columns appeared, which is the whole
+// point of that check: a stale entry here is a line nobody deleted.
+//
+// IT STAYS A DECLARED LIST RATHER THAN A DERIVED ONE. This module learns which
+// songs exist FROM the table's own columns (trackIdsOf), so by construction it
+// cannot notice a song that has no column; there is nothing to derive it from.
+// Whatever is on it is reported rather than hidden -- an all-time total is real
+// and on the board, and a page that ranked songs from the daily table without
 // saying so would show a fan an EP they played as if they had not.
-export const NO_DAILY_HISTORY = ['v12', 'cobra', 'tarantino', 'cutuoff', 'sweat'];
+export const NO_DAILY_HISTORY = [];
 
 // Walk every row in the window. Paginated because the client caps a select at
 // 1000 rows and silently returns exactly that many — a limit that looks like an
@@ -1993,7 +2003,10 @@ async function communityWrapped(sb, windowTo, fresh = false) {
     // credits count for JENNIE; Tame Impala's own Dracula counts for nobody.
     caveats: {
       noDailyHistory: NO_DAILY_HISTORY,
-      noDailyHistoryWhy: 'The PRESS PLAY EP tracks have no user_daily_counts column, so they have real all-time totals but no day-by-day history. Not a gap in the window - a gap in what was ever recorded.',
+      // Phrased for whatever is on the list rather than for the five that used
+      // to be, or the sentence outlives them -- which is the fault NO_DAILY_HISTORY
+      // itself just had. The page draws this only when the list is non-empty.
+      noDailyHistoryWhy: 'These songs have no user_daily_counts column, so they have real all-time totals but no day-by-day history. Not a gap in the window - a gap in what was ever recorded.',
       windowWhy: 'Starts at the earliest linked account (the first day this project had a listener), not at 1 January.',
     },
   };
