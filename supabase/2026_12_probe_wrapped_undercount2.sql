@@ -46,7 +46,7 @@ select c.source,
        lower(c.track) as track,
        sum(c.plays)   as window_plays
 from public.wrapped_scrobble_charts c
-join target t on t.app_user_id = c.app_user_id
+join target t on t.app_user_id = c.app_user_id::text
 where c.kind = 'track'
   and (lower(c.track) like 'flower%'
     or lower(c.track) like 'solo%'
@@ -84,7 +84,7 @@ target as (
 select c.source, c.kind, count(*) as rows, sum(c.plays) as plays,
        min(c.window_from) as window_from, max(c.window_to) as window_to
 from public.wrapped_scrobble_charts c
-join target t on t.app_user_id = c.app_user_id
+join target t on t.app_user_id = c.app_user_id::text
 group by 1,2 order by 1,2;
 
 \echo ''
