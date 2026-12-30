@@ -4220,6 +4220,79 @@ been read. `capture_wrapped_charts.mjs` now reads four sources.
   run, because an incomplete capture of data that stops existing must not go
   green.
 
+### TWO ROWS SHARED ONE CHART KEY AND POSTGRES THREW THE WHOLE FAN AWAY
+
+The first `write=1` run, 2026-12-30: **17 of 47 Stats.fm accounts stored
+NOTHING**, every one with `ON CONFLICT DO UPDATE command cannot affect row a
+second time`. One `INSERT` carrying two rows with the same conflict key, which
+Postgres rejects outright rather than resolving.
+
+- **STATS.FM KEEPS SEVERAL ARTIST RECORDS WITH THE SAME NAME**, which this file
+  already records two sections up — id `164843` and id `29679207` are **both
+  called `LISA`** — so two rows arrive reading `(artist, 'LISA', '', '')`.
+  Last.fm happened to return none, which is why only one source failed.
+- **THE LOUD HALF IS THE LUCKY HALF.** A duplicate inside one 500-row chunk is a
+  single statement and fails visibly. One that **straddles** the chunk boundary
+  is two statements, and the second simply **overwrites** the first — the fan's
+  plays gone with nothing anywhere to say so. So the collapse had to happen
+  before the chunking rather than be caught by the error path.
+- **SUMMING IS RIGHT FOR ONE CASE AND WRONG FOR THE OTHER, so `collapseRows()`
+  counts them apart.** *Two records, one name* is two real sets of plays under a
+  string our chart treats as one artist — and that is not a judgement call,
+  because `scrobbleCharts` keys its maps on **names** and sums them anyway, so
+  collapsing here only makes the stored rows agree with what the page does with
+  them. *The same record twice* is a response artefact, and summing that
+  **invents plays nobody made** — the exact failure this file records for
+  `streams/recent`, where a pager re-counted one page ~10× and turned a real 19
+  into 110. Dropped, not added. Stats.fm rows carry its **own record id** so the
+  two can be told apart at all; ids are scoped per kind, since artist `164843`
+  and album `164843` are unrelated.
+- **RUN FOR EVERY SOURCE, not only the one that failed.** The raw-play sources
+  are grouped in Postgres so they cannot duplicate a key today and Last.fm
+  returned none — but *"no duplicates in the one run somebody looked at"* is not
+  a property of a source, and the chunk-straddling case is silent.
+- **CASE IS NOT FOLDED HERE.** Folding it would merge `LiSA` into `LISA`, which
+  this repo shipped and reverted once on the Stats.fm side. Attribution is
+  `api/wrapped.js`'s job (`wrCreditedTo` + `WR_NOT_OURS`); the capture stores the
+  credit string exactly as the source sent it.
+- **"ROWS WRITTEN: 5843" WAS A FIGURE NOBODY HAD CHECKED.** The failing run
+  printed it for a source where 17 accounts wrote nothing, because the counter
+  was incremented from the payload rather than from the upsert's result. Rows
+  **read** and rows **stored** are two numbers now, and **a write failure exits
+  4** — a partial capture of data that stops existing on 1 January must not go
+  green, and this one did.
+- **AFTER: 47 of 47 accounts stored, `0 repeated record(s) DROPPED · 32 row(s)
+  merged onto a shared name`, artist-level plays unchanged at 173,452.** The
+  total holding while the row count falls by exactly 32 is the check that it
+  merged rather than lost or invented anything. Confirmed in the table:
+  `colliding_keys = 0`.
+- **`test_wrapped_capture.mjs` is the FIRST test of this script**, mutation-tested
+  ten ways. The behavioural half drives `collapseRows` directly, so **a module
+  that never calls it passes every one of those checks** — that is the state the
+  fix replaced, and it needs its own source assertion (*"captureSource CALLS
+  collapseRows"*) beside the position checks, or the only thing that notices is
+  a precondition failing with an index of `-1`, which reads as a broken harness.
+
+**REACH, measured after** (`supabase/2026_12_probe_wrapped_coverage_after.sql`,
+read-only, fans not rows): **122 → 143 fans with a chart**, 20 of them from
+several sources. Per source: lastfm 122 fans / 250 handles, **statsfm 29 / 47**,
+extension 12 / 1 (it pools a fan's Spotify accounts), chartsfy 4 / 6. Stats.fm
+delivered **album rows for all 29** — `top/albums` was a guess when it was
+written, and it is the only endpoint that gives a non-Last.fm fan a real album
+chart.
+
+- **THE "58 ACTIVE FANS WITH NOTHING" FIGURE IS NOT COMPARABLE WITH THE 75 THIS
+  PROBE REPORTS.** The earlier one counted a 30-day window and this one
+  `day_key >= '2026-12-01'`, so the denominators differ (176 against 213).
+  **Only the captured count is comparable: 122 → 143.** Quoting 58 → 75 would
+  read as the capture having made things worse.
+- **WHY ONLY +21 AND NOT +58:** the 32 Stats.fm-only fans were counted from
+  `linked_accounts`, i.e. fans who have a handle — and **20 of 70 Stats.fm
+  handles answer 404**, with 3 more returning nothing. A linked handle is not a
+  readable account, which is the same gap as the 90 dead Last.fm handles and the
+  ~30 mistyped ones this file records elsewhere. **No backend change reaches
+  those**; the handle has to be corrected.
+
 ### THE SOURCES ARE SUMMED, IT CAN DOUBLE COUNT, AND THAT IS THE OWNER'S CALL
 
 A fan whose Spotify feeds both Last.fm and the extension is counted twice and
