@@ -503,6 +503,23 @@ jobs:
         if: always()
         run: node .github/scripts/test_wrapped_capture.mjs
 
+      # The Last.fm day-by-day backfill writes into user_daily_counts, whose
+      # daily figures are HIGH-WATER MARKS -- a day written too high can never
+      # be lowered. So the merge rule (greatest, never a sum) and the read that
+      # feeds it are pinned here rather than trusted to a careful run.
+      - name: The Last.fm daily backfill (merge rule and window)
+        if: always()
+        env:
+          UPSTASH_REDIS_REST_URL: https://example.invalid
+          UPSTASH_REDIS_REST_TOKEN: test-only-not-a-key
+        # Installed here rather than in the Playwright step above, which the
+        # comment there asks to be left alone. The matcher is IMPORTED from
+        # api/cron-scrobbles.js (never copied), and that module pulls both of
+        # these at load.
+        run: |
+          npm install --no-save @upstash/redis@1.28.4 @supabase/supabase-js@2.45.4
+          node .github/scripts/test_lastfm_backfill.mjs
+
       # The other half, and neither is a superset. test_wrapped.mjs asks the API
       # module what it computes; this asks whether any of it reaches the screen,
       # from São Paulo so a reader-zone date bug shows as a day off by one. It
