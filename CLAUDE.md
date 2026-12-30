@@ -969,6 +969,130 @@ mcp__github__actions_run_trigger
               correct the whole time** — `weekly 2` against `daily 1`, the
               yesterday play in the week and in no day — and nothing asked
               where the other play had gone.
+            - **AND THEN IT NEVER RAN ONCE. ONE UNMIGRATED COLUMN THREW THE
+              WHOLE REPAIR AWAY, ON EVERY PASS THAT HAD WORK TO DO, GREEN
+              EVERY TIME.** Found 2026-12-30 by the daily Chartsfy check:
+              `"chartsfyRepair":{"error":"column user_daily_counts.v12 does
+              not exist"}`. The SELECT named all 25 `TRACKS` ids, PostgREST
+              rejects the entire request over one of them, and the handler
+              catches that into the payload — so the repair this whole section
+              documents has been reporting a reason and doing nothing since
+              the day it shipped.
+              - **IT READ AS HEALTHY BECAUSE THREE RUNS IN FOUR NEVER QUERY.**
+                Outside the 6h window the function returns at
+                `CFY_REPAIR_WINDOW_S` before touching the table, leaving
+                `considered: 0, atHours: null`. Those passes look clean and
+                are the majority, so the payload's own history reads as a
+                repair that mostly has nothing to do. **Of the runs with
+                something to repair it was 1 for 1.** `atHours: null` is the
+                tell: it means *never asked*, not *asked and found nothing*.
+              - **Each day's loss is permanent**: Chartsfy holds about five
+                days, so a last hour missed is not recoverable later. That is
+                the whole reason the repair exists.
+              - **THE FIX IS `select('*')`, AND THE COMMENT IT REPLACED WAS
+                RIGHT ABOUT SOMETHING THIS FUNCTION DOES NOT DO.** It warned
+                that `*` would carry `by_source` and `updated_at` into an
+                upsert with no business rewriting them — true of a
+                `{ ...stored }`, and the row is built field by field; `stored`
+                is read by key only. So `*` was safe all along, and it answers
+                the question for free: **the keys that come back ARE the
+                table's columns**, read from the data rather than from a
+                second hand-written list. A song that ships ahead of its
+                migration is now skipped instead of fatal, with no list to
+                edit.
+              - `out.skippedTracks` is **null when the check never ran and
+                `[]` when nothing was skipped** — absent is not zero, the same
+                rule the baseline itself is built on. A skipped song is a day
+                of its plays gone, so `repaired: 3` alone would read as a
+                complete job.
+              - **THE TEST PASSED AGAINST THE SHIPPED BUG, and the fake was
+                why.** `fakeSb` recorded the column list and handed back the
+                fixture rows whatever had been asked for, so reinstating the
+                old SELECT as a mutation failed **nothing**. **A stand-in more
+                forgiving than the service it stands in for cannot see the one
+                failure the code exists to survive.** It now refuses a
+                `TRACKS` column the rows lack, exactly as PostgREST does, and
+                that mutation fails 6 checks naming the real error.
+              - **The fixture carries every tracked column but one**, so the
+                report is asserted as exactly `['sweat']`. A row holding only
+                `jump` passes every check in §23 — including under a filter
+                broken badly enough to skip all 25.
+              - Mutation-tested eight ways (`test_chartsfy_cron.mjs` §23/b/c):
+                old SELECT (6), merge loop over `TRACKS` (1), write loop over
+                `TRACKS` (2), `skippedTracks` starting `[]` (1), cron set
+                unfiltered (1), live submit unfiltered (1), cron rows emptied
+                (1). The no-rows guard is a **genuine no-op** — the core
+                upsert creates today's rows first — and the source says so
+                rather than letting it read as load-bearing.
+          - **NINE TRACKED SONGS REACHED `user_daily_counts` THROUGH NOTHING
+            AT ALL, TWO WAYS THAT LOOK IDENTICAL FROM THE BADGES GRID.** Found
+            while reading the writers for the repair above, then measured
+            read-only (`supabase/2026_12_probe_unwritten_track_columns.sql`),
+            over 1,162 rows and 15 days:
+
+            | | column | plays | rows |
+            |---|---|---|---|
+            | `ccety` — **control**, migrated ten days LATER | ✓ | 13,705 | 135 |
+            | `flower` `solo` `ttte` `rockstar` | ✓ | **0** | **0** |
+            | `v12` `cobra` `tarantino` `cutuoff` `sweat` | **✗** | — | — |
+
+            - **THE CONTROL IS WHAT MAKES IT READABLE.** A column of zeroes
+              proves nothing on its own, because a song nobody streams sums to
+              zero too. `ccety` is the same vintage and the same upsert shape
+              and it is written, so the difference is the writer.
+            - **THE FOUR TARGETS PASSED EVERY EXISTING CHECK FOR A FORTNIGHT.**
+              Their column was applied 2026-12-16, `api/user-week.js` reads
+              all four, the voting gate sums them — **and no writer ever set
+              one**. Both `api/cron-scrobbles.js` and `api/leaderboard.js`
+              persist each song through its own guarded upsert and both chains
+              simply **stopped at `ccety`**. Nothing anywhere reports a column
+              nobody writes.
+            - **ONE GENERIC WRITE, NOT NINE MORE BLOCKS.** The per-song blocks
+              exist so one unmigrated column cannot discard another song's
+              counts, which is right and is why none was removed — but they
+              buy that at two round trips per song, and only for songs
+              somebody remembered to add, which is the bug. Filtering on the
+              columns the table **has** gives the same isolation per column
+              rather than per block, in two round trips for all of them, and
+              **covers the next release with nothing to edit in either file**.
+              It deliberately overlaps the older blocks; every write
+              max-merges against the value just read, so writing a figure
+              twice converges.
+            - **`test_daily_count_columns.mjs` GAINED DIRECTION D — every
+              column that exists is WRITTEN — which its own header listed as
+              NOT CHECKED.** That header's reasoning was right (three write
+              shapes are legitimate, pinning one would reject the next correct
+              one) and its conclusion too weak: it left *no shape at all*
+              indistinguishable from *some shape*. D is two checks for the
+              whole file rather than one per column, because what is required
+              is a generic write driven by the table's own columns — after
+              which every column is covered by construction.
+            - **`NO_COLUMN_YET` IS NOW EMPTY, AND A STALE ENTRY FAILS.** Six
+              migrations called the PRESS PLAY absence "a bigger scope
+              decision than one single … left to be taken deliberately rather
+              than smuggled in beside it", and said taking it means adding a
+              migration and deleting the ids "in that order". The owner took
+              it on 2026-12-30. The new check is what makes the second half of
+              that sentence enforceable instead of hoped for: an id excused
+              from A whose column now exists is a line nobody deleted, and it
+              reads as a decision somebody still stands behind.
+            - **THE MIGRATION'S `\ir` IS STILL THE HALF THAT SILENTLY DOES
+              NOTHING, and this time it was proved rather than assumed.**
+              Applied against a real Postgres 16 carrying the production
+              column shape: the migration is clean, and a fan whose only
+              streams are PRESS PLAY tracks reads **`"streams": 150`** and
+              sits in **`ranked`**. Reverting *only* the two hand-written sums
+              reproduces the `ccety` failure exactly — **green re-apply**
+              (`ALTER TABLE`, `CREATE FUNCTION`, `done.`), fan drops to
+              **`unranked` with `streams: 0`**. A green apply says nothing
+              about whether the gate counts.
+            - **STILL OPEN: no `also:` spelling list for any of the nine.**
+              `audit-track-spellings.yml` needs the Last.fm key, which works
+              again as of 2026-12-29, so the audit is runnable and **has not
+              been run**. These are 2018–2021 catalogue tracks with years of
+              scrobbles, so splits are likely — Power Trip was 46% short from
+              exactly this. The fingerprint is all-time low while daily looks
+              right.
           - **UNLINKING AND RE-LINKING CAN ONLY LOSE TIME.** The `linked_accounts` row's `created_at` is the `since` anchor, preserved on a re-authorization precisely so re-linking does not discard what has been counted. **Unlinking deletes the row**, so the next link writes a *later* anchor. There is no state a re-link repairs that a wait does not.
           - **HOW DEEP IS THE IMPORT? FIRST MEASUREMENT, 2026-12-23: NO
             HISTORY BEYOND A FEW DAYS ON THE ONE ACCOUNT WE CAN ASK.** The
