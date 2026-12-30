@@ -4838,6 +4838,46 @@ millisecond-precision stamps are the cron or the Last.fm backfill.
   were a weekend and the 29th a Tuesday. A quieter weekday and a real gap are
   both consistent with this, and nothing measured separates them.
 
+**THE WHOLE WINDOW, 30 JUNE → 29 DECEMBER, APPLIED 2026-12-30 in seven
+sequential runs (13:56 → 15:44 UTC).** One at a time deliberately: two in
+parallel would put ~8 calls/sec against a ~5/sec key the live site shares and
+draw error 29.
+
+| window | rows stored | created | raised | plays gained |
+|---|---|---|---|---|
+| 30 June | 51 | 51 | **0** | 10,262 |
+| July | 1,876 | 1,876 | **0** | **457,995** |
+| August | 1,961 | 953 | 1,008 | 248,561 |
+| September | 1,699 | 576 | 1,123 | 147,753 |
+| October | 1,419 | 556 | 863 | 160,409 |
+| November | 1,491 | 444 | 1,047 | 167,349 |
+| December | 1,120 | 875 | 245 | 171,178 |
+| **total** | **9,617** | | | **1,363,507** |
+
+**THE THREE CAUSES ARE VISIBLE IN THE created/raised SPLIT, and that is the
+useful part of this table.** December is mostly **created** — the Pro gate took
+rows away. September–November are mostly **raised** — the rows were there and
+the nine late-column songs had no Last.fm history inside them. **July and 30
+June are `raised: 0`, every row new**, because `user_daily_counts` itself began
+**2026-08-13**: the Recap's window opens 30 June, so its first six weeks had no
+per-day data at all. This file's own coverage note said so — *"a best day, a
+streak or a month-by-month shape starts mid-August and silently omits the launch
+weeks"* — and that gap is now closed. **July is the largest month of the
+backfill at 457,995 plays, none of which previously existed in a form the Recap
+could read.**
+
+**MEASURED AFTER, board-wide** (`2026_12_probe_wrapped_undercount.sql`): June
+10,262 · **July 457,995** · **August 558,897** · September 439,862 · October
+342,709 · November 365,291 · December 428,050. And `jump`, `shutdown`, `go`,
+`ddududu`, `ttte`, `flower` and `rockstar` now all report **`first_day
+2026-06-30`**, with `jump` carrying plays on **181 of the window's ~183 days**.
+
+- **DO NOT QUOTE A SINGLE COMBINED BEFORE/AFTER FIGURE from these two probes.**
+  The backfill's own arithmetic excludes `by_source`, `chartsfy_counts` and `id`
+  while this probe excludes only `id`, so their totals are not the same measure
+  and differencing them invents a number. The per-run `plays gained` column
+  above is internally consistent and is the figure to use.
+
 **WHAT THIS DOES NOT REPAIR, stated rather than implied away.** The other
 scrobblers' share of those days is unaffected and was never missing — only
 Last.fm's was, and **ListenBrainz and Stats.fm still have no day-level backfill
