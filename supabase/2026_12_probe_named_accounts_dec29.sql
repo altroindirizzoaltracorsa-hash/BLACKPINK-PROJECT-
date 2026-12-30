@@ -63,7 +63,11 @@ begin
         on lower(regexp_replace(la.source_username, '^@', '')) = v.h
       join lateral (select lower(regexp_replace(la.source_username,'^@','')) as handle,
                            la.source, la.app_user_id) f on true
-      join user_daily_counts d on d.app_user_id = f.app_user_id
+      -- ::text ON BOTH SIDES. linked_accounts.app_user_id is uuid and
+      -- user_daily_counts.app_user_id is text, so a bare join is
+      -- `operator does not exist: text = uuid` -- which this repo has now
+      -- hit three times on three different probes.
+      join user_daily_counts d on d.app_user_id = f.app_user_id::text
      where d.day_key between '2026-12-26' and '2026-12-30'
      order by f.handle, f.source, d.day_key
   $q$, sum_expr)
