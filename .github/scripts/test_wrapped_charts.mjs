@@ -94,7 +94,7 @@ writeFileSync(join(dir, 'cron-scrobbles.js'),
 // fixture for the rest of the run.
 writeFileSync(join(dir, 'wrapped.mjs'),
   stubs + strip(wrappedSrc, WRAPPED_IMPORTS, 'api/wrapped.js')
-  + '\nexport { scrobbleCharts, attachAlbumArt, memberFaces, wrAlbumKey, wrAlbumKeyLoose, wrAlbumsOnly, wrMergeEditions, catalogShape };\n'
+  + '\nexport { scrobbleCharts, attachAlbumArt, memberFaces, wrAlbumKey, wrAlbumKeyLoose, wrAlbumsOnly, wrMergeEditions, catalogShape, itunesSongHome, resolveUnplacedSingles, cachedSongHome };\n'
   + '\nexport function __resetArtMemos() { _catalogArt = null; _faces = null; _catalogShape = null; }\n');
 
 // A CRASH MUST PRINT A FAIL LINE. Node exits non-zero on an uncaught throw,
@@ -116,7 +116,8 @@ for (const ev of ['uncaughtException', 'unhandledRejection']) {
 const mod = await import(join(dir, 'wrapped.mjs'));
 const { wrCreditedTo, scrobbleCharts, attachAlbumArt, memberFaces,
         wrAlbumKey, wrAlbumKeyLoose, __resetArtMemos,
-        wrAlbumsOnly, wrMergeEditions, catalogShape } = mod;
+        wrAlbumsOnly, wrMergeEditions, catalogShape,
+        itunesSongHome, resolveUnplacedSingles, cachedSongHome } = mod;
 check([attachAlbumArt, memberFaces, wrAlbumKey, wrAlbumKeyLoose, __resetArtMemos]
         .every(f => typeof f === 'function'),
       'harness: the picture helpers are reachable');
@@ -885,6 +886,200 @@ console.log('\n--- 19. the pictures are reported, so a blank card can be explain
   check(none.ran === false && none.rows.length === rows.length,
         'with no catalogue it declines to run and keeps every row',
         JSON.stringify({ ran: none.ran, kept: none.rows.length }));
+}
+
+// ── 21. WHICH RELEASE IS THIS SONG ON, WHEN THE CATALOGUE CANNOT SAY ───────
+//
+// THE FIXTURE IS THE LIVE RESIDUAL, not a tidy invention. `artist_tracks` is
+// unique on (artist_id, name) and folds a re-release into the row it already
+// has, so a LEAD SINGLE KEEPS THE SINGLE'S NAME AND NEVER JOINS ITS EP: in
+// production PRESS PLAY holds 5 of its 6 tracks and the missing one, SaWaDiKa,
+// is the biggest. §20's catalogue has SaWaDiKa on PRESS PLAY, so it exercises
+// tier 1 and can say nothing at all about tier 2 -- this one does not.
+//
+// The iTunes payloads below are the REAL measured responses
+// (probe-itunes-tracklist.yml, 2026-12-30), including the two impostors that
+// run returned for LISA's Rockstar: 'MONA LISA' by *M Lisa & Motive* and
+// 'Lisa Ellis' by *Lisa Ellis*. A substring artist test passes both.
+{
+  console.log('\n--- 21. the iTunes tier: which release is this song on');
+  const CAT = [
+    // PRESS PLAY, one track short -- SaWaDiKa is its own release instead.
+    { album: 'PRESS PLAY', name: 'V12' }, { album: 'PRESS PLAY', name: 'Cobra' },
+    { album: 'SaWaDiKa', name: 'SaWaDiKa' },
+    { album: 'DEADLINE', name: 'JUMP' }, { album: 'DEADLINE', name: 'GO' },
+    { album: 'rosie', name: 'APT.' }, { album: 'rosie', name: 'number one girl' },
+  ];
+  __resetArtMemos();
+  const shape = await catalogShape(sbWith([], { tables: { artist_tracks: CAT } }));
+
+  const realFetch = globalThis.fetch;
+  let asked = [];
+  const serve = (results) => {
+    globalThis.fetch = async (url) => {
+      asked.push(String(url));
+      return { ok: true, json: async () => ({ results }) };
+    };
+  };
+  const song = (trackName, artistName, collectionName) => ({ trackName, artistName, collectionName });
+
+  try {
+    // THE MEASURED ANSWER. iTunes lists the single AND the EP, and the EP is
+    // the one that counts -- the single's own release is named after the song
+    // and is the very thing being resolved away.
+    asked = [];
+    serve([
+      song('SaWaDiKa', 'LISA', 'SaWaDiKa - Single'),
+      song('SaWaDiKa', 'LISA', 'PRESS PLAY - EP'),
+    ]);
+    const home = await itunesSongHome('LISA', 'SaWaDiKa', shape.releases);
+    check(home === 'press play', "SaWaDiKa resolves to PRESS PLAY, not to its own single",
+          String(home));
+    // THE SUFFIX STRIP IS LOAD-BEARING: iTunes says 'PRESS PLAY - EP' and the
+    // catalogue says 'PRESS PLAY'. Without it nothing ever matches and the
+    // whole tier silently places nobody.
+    check(asked.length === 1 && asked[0].includes('entity=song'),
+          'asked iTunes once, for songs', String(asked.length));
+
+    // THE CATALOGUE ADJUDICATES. iTunes cannot introduce a release the
+    // catalogue has never heard of, however confidently it answers.
+    serve([song('SaWaDiKa', 'LISA', 'Some Compilation - EP')]);
+    check(await itunesSongHome('LISA', 'SaWaDiKa', shape.releases) === null,
+          'a collection the catalogue does not know as a release is refused');
+
+    // THE ARTIST GUARD, ISOLATED FROM THE CATALOGUE GUARD. The impostor here
+    // claims a release the catalogue DOES know, so only the artist rule can
+    // refuse it -- and "lisa" is a substring of "Lisa Ellis", which is exactly
+    // what the probe's own substring test let through.
+    serve([song('JUMP', 'Lisa Ellis', 'DEADLINE - EP')]);
+    check(await itunesSongHome('LISA', 'JUMP', shape.releases) === null,
+          'an impostor whose name merely CONTAINS ours is refused');
+    // And the same shape from the other side: M Lisa & Motive.
+    serve([song('Rockstar', 'M Lisa & Motive', 'DEADLINE')]);
+    check(await itunesSongHome('LISA', 'Rockstar', shape.releases) === null,
+          'and one whose first segment merely contains ours is refused too');
+
+    // A WIDER CREDIT IS ACCEPTED, which is the other half of the same rule:
+    // ours says ROSÉ and iTunes says 'ROSÉ & Bruno Mars'. Refusing that would
+    // lose APT., the second-biggest row on the real chart.
+    serve([
+      song('APT.', 'ROSÉ & Bruno Mars', 'APT. - Single'),
+      song('APT.', 'ROSÉ & Bruno Mars', 'rosie'),
+    ]);
+    check(await itunesSongHome('ROSÉ', 'APT.', shape.releases) === 'rosie',
+          'a credit iTunes widened still matches');
+
+    // AMBIGUOUS MEANS DROP, NOT PICK -- a record that gained plays nobody gave
+    // it is a figure nobody can report as wrong.
+    serve([
+      song('JUMP', 'BLACKPINK', 'DEADLINE - EP'),
+      song('JUMP', 'BLACKPINK', 'PRESS PLAY'),
+    ]);
+    check(await itunesSongHome('BLACKPINK', 'JUMP', shape.releases) === null,
+          'two of our own releases claiming one song resolves to neither');
+
+    // A DIFFERENT SONG IN THE RESULTS IS NOT AN ANSWER. iTunes answers a term,
+    // not a question, so most of what comes back is somebody else's track.
+    serve([song('JUMP ROPE', 'BLACKPINK', 'DEADLINE - EP')]);
+    check(await itunesSongHome('BLACKPINK', 'JUMP', shape.releases) === null,
+          'a result for a different song is ignored');
+
+    // NO CALL AT ALL when the credit names none of ours: no release of ours
+    // could be the answer, so the request is not worth making.
+    asked = [];
+    serve([song('Whatever', 'Tame Impala', 'DEADLINE - EP')]);
+    check(await itunesSongHome('Tame Impala', 'Whatever', shape.releases) === null
+          && asked.length === 0,
+          'a credit naming none of ours is not even asked about',
+          String(asked.length));
+
+    // THE JAPANESE LiSA STAYS OUT. CLAUDE.md records this project shipping and
+    // REVERTING a case-folded merge of her into LISA; the same guard has to
+    // hold here, where it decides whose album a song is filed under.
+    asked = [];
+    serve([song('Gurenge', 'LiSA', 'DEADLINE - EP')]);
+    check(await itunesSongHome('LiSA', 'Gurenge', shape.releases) === null
+          && asked.length === 0,
+          'the Japanese LiSA is not treated as LISA');
+
+    // ── resolveUnplacedSingles: WHO GETS ASKED ABOUT ──────────────────────
+    // Tier 1 wins. A song the catalogue can already place must not cost a
+    // request, or the lookup grows with the catalogue instead of with the gap.
+    asked = [];
+    serve([
+      song('SaWaDiKa', 'LISA', 'SaWaDiKa - Single'),
+      song('SaWaDiKa', 'LISA', 'PRESS PLAY - EP'),
+    ]);
+    const pool = [
+      { album: 'DEADLINE', artist: 'BLACKPINK', streams: 500 },  // a release
+      { album: 'JUMP', artist: 'BLACKPINK', streams: 400 },      // tier 1 places it
+      { album: 'SaWaDiKa', artist: 'LISA', streams: 300 },       // tier 2's job
+      { album: 'Ruby', artist: 'JENNIE', streams: 200 },         // unknown, kept
+    ];
+    const res = await resolveUnplacedSingles(shape, pool);
+    check(res.asked === 1 && res.placed === 1 && res.homes.get('sawadika') === 'press play',
+          'only the single the catalogue cannot place is asked about',
+          JSON.stringify({ asked: res.asked, placed: res.placed }));
+
+    // A THROWING LOOKUP COSTS THE TIER, NEVER THE CHART. The fold already
+    // works without this; a cover-style failure must not take it down.
+    globalThis.fetch = async () => { throw new Error('iTunes said no'); };
+    globalThis.__buFakeRedis.clear();
+    const dead = await resolveUnplacedSingles(shape, pool);
+    check(dead.asked === 1 && dead.placed === 0 && dead.homes.size === 0,
+          'a failing lookup reports asked>0 and placed=0 rather than throwing',
+          JSON.stringify({ asked: dead.asked, placed: dead.placed }));
+
+    // ── THE NEGATIVE CACHE ───────────────────────────────────────────────
+    // '' is a remembered miss and undefined is "never asked". Collapsing them
+    // re-asks iTunes for every unplaceable single on every uncached render,
+    // which is the one thing the shorter TTL exists to stop.
+    globalThis.__buFakeRedis.clear();
+    asked = [];
+    serve([]);
+    await cachedSongHome('LISA', 'Nothing Here', shape.releases);
+    const after = asked.length;
+    await cachedSongHome('LISA', 'Nothing Here', shape.releases);
+    check(after === 1 && asked.length === 1,
+          'a miss is remembered, so it is not re-asked', String(asked.length));
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+
+  // ── 22. AND IT IS WIRED INTO THE FOLD ────────────────────────────────────
+  console.log('\n--- 22. the iTunes tier reaches the chart');
+  const rows = [
+    { album: 'DEADLINE', artist: 'BLACKPINK', streams: 561013 },
+    { album: 'SaWaDiKa', artist: 'LISA', streams: 96195 },
+  ];
+  const plain = wrAlbumsOnly(rows, shape);
+  check(!plain.rows.some(x => x.album === 'PRESS PLAY') && plain.droppedSingles === 1,
+        'without the tier, PRESS PLAY is still short by its biggest song',
+        JSON.stringify({ dropped: plain.droppedSingles }));
+
+  const withTier = wrAlbumsOnly(rows, shape, new Map([['sawadika', 'press play']]));
+  const pp = withTier.rows.find(x => x.album === 'PRESS PLAY');
+  check(pp && pp.streams === 96195, 'with it, the plays land on PRESS PLAY',
+        String(pp && pp.streams));
+  check(!withTier.rows.some(x => x.album === 'SaWaDiKa'),
+        'and the single itself is still not charted as an album');
+  // COUNTED SEPARATELY FROM THE CATALOGUE'S OWN FOLDS. `foldedByItunes`
+  // climbing is the sign the catalogue has stopped placing releases it used
+  // to, and one number for both could not say so.
+  check(withTier.folded === 1 && withTier.foldedByItunes === 1
+        && withTier.droppedSingles === 0,
+        'and it is reported as an iTunes placement, not as the catalogue\'s',
+        JSON.stringify({ folded: withTier.folded, byItunes: withTier.foldedByItunes }));
+
+  // RE-VALIDATED AT THE POINT OF USE. The map is cached for a week, so an
+  // entry naming a release the catalogue has since stopped knowing must be
+  // ignored rather than acted on -- acting on it creates a chart row with no
+  // album name behind it.
+  const stale = wrAlbumsOnly(rows, shape, new Map([['sawadika', 'a record we never had']]));
+  check(stale.droppedSingles === 1 && stale.foldedByItunes === 0
+        && !stale.rows.some(x => x.album === 'a record we never had'),
+        'a stale cached home naming no known release is ignored',
+        JSON.stringify({ dropped: stale.droppedSingles }));
 }
 
 console.log(`\n${fails ? `FAILURES: ${fails}` : 'All correct.'}`);

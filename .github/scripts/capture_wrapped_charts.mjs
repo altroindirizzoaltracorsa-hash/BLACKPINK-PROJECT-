@@ -1,8 +1,55 @@
 /**
- * Capture each fan's per-artist and per-album play counts for the Wrapped.
+ * Capture each fan's per-artist and per-album play counts for the Wrapped,
+ * from EVERY scrobbler we can read.
  *
  * Usage (via the "Capture Wrapped charts" workflow):
  *   WRITE=0 node .github/scripts/capture_wrapped_charts.mjs
+ *   WRITE=0 SOURCES=statsfm,extension node .github/scripts/capture_wrapped_charts.mjs
+ *
+ * ── IT READ LAST.FM ONLY, AND THAT LEFT 58 ACTIVE FANS WITH NOTHING ────────
+ * Measured 2026-12-30: 122 fans have captured charts, 176 were active this
+ * month, so 58 have no personal Wrapped at all -- 32 of them are on Stats.fm
+ * with no Last.fm handle, and the extension's 411,229 plays across 12 fans were
+ * never read. The owner, 2026-12-30: "Then try to do it so we can detect
+ * issues. Also remember to pull the extension numbers!"
+ *
+ * Four sources, two shapes:
+ *
+ *   lastfm     3 API calls a handle. getWeeklyArtistChart / AlbumChart /
+ *              TrackChart, arbitrary from/to. THE ONLY SOURCE WITH AN ALBUM
+ *              STRING OF THE FAN'S OWN, and the only one that stops existing.
+ *   statsfm    4 API calls an account: resolve the handle to its customId
+ *              (a stored handle is a vanity name, not the id the API takes),
+ *              then top/artists, top/albums and top/tracks over after/before.
+ *   extension  one RPC a fan over extension_scrobbles. Artist and track only:
+ *              the table stores no album string.
+ *   chartsfy   the same RPC over chartsfy_scrobbles. Shallow by construction
+ *              -- that store began 2026-12-28 -- and reported as such rather
+ *              than presented as a year.
+ *
+ * ── THE SOURCES ARE SUMMED, WHICH CAN DOUBLE COUNT, AND THAT IS VISIBLE ────
+ * A fan whose Spotify feeds both Last.fm and the extension is counted twice.
+ * Measured per fan per artist, 2026-12-30: of 400,164 extension plays on the 10
+ * fans carrying both, taking the per-artist MAX instead of the sum would remove
+ * 231,794 -- 58%. The sum is kept, for three reasons and not by default:
+ *
+ *   * Every one of those 10 rows sits AT its agreement ceiling
+ *     (thinner/thicker), so the agreement figure is saturated and says almost
+ *     nothing. Over five artists it could hardly do otherwise -- two unrelated
+ *     Spotify accounts both streaming BLACKPINK agree perfectly on the artist
+ *     axis. CLAUDE.md records that exact misreading.
+ *   * The heaviest fan reports 164,514 extension plays against 67,018 on
+ *     Last.fm across 10 Spotify accounts, and another 160,647 against 91,478
+ *     across 57. One account's listening would make Last.fm the SUPERSET and
+ *     therefore larger; it is far smaller, which is Last.fm's daily scrobble
+ *     cap refusing them -- and that refusal is why the extension exists.
+ *   * Nothing in any table binds a Spotify account to a Last.fm handle, so
+ *     neither choice is provably right. Summing over-counts and is
+ *     REVERSIBLE, because every row carries its source; cutting 58% off a
+ *     one-shot capture is not.
+ *
+ * So the decision belongs to the owner, it is made on the READ, and
+ * wrapped_scrobble_charts_sources is what makes it a number not a guess.
  *
  * ── WHY THIS RUNS NOW AND CANNOT RUN LATER ─────────────────────────────────
  * index.html has had the renderers for both charts, their dedup note and an
@@ -73,6 +120,12 @@ const LFM_KEY      = process.env.LASTFM_KEY || '666b8ef2f3cc360fbc20df275fba2981
 const RATE         = Math.max(1, Number(process.env.LASTFM_RATE_PER_SEC || 4));
 const ONLY         = (process.env.ONLY_HANDLE || '').trim().toLowerCase();
 const LIMIT_FANS   = Number(process.env.LIMIT_FANS || 0);
+// AN ALLOWLIST, SO A TYPO RUNS NOTHING RATHER THAN EVERYTHING. `SOURCES=statfm`
+// silently reading all four would be the worst outcome of a misspelling here,
+// since the write is the irreversible half.
+const ALL_SOURCES  = ['lastfm', 'statsfm', 'extension', 'chartsfy'];
+const SOURCES      = (process.env.SOURCES || ALL_SOURCES.join(','))
+  .split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
 
 // The project's own start. A fan's Last.fm history reaches years back and none
 // of it before they linked is ours to count, so this is a floor on the window
@@ -87,6 +140,13 @@ if (!SUPABASE_URL || !SERVICE_KEY) {
   console.error('SUPABASE_URL and SUPABASE_SERVICE_KEY are required.');
   process.exit(1);
 }
+for (const s of SOURCES) {
+  if (!ALL_SOURCES.includes(s)) {
+    console.error(`Unknown source "${s}". Known: ${ALL_SOURCES.join(', ')}.`);
+    process.exit(1);
+  }
+}
+if (!SOURCES.length) { console.error('SOURCES is empty; nothing to read.'); process.exit(1); }
 
 const dayToUnix = (d) => Math.floor(Date.parse(d + 'T00:00:00Z') / 1000);
 for (const [name, v] of [['PROJECT_START', PROJECT_START], ['WINDOW_TO', WINDOW_TO_DAY]]) {
@@ -192,11 +252,11 @@ const intOf = (v) => {
 // capture can ever read it. Including those handles would spend a call each to
 // earn a 403 and then report those fans as having played nothing, which
 // asserts a cause nobody checked.
-async function lastfmAccounts() {
+async function linkedAccounts(source) {
   const { data, error } = await sb
     .from('linked_accounts')
     .select('app_user_id,source_username,created_at')
-    .eq('source', 'lastfm')
+    .eq('source', source)
     .limit(20000);
   if (error) throw new Error(`linked_accounts: ${error.message}`);
   const out = [], seen = new Set();
@@ -218,7 +278,180 @@ async function lastfmAccounts() {
   return LIMIT_FANS > 0 ? out.slice(0, LIMIT_FANS) : out;
 }
 
-async function chartsFor(handle, from) {
+// ── STATS.FM ───────────────────────────────────────────────────────────────
+// No key and no auth. The headers are copied from api/statsfm.js, which has
+// been reading this API per visitor for months: a bare fetch is refused.
+const SFM = 'https://api.stats.fm/api/v1';
+const SFM_H = {
+  'Accept': 'application/json, text/plain, */*',
+  'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+  'Origin': 'https://stats.fm',
+  'Referer': 'https://stats.fm/',
+  'Accept-Language': 'en-US,en;q=0.9',
+};
+const SFM_RATE = Math.max(1, Number(process.env.STATSFM_RATE_PER_SEC || 3));
+let sfmLast = 0, sfmCalls = 0;
+
+async function sfm(path) {
+  const gap = 1000 / SFM_RATE;
+  const wait = sfmLast + gap - Date.now();
+  if (wait > 0) await sleep(wait);
+  sfmLast = Date.now();
+  sfmCalls++;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    let r;
+    try {
+      r = await fetch(SFM + path, { headers: SFM_H, signal: AbortSignal.timeout(30000) });
+    } catch (err) {
+      if (attempt === 2) throw new Error(`network: ${err.message}`);
+      await sleep(1500 * (attempt + 1));
+      continue;
+    }
+    const body = await r.text();
+    // A 404 is "no such user" and will not change on a retry; retrying it
+    // spends the run's clock to learn nothing, which is the fault CLAUDE.md
+    // records costing the hourly refresh 18 of 213 rows.
+    if (r.status === 404) { const e = new Error('HTTP 404 no such Stats.fm user'); e.code = 6; throw e; }
+    let json = null;
+    try { json = JSON.parse(body); } catch { /* not json */ }
+    if (r.ok && json) return json;
+    if (attempt === 2) throw new Error(`HTTP ${r.status} ${body.slice(0, 160)}`);
+    await sleep(1500 * (attempt + 1));
+  }
+  throw new Error('unreachable');
+}
+
+// A STORED HANDLE IS A VANITY NAME, NOT THE ID THE TOP ENDPOINTS TAKE.
+// api/statsfm.js resolves it the same way and has done all along; skipping this
+// hop returns a 404 for a perfectly good account, which reads as "this fan
+// deleted their Stats.fm" and is a cause nobody checked.
+async function sfmCustomId(handle) {
+  const d = await sfm(`/users/${encodeURIComponent(handle)}`);
+  if (d?.status >= 400 || d?.error || d?.message === 'Forbidden') {
+    throw new Error(`Stats.fm: ${d.message || d.error || d.status}`);
+  }
+  const u = d.item ?? d;
+  return u.customId ?? u.id ?? handle;
+}
+
+// Shapes read off live responses rather than from docs, and every extractor
+// REPORTS an item it cannot read instead of returning nothing: a source that
+// silently yields zero rows is indistinguishable from a fan who played nothing,
+// which is this project's single most-repeated failure.
+let sfmUnreadable = 0, sfmNullStreams = 0;
+const sfmNames = (o) => {
+  const a = o?.artists;
+  if (Array.isArray(a) && a.length) return a.map(x => String(x?.name || '').trim()).filter(Boolean).join(', ');
+  return String(o?.artistName || o?.artist?.name || '').trim();
+};
+
+async function statsfmChartsFor(handle, fromMs, toMs) {
+  const id = await sfmCustomId(handle);
+  const q = `after=${fromMs}&before=${toMs}`;
+  const u = `/users/${encodeURIComponent(id)}`;
+  // top/albums is asked for alongside the other two because it is the one
+  // endpoint that could give a non-Last.fm fan a real album chart. Whether it
+  // exists is NOT assumed: a failure here is caught and reported per source,
+  // so a 404 costs the album rows and not the whole account.
+  let albums = null, albumsErr = null;
+  const [artists, tracks] = await Promise.all([
+    sfm(`${u}/top/artists?${q}&limit=50`),
+    sfm(`${u}/top/tracks?${q}&limit=100`),
+  ]);
+  try { albums = await sfm(`${u}/top/albums?${q}&limit=50`); }
+  catch (e) { albumsErr = e.message; }
+
+  const rows = [];
+  const items = (d) => Array.isArray(d?.items) ? d.items : (Array.isArray(d) ? d : []);
+  for (const it of items(artists)) {
+    const name = String(it?.artist?.name || '').trim();
+    const plays = intOf(it?.streams);
+    if (!name) { sfmUnreadable++; continue; }
+    // NULL IS NOT ZERO. CLAUDE.md records range=lifetime nulling `streams` for
+    // some free accounts; a null written as 0 reads as "played it once or
+    // twice", a claim the response never made. Counted, not stored.
+    if (plays == null || plays === 0) { if (plays == null) sfmNullStreams++; continue; }
+    rows.push({ kind: 'artist', artist: name, album: '', track: '', plays, mbid: null });
+  }
+  for (const it of items(albums)) {
+    const name = String(it?.album?.name || '').trim();
+    const art = sfmNames(it?.album);
+    const plays = intOf(it?.streams);
+    if (!name || !art) { if (!name) sfmUnreadable++; continue; }
+    if (plays == null || plays === 0) { if (plays == null) sfmNullStreams++; continue; }
+    rows.push({ kind: 'album', artist: art, album: name, track: '', plays, mbid: null });
+  }
+  for (const it of items(tracks)) {
+    const name = String(it?.track?.name || '').trim();
+    const art = sfmNames(it?.track);
+    const plays = intOf(it?.streams);
+    if (!name || !art) { if (!name) sfmUnreadable++; continue; }
+    if (plays == null || plays === 0) { if (plays == null) sfmNullStreams++; continue; }
+    rows.push({ kind: 'track', artist: art, album: '', track: name, plays, mbid: null });
+  }
+  return { rows, albumsErr };
+}
+
+// ── THE RAW-PLAY TABLES (extension, chartsfy) ──────────────────────────────
+// Grouped in Postgres, because PostgREST can neither GROUP BY nor SELECT
+// DISTINCT and extension_scrobbles holds 411,229 rows -- counting them here
+// would be 411 requests of a thousand rows each. See
+// supabase/2026_12_wrapped_raw_counts.sql.
+const RAW_TRACK_LIMIT = Number(process.env.RAW_TRACK_LIMIT || 500);
+
+async function rawFans(source) {
+  const { data, error } = await sb.rpc('wrapped_raw_fans', {
+    p_source: source,
+    p_from: new Date(FLOOR * 1000).toISOString(),
+    p_to: new Date(WIN_TO * 1000).toISOString(),
+  });
+  if (error) throw new Error(`wrapped_raw_fans(${source}): ${error.message}`);
+  const out = [];
+  for (const r of data || []) {
+    if (!r.app_user_id) continue;
+    const handle = String(r.handle || '').trim() || '(all accounts)';
+    if (ONLY && handle.toLowerCase() !== ONLY) continue;
+    // THE WINDOW IS WHAT WE ASKED FOR, NOT WHAT CAME BACK. Narrowing it to the
+    // fan's first and last play would describe their listening rather than the
+    // span this figure covers, and a reader comparing two fans needs the span.
+    // first_play is printed instead, so a shallow source is visible as shallow.
+    out.push({ uid: r.app_user_id, handle, from: FLOOR,
+               firstPlay: r.first_play, lastPlay: r.last_play, plays: Number(r.plays || 0) });
+  }
+  return LIMIT_FANS > 0 ? out.slice(0, LIMIT_FANS) : out;
+}
+
+async function rawChartsFor(source, uid) {
+  const { data, error } = await sb.rpc('wrapped_raw_counts', {
+    p_source: source,
+    p_user: uid,
+    p_from: new Date(FLOOR * 1000).toISOString(),
+    p_to: new Date(WIN_TO * 1000).toISOString(),
+    p_track_limit: RAW_TRACK_LIMIT,
+  });
+  if (error) throw new Error(`wrapped_raw_counts(${source}): ${error.message}`);
+  const rows = [];
+  let tracks = 0;
+  for (const r of data || []) {
+    const plays = intOf(r.plays);
+    const artist = String(r.artist || '').trim();
+    if (!artist || !plays) continue;
+    if (r.kind === 'artist') {
+      rows.push({ kind: 'artist', artist, album: '', track: '', plays, mbid: null });
+    } else if (r.kind === 'track') {
+      const track = String(r.track || '').trim();
+      if (!track) continue;
+      tracks++;
+      rows.push({ kind: 'track', artist, album: '', track, plays, mbid: null });
+    }
+  }
+  // CHECKED, NOT ASSUMED. PostgREST caps a select at 1000 rows and ignores
+  // .limit() above it; the function's own p_track_limit is what keeps a per-fan
+  // call under that, and if a fan ever reaches it the tail was cut.
+  return { rows, trackLimitHit: tracks >= RAW_TRACK_LIMIT };
+}
+
+async function lastfmChartsFor(handle, from) {
   // THREE calls, and the third earns its keep. The page has an ALL SONGS /
   // CAMPAIGN toggle and the campaign side cannot be built from artist-level
   // counts -- there is no filtering an artist total down to 24 songs. The
@@ -259,62 +492,102 @@ async function chartsFor(handle, from) {
   return rows;
 }
 
-async function main() {
-  console.log(`WRITE=${WRITE ? 1 : 0}  window: each fan's link date (floor ${PROJECT_START}) -> ${WINDOW_TO_DAY} exclusive`);
-  if (!WRITE) console.log('DRY RUN -- nothing is written. Set WRITE=1 to store.');
-  console.log();
+// Every source lists its accounts and reads one, so main() does not branch on
+// which source it is holding. `rows` is the same shape from all four and
+// attribution happens nowhere here.
+//
+// `kinds` is what this source CAN return, not what it did. Without it an
+// extension fan's missing album chart is indistinguishable from an album
+// endpoint that broke -- and those have opposite fixes.
+const READERS = {
+  lastfm: {
+    kinds: ['artist', 'album', 'track'],
+    accounts: () => linkedAccounts('lastfm'),
+    read: async (acc) => ({ rows: await lastfmChartsFor(acc.handle, acc.from) }),
+  },
+  statsfm: {
+    kinds: ['artist', 'album', 'track'],
+    accounts: () => linkedAccounts('statsfm'),
+    read: async (acc) => statsfmChartsFor(acc.handle, acc.from * 1000, WIN_TO * 1000),
+  },
+  extension: {
+    kinds: ['artist', 'track'],
+    note: 'no album string in extension_scrobbles; album rows are not written',
+    accounts: () => rawFans('extension'),
+    read: async (acc) => rawChartsFor('extension', acc.uid),
+  },
+  chartsfy: {
+    kinds: ['artist', 'track'],
+    note: 'no album string in chartsfy_scrobbles; the store began 2026-12-28, so this is days not months',
+    accounts: () => rawFans('chartsfy'),
+    read: async (acc) => rawChartsFor('chartsfy', acc.uid),
+  },
+};
 
-  const accounts = await lastfmAccounts();
-  console.log(`Last.fm accounts to read: ${accounts.length}${ONLY ? ` (filtered to "${ONLY}")` : ''}`);
+async function captureSource(source, artistStrings) {
+  const reader = READERS[source];
+  const st = { source, accounts: 0, ok: 0, empty: 0, missing: 0, gated: 0,
+               failed: 0, rows: 0, plays: 0, failures: [], notes: [] };
+  const accounts = await reader.accounts();
+  st.accounts = accounts.length;
+  console.log(`── ${source.toUpperCase()} ─────────────────────────────────────────────`);
+  if (reader.note) console.log(`  note: ${reader.note}`);
+  console.log(`  accounts to read: ${accounts.length}${ONLY ? ` (filtered to "${ONLY}")` : ''}`);
   if (!accounts.length) {
-    console.error('No Last.fm accounts found. Refusing to report success on an empty read.');
-    return 1;
+    // NOT an error here, unlike the whole-run case below: a source nobody has
+    // linked is an ordinary state, and only a run that reached NOBODY AT ALL
+    // is the failure worth shouting about.
+    console.log('  nothing linked for this source.\n');
+    return st;
   }
-  console.log();
-
-  let ok = 0, gated = 0, failed = 0, empty = 0, missing = 0, rowsTotal = 0;
-  const artistStrings = new Map();
-  const failures = [];
+  if (accounts[0]?.firstPlay) {
+    const oldest = accounts.map(a => a.firstPlay).filter(Boolean).sort()[0];
+    console.log(`  oldest play in this source: ${String(oldest).slice(0, 10)}`
+      + `   <- the window says ${PROJECT_START}; this says how much of it is real`);
+  }
 
   for (const acc of accounts) {
-    let rows;
+    let rows, extra = {};
     try {
-      rows = await chartsFor(acc.handle, acc.from);
+      ({ rows, ...extra } = await reader.read(acc));
     } catch (err) {
       if (err.code === 33) {
-        gated++;
+        st.gated++;
         // Named, never folded into "no plays". Error 33 fires BEFORE the user
         // lookup, so it says nothing even about whether the handle exists.
-        if (gated === 1) {
-          console.error('\nPRO REQUIRED (error 33) -- the key is refused. Aborting rather than');
-          console.error('walking the rest of the board to collect identical refusals, and');
-          console.error('rather than writing a partial capture that would look complete.');
+        if (st.gated === 1) {
+          console.error('  PRO REQUIRED (error 33) -- the key is refused. Skipping the rest of');
+          console.error('  this source rather than collecting identical refusals, and rather');
+          console.error('  than writing a partial capture that would look complete.');
           break;
         }
         continue;
       }
-      // A handle Last.fm does not have is its own outcome, not a failure of
+      // A handle the source does not have is its own outcome, not a failure of
       // ours. Counting it with real failures would bury the ones worth looking
       // at under ~83 identical lines -- the same "317 identical lines is how a
       // real finding goes unread" problem the refresh log already had.
-      if (err.code === 6) { missing++; continue; }
-      failed++;
-      failures.push(`${acc.handle}: ${err.message}`);
+      if (err.code === 6) { st.missing++; continue; }
+      st.failed++;
+      st.failures.push(`${acc.handle}: ${err.message}`);
       continue;
     }
+    if (extra.albumsErr && st.notes.length < 3) st.notes.push(`top/albums: ${extra.albumsErr}`);
+    if (extra.trackLimitHit) st.notes.push(`${acc.handle}: hit the ${RAW_TRACK_LIMIT}-track cap, tail cut`);
 
-    if (!rows.length) { empty++; continue; }
-    ok++;
-    rowsTotal += rows.length;
+    if (!rows.length) { st.empty++; continue; }
+    st.ok++;
+    st.rows += rows.length;
     for (const r of rows) {
-      if (r.kind === 'artist') {
-        artistStrings.set(r.artist, (artistStrings.get(r.artist) || 0) + r.plays);
-      }
+      if (r.kind !== 'artist') continue;
+      st.plays += r.plays;
+      artistStrings.set(r.artist, (artistStrings.get(r.artist) || 0) + r.plays);
     }
 
     if (WRITE) {
       const payload = rows.map(r => ({
         app_user_id: acc.uid,
+        source,
         handle: acc.handle,
         kind: r.kind,
         artist: r.artist,
@@ -332,45 +605,78 @@ async function main() {
       for (let i = 0; i < payload.length; i += 500) {
         const { error } = await sb
           .from('wrapped_scrobble_charts')
-          .upsert(payload.slice(i, i + 500), { onConflict: 'app_user_id,handle,kind,artist,album,track' });
+          .upsert(payload.slice(i, i + 500),
+                  { onConflict: 'app_user_id,source,handle,kind,artist,album,track' });
         if (error) {
-          failed++; ok--;
-          failures.push(`${acc.handle}: write failed -- ${error.message}`);
+          st.failed++; st.ok--;
+          st.failures.push(`${acc.handle}: write failed -- ${error.message}`);
           break;
         }
       }
     }
   }
 
+  console.log(`  read OK: ${st.ok}   no plays: ${st.empty}   no such handle: ${st.missing}`
+    + `   Pro-gated: ${st.gated}   failed: ${st.failed}`);
+  console.log(`  rows ${WRITE ? 'written' : 'that would be written'}: ${st.rows}`
+    + `   (artist-level plays: ${st.plays})`);
+  for (const n of st.notes) console.log(`  ! ${n}`);
+  if (st.failures.length) {
+    console.log('  failures (first 10):');
+    for (const f of st.failures.slice(0, 10)) console.log(`    ${f}`);
+  }
+  console.log();
+  return st;
+}
+
+async function main() {
+  console.log(`WRITE=${WRITE ? 1 : 0}  sources: ${SOURCES.join(', ')}`);
+  console.log(`window: each account's link date (floor ${PROJECT_START}) -> ${WINDOW_TO_DAY} exclusive`);
+  if (!WRITE) console.log('DRY RUN -- nothing is written. Set WRITE=1 to store.');
+  console.log();
+
+  const artistStrings = new Map();
+  const stats = [];
+  for (const source of SOURCES) stats.push(await captureSource(source, artistStrings));
+
   console.log('── RESULT ────────────────────────────────────────────────────');
-  console.log(`  accounts read OK:        ${ok}`);
-  console.log(`  answered with no plays:  ${empty}   <- in their window, cause unknown`);
-  console.log(`  no such handle (404):    ${missing}   <- counted, not itemised`);
-  console.log(`  Pro-gated (error 33):    ${gated}`);
-  console.log(`  failed:                  ${failed}`);
-  console.log(`  chart rows ${WRITE ? 'written' : 'that would be written'}: ${rowsTotal}`);
-  console.log(`  Last.fm calls:           ${calls}`);
-  if (failures.length) {
-    console.log('\n  failures (first 20):');
-    for (const f of failures.slice(0, 20)) console.log(`    ${f}`);
+  console.log('  source     accts   ok  empty  404  gated  fail      rows      plays');
+  for (const s of stats) {
+    console.log(`  ${s.source.padEnd(10)} ${String(s.accounts).padStart(5)} `
+      + `${String(s.ok).padStart(4)} ${String(s.empty).padStart(6)} `
+      + `${String(s.missing).padStart(4)} ${String(s.gated).padStart(6)} `
+      + `${String(s.failed).padStart(5)} ${String(s.rows).padStart(9)} `
+      + `${String(s.plays).padStart(10)}`);
+  }
+  console.log(`  Last.fm calls: ${calls}   Stats.fm calls: ${sfmCalls}`);
+  if (sfmUnreadable || sfmNullStreams) {
+    // A SOURCE THAT SILENTLY YIELDS NOTHING LOOKS LIKE A FAN WHO PLAYED
+    // NOTHING. These two say which: an item whose shape we could not read is a
+    // response that changed, a null `streams` is Stats.fm withholding the count.
+    console.log(`  Stats.fm items unreadable: ${sfmUnreadable}   null streams: ${sfmNullStreams}`);
   }
 
   // The credit strings, so the attribution rule in api/wrapped.js can be
-  // checked against what Last.fm really returns rather than against the five
+  // checked against what the sources really return rather than against the five
   // names somebody expected. Public artist names; no fan is named.
-  console.log('\n  artist credit strings seen (top 40, plays pooled across fans):');
+  console.log('\n  artist credit strings seen (top 40, plays pooled across fans AND sources):');
   const top = [...artistStrings.entries()].sort((a, b) => b[1] - a[1]).slice(0, 40);
   for (const [name, plays] of top) console.log(`    ${String(plays).padStart(9)}  ${name}`);
 
   // A run that reached nobody must not exit 0. The whole point is a one-shot
   // capture of data that stops existing on 1 January, so "it ran and stored
   // nothing" is the failure most worth shouting about.
+  const ok = stats.reduce((n, s) => n + s.ok, 0);
+  const gated = stats.reduce((n, s) => n + s.gated, 0);
   if (!ok) {
-    console.error('\nNO ACCOUNT WAS READ. Nothing captured.');
+    console.error('\nNO ACCOUNT WAS READ ON ANY SOURCE. Nothing captured.');
     return 2;
   }
+  // Reported per source above, so a gated Last.fm no longer hides a healthy
+  // Stats.fm -- but it still fails the run, because an INCOMPLETE capture of
+  // data that stops existing must not go green.
   if (gated) {
-    console.error('\nThe key is Pro-gated, so this capture is INCOMPLETE.');
+    console.error('\nThe Last.fm key is Pro-gated, so this capture is INCOMPLETE for that source.');
     return 3;
   }
   return 0;

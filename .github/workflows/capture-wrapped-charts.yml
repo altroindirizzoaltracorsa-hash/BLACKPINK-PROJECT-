@@ -33,8 +33,12 @@ on:
         description: 'Window end, exclusive (YYYY-MM-DD)'
         required: false
         default: '2027-01-01'
+      sources:
+        description: 'Which scrobblers to read (comma-separated): lastfm,statsfm,extension,chartsfy'
+        required: false
+        default: 'lastfm,statsfm,extension,chartsfy'
       only_handle:
-        description: 'Just one Last.fm handle, for a cheap first look'
+        description: 'Just one handle/account, for a cheap first look'
         required: false
         default: ''
       limit_fans:
@@ -58,6 +62,7 @@ jobs:
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           WRITE: ${{ github.event.inputs.write }}
           WINDOW_TO: ${{ github.event.inputs.window_to }}
+          SOURCES: ${{ github.event.inputs.sources }}
           ONLY_HANDLE: ${{ github.event.inputs.only_handle }}
           LIMIT_FANS: ${{ github.event.inputs.limit_fans }}
         run: node .github/scripts/capture_wrapped_charts.mjs

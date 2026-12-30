@@ -70,7 +70,7 @@ const GOAL_HISTORY_KEY = 'bu_goal_history_v1';
 // not merely missing a key -- it holds the OLD CHART, with JUMP and CLICK on
 // it, and would serve that for six hours looking exactly like the change
 // never deployed.
-const CACHE_SHAPE = 'v16';
+const CACHE_SHAPE = 'v17';
 const CACHE_KEY        = `bu_wrapped_community_${CACHE_SHAPE}`;
 
 // The community aggregate walks the whole user_daily_counts table (~15.5k rows,
@@ -887,6 +887,62 @@ export function wrCreditedTo(credit) {
 const WR_ALBUM_LIMIT = 12;
 const WR_TRACK_LIMIT = 20;
 
+// ── WHICH SCROBBLERS THE FIGURES CAME FROM, AND WHO IS COUNTED TWICE ───────
+//
+// THE READS SUM ACROSS SOURCES. A fan whose Spotify feeds both Last.fm and the
+// extension therefore contributes twice, and nothing here dedups them --
+// measured 2026-12-30, taking the per-artist MAX instead would cut 231,794 of
+// 400,164 extension plays on the 10 fans carrying both. The sum is kept because
+// the evidence cannot justify that cut (every one of those rows sits at its own
+// agreement ceiling, so the agreement figure is saturated; and the heaviest fan
+// reports far MORE on the extension than on Last.fm across 10 Spotify accounts,
+// which is Last.fm's daily cap refusing scrobbles rather than one account seen
+// twice). Nothing binds a Spotify account to a Last.fm handle in any table, so
+// neither choice is provable.
+//
+// WHAT THIS IS FOR: the owner asked for it to be built "so we can detect
+// issues". A silent sum is exactly what cannot be detected, so the split is
+// published. `multiSourceFans` is the population the question is about.
+async function sourceBreakdown(sb, appUserId, rows) {
+  if (appUserId) {
+    // Derived from the fan's own rows, which are already read -- a second query
+    // would be a second chance for the two to disagree. Artist-kind only: a sum
+    // over every kind counts one play up to three times.
+    const plays = new Map();
+    for (const r of rows) {
+      if (r.kind !== 'artist') continue;
+      const s = r.source || 'lastfm';
+      plays.set(s, (plays.get(s) || 0) + (Number(r.plays) || 0));
+    }
+    return {
+      // NULL, not 0: this read is one fan, so it cannot know how many fans
+      // carry several sources, and a 0 would assert that none do.
+      multiSourceFans: null,
+      bySource: [...plays.entries()].sort((a, b) => b[1] - a[1])
+        .map(([source, artistPlays]) => ({ source, artistPlays })),
+    };
+  }
+  try {
+    const { data, error } = await sb.from('wrapped_scrobble_charts_sources')
+      .select('source,rows,fans,artist_plays,fans_sharing_with_another_source');
+    if (error || !Array.isArray(data)) return null;
+    return {
+      multiSourceFans: data.reduce(
+        (n, r) => Math.max(n, Number(r.fans_sharing_with_another_source) || 0), 0),
+      bySource: data.map(r => ({
+        source: r.source, rows: Number(r.rows) || 0, fans: Number(r.fans) || 0,
+        artistPlays: Number(r.artist_plays) || 0,
+        sharingWithAnotherSource: Number(r.fans_sharing_with_another_source) || 0,
+      })).sort((a, b) => b.artistPlays - a.artistPlays),
+    };
+  } catch {
+    // NULL, never an empty breakdown. "We could not read which sources these
+    // came from" and "they all came from one source" are different facts, and
+    // an empty array reads as the second.
+    return null;
+  }
+}
+
 // Every chart the page is waiting for, from one read.
 //
 // `appUserId` narrows it to one fan for the personal panel; without it this is
@@ -1177,12 +1233,20 @@ function wrMergeEditions(rows) {
 // Returns the rows to chart plus what it did, because a silent filter and a
 // filter that never ran look identical from outside -- and this one declines
 // to run whenever the catalogue could not be read.
-function wrAlbumsOnly(rows, shape) {
+//
+// `extraHomes` is the iTunes tier (resolveUnplacedSingles), consulted only
+// where the catalogue has no answer. It is optional so every existing caller
+// and test behaves exactly as before, and each of its answers is re-checked
+// against `shape.releases` HERE rather than trusted: the entries are cached for
+// a week and a release the catalogue has since stopped knowing would otherwise
+// create a chart row with no album name behind it.
+function wrAlbumsOnly(rows, shape, extraHomes = null) {
   if (!shape) {
     return { rows, ran: false, droppedSingles: 0, keptKnown: 0, keptUnknown: 0,
-             merged: 0, folded: 0, foldedPlays: 0 };
+             merged: 0, folded: 0, foldedPlays: 0, foldedByItunes: 0 };
   }
   let droppedSingles = 0, keptKnown = 0, keptUnknown = 0, folded = 0, foldedPlays = 0;
+  let foldedByItunes = 0;
   // CLONED, because the fold below ADDS to a row's figure and the caller's
   // array is built once per request and read by more than this. wrMergeEditions
   // already mutates in place; doing it to rows we own makes that safe rather
@@ -1200,12 +1264,16 @@ function wrAlbumsOnly(rows, shape) {
       // unchanged. What changed is where its plays go: onto the record the
       // song is on, instead of off the chart entirely.
       const home = shape.songAlbum ? shape.songAlbum.get(k) : null;
-      if (home) { pending.push([home, r]); continue; }
+      if (home) { pending.push([home, r, false]); continue; }
+      // Tier 2. Re-validated against the catalogue, so a stale cached answer
+      // cannot conjure a release.
+      const extra = extraHomes ? extraHomes.get(k) : null;
+      if (extra && shape.releases.has(extra)) { pending.push([extra, r, true]); continue; }
       droppedSingles++; continue;
     }
     keptUnknown++; kept.push(r); if (!byKey.has(k)) byKey.set(k, r);
   }
-  for (const [home, r] of pending) {
+  for (const [home, r, viaItunes] of pending) {
     let target = byKey.get(home);
     if (!target) {
       // The record is not on the chart under its own name, which is the
@@ -1217,10 +1285,11 @@ function wrAlbumsOnly(rows, shape) {
     }
     target.streams += r.streams;
     folded++; foldedPlays += r.streams;
+    if (viaItunes) foldedByItunes++;
   }
   const e = wrMergeEditions(kept);
   return { rows: e.rows, ran: true, droppedSingles, keptKnown, keptUnknown,
-           merged: e.merged, folded, foldedPlays };
+           merged: e.merged, folded, foldedPlays, foldedByItunes };
 }
 
 // iTunes still lists the singles Spotify's catalogue folded into later albums.
@@ -1245,6 +1314,156 @@ async function itunesAlbumArt(artist, album) {
     && (!wantArtist || wrNorm(x.artistName).includes(wantArtist)));
   if (!hit?.artworkUrl100) return null;
   return String(hit.artworkUrl100).replace('100x100bb.jpg', '600x600bb.jpg');
+}
+
+// ── WHICH RELEASE IS THIS SONG ON? THE CATALOGUE CANNOT ALWAYS SAY ─────────
+//
+// Reported by the owner, 2026-12-30, after the fold above shipped: "Only 3k
+// press play scrobbles? Even if my sawadika scrobbles are 10k?" -- correct, and
+// the fold could not reach it. `artist_tracks` is unique on (artist_id, name)
+// and auto-discovery folds a re-release into the row it already has, so A LEAD
+// SINGLE KEEPS THE SINGLE'S NAME AND NEVER JOINS ITS EP: SaWaDiKa's row names
+// the album "SaWaDiKa", PRESS PLAY holds 5 of its 6 tracks, and the missing one
+// is the biggest. 25 chart rows were in that state.
+//
+// MEASURED BEFORE IT WAS BUILT (probe-itunes-tracklist.yml, 2026-12-30), because
+// the obvious objection is that iTunes lists the single release too, so its own
+// first result is the very thing being resolved away. It lists BOTH:
+//
+//   LISA  SaWaDiKa  -> 'SaWaDiKa - Single'  AND  'PRESS PLAY - EP'  (1/6)
+//   ROSÉ  APT.      -> 'APT. - Single'      AND  'rosie'            (6/12)
+//   BLACKPINK JUMP  -> 'JUMP - Single'      AND  'DEADLINE - EP'    (1/5)
+//   LISA  Rockstar  -> 'Alter Ego' (2/15)
+//
+// and CLICK, ADDICTED, new trick and Sun Showers return ONLY their own single,
+// which is the right answer for them -- they are standalone singles and stay
+// unplaced rather than being forced onto something.
+//
+// THE CATALOGUE ADJUDICATES, iTUNES ONLY NOMINATES. A collectionName is used
+// only if the catalogue already knows it as a release, so iTunes can never
+// introduce an album to the chart. That matters: the same probe returned
+// 'MONA LISA' by *M Lisa & Motive* and 'Lisa Ellis' by *Lisa Ellis* among
+// LISA's Rockstar results.
+//
+// THE ARTIST IS MATCHED THROUGH wrCreditedTo, NOT BY SUBSTRING. The probe used
+// a substring test and those two impostors passed it -- "lisa" is inside both
+// "m lisa & motive" and "lisa ellis", which is the exact fault CLAUDE.md records
+// for Rosewood and Lisandro. Comparing the member SETS of the two credit strings
+// reuses the rule the rest of this file attributes with (so there is one rule
+// and not two), matches a segment whole, and keeps the Japanese LiSA out via
+// WR_NOT_OURS. It also accepts iTunes widening a credit: our 'ROSÉ' against
+// their 'ROSÉ & Bruno Mars' intersects on ROSÉ.
+//
+// THE RESIDUAL, named rather than smoothed over: a release the catalogue knows
+// ONLY under a bracketed edition name is unreachable here, because the match is
+// exact after the suffix strip and nothing loosens it. `Ruby` is that shape --
+// the catalogue carries only `Ruby (The Complete Collection)`. A loose fallback
+// was deliberately not built: no known chart row needs it, and `KILL THIS LOVE`
+// / `KILL THIS LOVE (JP Ver.)` share a loose key while being different
+// recordings, so the fallback would need its own ambiguity rule to test against
+// no real instance. The cost of leaving it out is a row that stays dropped,
+// which is the safe direction.
+const WR_ITUNES_SUFFIX = /\s*-\s*(single|ep)\s*$/i;
+const wrItunesCollectionKey = (n) => wrAlbumKey(String(n || '').replace(WR_ITUNES_SUFFIX, ''));
+
+async function itunesSongHome(artist, song, releases) {
+  const wantSong = wrItunesCollectionKey(song);
+  if (!wantSong) return null;
+  const ours = wrCreditedTo(artist);
+  // Nobody of ours in the credit means no release of ours can be the answer,
+  // so the call is not worth making.
+  if (!ours.size) return null;
+  const url = 'https://itunes.apple.com/search?entity=song&limit=50&term='
+    + encodeURIComponent(`${artist} ${song}`.trim());
+  const r = await fetch(url);
+  if (!r.ok) return null;
+  const d = await r.json();
+  const homes = new Set();
+  for (const it of (d.results || [])) {
+    if (wrItunesCollectionKey(it.trackName) !== wantSong) continue;
+    const theirs = wrCreditedTo(it.artistName);
+    let shared = false;
+    for (const m of theirs) if (ours.has(m)) { shared = true; break; }
+    if (!shared) continue;
+    const ck = wrItunesCollectionKey(it.collectionName);
+    // The single's own release is named after the song, so it is not a home.
+    //
+    // DEFENSIVE AND UNREACHABLE FROM resolveUnplacedSingles, recorded as such
+    // rather than written up as proven: removing it fails NO check, because a
+    // song only reaches here when the catalogue does NOT know its name as a
+    // release -- that is the branch wrAlbumsOnly took to get here -- so
+    // `ck === wantSong` implies `!releases.has(ck)` and the line below refuses
+    // it anyway. It stays because this function is exported and takes
+    // `releases` as an argument, so a future caller could hand it a set in
+    // which the song's own name IS a release, and then "the single is its own
+    // album" would be returned as an answer. Same shape, and the same
+    // reasoning, as the `sk === ak` guard in catalogShape().
+    if (!ck || ck === wantSong) continue;
+    if (releases.has(ck)) homes.add(ck);
+  }
+  // AMBIGUOUS MEANS DROP, NOT PICK -- the same rule the catalogue tier uses.
+  // Two of our own releases both claiming one song is a question iTunes cannot
+  // settle, and folding onto a guess invents plays on a record nobody played.
+  return homes.size === 1 ? [...homes][0] : null;
+}
+
+// One lookup per unplaced single, cached for a week. Keyed on the pair alone
+// and NOT on the catalogue: the answer is validated against `releases` again at
+// the point of use, so a cached key the catalogue has since stopped knowing is
+// ignored rather than acted on.
+async function cachedSongHome(artist, song, releases) {
+  const key = `bu_wr_home_v1:${wrNorm(artist)}|${wrAlbumKey(song)}`;
+  if (redis) {
+    try {
+      const c = await redis.get(key);
+      // '' is a remembered miss; undefined is "never asked". Collapsing them
+      // with a truthiness test re-asks iTunes for every unplaceable single on
+      // every uncached render, which is what the negative TTL exists to stop.
+      if (typeof c === 'string') return c || null;
+    } catch { /* an unreadable cache is not a reason to skip the lookup */ }
+  }
+  let home = null;
+  try { home = await itunesSongHome(artist, song, releases); } catch { home = null; }
+  if (redis) {
+    try { await redis.set(key, home || '', { ex: home ? WR_ART_TTL_HIT_S : WR_ART_TTL_MISS_S }); } catch {}
+  }
+  return home;
+}
+
+// At most this many iTunes calls per cold render, biggest first. The cap costs
+// the tail rather than the leaders, because a chart is read from the top: one
+// unresolved row at rank 2 matters and twenty at the bottom do not.
+const WR_SONG_HOME_MAX = 30;
+const WR_SONG_HOME_BATCH = 6;
+
+// Returns songKey -> release key for the chart rows the catalogue knows as
+// songs but cannot place. Never throws: a chart without this tier is the chart
+// as it was yesterday, and a cover-style failure must not cost the whole fold.
+async function resolveUnplacedSingles(shape, rows) {
+  const out = { homes: new Map(), asked: 0, placed: 0 };
+  if (!shape || !shape.releases || !shape.songs) return out;
+  try {
+    const want = [];
+    for (const r of rows) {
+      const k = wrAlbumKey(r.album);
+      if (shape.releases.has(k) || !shape.songs.has(k)) continue;
+      if (shape.songAlbum && shape.songAlbum.get(k)) continue;   // tier 1 placed it
+      want.push({ key: k, artist: r.artist, album: r.album, streams: r.streams || 0 });
+    }
+    want.sort((a, b) => b.streams - a.streams);
+    const todo = want.slice(0, WR_SONG_HOME_MAX);
+    for (let i = 0; i < todo.length; i += WR_SONG_HOME_BATCH) {
+      // Paced in small batches rather than fired as one Promise.all: iTunes
+      // throttles by IP and a Vercel IP is shared, so thirty at once is the
+      // request most likely to come back 403 for everyone on it.
+      await Promise.all(todo.slice(i, i + WR_SONG_HOME_BATCH).map(async (w) => {
+        out.asked++;
+        const home = await cachedSongHome(w.artist, w.album, shape.releases);
+        if (home) { out.homes.set(w.key, home); out.placed++; }
+      }));
+    }
+  } catch { /* report what was placed and chart the rest */ }
+  return out;
 }
 
 // Redis around tier 3 only. Tiers 1 and 2 read our own table and are already
@@ -1357,7 +1576,7 @@ async function scrobbleCharts(sb, appUserId = null) {
   // panel reads the table, scoped to one fan, who holds ~1,500 rows at most.
   const read = appUserId
     ? await readPaged(() => sb.from('wrapped_scrobble_charts')
-        .select('kind,artist,album,track,plays,window_from,window_to')
+        .select('kind,artist,album,track,plays,window_from,window_to,source')
         .eq('app_user_id', appUserId).or(wrArtistFilter)
         .order('plays', { ascending: false }))
     : await readPaged(() => sb.from('wrapped_scrobble_charts_pooled')
@@ -1488,14 +1707,26 @@ async function scrobbleCharts(sb, appUserId = null) {
   // cannot fail the chart: wrAlbumsOnly declines to run without it and every
   // row is kept, which is the same safe direction as an unrecognised name.
   let albumShape = { ran: false, droppedSingles: 0, keptKnown: 0, keptUnknown: 0,
-                     merged: 0, folded: 0, foldedPlays: 0 };
+                     merged: 0, folded: 0, foldedPlays: 0,
+                     itunesAsked: 0, itunesPlaced: 0, foldedByItunes: 0 };
   let albumPool = [...byAlbum.values()];
   try {
-    const shaped = wrAlbumsOnly(albumPool, await catalogShape(sb));
+    const shape = await catalogShape(sb);
+    // Tier 2 for the singles the catalogue cannot place. Asked BEFORE the rule
+    // runs rather than inside it, so wrAlbumsOnly stays synchronous and
+    // testable: the part worth pinning is the rule, not the lookup.
+    const extra = await resolveUnplacedSingles(shape, albumPool);
+    const shaped = wrAlbumsOnly(albumPool, shape, extra.homes);
     albumPool = shaped.rows;
     albumShape = { ran: shaped.ran, droppedSingles: shaped.droppedSingles,
                    keptKnown: shaped.keptKnown, keptUnknown: shaped.keptUnknown,
                    merged: shaped.merged,
+                   // ASKED AND PLACED ARE SEPARATE NUMBERS. "asked 25, placed
+                   // 0" is iTunes refusing a shared Vercel IP; "asked 3, placed
+                   // 3" is the catalogue having got better. One figure cannot
+                   // tell those apart, and they have opposite fixes.
+                   itunesAsked: extra.asked, itunesPlaced: extra.placed,
+                   foldedByItunes: shaped.foldedByItunes,
                    // `folded` is the singles whose plays were re-homed onto
                    // their album and `droppedSingles` the ones with nowhere to
                    // go -- different facts with different fixes, so they are
@@ -1514,9 +1745,10 @@ async function scrobbleCharts(sb, appUserId = null) {
   // Pictures last, over the sliced lists, so nothing is resolved for a row
   // that will not be drawn. Neither call can fail the chart: both swallow and
   // report instead, because a cover is decoration and the figures are the page.
-  const [albumArt, faces] = await Promise.all([
+  const [albumArt, faces, sources] = await Promise.all([
     attachAlbumArt(sb, albumRows),
     memberFaces(sb),
+    sourceBreakdown(sb, appUserId, data),
   ]);
   for (const m of memberRows) { const f = faces.get(m.name); if (f) m.art = f; }
 
@@ -1548,6 +1780,12 @@ async function scrobbleCharts(sb, appUserId = null) {
       // which is the state in which a single slips back onto the chart.
       albumShape,
       memberFaces: faces.size,
+      // WHICH SCROBBLERS THESE FIGURES CAME FROM. Published because the reads
+      // SUM across sources, so a fan on both Last.fm and the extension is
+      // counted twice and nothing here dedups them -- see sourceBreakdown().
+      // `multiSourceFans` is the population that question is about;
+      // null means "not knowable from this read", never "nobody".
+      sources,
       // So a future reader can tell a complete read from a capped one without
       // having to notice that the row count is a round number.
       pagedComplete: read.complete,

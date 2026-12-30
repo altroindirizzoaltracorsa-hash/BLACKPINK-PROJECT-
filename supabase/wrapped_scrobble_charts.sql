@@ -40,6 +40,18 @@
 -- extension plays needed a one-off UPDATE.
 create table if not exists wrapped_scrobble_charts (
   app_user_id  uuid not null references auth.users(id) on delete cascade,
+  -- WHICH SCROBBLER. Not cosmetic and not beside the key but IN it: `handle`
+  -- means a different thing per source (a Last.fm handle, a Stats.fm user id, a
+  -- Spotify account name) and nothing stops two of them being the same string,
+  -- so without this a fan whose Last.fm and Stats.fm are both
+  -- `blackpinkshazam` would have one source silently overwrite the other --
+  -- the same failure `handle` was added to the key to prevent, one axis over.
+  -- An allowlist, so a typo in the capture fails here rather than quietly
+  -- creating a fifth source nothing reads.
+  -- (Added by supabase/2026_12_wrapped_charts_source.sql, which is what a live
+  -- database applies; this is what a fresh project gets.)
+  source       text not null default 'lastfm'
+                 check (source in ('lastfm', 'statsfm', 'extension', 'chartsfy')),
   -- WHICH handle. A fan averages 1.93 Last.fm handles and one carries 38, so
   -- without this a second handle's chart would overwrite the first's silently
   -- -- and a fan links a second handle precisely because Last.fm's daily cap
@@ -81,7 +93,7 @@ create table if not exists wrapped_scrobble_charts (
   window_from  timestamptz not null,
   window_to    timestamptz not null,
   fetched_at   timestamptz not null default now(),
-  primary key (app_user_id, handle, kind, artist, album, track)
+  primary key (app_user_id, source, handle, kind, artist, album, track)
 );
 
 -- The read in api/wrapped.js is "every row, grouped" for the community panel
