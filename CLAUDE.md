@@ -4891,6 +4891,98 @@ records from a completely different probe.
 
 ---
 
+## THE PAGE AND THE TABLE ARE TWO DIFFERENT STORES, AND NOTHING BRIDGES THEM
+
+Reported 2026-12-30: *"Blinksunited misses entirely from 29/12, blackpinkshazam
+has VERY LOW streams, and i think my account is under counted as well."* Every
+probe run that day read `user_daily_counts`, found the 29th populated, and
+reported it repaired. **The leaderboard's past-day view does not read that
+table.** Five wrong attributions in a row came out of that one gap, and the
+thing that finally found it was the owner repeating the one number no probe
+could reproduce.
+
+- **A PAST DAY IS SERVED FROM `leaderboard_archive`, A `users` JSON BLOB FROZEN
+  ONCE AT ~23:53 ON THE DAY ITSELF** by `archivePeriod()` in
+  `api/cron-scrobbles.js`, and read back verbatim by `api/leaderboard-archive.js`.
+  **Nothing ever recomputes it from `user_daily_counts`.** So 2026-12-29 froze
+  while fans the refresh rotation had not yet reached still read 0 — the night
+  Pro came back, when every Last.fm account became expensive again — and the
+  raw-play restore (11:50) and the Last.fm backfill (13:34) landed twelve hours
+  later in a store the page never opens.
+- **`api/wrapped.js` READS IT TOO**, for the board-wins slide: it pages the
+  archive and ranks each day's blob. So a stale snapshot is not only a
+  leaderboard problem — it decides *"YOU TOPPED THE BOARD N TIMES"*.
+- **The proof was the 28th and the 30th matching to the digit while only the
+  29th diverged.** One day out of three disagreeing is a fact; all three
+  disagreeing would have been a probe bug.
+
+    | day | account | archive | table |
+    |---|---|---|---|
+    | 28 Dec | blinksunited | 1030 | 1030 |
+    | **29 Dec** | **blinksunited** | **0** | **843** |
+    | **29 Dec** | **blackpinkshazam** | **43** | **103** |
+    | 30 Dec | blinksunited | 835 | 835 |
+
+- **THE EXISTING REPAIR WAS UNSAFE TO RUN, AND THE DRY RUN IS THE ONLY REASON
+  THAT WAS CAUGHT.** `?action=repair-daily-archive` summed each day's total from
+  `jump/shutdown/ddududu/ltal/go` while the board's own `daily_all` is
+  `sumTracks(todayCounts)` over **all 25** `TRACKS`. Measured on 2026-12-29
+  before the fix: **3 entries raised and 28 LOWERED** — `gotouchgrass102`
+  4207 → 1208, `Almaxbnk` 2014 → 408, `yana` 82 → 0 — while correctly fixing
+  `blinksunited` 0 → 1848. **Fifth instance in this file of a hand-written track
+  list silently narrowing a published figure.** It is driven off `rankTids()`
+  now; that file held **four** hand-written copies of the same 25-id list.
+- **THE COLUMNS COME FROM THE ROWS, NOT FROM A LIST.** PostgREST rejects a whole
+  request over one unknown column, so naming a song whose migration had not
+  landed would make the repair fail outright rather than skip it — the fault the
+  Chartsfy day-end repair shipped with. A song with no column **keeps its
+  archived figure** rather than contributing 0, or a missing migration lowers the
+  total by that song's plays, which is the very failure being fixed arriving one
+  level down.
+- **A SAME-DAY ENTRY THAT WOULD GO DOWN IS A REFUSAL (409), NOT A WARNING.** The
+  per-track rule is a max, so a same-day entry can only drop if the sum is taken
+  over fewer songs than the board used — i.e. this defect returning by another
+  route. This writes **finalized history for the whole board** and a re-run does
+  not undo it. `flipped` entries are excluded, because replacing another day's
+  counts outright is meant to be able to lower. `loweredCount`, `skippedTracks`
+  and `trackColumns` are reported apart from `changed`: **a `?` for
+  `trackColumns` means the deploy predates this fix**, never that there was
+  nothing to report.
+- **SWEPT THE WHOLE WINDOW, 30 June → 29 December, on the owner's decision**
+  (`from`/`to` range mode, which STOPS on any lowered entry, any
+  `trackColumns != 25`, any non-empty `skippedTracks` or any HTTP but 200/404 —
+  a sweep that carries on after one bad day writes 180 more before anyone reads
+  the log). **183 days: 139 changed, 6,526 entries raised, 0 stops**, the apply
+  identical to the dry run, and a re-dry of the biggest day (28 Aug, 92 changes)
+  reads `changed=0`.
+  - **Nothing before 11 August changes, and that is coherent rather than
+    suspicious**: `user_daily_counts` began 13 August, so the June–July rows the
+    Last.fm backfill *created* are new to the table while those days' snapshots
+    already held the real figures from the live board at the time.
+  - **It can change WHO topped a day**, since the ranking falls out of the
+    totals. That is someone's history moving retroactively and it was put to the
+    owner as a decision, not done quietly.
+- **THE METHOD FAILURE IS THE PART WORTH KEEPING.** Five attributions, each from
+  a measurement that did not answer the question asked: Last.fm *(from a write
+  timestamp, which only shows the backfill touched the row — Last.fm held 641
+  plays for 27–28 Dec against 7,240 stored)*; then ListenBrainz *(by elimination,
+  and `by_source` reads zeros for it)*; then "nothing is being lost" *(off
+  `extension_scrobbles` bucketed by `created_at`, the arrival time, when the
+  restore buckets by `listened_at`, the play's own start)*; then "fewer accounts,
+  less streaming" *(the raw rows are flat — 58/98/67/62/60 jump across 24–30 Dec,
+  the 29th entirely normal)*; then "the 29th is repaired" *(the wrong store)*.
+  **When a figure the owner is reading cannot be reproduced, find out which store
+  they are reading before explaining the number.**
+- **`by_source` LABELS FIGURES THE EXTENSION CANNOT HAVE PRODUCED.** It credits
+  "BU Extension" with 1,789 jump on 27 Dec where the raw table holds 98 rows, and
+  `extension_counts()` is a plain `count(*)` over a table with one row per play
+  and a second-granular unique key, called identically by the server and the
+  client. **Not explained, and not to be written up either way** — the likeliest
+  candidate is the fan's own browser posting client-computed scores, which is the
+  only place Libre.fm can be read at all (Cloudflare refuses our datacenter IPs),
+  and that row carries `librefm/souralis`. Ninth instance of a label asserting a
+  cause nobody checked, this time in the data rather than in a message.
+
 ## THE WRAPPED WAS APOLOGISING FOR DATA IT NOW HAS
 
 Two stale claims, both corrected 2026-12-30, both user-visible with the Recap
