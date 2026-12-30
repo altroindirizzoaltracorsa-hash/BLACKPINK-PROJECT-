@@ -1973,80 +1973,6 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
     text-transform: uppercase; color: var(--muted); max-width: 150px;
   }
 
-  .wr-year {
-    position: relative; z-index: 2; flex-shrink: 0; width: 100%;
-    padding: 0 0.8rem 0.55rem; pointer-events: none;
-    opacity: 0; transition: opacity .5s ease;
-  }
-  .wr-year.wr-year-on { opacity: 1; }
-  .wr-year svg { display: block; width: 100%; height: clamp(34px, 7vh, 54px);
-                 transition: height 650ms cubic-bezier(.2,.75,.3,1); }
-  /* ── THE STRIP GROWS INTO THE ROOM THE SLIDE IS NOT USING ────────────────
-     Measured on a 430x932 render rather than guessed at: a slide carrying a
-     marks grid or a ranked list fills the screen, and a slide carrying a
-     kicker, a figure and a caption is three lines in the middle of it with
-     60-70% of the frame left as black. That -- not the palette, not the type,
-     not the drifting blooms behind it -- is what "empty" was, and no amount
-     of better-set type fixes a slide that has nothing on it.
-     So the thing that fills it is the year, which is already the story's
-     through-line: thin furniture under a full slide, the slide's own picture
-     under a bare one. The stage is `flex: 1`, so it gives the height back
-     without being told to and the words re-centre in what is left.
-     AUTOMATIC, which is the part worth keeping: the slide declares nothing,
-     so a slide added later is never empty by omission -- the failure this
-     exists to end. */
-  /* 36vh, read off the render rather than chosen: at 30vh a 932px screen
-     still left ~180px of black between the caption and the chart, which is
-     the same complaint one notch quieter. The floor is low enough that a
-     short screen keeps room for the words, which is the one thing this must
-     not take. */
-  .wr-year.tall svg { height: clamp(150px, 36vh, 340px); }
-  /* THE YEAR IS NEUTRAL AND THE NAMED DAYS ARE PINK, which is a legibility fix
-     and a semantic one at once. Drawn pink throughout, the flare had to be told
-     apart from the ridge by brightness alone -- and several slides carry a pink
-     glow along the bottom edge, exactly where this sits, so the quiet end of
-     that range disappeared into the background. Two colours say "the year" and
-     "these days in it" without either having to shout. */
-  /* THE RESTING OPACITY IS A VARIABLE ON THE CONTAINER, NOT FOUR rect RULES.
-     Written as selectors it cannot work: `.wr-year.tall rect` outranks
-     `.wr-year-lit rect`, so a tall strip would stop dimming under its own
-     flares, and `.wr-year.tall.wr-year-lit rect` outranks `.wr-year rect.on`,
-     so the flares would stop flaring. Declared on .wr-year, all four states
-     cascade against each other and the rect carries one declaration that
-     `rect.on` is free to override. */
-  .wr-year { --wr-y-rest: .30; }
-  .wr-year.tall { --wr-y-rest: .42; }   /* it is the picture now, not furniture */
-  .wr-year rect { fill: #F5F0F0; fill-opacity: var(--wr-y-rest); transition: fill-opacity .35s ease, fill .35s ease; }
-  /* While a slide is pointing at specific days the rest steps back -- far
-     enough to recede, not so far that the year stops being visible. At .07 the
-     ridge vanished on a dark slide and the flares read as marks on nothing,
-     which is the one thing this strip exists not to do. */
-  .wr-year.wr-year-lit { --wr-y-rest: .18; }
-  .wr-year.tall.wr-year-lit { --wr-y-rest: .24; }
-  .wr-year rect.on {
-    fill: #FF0066; fill-opacity: .9;
-    animation: wrYearFlare 520ms cubic-bezier(.2,.8,.3,1) both;
-    animation-delay: var(--wr-y-delay, 0ms);
-  }
-  /* The axis, so a run of quiet days still reads as days rather than as a gap
-     in the picture. */
-  .wr-year rect.wr-year-base { fill: #FF0066; fill-opacity: .22; }
-  @keyframes wrYearFlare {
-    /* the strip's own resting value, not a copy of it: a tall strip rests
-       brighter, and a hardcoded .18 would make every flare start by going
-       darker than the ridge it is rising out of */
-    0%   { fill-opacity: var(--wr-y-rest); }
-    45%  { fill-opacity: 1; }
-    100% { fill-opacity: .9; }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .wr-year rect.on { animation: none; }
-    .wr-year { transition: none; }
-    /* The strip still grows -- it is the slide's composition, and a reader who
-       asked for no motion would otherwise get the empty slide back. It just
-       arrives at its size instead of sliding to it. */
-    .wr-year svg { transition: none; }
-  }
   .wr-story-foot { position: relative; z-index: 2; flex-shrink: 0; pointer-events: none;
                    display: flex; flex-direction: column; align-items: center; gap: 0.55rem; }
   .wr-story-hint { font-family: var(--wr-sans); font-size: 0.55rem; letter-spacing: 0.22em; text-transform: uppercase; color: rgba(245,240,240,0.28); }
@@ -2072,6 +1998,10 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
                  text-wrap: balance; }
   .wr-s-big { font-family: var(--display); font-size: clamp(4.6rem, 25vw, 10.5rem); line-height: 0.88; color: var(--white); letter-spacing: 0.02em; }
   .wr-s-big.pink { color: var(--pink); }
+  /* Only ever ADDED, and only to a short figure on a slide with nothing else
+     on it -- see where the class is set. A long figure already reaches both
+     edges at the base clamp, and the vw term here would push it off them. */
+  .wr-s-big.poster { font-size: clamp(5.4rem, 33vw, 13rem); }
   .wr-s-lede { font-family: var(--display); font-size: clamp(2.4rem, 11vw, 4.2rem); line-height: 1.0; letter-spacing: 0.03em; }
   /* THE ITALIC SERIF STAYS HERE, and it is the ONE face on a slide that does.
      It was taken out with the typewriter face on 2026-12-13 and put straight
@@ -2522,6 +2452,59 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
      anybody's listening. */
   .wr-story-deco { position: absolute; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
   .wr-story-deco i { position: absolute; display: block; border-radius: 50%; }
+
+  /* ── THE WALL ───────────────────────────────────────────────────────────
+     What a slide with a kicker, a figure and a caption has to look at. Three
+     things were tried before it and the first two are on the record above as
+     failures: a richer ground, then the daily chart at the foot of the slide,
+     then that chart enlarged. The verdict on the chart was "it's grey 90% of
+     the time and doesn't really bring anything to the page" -- correct, and
+     the general lesson is that an ABSTRACT picture does not fill a slide for
+     a reader who came for BLACKPINK. Sleeves and faces do.
+     THE HOLE IN THE MIDDLE IS THE WHOLE DESIGN. A mask fades the wall out
+     behind the type, so the imagery frames the words rather than competing
+     with them -- which is also what keeps it texture rather than a claim.
+     That matters here specifically: a neat row of six covers under a total
+     was once read as "these were the only songs you played", and the fix for
+     that is not fewer covers, it is covers that plainly are not a list. */
+  .wr-s-wall {
+    position: absolute; inset: -8% -4%; z-index: 0; pointer-events: none;
+    overflow: hidden; display: grid; gap: 10px;
+    grid-template-columns: repeat(var(--wr-wall-cols, 4), 1fr);
+    opacity: 0; transition: opacity 800ms ease;
+    filter: blur(1.2px) saturate(1.15);
+    /* The hole is sized to the WORDS, not to the middle of the screen: the
+       caption sits a fair way below the figure and at 46% tall it was landing
+       back on the tiles. Read off a render at 430x932. */
+    -webkit-mask-image: radial-gradient(ellipse 90% 54% at 50% 46%, transparent 32%, #000 88%);
+            mask-image: radial-gradient(ellipse 90% 54% at 50% 46%, transparent 32%, #000 88%);
+  }
+  .wr-s-wall.on { opacity: 0.36; }
+  /* A SLIDE WITH ITS OWN ARTWORK KEEPS A FAINT ONE RATHER THAN NONE. Switched
+     off outright, the albums and collage slides became the plain ones and the
+     story read as two different designs cut together. At .13, and with the
+     mask already clearing the middle, what is left is only the top and foot --
+     which on those slides is exactly the dead space. */
+  .wr-s-wall.dim { opacity: 0.13; }
+  /* One column, with its tiles listed TWICE so the scroll loops seamlessly:
+     the animation travels exactly half the column's height and starts over on
+     an identical frame. */
+  .wr-s-wall > span { display: block; animation: wrWallUp var(--wr-wall-s, 52s) linear infinite; }
+  .wr-s-wall > span:nth-child(even) { animation-direction: reverse; }
+  .wr-s-wall i {
+    display: block; width: 100%; aspect-ratio: 1; margin-bottom: 10px;
+    background-size: cover; background-position: center; border-radius: 12px;
+  }
+  @keyframes wrWallUp {
+    from { transform: translate3d(0, 0, 0); }
+    to   { transform: translate3d(0, -50%, 0); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    /* It STAYS, it just stops moving -- it is the slide's composition now, and
+       taking it away would hand this reader back the empty slide. */
+    .wr-s-wall > span { animation: none; }
+    .wr-s-wall { transition: none; }
+  }
   .wr-d-bloom { filter: blur(58px); opacity: 0.55; }
   .wr-d-bloom.a {
     width: 62vw; height: 62vw; max-width: 340px; max-height: 340px;
@@ -8906,6 +8889,13 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
     <i class="wr-d-ring sm"></i>
   </div>
 
+  <!-- THE WALL: the fan's own sleeves and the members' faces, drifting behind
+       the words on the slides that carry no picture of their own. Built once
+       per story from the payload's already-resolved URLs, so it costs no
+       request the charts have not already paid for. aria-hidden because it is
+       texture: every album it shows is named in full on the albums slide. -->
+  <div class="wr-s-wall" id="wr-s-wall" aria-hidden="true"></div>
+
   <div class="wr-story-stage" id="wr-story-stage" aria-live="polite"></div>
 
   <!-- Tap zones sit UNDER the stage content in z-order so a button on a slide
@@ -8921,7 +8911,6 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
        POINT INTO -- "the loudest day" flares one cell, "we hit the goal N
        days" flares those N. Built from data, so it is empty rather than
        decorative when there is no shape to draw. -->
-  <div class="wr-year" id="wr-year" aria-hidden="true"></div>
 
   <div class="wr-story-foot">
     <span class="wr-story-hint" id="wr-story-hint">tap to continue</span>
@@ -29437,7 +29426,6 @@ function wrCommunitySlides(d) {
   if (d.busiestDay) s.push({
     kicker: 'The loudest day',
     lede: _wrDate(d.busiestDay.day, true),
-    yearDays: [d.busiestDay.day],
     sub: `${_wrFmt(d.busiestDay.plays)} streams in a single day.`,
     tone: 'gold',
   });
@@ -29447,7 +29435,6 @@ function wrCommunitySlides(d) {
     // flares the days we actually crossed on. Absent, it flares nothing --
     // spreading N marks across the year to match a number would be a picture
     // of a fact nobody checked.
-    yearDays: d.goal.days || [],
     // Said on the slide, not only in the small print: this counts days that
     // crossed the bar, and the days that fell short were never recorded, so
     // it is not a score out of the days available.
@@ -29523,8 +29510,7 @@ function wrCommunitySlides(d) {
   // handful; this one has nothing left to single out, so it takes all of them
   // and the strip -- tall here, since the slide carries only two lines and a
   // button -- sweeps left to right one last time under the words.
-  s.push({ kicker: 'That was our year', lede: 'SHARE IT', share: true, tone: 'rose',
-           yearDays: (d.daily || []).filter(x => x.plays > 0).map(x => x.day) });
+  s.push({ kicker: 'That was our year', lede: 'SHARE IT', share: true, tone: 'rose' });
   return s;
 }
 
@@ -29560,7 +29546,6 @@ function wrYouSlides(d) {
     marks: y.daysActive, markKind: 'day',
     // Taken from the same series the strip is drawn from, so the cells that
     // light are exactly the days behind the number beside them.
-    yearDays: (y.daily || []).filter(x => x.plays > 0).map(x => x.day),
     sub: y.longestStreak > 1 ? `${y.longestStreak} of them in a row.` : '', tone: 'violet' });
   // The shape of a year says something a total cannot: when you were loudest,
   // and that you kept coming back. Drawn by the panel's own chart function.
@@ -29573,7 +29558,6 @@ function wrYouSlides(d) {
     // assume a stricter rule than the chart uses.
     sub: 'One bar for every day you played at least one campaign song.' });
   if (y.bestDay) s.push({ kicker: 'Your biggest day', lede: _wrDate(y.bestDay.day, true),
-    yearDays: [y.bestDay.day],
     sub: `${_wrFmt(y.bestDay.plays)} streams, just from you.`, tone: 'gold' });
   const top = wrSortSongs(y.songs);
   // ASKED BEFORE IT IS SHOWN. A fan guessing their own top song is the part
@@ -29716,9 +29700,7 @@ function wrYouSlides(d) {
     tone: 'gold' });
   if (d.votes?.total > 0) s.push({
     kicker: 'You voted', big: d.votes.total, sub: 'times. Every one of them counted.', tone: 'gold' });
-  // The same finale as the community story, over the fan's own days.
-  s.push({ kicker: 'That was your year', lede: 'SHARE IT', share: true, tone: 'rose',
-           yearDays: (y.daily || []).filter(x => x.plays > 0).map(x => x.day) });
+  s.push({ kicker: 'That was your year', lede: 'SHARE IT', share: true, tone: 'rose' });
   return s;
 }
 
@@ -29729,6 +29711,11 @@ function wrOpenStory(scope) {
   _wrGuess = null; _wrGuessAsked = false;
   _wrSlides = scope === 'you' ? wrYouSlides(src) : wrCommunitySlides(src);
   if (!_wrSlides.length) return;
+
+  // NOT AWAITED. It may have a fetch in it, and a story that waits on artwork
+  // before showing its first slide is worse than one whose background arrives
+  // a beat late -- the wall fades in over 800ms either way.
+  wrBuildWall(src);
 
   const st = document.getElementById('wr-story');
   st.style.display = 'flex';
@@ -29741,13 +29728,6 @@ function wrOpenStory(scope) {
   // stays the owner of its own display value and we only ever add a rule.
   document.body.classList.add('wr-story-open');
 
-  // THE SERIES SITS IN A DIFFERENT PLACE IN EACH PAYLOAD, which is the one way
-  // this can fail and report nothing: the community response carries `daily` at
-  // the top level and the personal one carries it under `you` (wrYouSlides
-  // opens with `const y = d.you` for the same reason). Reading the wrong one
-  // hands wrYearStrip `undefined`, which is under two days, so it returns
-  // quietly -- no error, no empty box, just a story with no strip in it.
-  wrYearStrip(scope === 'you' ? (src.you || {}).daily : src.daily);
   document.getElementById('wr-story-bars').innerHTML =
     _wrSlides.map(() => '<span class="wr-story-bar"><i></i></span>').join('');
   document.addEventListener('keydown', wrStoryKey);
@@ -29816,129 +29796,89 @@ function wrStartFlips(root) {
     }
   }
 }
+// ── THE WALL ────────────────────────────────────────────────────────────────
+// Sleeves and faces, drifting behind the slides that carry no picture of their
+// own. Built ONCE per story: the tiles never change between slides, only
+// whether they are shown, so rebuilding per slide would restart every column's
+// drift and make the thing twitch on every tap.
+const WR_WALL_COLS = 4;
 
-// ─── THE YEAR STRIP ────────────────────────────────────────────────────────
-// One chart, kept on screen for the whole story, that the slides annotate.
-//
-// CALENDAR-TRUE, which wrDrawChart deliberately is not. That one filters out
-// days with no plays, because for "what shape was the year" a quiet stretch is
-// dead space. Closing those gaps slides every later day leftward, so the cell
-// sitting at two-thirds across is not the date two-thirds through the year --
-// harmless for a shape, wrong the moment a slide says THIS day, which is the
-// only thing this strip exists to do. So every calendar day between the ends
-// gets a cell, zeros included, and a zero is drawn as a floor rather than
-// omitted: a day nobody played is part of the year's shape.
-//
-// UTC THROUGHOUT, no named timezone anywhere in it. The site's day is 00:00
-// UTC (see CLAUDE.md), and a strip that bucketed by a local hour would put a
-// flare on the wrong cell for anyone east or west of whoever wrote it.
-let _wrYearCell = null;   // day key -> its <rect>, for the slide annotations
-
-function wrYearStrip(daily) {
-  const el = document.getElementById('wr-year');
-  if (!el) return;
-  _wrYearCell = null;
-  el.innerHTML = '';
-  el.classList.remove('wr-year-on', 'wr-year-lit');
-
-  const src = (daily || []).filter(d => d && d.day && d.plays > 0);
-  // Two days is the least that has a shape. One cell is a dot, and a dot that
-  // looks like a chart is worse than no chart.
-  //
-  // DEFENSIVE, NOT LOAD-BEARING, and said so rather than left for the next
-  // reader to discover: the `n < 2` guard below catches a one-day series on its
-  // own, and a zero-day one dies on the isFinite check, so relaxing this line
-  // alone changes no behaviour and the mutation that does it fails nothing.
-  // It stays because it is the legible statement of the rule and it keeps the
-  // NaN paths unreached -- but do not read its passing mutation as a hole.
-  if (src.length < 2) return;
-
-  const by = new Map(src.map(d => [d.day, d.plays]));
-  const t0 = Date.parse(src[0].day + 'T00:00:00Z');
-  const t1 = Date.parse(src[src.length - 1].day + 'T00:00:00Z');
-  if (!isFinite(t0) || !isFinite(t1) || t1 < t0) return;
-  const n = Math.round((t1 - t0) / 86400000) + 1;
-  // A sane window only. A single malformed date would otherwise ask the
-  // browser to lay out tens of thousands of rects.
-  if (n < 2 || n > 1200) return;
-
-  const max = Math.max(...by.values());
-  const H = 60, parts = [];
-  for (let i = 0; i < n; i++) {
-    const k = new Date(t0 + i * 86400000).toISOString().slice(0, 10);
-    const p = by.get(k) || 0;
-    const h = p ? Math.max(2, (p / max) * H) : 1;
-    parts.push(`<rect x="${i}" y="${(H - h).toFixed(2)}" width="1" height="${h.toFixed(2)}"></rect>`);
-  }
-  el.innerHTML = `<svg viewBox="0 0 ${n} ${H}" preserveAspectRatio="none" aria-hidden="true">`
-    + `<rect class="wr-year-base" x="0" y="${H - 0.6}" width="${n}" height="0.6"></rect>`
-    + parts.join('') + `</svg>`;
-
-  // Held by node, not looked up by selector: a date is user data in the
-  // markup's eyes, and an attribute selector built from one is a way to be
-  // wrong about quoting for no benefit here.
-  // The day cells only -- the baseline is a rect too, and indexing past it
-  // would shift every date by one and put every flare on the wrong day.
-  const rects = el.querySelectorAll('rect:not(.wr-year-base)');
-  _wrYearCell = new Map();
-  for (let i = 0; i < n; i++) {
-    _wrYearCell.set(new Date(t0 + i * 86400000).toISOString().slice(0, 10), rects[i]);
-  }
-  el.classList.add('wr-year-on');
+// Does this slide already have something to look at? The same question the
+// wall and the figure's size both turn on, so they cannot disagree about it.
+// Every condition MIRRORS THE RENDER rather than testing the field's presence:
+// a marks grid over WR_MARKS_MAX draws nothing, so a slide asking for 900
+// lightsticks is bare however much it meant not to be.
+function wrSlideHasArt(s) {
+  return !!((s.marks > 0 && s.marks <= WR_MARKS_MAX) ||
+            s.list || s.names || s.chart || s.art ||
+            s.collage?.length || s.covers?.length || s.quiz?.length || s.badges?.length);
 }
 
-// Light the days a slide is about. Called on every slide, so a slide with
-// nothing to point at CLEARS the last one's flare rather than leaving it lit
-// under a figure it has nothing to do with.
-function wrYearMark(days) {
-  const el = document.getElementById('wr-year');
-  if (!el || !_wrYearCell) return;
-  for (const r of el.querySelectorAll('rect.on')) { r.classList.remove('on'); r.style.removeProperty('--wr-y-delay'); }
-  el.classList.remove('wr-year-lit');
+// The URLs to tile. Albums and faces arrive RESOLVED in the payload (our own
+// catalogue, then iTunes, then Spotify oEmbed), so those cost nothing here.
+function wrWallArt(src) {
+  const out = [];
+  for (const a of (src?.albums || [])) if (a?.art) out.push(a.art);
+  for (const m of (src?.artists?.members || [])) if (m?.art) out.push(m.art);
+  // Then the campaign sleeves, which EVERY scope has whether or not this fan
+  // ever captured a chart. Without them a fan with nothing captured gets no
+  // wall and their slides go back to being the empty ones this exists to end
+  // -- and that fan is exactly the one with least else on the screen.
+  const have = wrArtCached();
+  for (const t of (src?.you?.songs || src?.songs || [])) if (t?.id && have[t.id]) out.push(have[t.id]);
+  return [...new Set(out)];
+}
 
-  // A date we do not hold a cell for is dropped, never nudged to a neighbour.
-  // The whole claim this strip makes is "that one, there".
-  const list = (days || []).filter(k => _wrYearCell.has(k)).sort();
-  if (!list.length) return;
+async function wrBuildWall(src) {
+  const el = document.getElementById('wr-s-wall');
+  if (!el) return;
+  el.textContent = '';
+  el.classList.remove('on');
 
-  // Left to right, so a run of days reads as time passing instead of a row
-  // switching on at once -- and bounded, because 213 days at a readable
-  // stagger would outlast the slide that asked for it.
-  // A TALL STRIP GETS A LONGER SWEEP. At 44px the flare is a detail and wants
-  // to be over quickly; at 280px it is the slide's picture, and the same 1.1s
-  // budget reads as a flicker across something that size. The CAP moves with
-  // the budget, or a short list (the fourteen goal days) would still finish in
-  // a third of a second however much room it had.
-  const tall = el.classList.contains('tall');
-  const step = Math.min(tall ? 42 : 24, Math.max(3, Math.round((tall ? 1900 : 1100) / list.length)));
-  list.forEach((k, i) => {
-    const r = _wrYearCell.get(k);
-    r.style.setProperty('--wr-y-delay', (i * step) + 'ms');
-    r.classList.add('on');
-  });
-  el.classList.add('wr-year-lit');
+  // Fetch any campaign sleeve we do not hold yet. Awaited, but the caller does
+  // not await US -- the wall is decoration and must never hold the story up.
+  const have = wrArtCached();
+  const want = (src?.you?.songs || src?.songs || []).map(t => t?.id).filter(id => id && !have[id]);
+  if (want.length) {
+    try {
+      const r = await fetch('/api/artwork?ids=' + encodeURIComponent([...new Set(want)].join(',')));
+      if (r.ok) {
+        Object.assign(have, (await r.json()).art || {});
+        try { localStorage.setItem(WR_ART_LS, JSON.stringify(have)); } catch {}
+      }
+    } catch { /* the wall is optional; the slides still read */ }
+  }
+
+  const art = wrWallArt(src);
+  // FOUR IS THE FLOOR, and it is not one. A wall of a single sleeve repeated
+  // forty times is a tiled background: it reads as a mistake, not as a year.
+  if (art.length < 4) return;
+
+  // BUILT THROUGH THE DOM, never innerHTML. These URLs come from iTunes and
+  // Spotify by way of our own API, and a quote in one would otherwise break
+  // out of the style attribute it is pasted into.
+  for (let c = 0; c < WR_WALL_COLS; c++) {
+    const col = document.createElement('span');
+    // A different speed per column, so they never lock into a moving grid.
+    col.style.setProperty('--wr-wall-s', (46 + c * 9) + 's');
+    const tiles = [];
+    for (let r = 0; r < 6; r++) tiles.push(art[(c * 7 + r * 3) % art.length]);
+    // LISTED TWICE: the column travels exactly half its own height, so the
+    // loop restarts on an identical frame and there is no visible jump.
+    for (const u of tiles.concat(tiles)) {
+      const t = document.createElement('i');
+      t.style.backgroundImage = `url("${String(u).replace(/["\\]/g, '\\$&')}")`;
+      col.appendChild(t);
+    }
+    el.appendChild(col);
+  }
+  el.style.setProperty('--wr-wall-cols', WR_WALL_COLS);
 }
 
 function wrStoryShow(i) {
   _wrAt = i;
   const s = _wrSlides[i];
   const stage = document.getElementById('wr-story-stage');
-
-  // IS THIS SLIDE CARRYING A PICTURE OF ITS OWN? If not, the year strip grows
-  // into the room it is not using (see .wr-year.tall). Derived from the slide
-  // rather than declared on it, so nobody has to remember to set a flag and a
-  // slide added later cannot ship empty.
-  // Every condition MIRRORS the render below, not the field's presence: a
-  // marks grid over WR_MARKS_MAX draws nothing, so a slide asking for 900
-  // lightsticks is bare however much it meant not to be.
-  const yearEl = document.getElementById('wr-year');
-  if (yearEl) yearEl.classList.toggle('tall', !(
-    (s.marks > 0 && s.marks <= WR_MARKS_MAX) ||
-    s.list || s.names || s.chart || s.art ||
-    s.collage?.length || s.covers?.length || s.quiz?.length || s.badges?.length));
-
-  // AFTER the line above, because the sweep's length is read off `.tall`.
-  wrYearMark(s.yearDays);
 
   const bars = [...document.querySelectorAll('.wr-story-bar')];
   bars.forEach((b, n) => {
@@ -29959,6 +29899,17 @@ function wrStoryShow(i) {
   // whole screen washes, and defaulted so a slide without one still clears
   // the previous slide's tone instead of inheriting it.
   document.getElementById('wr-story').dataset.tone = s.tone || 'rose';
+
+  // THE WALL SHOWS ONLY WHERE THE SLIDE HAS NOTHING ELSE. Behind the albums
+  // slide or the song collage it would be artwork behind artwork, which is
+  // the one place it makes the slide harder to read rather than fuller.
+  const wall = document.getElementById('wr-s-wall');
+  const bare = !wrSlideHasArt(s);
+  if (wall) {
+    const built = wall.childElementCount > 0;
+    wall.classList.toggle('on', bare && built);
+    wall.classList.toggle('dim', !bare && built);
+  }
 
   const parts = [];
   if (s.kicker) parts.push(`<p class="wr-s-kicker">${escapeHtml(s.kicker)}</p>`);
@@ -29990,8 +29941,17 @@ function wrStoryShow(i) {
   // page — a slide caught before its first frame, with rAF throttled, or with
   // the count-up broken, would show a confident "0". Caught by the slide
   // sweep in test_wrapped_page.mjs reading "We hit the daily goal / 0 days".
-  if (s.big != null) parts.push(
-    `<p class="wr-s-big${s.pink ? ' pink' : ''}" id="wr-s-num">${_wrFmt(s.big)}${s.suffix || ''}</p>`);
+  // POSTER SIZE ON A BARE SLIDE WITH A SHORT FIGURE. "12,884,760" already
+  // reaches both edges at the base clamp and must not grow; "14 DAYS" is less
+  // than half the width and was the same size as it, so the two read as
+  // different-sized facts when they are the same kind of fact. Measured from
+  // the string that will be DRAWN, suffix included, not from the number --
+  // `_wrFmt` adds separators and the suffix adds a word, and both are width.
+  if (s.big != null) {
+    const str = _wrFmt(s.big) + (s.suffix || '');
+    parts.push(`<p class="wr-s-big${s.pink ? ' pink' : ''}${
+      bare && str.length <= 8 ? ' poster' : ''}" id="wr-s-num">${str}</p>`);
+  }
   // The cards come before the caption: the pictures are the slide and the
   // line underneath is what they add up to.
   // Between the figure and the caption: you read the number, then see it.

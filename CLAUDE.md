@@ -3702,193 +3702,115 @@ catalogue"* — which is the decision, and it is better than the rule it replace
     as the harness-load guard: **count what a run asserted, not what it
     failed.**
 
-## THE RECAP STORY'S YEAR STRIP — ONE CHART THE SLIDES POINT INTO
+## THE RECAP STORY'S WALL — WHAT FILLS A SLIDE IS SLEEVES, NOT A CHART
 
-Built 2026-12-29, after the owner sent `blinkwrapped26.pages.dev` with *"I
-wouldn't have minded something dynamic like this"* and *"remember I kept saying
-ours felt empty and not dynamic enough"*. Then, having seen what that site is:
-***"Something else so we don't copy them."***
+"Still feels empty" was said about these slides **three times**, and the first
+two answers were mine and were wrong. The record of all of it, because the
+failure pattern is the useful part and it cost two days.
 
-- **THAT SITE'S FIGURES ARE INVENTED, AND ITS OWN LANDING PAGE SAYS SO** —
-  *"Entertainment experience only — rankings and stats are playfully generated
-  from your username, not real Spotify or X listening data."* You type an X
-  handle, upload a profile picture, and it fabricates your minutes, your top
-  five and a "top 1%" badge. **That is why it can give every visitor twelve
-  full slides in two seconds: nothing has to be true, so nothing can be
-  missing.** Fetched and read rather than described from the screenshot — the
-  session cannot reach `pages.dev`, so it went through `fetch-asset.yml`
-  (shell, 41KB stylesheet, 291KB bundle).
-- **WE WERE NOT SHORT ON CONTENT.** We build **~24 slides** to their 12, every
-  figure measured. We were short on **theatre per slide**: ours were kicker +
-  big number + note; theirs are set pieces (18 keyframes to our 8 — a
-  spaceship, a globe with a plane, a foil pack you peel, a spinning vinyl, a
-  loyalty gauge, 30s previews with equaliser bars, a theme picker). **"Empty"
-  was the wrong word for the amount and the right word for the feel.**
-- **THEIR DEVICES ARE GENERIC, WHICH IS THE ARGUMENT AGAINST COPYING THEM.** A
-  spaceship and a nebula come from no data; any fandom could bolt them on, and
-  the second one to do it looks like the second one. **What we have that a
-  username-seeded generator structurally cannot is 200 days of real dated
-  listening.**
+- **WHAT WAS ACTUALLY WRONG, measured rather than guessed, by rendering all 22
+  slides at 430×932 and looking at them.** A slide carrying a marks grid (`It
+  took 216 blinks` — 216 lightsticks filling the frame) or a ranked list was
+  already full. A slide carrying a kicker, a figure and a caption was **three
+  lines in the middle of a 932px screen with 60–70% of it black**. Four of
+  eleven community slides, and they are the headline ones.
+- **EVERY EARLIER FIX WAS AIMED AT THE TYPE AND THE GROUND, WHICH IS THE WRONG
+  HALF.** The two-bloom backgrounds, the drifting shapes, the rings, the grain,
+  the kicker promoted from a mono label to Bebas at display size — each is in
+  this file as a fix for "empty". **No amount of better-set type fills a slide
+  that has nothing on it**, which is why the complaint survived all of them.
+- **THE YEAR STRIP WAS THE THIRD WRONG ANSWER AND IS GONE (2026-12-30).** It
+  put the real daily series at the foot of every slide as a through-line the
+  slides pointed into — the loudest day flaring one column, the goal days
+  flaring fourteen — and when that read as too quiet it was grown to 36vh so a
+  bare slide became a full-height chart. The owner's verdict: ***"The bar isn't
+  the solution. It doesn't matter if you make it higher. Actually the bar
+  doesn't even make sense. It's grey 90% of the time and doesn't really bring
+  anything to the page."*** All of that is correct, and the general lesson is
+  the one worth keeping: **an ABSTRACT picture does not fill a slide for a
+  reader who came for BLACKPINK**, and a device only four slides have anything
+  to say about is furniture on the other nineteen. Removed entirely — CSS,
+  markup, both functions, the per-slide `yearDays`, the test and its
+  `page-checks.yml` step.
+  - **Do not rebuild it.** A quieter, smarter or better-explained version of it
+    is the same object. If a daily chart is ever wanted again it already exists
+    on the scrolling panel, where a reader has chosen to look at it.
+- **WHAT SHIPPED INSTEAD: THE WALL (`.wr-s-wall`, `wrBuildWall`).** The fan's
+  own album covers and the members' faces, tiled, drifting, behind the words.
+  Asked what should fill the slides, the owner answered ***"A little bit of
+  everything actually"*** over four options — imagery, countable objects,
+  poster typography, song previews — so this is the imagery half, the poster
+  figure below is the typography half, the existing marks slides are the
+  objects, and previews are not built.
+  - **THE HOLE IN THE MIDDLE IS THE WHOLE DESIGN.** A radial mask clears the
+    centre, so the imagery frames the type instead of competing with it. That
+    is also what keeps it texture rather than a claim: this file already
+    records a neat row of six covers under a total being read as *"these were
+    the only songs you played"*, and the fix for that is not fewer covers, it
+    is covers that plainly are not a list. The ellipse is sized to the WORDS
+    (90% × 54% at 50%/46%), read off a render — at 46% tall the caption landed
+    back on the tiles.
+  - **FAINT, NOT OFF, ON A SLIDE WITH ITS OWN ARTWORK.** Switched off outright,
+    the albums and collage slides became the plain ones and the story read as
+    two designs cut together. `.on` is 0.36 and `.dim` is 0.13; with the mask
+    already clearing the middle, what is left on those slides is the top and
+    foot, which is exactly their dead space.
+  - **BUILT ONCE PER STORY, NEVER PER SLIDE.** The tiles never change between
+    slides — only whether they are shown — so rebuilding would restart every
+    column's drift and make the thing twitch on every tap.
+  - **THE CAMPAIGN SLEEVES ARE THE FALLBACK AND THEY ARE LOAD-BEARING.** A fan
+    who has never been read by the capture job has no albums and no faces, and
+    is **exactly the fan with least else on their slides**. `/api/artwork`
+    serves the campaign sleeves for every scope, so they fill the wall instead.
+  - **FOUR DISTINCT IMAGES IS THE FLOOR, AND IT IS NOT ONE.** A single sleeve
+    repeated forty times is a tiled background: it reads as a mistake, not as a
+    year. Below four, no wall at all.
+  - **EACH COLUMN LISTS ITS TILES TWICE.** The animation travels exactly half
+    the column's height, so the loop restarts on an identical frame. Listed
+    once, it snaps on every cycle.
+  - **BUILT THROUGH THE DOM, NEVER `innerHTML`.** These URLs come from iTunes
+    and Spotify by way of our own API, and a quote in one would break out of
+    the style attribute it is pasted into.
+  - **NOT AWAITED BY THE OPENER.** It has a fetch in it, and a story that waits
+    on artwork before its first slide is worse than one whose background
+    arrives a beat late.
+- **THE POSTER FIGURE (`.wr-s-big.poster`) IS ONLY EVER ADDED, AND THE GUARD IS
+  LOAD-BEARING.** `12,884,760` already reaches both edges at the base clamp;
+  `14 DAYS` is less than half the width and was set at the same size, so two
+  facts of the same kind read as different-sized ones. Poster size is given to
+  a figure of **≤8 characters on a slide with nothing else on it**, measured
+  from the string that will be DRAWN (separators and suffix included, because
+  both are width). **Mutation `W7` removes the guard and the long figure is
+  pushed off the screen** — so this is not a taste setting.
+- **`wrSlideHasArt(s)` IS ONE PREDICATE FOR BOTH**, so the wall and the figure
+  size cannot disagree about whether a slide is bare. Every condition MIRRORS
+  THE RENDER rather than testing the field: a marks grid over `WR_MARKS_MAX`
+  draws nothing, so a slide asking for 900 lightsticks is bare however much it
+  meant not to be.
+- **`test_wrapped_wall.mjs`, wired into `page-checks.yml`, mutation-tested eight
+  ways** — always on (2 failures), never on (3), the `.on` CSS rule gone (2),
+  the floor removed (2), tiles not doubled (1), the campaign fallback removed
+  (2), poster size unconditional (3), the mask removed (1).
+  - **It reads the rendered OPACITY, not only the class.** `W3` sets the class
+    correctly and deletes the rule — the decision is right and never reaches
+    the screen — and it fails only on the opacity.
+  - **It compares the two HALVES of each column, not their count.** A column
+    with an even number of *different* tiles passes a count check and still
+    snaps on every loop.
+  - **Two of its own checks failed first for the fixture's reasons, not the
+    code's.** `/api/artwork` handed every song the same PNG, and `wrWallArt`
+    dedups, so the fallback was below its own floor by construction. And §5
+    read `undefined` for a figure that was rendering perfectly: the Recap opens
+    its own story a beat after the data lands and that re-entry restarts at
+    slide 0 — the trap already recorded for `test_chartsfy_library_flag`, hit
+    again in a new file. `openStory` now waits it out and `gotoKicker` clears
+    the auto-advance.
 
-**THE DEVICE: one chart, kept on screen for the whole story, that individual
-slides annotate.** `wrYearStrip` / `wrYearMark` in `index.html`, `.wr-year`.
-The year sits along the foot at low contrast as furniture; "the loudest day"
-flares one cell, "we hit the goal 14 days" flares those fourteen, "you showed
-up on N days" lights every day that carried a play. Spotify-style wrappeds
-throw away a new graphic per slide; this one keeps the year and points at it.
-
-- **IT IS DELIBERATELY NOT A PROGRESS BAR, and the first design was.** The
-  obvious move is to fill the ridge as the fan taps forward, so the thing you
-  advance through is your own year. **Slides are not days.** That bar would
-  assert a march through the year that tapping does not have — the
-  label-asserting-something-nobody-checked fault this file records eight times,
-  arriving as the headline feature. The segmented bars stay as the honest
-  progress indicator.
-- **CALENDAR-TRUE, WHICH `wrDrawChart` DELIBERATELY IS NOT.** That one filters
-  out days with no plays, because for *"what shape was the year"* a quiet
-  stretch is dead space. Reusing it here closes every gap and slides the later
-  days leftward, so the cell a slide lights is no longer where that date falls
-  — harmless for a shape, **wrong the moment a slide says THIS day**, which is
-  the only thing this strip exists to do. Every calendar day gets a cell and a
-  zero is drawn as a floor, never omitted.
-- **THE GOAL SLIDE FLARES THE REAL DATES.** `goal.days` (`goalDayList`) has
-  carried them all along; only the count was ever read. Absent, it flares
-  **nothing** — spreading N marks across the year to match a number would be a
-  picture of a fact nobody checked. A date with no cell is **dropped, never
-  nudged to a neighbour**: the goal history filters on the campaign window,
-  which can begin before the first day that carried a play, so an
-  out-of-range goal date is a production case and snapping it would put a
-  confident flare on a day that is not the day.
-- **THE SERIES IS IN A DIFFERENT PLACE IN EACH PAYLOAD, and that is the one
-  way this fails while reporting nothing.** The community response carries
-  `daily` at the top level; the personal one carries it under `you`
-  (`wrYouSlides` opens `const y = d.you`). Reading the wrong one hands
-  `wrYearStrip` `undefined`, which is under two days, so it returns quietly —
-  no error, no empty box, just a story with no strip in it. **Shipped that
-  way and the test caught it**, because its fixture used the real nested
-  shape; built flat, which is the obvious guess, the personal story had no
-  slides at all and the fault would have read as "the slide does not exist".
-- **UTC THROUGHOUT, no named timezone anywhere in it.** The site's day is
-  00:00 UTC; a strip bucketing by a local hour puts the flare on the wrong
-  cell for anyone east or west of whoever wrote it. The test runs from
-  `America/Sao_Paulo` so that failure is visible.
-- **THE YEAR IS NEUTRAL AND THE NAMED DAYS ARE PINK — a legibility fix and a
-  semantic one, and only the render showed it.** Drawn pink throughout at
-  `.07`, the unlit ridge vanished on a dark slide and the flares read as marks
-  on nothing, which is the single thing this strip exists not to do; several
-  slides also carry a pink glow along the bottom edge, exactly where it sits.
-  Two colours say *the year* and *these days in it* without either shouting.
-- **THE AXIS LINE IS A `<rect>` TOO**, so both the code and the test exclude it
-  by class. Indexing past it shifts every date by one — and would not fail
-  loudly, it would quietly agree with whichever side had made the same
-  mistake.
-- `test_wrapped_year_strip.mjs`, wired into `page-checks.yml`, mutation-tested
-  seven ways: one series path for both payloads (2 failures — the shipped
-  bug), not calendar-true (6), a zero day with no floor (2), the flare never
-  cleared (3), an out-of-range date snapped to the nearest cell (2), the
-  annotator never called (8).
-  - **ITS FIXTURE CARRIES A DELIBERATE NINE-DAY GAP** — span 40, play-days 31,
-    two numbers that cannot be confused. `test_wrapped_page`'s fixture has no
-    gap at all and could never have caught the calendar question.
-  - **ONE MUTATION IS A GENUINE NO-OP AND IS RECORDED AS SUCH rather than
-    "fixed" by weakening the guard it duplicates.** Relaxing `src.length < 2`
-    fails nothing, because `n < 2` catches a one-day series on its own and a
-    zero-day one dies on the `isFinite` check. It stays as the legible
-    statement of the rule; do not read its passing mutation as a hole.
-  - **ONE CHECK PASSED AGAINST BROKEN CODE FIRST**, for this file's own
-    recurring reason: it counted floors as `height <= 1`, which a
-    **zero**-height rect satisfies — an omission with a placeholder in it,
-    occupying the right index and drawing nothing. *Assert the value, not the
-    key.*
-- **TWO HARNESS TRAPS WORTH KEEPING, both of which read as broken features.**
-  (1) `_wrData`, `_wrSlides` and `_wrAt` are top-level `let`s in a classic
-  script, so they live in the global **lexical** scope and are **not**
-  properties of `window` — `window._wrData` is undefined for ever and the wait
-  times out against a page that loaded perfectly. The functions are
-  declarations and really are on `window`; the two look alike and are not.
-  (2) **The Recap opens its story by itself** a second or two after the data
-  lands, and that re-entry restarts at slide 0 — so the first screenshot on
-  each page photographed the cover slide with the flare correctly applied and
-  then correctly cleared, reporting `0 cells lit` for a flare that had worked.
-
-**"STILL FEELS EMPTY" — AND IT WAS, MEASURABLY. THE STRIP NOW GROWS INTO THE
-ROOM A BARE SLIDE IS NOT USING** (`.wr-year.tall`, 2026-12-29). Reported in
-those three words the day the strip shipped at the foot of the slides, and
-answered by rendering every slide at 430×932 and looking at them rather than
-by guessing a second time.
-
-- **THE SPLIT IS EXACT AND IT IS ABOUT CONTENT, NOT CRAFT.** A slide carrying
-  a marks grid (`It took 216 blinks` — 216 lightsticks filling the frame) or a
-  ranked list was already full. A slide carrying a kicker, a figure and a
-  caption was **three lines in the middle of a 932px screen with 60–70% of it
-  black**. Four of eleven community slides, and they are the headline ones —
-  the total, the goal, the share, the finale.
-- **EVERYTHING ALREADY TRIED HAD BEEN AIMED AT THE WRONG HALF.** The two-bloom
-  grounds, the drifting shapes, the rings, the grain, the kicker promoted from
-  a mono label to Bebas at display size — each is recorded above as a fix for
-  "empty" and each made the *type and the ground* better. **No amount of
-  better-set type fills a slide that has nothing on it**, which is why the
-  complaint survived all of them.
-- **SO THE FILLER IS THE YEAR, NOT A NEW DEVICE.** It is already the story's
-  through-line: thin furniture under a full slide, the slide's own picture
-  under a bare one. The goal slide becomes fourteen pink columns standing in a
-  real year; the loudest day becomes one line on the October peak; the finale
-  lights every day that carried a play. **One device at two scales beats a
-  second device**, and a competing visual on the bare slides would have made
-  the strip underneath it look like a leftover.
-- **DERIVED FROM THE SLIDE, NEVER DECLARED ON IT.** The slide sets no flag:
-  `wrStoryShow` asks whether it is carrying a picture. That is what makes it
-  hold for slides nobody has written yet — the failure being fixed is *a slide
-  shipped empty by omission*, and a flag is one more thing to omit.
-  - **Every condition MIRRORS THE RENDER, not the field's presence.** A marks
-    grid over `WR_MARKS_MAX` draws nothing, so `s.marks > 0` alone would read a
-    slide asking for 900 lightsticks as full while the reader sees an empty
-    one.
-- **THE STAGE GIVES THE HEIGHT BACK BY ITSELF.** It is `flex: 1`, so a taller
-  strip shrinks it and the words re-centre in what is left — no measuring, no
-  resize handler, and the SVG's `preserveAspectRatio="none"` means the 650ms
-  height transition *is* the chart growing in. The motion was free.
-- **36vh WAS READ OFF THE RENDER, TWICE.** At 30vh a 932px screen still left
-  ~180px of black between the caption and the chart — the same complaint one
-  notch quieter. The floor is deliberately low (150px) because the one thing
-  this must not take is room for the words on a short screen.
-- **THE RESTING OPACITY IS A VARIABLE ON THE CONTAINER, and as selectors it
-  cannot work.** `.wr-year.tall rect` outranks `.wr-year-lit rect`, so a tall
-  strip would stop dimming under its own flares; `.wr-year.tall.wr-year-lit
-  rect` outranks `.wr-year rect.on`, so the flares would stop flaring.
-  Declared on `.wr-year`, all four states cascade against each other. The
-  `wrYearFlare` keyframe reads the same variable rather than a copy of it, or
-  every flare on a tall strip would begin by going *darker* than the ridge it
-  is rising out of.
-- **A LONGER SWEEP WHEN TALL, AND THE CAP HAS TO MOVE WITH THE BUDGET.** At
-  44px the flare is a detail; at 340px the same 1.1s budget reads as a flicker
-  across something that size. Raising only the budget leaves a short list (the
-  fourteen goal days) finishing in a third of a second however much room it
-  has. The toggle is therefore set **before** `wrYearMark`, which reads it.
-- **IT BROKE A CHECK IN `test_wrapped_page.mjs` AND THE CHECK WAS THE THING
-  THAT WAS WRONG.** `atFoot` measured the signature against the **viewport**
-  — i.e. it asserted *nothing is below the stage*, which is now false on
-  purpose — and failed at 56% on a slide that was better, not worse. It
-  measures against the stage now, and a second check (`reachesFoot`) carries
-  the half the viewport fraction used to carry alone: **the composition still
-  has to reach the bottom edge**. Without that second half, relaxing the first
-  would pass a slide whose whole stage had shrunk to a band in the middle of
-  the screen — the original complaint, arriving through the fix for it.
-- **`test_wrapped_year_strip.mjs` §7 CHECKS BOTH KINDS OF SLIDE TOGETHER**, and
-  it has to: a strip that is always tall fixes the empty slide and pushes the
-  full ones off the screen, and nothing that only measures the bare case can
-  tell those apart. It asserts the **rendered pixel height**, not only the
-  class — mutation `T3` sets the class correctly and deletes the CSS rule, and
-  fails *only* the two pixel checks. Mutation-tested five ways: always tall
-  (4 failures), never tall (4), the CSS rule gone (2), the finale no longer
-  lighting the year (1), a ranked list no longer counting as a picture (1).
-
-**NOT BUILT, and they are the rest of the answer to "not dynamic enough":**
-slides that type themselves in line by line like the site's own log output
-(our monospace voice turned into motion, and the visual opposite of their
-neon nebula); counters that accumulate in the year's own rhythm rather than
-linearly; 30-second previews, for which the iTunes lookup that already fetches
-our album covers returns a `previewUrl` in the same response.
+**NOT BUILT: song previews.** The iTunes lookup that already fetches our album
+covers returns a `previewUrl` in the same response, so 30 seconds of the real
+song on the top-song and top-five slides is nearly free. It needs a tap to
+start (browsers block autoplay) and it only suits the song slides, not the
+number ones.
 
 ## Auto-discovery of new releases
 
