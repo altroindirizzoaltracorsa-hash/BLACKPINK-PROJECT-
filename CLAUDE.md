@@ -4782,14 +4782,72 @@ column that plainly carries `default 0`.
     label that manufactures the failure it is looking for. It reports a count and
     the missing names now.
 
+**DECEMBER APPLIED 2026-12-30, run `52758320626`:**
+
+| | |
+|---|---|
+| handles read | **262 of 355** (93 failed, 83 `error 6: User not found`) |
+| Last.fm calls | 2,055 · deepest handle **102 pages** of a 400 cap |
+| scrobbles in window | 348,513, of which **250,778 tracked** |
+| rows created / raised | **875 / 245** |
+| **plays recovered** | **171,178** |
+| rows stored | **1,120** |
+
+**VERIFIED AGAINST THE TABLE, NOT AGAINST THE LOG**
+(`2026_12_probe_daily_row_shape.sql` re-run): rows per day for 2–28 December
+went **58–60 → 86–96**.
+
+- **IT DOES NOT RETURN TO 171, AND THAT IS CORRECT RATHER THAN A SHORTFALL.**
+  Before December the cron wrote a row for **every fan it refreshed**, including
+  rows of all zeros; the backfill writes a row only where a fan actually
+  scrobbled a tracked song that day. For plays, best day and streaks a zero row
+  and no row are the same thing. **Do not read 90 against 171 as the repair
+  having half worked.**
+- **29 DECEMBER GAINED ONLY +992, which is the check that it fixed the right
+  thing.** That day already carried 172 rows because Pro was back that morning,
+  so the cron had covered it; every other day in the window gained 3,000–11,000.
+  The repair is concentrated exactly where the measurement said the hole was.
+
+**THE THREE ACCOUNTS THE OWNER NAMED, measured**
+(`2026_12_probe_named_accounts_dec29.sql`). **The write timestamp is what tells
+the repairs apart**: `11:50:53.117498` is the raw-play SQL backfill (one
+transaction, microsecond precision, every row identical), while
+millisecond-precision stamps are the cron or the Last.fm backfill.
+
+| | 26/12 | 27/12 | 28/12 | 29/12 | 30/12 |
+|---|---|---|---|---|---|
+| `blinksunited` | 0 | 3,142 | 2,732 | **2,238** | 0 |
+| `blackpinkshazam` | 1,136 | 4,008 | 3,232 | **240** | 581 |
+| `alice9629` / `demibandwout` | 1,582 | 4,747 | 3,891 | **1,850** | 526 |
+
+- **THREE OF THE FOUR HANDLES ARE ONE FAN ROW.** `alice9629` (lastfm +
+  chartsfy) and `demibandwout` (statsfm) are the same `app_user_id`, so they
+  cannot be read as independent evidence about each other — which is what
+  *"I streamed with all 3"* invites.
+- **`blinksunited`'s 29/12 was recovered by the EXTENSION backfill, not by
+  Last.fm** (stamped 11:50). **`blackpinkshazam`'s 27th and 28th were raised by
+  the Last.fm pass** (13:34), i.e. they were inside the outage window.
+- **`blackpinkshazam`'s 240 on the 29th IS the Last.fm figure.** The backfill
+  wrote it, so Last.fm's number was higher than what was stored and 240 is the
+  result. Their other source is **ListenBrainz, which has no day-by-day
+  backfill** — nor does Stats.fm. That is the gap behind a figure that still
+  reads low, not a fault in this repair.
+- **THE 29TH BEING DOWN ~50% ACROSS ALL THREE IS NOT DIAGNOSED, AND MUST NOT BE
+  WRITTEN UP AS IF IT WERE.** Board-wide the 29th read 13,852 against 14,231 and
+  13,217 on the two days before it, so it was **not a low day**; the 27th–28th
+  were a weekend and the 29th a Tuesday. A quieter weekday and a real gap are
+  both consistent with this, and nothing measured separates them.
+
 **WHAT THIS DOES NOT REPAIR, stated rather than implied away.** The other
 scrobblers' share of those days is unaffected and was never missing — only
-Last.fm's was. And a fan whose Last.fm handle is one of the ~90 dead ones is
-unreachable by this or anything else: the handle has to be corrected. The first
-full run measured that population exactly: **93 of 355 handles failed, 83 of
-them `error 6: User not found`** — `remspot32`, `Humah kim`, a pasted profile
-URL, two first names — which matches the dead-handle count this file records
-from a completely different probe.
+Last.fm's was, and **ListenBrainz and Stats.fm still have no day-level backfill
+of their own** (9 and 48 fans; neither is Pro-gated, so neither is deadlined by
+1 January). And a fan whose Last.fm handle is one of the ~90 dead ones is
+unreachable by this or anything else: the handle has to be corrected. The run
+measured that population exactly — **93 of 355 handles failed, 83 of them
+`error 6: User not found`** (`remspot32`, `Humah kim`, a pasted profile URL, two
+first names typed into the field), which matches the dead-handle count this file
+records from a completely different probe.
 
 ---
 
