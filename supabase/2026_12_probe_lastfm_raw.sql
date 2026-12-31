@@ -8,6 +8,19 @@
 -- figures. Same rule as every other probe in this directory.
 set default_transaction_read_only = on;
 
+\echo '=== 0. DISK -- this is the largest table in the project by an order of magnitude ==='
+-- Worth reading BEFORE the row counts: Supabase bills and caps database size,
+-- and nothing else here comes close. For scale, the whole of extension_scrobbles
+-- is 246k rows. A projection from a part-finished sweep is the useful figure,
+-- so bytes-per-row is printed rather than left to be divided out.
+select pg_size_pretty(pg_total_relation_size('lastfm_scrobbles'))      as total,
+       pg_size_pretty(pg_relation_size('lastfm_scrobbles'))            as heap,
+       pg_size_pretty(pg_indexes_size('lastfm_scrobbles'))             as indexes,
+       (pg_total_relation_size('lastfm_scrobbles')
+        / nullif((select count(*) from lastfm_scrobbles), 0))          as bytes_per_row,
+       pg_size_pretty(pg_database_size(current_database()))            as whole_database;
+
+\echo ''
 \echo '=== 1. SIZE AND REACH ==='
 select count(*)                                   as plays,
        count(distinct app_user_id)                as fans,
