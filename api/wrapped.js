@@ -76,7 +76,7 @@ const GOAL_HISTORY_KEY = 'bu_goal_history_v1';
 // key has to move or that inflated figure is served for the rest of its TTL,
 // which on a page going live tomorrow would read exactly like the fix never
 // deployed. A cached wrong number is worse than a cold cache.
-const CACHE_SHAPE = 'v21';
+const CACHE_SHAPE = 'v22';
 const CACHE_KEY        = `bu_wrapped_community_${CACHE_SHAPE}`;
 
 // The community aggregate walks the whole user_daily_counts table (~15.5k rows,
@@ -1344,10 +1344,12 @@ function wrAlbumsOnly(rows, shape, extraHomes = null) {
     return { rows, ran: false, droppedSingles: 0, keptKnown: 0, keptUnknown: 0,
              merged: 0, folded: 0, foldedPlays: 0, foldedByItunes: 0,
              deduped: 0, dedupedPlays: 0, longNames: 0,
-             derivedPlaced: 0, derivedDropped: 0, derivedDroppedPlays: 0 };
+             derivedPlaced: 0, derivedDropped: 0, derivedDroppedPlays: 0,
+             droppedTop: [] };
   }
   let droppedSingles = 0, keptKnown = 0, keptUnknown = 0, folded = 0, foldedPlays = 0;
   let derivedPlaced = 0, derivedDropped = 0, derivedDroppedPlays = 0;
+  const droppedBy = new Map();
   let foldedByItunes = 0, deduped = 0, dedupedPlays = 0, longNames = 0;
   // CLONED, because the fold below ADDS to a row's figure and the caller's
   // array is built once per request and read by more than this. wrMergeEditions
@@ -1384,6 +1386,13 @@ function wrAlbumsOnly(rows, shape, extraHomes = null) {
     const extra = extraHomes ? extraHomes.get(key) : null;
     if (extra && shape.releases.has(extra)) { pending.push([extra, r, true]); return; }
     droppedSingles++;
+    // BY NAME, NOT ONLY COUNTED. "31 singles had nowhere to go" cannot say
+    // WHICH, and guessing which record is short is how this project keeps
+    // writing labels nobody checked -- CLAUDE.md records the unparsed-credit
+    // counter crying wolf for exactly this reason until it named its heaviest
+    // entries. These are public release names, the same class the chart itself
+    // publishes, so no fan is identified.
+    droppedBy.set(r.album, (droppedBy.get(r.album) || 0) + (r.streams || 0));
   };
 
   for (const src of rows) {
@@ -1484,7 +1493,10 @@ function wrAlbumsOnly(rows, shape, extraHomes = null) {
            // different fixes, and neither belongs inside droppedSingles --
            // that one is about chart rows a scrobbler named after a single,
            // and derivedDropped climbing means the CATALOGUE has a hole.
-           derivedPlaced, derivedDropped, derivedDroppedPlays };
+           derivedPlaced, derivedDropped, derivedDroppedPlays,
+           droppedTop: [...droppedBy.entries()]
+             .sort((x, y) => y[1] - x[1]).slice(0, 8)
+             .map(([album, plays]) => ({ album, plays })) };
 }
 
 // iTunes still lists the singles Spotify's catalogue folded into later albums.
@@ -1939,7 +1951,7 @@ async function scrobbleCharts(sb, appUserId = null) {
                      itunesAsked: 0, itunesPlaced: 0, foldedByItunes: 0,
                      deduped: 0, dedupedPlays: 0, longNames: 0,
                      derivedPlaced: 0, derivedDropped: 0, derivedDroppedPlays: 0,
-                     bySource: null };
+                     bySource: null, droppedTop: null };
   let albumPool = [...byAlbum.values()];
   let albumSourceChoice = null;
   try {
@@ -1989,6 +2001,7 @@ async function scrobbleCharts(sb, appUserId = null) {
       const agg = { rows: [], ran: true };
       for (const c of COUNTERS) agg[c] = 0;
       const perAlbum = new Map();
+      const droppedAll = new Map();
       const report = {};
       for (const src of new Set([...capturedBySource.keys(), ...derivedBySource.keys()])) {
         const cap = [...(capturedBySource.get(src)?.values() || [])];
@@ -1996,6 +2009,11 @@ async function scrobbleCharts(sb, appUserId = null) {
         const a = wrAlbumsOnly(cap, shape, extra.homes);
         const b = wrAlbumsOnly(der, shape, extra.homes);
         for (const c of COUNTERS) agg[c] += (a[c] || 0) + (b[c] || 0);
+        for (const side of [a, b]) {
+          for (const d of side.droppedTop || []) {
+            droppedAll.set(d.album, (droppedAll.get(d.album) || 0) + d.plays);
+          }
+        }
         const sideByKey = new Map();
         for (const r of a.rows) {
           sideByKey.set(wrAlbumKey(r.album), { row: r, cap: r.streams, der: 0 });
@@ -2024,6 +2042,9 @@ async function scrobbleCharts(sb, appUserId = null) {
                         albums: sideByKey.size, albumsFromTracks: fromTracks };
       }
       agg.rows = [...perAlbum.values()];
+      agg.droppedTop = [...droppedAll.entries()]
+        .sort((x, y) => y[1] - x[1]).slice(0, 10)
+        .map(([album, plays]) => ({ album, plays }));
       albumSourceChoice = report;
       shaped = agg;
     } else {
@@ -2061,7 +2082,12 @@ async function scrobbleCharts(sb, appUserId = null) {
                    // `tracks` changes what every figure on the chart is made
                    // of, and `null` here means the catalogue never loaded --
                    // which is not the same as "every source chose albums".
-                   bySource: albumSourceChoice };
+                   bySource: albumSourceChoice,
+                   // WHICH records lost plays, not just how many. A single the
+                   // catalogue cannot place and iTunes did not either has its
+                   // plays dropped, and the record it belongs to is short by
+                   // exactly them -- which no count can say.
+                   droppedTop: shaped.droppedTop || null };
   } catch { /* report ran:false and chart everything */ }
   // Re-sorted after the merge, because folding an edition into its album
   // changes that album's figure and therefore its rank -- Ruby's two rows add
