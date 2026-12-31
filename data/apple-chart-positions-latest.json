@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-30T15:42:42.475Z",
-  "date": "2026-12-30",
+  "generatedAt": "2026-12-31T15:55:28.293Z",
+  "date": "2026-12-31",
   "regions": {
     "us": {
       "region": "United States",
@@ -45,13 +45,13 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 37,
+          "position": 21,
           "name": "Dracula (with JENNIE)",
           "artists": "Tame Impala",
           "member": "JENNIE"
         },
         {
-          "position": 70,
+          "position": 34,
           "name": "APT.",
           "artists": "ROSÉ & Bruno Mars",
           "member": "ROSÉ"
@@ -70,22 +70,16 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 145,
-          "name": "Dracula (with JENNIE)",
-          "artists": "Tame Impala",
-          "member": "JENNIE"
-        },
-        {
-          "position": 153,
+          "position": 126,
           "name": "APT.",
           "artists": "ROSÉ & Bruno Mars",
           "member": "ROSÉ"
         },
         {
-          "position": 195,
-          "name": "Christmas Came Early",
-          "artists": "LISA",
-          "member": "LISA"
+          "position": 138,
+          "name": "Dracula (with JENNIE)",
+          "artists": "Tame Impala",
+          "member": "JENNIE"
         }
       ]
     },
@@ -95,7 +89,7 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 130,
+          "position": 136,
           "name": "Dracula (with JENNIE)",
           "artists": "Tame Impala",
           "member": "JENNIE"
@@ -343,16 +337,16 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 66,
-          "name": "APT.",
-          "artists": "ROSÉ & Bruno Mars",
-          "member": "ROSÉ"
-        },
-        {
-          "position": 75,
+          "position": 22,
           "name": "Dracula (with JENNIE)",
           "artists": "Tame Impala",
           "member": "JENNIE"
+        },
+        {
+          "position": 35,
+          "name": "APT.",
+          "artists": "ROSÉ & Bruno Mars",
+          "member": "ROSÉ"
         }
       ]
     },
@@ -362,7 +356,7 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 109,
+          "position": 92,
           "name": "APT.",
           "artists": "ROSÉ & Bruno Mars",
           "member": "ROSÉ"
@@ -388,7 +382,7 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 175,
+          "position": 176,
           "name": "APT.",
           "artists": "ROSÉ & Bruno Mars",
           "member": "ROSÉ"
@@ -533,7 +527,7 @@
     }
   },
   "summary": {
-    "totalHits": 45,
+    "totalHits": 44,
     "regionsChecked": 40
   }
 }
