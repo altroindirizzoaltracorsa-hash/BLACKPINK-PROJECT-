@@ -66,6 +66,33 @@ const lbListen = (iso, track, artist = 'BLACKPINK') =>
   ({ listened_at: Math.floor(Date.parse(iso) / 1000),
      track_metadata: { track_name: track, artist_name: artist } });
 
+// A FAITHFUL ListenBrainz, and the faithfulness is the whole point of it.
+// Measured 2026-12-31 (probe-listenbrainz-paging.yml, run 52897478300):
+//
+//     no bounds   -> the NEWEST `count`
+//     min_ts only -> the OLDEST `count` in range
+//     max_ts only -> the newest `count` below the bound
+//     BOTH        -> the OLDEST `count` in range   <- min_ts decides
+//
+// and a page is ordered newest-first within itself. A fake that simply handed
+// back whatever was convenient would pass a backwards walk and a forward walk
+// alike, which is how the shipped bug -- one page per account, no error --
+// survived a suite of 33 green checks.
+function lbServer(listens) {
+  return (_m, u) => {
+    const sp = new URL(u).searchParams;
+    const min = sp.get('min_ts'), max = sp.get('max_ts');
+    const n = Number(sp.get('count') || 100);
+    const inRange = listens
+      .filter(l => (min == null || l.listened_at >= Number(min))
+                && (max == null || l.listened_at <= Number(max)))
+      .sort((a, b) => a.listened_at - b.listened_at);
+    const pick = (min != null ? inRange.slice(0, n) : inRange.slice(-n))
+      .sort((a, b) => b.listened_at - a.listened_at);
+    return { payload: { listens: pick } };
+  };
+}
+
 // ───────────────────────────────────────────────────────────────────────────
 console.log('--- 1. the module loads and exports what the backfill needs');
 {
@@ -81,7 +108,7 @@ console.log('--- 1. the module loads and exports what the backfill needs');
 console.log('\n--- 2. ListenBrainz: a listen lands in the UTC day it happened in');
 {
   const m = await load({ FROM: '2026-12-01', TO: '2026-12-05', LB_PAGE: '1000' });
-  serve([[/listens/, () => ({ payload: { listens: [
+  serve([[/listens/, lbServer([
     lbListen('2026-12-02T10:00:00Z', 'JUMP'),
     lbListen('2026-12-02T23:59:30Z', 'JUMP'),
     lbListen('2026-12-03T00:00:30Z', 'Shut Down'),
@@ -91,7 +118,7 @@ console.log('\n--- 2. ListenBrainz: a listen lands in the UTC day it happened in
     // Outside the window entirely.
     lbListen('2026-11-30T12:00:00Z', 'JUMP'),
     lbListen('2026-12-06T12:00:00Z', 'JUMP'),
-  ] } })]]);
+  ])]]);
   const r = await m.lbDailyCountsFor('someone');
   const days = [...r.byDay.keys()].sort();
   check(days.join(',') === '2026-12-02,2026-12-03', 'only in-window days exist', days.join(','));
@@ -107,40 +134,83 @@ console.log('\n--- 2. ListenBrainz: a listen lands in the UTC day it happened in
         JSON.stringify({ read: r.read, tracked: r.tracked }));
 }
 
-console.log('\n--- 3. ListenBrainz: it pages BACKWARDS and refuses to return short');
 {
-  const m = await load({ FROM: '2026-12-01', TO: '2026-12-05', LB_PAGE: '2' });
-  let served = 0;
-  serve([[/listens/, (_x, u) => {
-    served++;
-    const maxTs = qp(u, 'max_ts');
-    // Two per page, each older than the last, so the walk has to follow max_ts.
-    if (served > 3) return { payload: { listens: [] } };
-    const base = Date.parse('2026-12-04T00:00:00Z') / 1000;
-    const a = Math.min(maxTs, base - (served - 1) * 7200);
-    return { payload: { listens: [
-      { listened_at: a,        track_metadata: { track_name: 'JUMP', artist_name: 'BLACKPINK' } },
-      { listened_at: a - 3600, track_metadata: { track_name: 'JUMP', artist_name: 'BLACKPINK' } },
-    ] } };
-  }]]);
-  const r = await m.lbDailyCountsFor('deep');
-  check(r.tracked === 6, 'every page is counted, not just the first', `tracked=${r.tracked}`);
-  const maxes = calls.map(u => qp(u, 'max_ts'));
-  check(maxes.length > 1 && maxes.every((v, i) => i === 0 || v < maxes[i - 1]),
-        'and max_ts strictly decreases, so it really walks backwards');
+  // A SERVER THAT IGNORES ITS BOUNDS MUST NOT BE ABLE TO INJECT A DAY, and this
+  // needs its own fixture: lbServer above is FAITHFUL, so it never returns an
+  // out-of-window listen and the local filter has nothing to drop. Making the
+  // fake faithful (to catch the paging bug) silently removed the only case that
+  // covered the filter -- the mutation that deletes it went from 2 failures to
+  // 0. A fixture that removes the case is worse than no fixture.
+  //
+  // Not hypothetical, either: CLAUDE.md records as UNSETTLED whether these
+  // endpoints honour an epoch bound or snap to the fan's local day, and the
+  // Stats.fm reader filters locally for exactly this reason.
+  const m = await load({ FROM: '2026-12-01', TO: '2026-12-05', LB_PAGE: '1000' });
+  const all = [
+    lbListen('2026-11-28T12:00:00Z', 'JUMP'),   // before the window
+    lbListen('2026-12-02T10:00:00Z', 'JUMP'),   // inside
+    lbListen('2026-12-09T12:00:00Z', 'JUMP'),   // after
+  ];
+  serve([[/listens/, () => ({ payload: { listens: all } })]]);   // bounds IGNORED
+  const r = await m.lbDailyCountsFor('wideserver');
+  const days = [...r.byDay.keys()].sort();
+  check(days.join(',') === '2026-12-02', 'a bound-ignoring server injects no day', days.join(','));
+  check(r.tracked === 1, 'and only the in-window listen is counted', `tracked=${r.tracked}`);
+}
+
+console.log('\n--- 3. ListenBrainz: it pages FORWARD, and the page size is a discriminator');
+{
+  // 120 listens across the window; whatever the page size, the total must be
+  // 120. A walk that reads one page reads the page size instead -- which is
+  // exactly what shipped, and what the first dry run showed as "exactly 5000
+  // plays across five accounts at count=1000, exactly 1000 at count=200".
+  const many = [];
+  for (let i = 0; i < 120; i++) {
+    many.push(lbListen(new Date(Date.parse('2026-12-01T00:05:00Z') + i * 1800_000).toISOString(), 'JUMP'));
+  }
+  let totals = [];
+  for (const page of [50, 10, 1000]) {
+    const m = await load({ FROM: '2026-12-01', TO: '2026-12-05', LB_PAGE: String(page), LB_MAX_PAGES: '400' });
+    serve([[/listens/, lbServer(many)]]);
+    const r = await m.lbDailyCountsFor('someone');
+    totals.push(`${page}:${r.tracked}`);
+    if (page === 50) {
+      const mins = calls.map(u => Number(new URL(u).searchParams.get('min_ts')));
+      check(mins.length > 1 && mins.every((v, i) => i === 0 || v > mins[i - 1]),
+            'min_ts strictly INCREASES, so the walk really goes forward', mins.join(' '));
+      check(calls.every(u => new URL(u).searchParams.get('max_ts') !== null),
+            'and max_ts stays pinned to the end of the window');
+    }
+  }
+  check(totals.every(t => t.endsWith(':120')),
+        'every page size reads the same 120 listens', totals.join('  '));
 }
 {
   // A SHORT READ MERGES AS A SMALLER FIGURE AND greatest() HIDES IT FOR EVER,
   // so running out of pages has to throw rather than return what it managed.
   const m = await load({ FROM: '2026-12-01', TO: '2026-12-05', LB_PAGE: '2', LB_MAX_PAGES: '3' });
-  serve([[/listens/, (_x, u) => ({ payload: { listens: [
-    { listened_at: qp(u, 'max_ts'),     track_metadata: { track_name: 'JUMP', artist_name: 'BLACKPINK' } },
-    { listened_at: qp(u, 'max_ts') - 1, track_metadata: { track_name: 'JUMP', artist_name: 'BLACKPINK' } },
-  ] } })]]);
+  const many = [];
+  for (let i = 0; i < 50; i++) {
+    many.push(lbListen(new Date(Date.parse('2026-12-01T00:05:00Z') + i * 3600_000).toISOString(), 'JUMP'));
+  }
+  serve([[/listens/, lbServer(many)]]);
   let msg = '';
   try { await m.lbDailyCountsFor('endless'); } catch (e) { msg = e.message; }
   check(/more than 3 pages/.test(msg) && /refusing to store a partial window/.test(msg),
         'a handle deeper than the page cap throws instead of returning short', msg.slice(0, 60));
+}
+{
+  // THE CURSOR LANDS ON THE PAGE'S NEWEST, so an INCLUSIVE min_ts returns that
+  // listen again. Counting it twice would inflate a day permanently, since
+  // daily figures are high-water marks. This server is deliberately inclusive.
+  const m = await load({ FROM: '2026-12-01', TO: '2026-12-05', LB_PAGE: '3', LB_MAX_PAGES: '400' });
+  const many = [];
+  for (let i = 0; i < 9; i++) {
+    many.push(lbListen(new Date(Date.parse('2026-12-01T00:05:00Z') + i * 3600_000).toISOString(), 'JUMP'));
+  }
+  serve([[/listens/, lbServer(many)]]);
+  const r = await m.lbDailyCountsFor('boundary');
+  check(r.tracked === 9, 'a boundary listen returned twice is counted ONCE', `tracked=${r.tracked}`);
 }
 
 console.log('\n--- 4. Stats.fm: endTime is a play END, so the start is what buckets it');

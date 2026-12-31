@@ -470,11 +470,20 @@ async function rawChartsFor(source, uid) {
 // and Chartsfy (which store no album string) a ListenBrainz fan gets a real
 // album chart. It is also the only source here that needs no key.
 //
-// PAGED BACKWARDS AND IT REFUSES RATHER THAN RETURNING SHORT. The upsert
+// PAGED FORWARD, AND IT REFUSES RATHER THAN RETURNING SHORT. The upsert
 // OVERWRITES, so a truncated read would replace a good earlier capture with a
 // smaller one, silently and permanently -- the same failure CLAUDE.md records
 // for the 1000-row PostgREST cap, which "looks like an answer". Running out of
 // pages therefore throws and the account is reported as failed.
+//
+// IT PAGED BACKWARDS UNTIL 2026-12-31 AND READ ONE PAGE PER ACCOUNT. Measured
+// (probe-listenbrainz-paging.yml, run 52897478300): `min_ts` anchors the page to
+// the OLDEST end of the range, and when both bounds are given min_ts is what
+// decides which page you get. So pinning min_ts and walking max_ts DOWN returns
+// the oldest page and then asks for a range below it, which is empty -- one page,
+// no error, and a chart that looks complete. Caught by its sibling backfill
+// reading exactly 5000 plays across five accounts at count=1000 and exactly 1000
+// at count=200: a total that scales with the page size is not a total.
 const LB = 'https://api.listenbrainz.org/1/';
 const LB_RATE = Math.max(1, Number(process.env.LB_RATE_PER_SEC || 4));
 const LB_PAGE = Math.min(1000, Math.max(1, Number(process.env.LB_PAGE || 1000)));
@@ -503,7 +512,13 @@ async function listenbrainzChartsFor(handle, from) {
     if (cur) { cur.plays++; return; }
     m.set(key, { ...parts, plays: 1 });
   };
-  let maxTs = WIN_TO, pages = 0, listens = 0;
+  let minTs = from, pages = 0, listens = 0;
+  // The cursor advances to the page's NEWEST and not past it, so nothing can
+  // fall between two pages. Whether min_ts is inclusive is unmeasured, which is
+  // why `seen` is here: if it is, the boundary listen comes back once more and
+  // is dropped, where a +1 cursor would silently skip a listen sitting exactly
+  // there. These are COUNTS, so a re-read would inflate a chart.
+  const seen = new Set();
   for (;;) {
     if (pages >= maxPages) {
       throw new Error(`ran out of pages at ${listens} listens (LB_MAX_PAGES=${maxPages}); `
@@ -511,15 +526,21 @@ async function listenbrainzChartsFor(handle, from) {
     }
     pages++;
     const d = await lbGet(`user/${encodeURIComponent(handle)}/listens`,
-                          { min_ts: from, max_ts: maxTs, count: LB_PAGE });
+                          { min_ts: minTs, max_ts: WIN_TO, count: LB_PAGE });
     const page = d?.payload?.listens || [];
     if (!page.length) break;
+    let newest = -Infinity;
     for (const l of page) {
+      const ts = Number(l?.listened_at);
+      if (Number.isFinite(ts) && ts > newest) newest = ts;
       const m = l?.track_metadata || {};
       const a = String(m.artist_name || '').trim();
       const t = String(m.track_name || '').trim();
       const al = String(m.release_name || '').trim();
       if (!a) continue;
+      const key = ts + '\u0000' + t + '\u0000' + a;
+      if (seen.has(key)) continue;
+      seen.add(key);
       bump(artist, a, { kind: 'artist', artist: a, album: '', track: '' });
       if (t) bump(track, a + '\u0000' + t, { kind: 'track', artist: a, album: '', track: t });
       // An album row only where the listen carried one. A missing release_name
@@ -530,10 +551,10 @@ async function listenbrainzChartsFor(handle, from) {
     }
     listens += page.length;
     if (page.length < LB_PAGE) break;
-    const oldest = page[page.length - 1]?.listened_at;
-    if (!Number.isFinite(oldest)) break;
-    maxTs = oldest - 1;
-    if (maxTs <= from) break;
+    if (!Number.isFinite(newest)) break;
+    // A full page that did not move the cursor would spin to the page cap.
+    minTs = newest > minTs ? newest : newest + 1;
+    if (minTs >= WIN_TO) break;
   }
   const rows = [];
   for (const m of [artist, album, track]) {

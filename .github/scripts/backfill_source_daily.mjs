@@ -153,7 +153,35 @@ export async function lbDailyCountsFor(handle) {
   // a check that gets commented out.
   const maxPages = Math.max(1, Number(process.env.LB_MAX_PAGES || 400));
   const byDay = new Map();
-  let maxTs = TO - 1, pages = 0, listens = 0, tracked = 0;
+  // IT WALKS FORWARD, AND THAT IS NOT A STYLE CHOICE. Measured 2026-12-31
+  // (probe-listenbrainz-paging.yml, run 52897478300) against a public account,
+  // count=5, over a window its own listens fall inside:
+  //
+  //     no bounds        -> the NEWEST five
+  //     min_ts only      -> the OLDEST five in range
+  //     max_ts only      -> the newest five below the bound
+  //     BOTH             -> the OLDEST five in range
+  //
+  // So `min_ts` anchors the page to the OLDEST end of the range. A backwards
+  // walk -- pin min_ts, move max_ts down to the page's oldest minus one -- reads
+  // the oldest page and then asks for a range BELOW it, which is empty: one page
+  // per account, for ever, with no error. That is what the first dry run of this
+  // script did, and the evidence was a round number: at count=1000 five accounts
+  // read exactly 5000 plays, and at count=200 the same five read exactly 1000.
+  // The total scaled with the page size.
+  //
+  // It also produced a plausible-looking lie. The gains landed in 30 June ..
+  // 16 August and read as "the cron already had September onwards" -- when in
+  // fact those are simply the OLDEST listens, which is all it ever fetched.
+  let minTs = FROM, pages = 0, listens = 0, tracked = 0;
+  // THE CURSOR ADVANCES TO THE PAGE'S NEWEST AND NOT PAST IT, so no listen can
+  // fall between two pages. Whether min_ts is inclusive or exclusive is NOT
+  // measured, and this is what makes that not matter: if it is inclusive the
+  // boundary listen comes back a second time, and `seen` drops it. The other
+  // choice (cursor = newest + 1) would skip a listen sitting exactly there if
+  // the bound is exclusive, and a double count is the direction that cannot be
+  // undone -- daily figures are high-water marks.
+  const seen = new Set();
   for (;;) {
     if (pages >= maxPages) {
       throw new Error(`more than ${maxPages} pages (${listens} listens so far); `
@@ -161,12 +189,18 @@ export async function lbDailyCountsFor(handle) {
     }
     pages++;
     const d = await lbGet(`user/${encodeURIComponent(handle)}/listens`,
-                          { min_ts: FROM, max_ts: maxTs, count: LB_PAGE });
+                          { min_ts: minTs, max_ts: TO - 1, count: LB_PAGE });
     const page = d?.payload?.listens || [];
     if (!page.length) break;
+    let newest = -Infinity;
     for (const l of page) {
       const uts = Number(l?.listened_at);
+      if (Number.isFinite(uts) && uts > newest) newest = uts;
       if (!Number.isFinite(uts) || uts < FROM || uts >= TO) continue;
+      const key = uts + '\u0000' + String(l?.track_metadata?.track_name || '')
+                      + '\u0000' + String(l?.track_metadata?.artist_name || '');
+      if (seen.has(key)) continue;
+      seen.add(key);
       listens++;
       // The SAME shape api/cron-scrobbles.js' countLbByTrack reads, and the
       // same `.trim()` on the title: lfmTrackIdFor lowercases but does not trim,
@@ -183,10 +217,12 @@ export async function lbDailyCountsFor(handle) {
       row[id] = (row[id] || 0) + 1;
     }
     if (page.length < LB_PAGE) break;
-    const oldest = Number(page[page.length - 1]?.listened_at);
-    if (!Number.isFinite(oldest)) break;
-    maxTs = oldest - 1;
-    if (maxTs < FROM) break;
+    if (!Number.isFinite(newest)) break;
+    // A FULL PAGE THAT DID NOT MOVE THE CURSOR would spin until the page cap, so
+    // a tie is broken by stepping one second past it. Only reachable if a whole
+    // page shares one timestamp, which a real listen history cannot produce.
+    minTs = newest > minTs ? newest : newest + 1;
+    if (minTs >= TO) break;
   }
   return { byDay, read: listens, tracked, pages };
 }
