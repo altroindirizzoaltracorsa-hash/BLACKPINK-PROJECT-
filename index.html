@@ -12254,13 +12254,23 @@ function routeInitial() {
   // THE TAKEOVER. Only from the bare `/`: a deep link is somebody who asked
   // for a particular page, and redirecting those would break every shared
   // link on the site for a fortnight.
-  if (page === 'home' && Date.now() < WR_RECAP_LAUNCH && !recapSoonSkipped()) {
-    showPage('recapsoon', { replace: true });
-    // NO TUTORIAL HERE, deliberately. A first-time visitor is exactly who the
-    // takeover is for, and `maybeShowTutorial()` fires on exactly that visit
-    // -- so the five-step modal opened on top of the teaser and dimmed the
-    // one screen this page exists to show. It runs instead the moment they
-    // continue to the site, which is where the account tour belongs.
+  // TWO PHASES, ONE GATE. recapLanding() owns the calendar: the teaser until
+  // the UTC reset tonight, then the Recap itself until WR_LANDING_END, then
+  // nothing. There is no "Continue to the site" on the Recap and none is
+  // needed -- it is an ordinary page carrying the whole site's navigation,
+  // unlike the teaser, which is a full-screen wall and had to offer a way
+  // past. So the skip flag can still only be SET by the teaser, and it is
+  // still honoured in both phases: a reader who has already asked for the
+  // site in this tab is not sent back.
+  const landing = (page === 'home' && !recapSoonSkipped()) ? recapLanding() : null;
+  if (landing) {
+    showPage(landing, { replace: true });
+    // NO TUTORIAL ON EITHER LANDING, deliberately. A first-time visitor is
+    // exactly who this is for, and `maybeShowTutorial()` fires on exactly
+    // that visit -- so the five-step modal opened on top of the teaser and
+    // dimmed the one screen it exists to show. It runs instead the moment
+    // they continue to the site, which is where the account tour belongs.
+    // The same holds for the Recap, which opens into its own story.
     return;
   }
   if (page !== 'home') showPage(page, { replace: true });
@@ -30822,6 +30832,34 @@ const WR_CARDS = [
 // countdown on it and the gate above all read this, so the day cannot move in
 // one place and not the others. UTC, like everything else dated on this site.
 const WR_RECAP_LAUNCH = Date.UTC(2026, 11, 31, 0, 0, 0);   // 31 December 2026
+
+// WHERE A BARE blinksunited.com LANDS, AND UNTIL WHEN. Two phases, and they
+// are deliberately NOT WR_RECAP_LAUNCH: that constant is what the COPY and
+// the cards read -- "coming 31 December" against "out now", the teaser cards
+// retiring -- and it is a fact about the product. How long the domain keeps
+// pushing the Recap is a campaign decision that moves on its own, and tying
+// the two together is what made the teaser's own share buttons outlive the
+// cards they opened.
+//
+//   until 00:00 UTC 1 Jan : the takeover, in its "Out now" form
+//   until WR_LANDING_END  : the Recap itself
+//   after that            : the home page, as normal
+//
+// Asked for 2026-12-31 in those terms: "Leave it until reset time between
+// 31st dec/1st jan. At reset, substitute it with blinksunited.com/recap."
+// The end of the second phase was NOT specified and is a date to confirm --
+// a bare domain that is permanently somebody's year in review is a different
+// decision from a launch-week push, so it has an end rather than none.
+const WR_TAKEOVER_END = Date.UTC(2027, 0, 1, 0, 0, 0);   // teaser → the Recap
+const WR_LANDING_END  = Date.UTC(2027, 0, 7, 0, 0, 0);   // Recap → the home page
+
+// ONE ANSWER, so routeInitial does not carry the campaign calendar inside an
+// `if`. Returns the page a bare `/` should open, or null for "leave it alone".
+function recapLanding(now = Date.now()) {
+  if (now < WR_TAKEOVER_END) return 'recapsoon';
+  if (now < WR_LANDING_END)  return 'wrapped';
+  return null;
+}
 
 function wrCards()    { return WR_CARDS.filter(c => _wrCardData && c.ok(_wrCardData)); }
 function wrCardCur()  { return wrCards()[_wrCardIdx] || WR_CARDS[0]; }

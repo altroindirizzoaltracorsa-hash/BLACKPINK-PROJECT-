@@ -2910,8 +2910,23 @@ console.log('\n--- 13b1. the landing takeover');
     try { sessionStorage.setItem('bu_recap_soon_seen_v1', '1'); } catch (e) {}
     const skipped = at(WR_RECAP_LAUNCH - 86400000, '/');
     try { sessionStorage.removeItem('bu_recap_soon_seen_v1'); } catch (e) {}
-    const after = at(WR_RECAP_LAUNCH, '/');
-    return { before, deep, skipped, after };
+    // THE TWO HANDOVERS, driven at the instant rather than near it. Each is
+    // a different page on the other side of one millisecond.
+    const stillTeaser = at(WR_TAKEOVER_END - 1, '/');
+    const atRecap     = at(WR_TAKEOVER_END, '/');
+    const lastRecap   = at(WR_LANDING_END - 1, '/');
+    const after       = at(WR_LANDING_END, '/');
+    // The skip still gets a reader to the site during the Recap phase, which
+    // is the only thing honouring that flag in both phases buys.
+    try { sessionStorage.setItem('bu_recap_soon_seen_v1', '1'); } catch (e) {}
+    const skippedRecap = at(WR_TAKEOVER_END, '/');
+    try { sessionStorage.removeItem('bu_recap_soon_seen_v1'); } catch (e) {}
+    // The deep-link rule, asked again in the second phase. The Recap landing
+    // is a bigger claim on the domain than the teaser was, so the one rule
+    // that keeps every shared link on the site working has to hold in both.
+    const deepRecap = at(WR_TAKEOVER_END, '/badges');
+    return { before, deep, skipped, stillTeaser, atRecap, lastRecap, after, skippedRecap, deepRecap,
+             ends: { takeover: WR_TAKEOVER_END, landing: WR_LANDING_END } };
   });
   check(TK.before.path === '/soon' && TK.before.active.includes('page-recapsoon'),
         'blinksunited.com lands on the Recap takeover before launch',
@@ -2922,11 +2937,33 @@ console.log('\n--- 13b1. the landing takeover');
   check(TK.skipped.path === '/' && TK.skipped.active.includes('page-home'),
         'and once you continue past it, the home page stays reachable in that tab',
         `${TK.skipped.path} ${TK.skipped.active.join(',')}`);
+  // TWO PHASES, AND THE SECOND ONE IS THE PART THAT USED TO BE "over".
+  // Asked for 2026-12-31: the teaser runs to the UTC reset and the Recap
+  // itself takes the landing after it. Driven at both instants, because a
+  // handover is a claim about one millisecond and a check taken a day either
+  // side of it passes on any date arithmetic at all.
+  check(TK.ends.takeover === Date.UTC(2027, 0, 1) && TK.ends.landing === Date.UTC(2027, 0, 7),
+        'the two handovers are the dates they are meant to be, in UTC',
+        `${new Date(TK.ends.takeover).toISOString()} → ${new Date(TK.ends.landing).toISOString()}`);
+  check(TK.stillTeaser.path === '/soon' && TK.stillTeaser.active.includes('page-recapsoon'),
+        'the teaser holds the landing right up to the reset',
+        `${TK.stillTeaser.path} ${TK.stillTeaser.active.join(',')}`);
+  check(TK.atRecap.path === '/recap' && TK.atRecap.active.includes('page-wrapped'),
+        'and from the reset the bare domain IS the Recap',
+        `${TK.atRecap.path} ${TK.atRecap.active.join(',')}`);
+  check(TK.lastRecap.path === '/recap',
+        'which holds until the landing window closes', TK.lastRecap.path);
   // IT ENDS BY ITSELF. No server redirect is involved, so there is nothing
   // cached in a browser or a crawler to undo on the day.
   check(TK.after.path === '/' && TK.after.active.includes('page-home'),
-        'and from the launch instant the takeover is over',
+        'and then the home page is the home page again, with nothing to undo',
         `${TK.after.path} ${TK.after.active.join(',')}`);
+  check(TK.deepRecap.path === '/badges' && !TK.deepRecap.active.includes('page-wrapped'),
+        'a deep link is left alone in the second phase too, so shared links keep working',
+        `${TK.deepRecap.path} ${TK.deepRecap.active.join(',')}`);
+  check(TK.skippedRecap.path === '/' && TK.skippedRecap.active.includes('page-home'),
+        'and a reader who already continued past the teaser is not sent to the Recap either',
+        `${TK.skippedRecap.path} ${TK.skippedRecap.active.join(',')}`);
 }
 
 console.log('\n--- 13b1a. the takeover cards arrive and keep moving');

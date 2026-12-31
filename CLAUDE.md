@@ -5649,6 +5649,47 @@ first-time visitor lands on.
   gap: this file's fixture carries the catalogue shape on purpose, so both new
   cards are correctly refused there. §15 is the positive case.
 
+**THE LANDING TAKEOVER NOW HAS TWO PHASES, AND ITS CALENDAR IS NO LONGER
+`WR_RECAP_LAUNCH`.** Reported the same day as *"Blinksunited.com/soon no
+longer appears when you go on blinksunited.com"* — which was the takeover
+retiring itself exactly as written, at 00:00 UTC on the launch date, and was
+**not** caused by the card work (the gate in `routeInitial` was untouched;
+checked before answering). Measured rather than read: a bare `/` rendered
+`page-home` with the takeover not shown and the home label reading
+*"Blinks United 2026 Recap →"* pointing at `/recap`, which is
+`renderHomeRecap`'s own documented behaviour on the day.
+
+The owner's decision: *"Leave it until reset time between 31st dec/1st jan.
+At reset, substitute it with blinksunited.com/recap."*
+
+| until | a bare `/` lands on |
+|---|---|
+| `WR_TAKEOVER_END` — 00:00 UTC 1 Jan | the teaser, in its **"Out now"** form |
+| `WR_LANDING_END` — 00:00 UTC 7 Jan | **the Recap itself** |
+| after | the home page, as normal |
+
+- **THE TWO CONSTANTS ARE DELIBERATELY NOT THE LAUNCH DATE.**
+  `WR_RECAP_LAUNCH` is what the COPY and the cards read — "coming" against
+  "out now", the teaser cards retiring — and it is a fact about the product.
+  **How long the domain keeps pushing the Recap is a campaign decision that
+  moves on its own**, and tying the two together is precisely what left the
+  teaser's share buttons alive after the cards they opened had retired.
+- **`WR_LANDING_END` WAS NOT SPECIFIED AND IS A DATE TO CONFIRM.** 7 January
+  is an assumption, stated in the source next to the constant: a bare domain
+  that is permanently somebody's year in review is a different decision from a
+  launch-week push, so it ends rather than not.
+- **THE SECOND PHASE HAS NO "CONTINUE TO THE SITE" AND NEEDS NONE.** The
+  teaser is a full-screen wall and had to offer a way past; `/recap` is an
+  ordinary page carrying the whole site's navigation. So the skip flag can
+  still only be SET by the teaser, and it is honoured in both phases.
+- **A DEEP LINK IS LEFT ALONE IN BOTH PHASES**, which is the one rule that
+  keeps every shared link on the site working, and the Recap landing is a
+  bigger claim on the domain than the teaser was — so the test asks it again
+  rather than assuming it carried over.
+- **Both handovers are driven at the INSTANT**, one millisecond either side.
+  A check taken a day either side of a boundary passes on any date arithmetic
+  at all, which is how the four expired checks above got written.
+
 ## Auto-discovery of new releases
 
 `fetch_artist_streams.py` (the daily `fetch-catalog.yml` job) **auto-detects brand-new releases** so a fresh single/EP is counted from day one — no manual `FIXED_TRACKS` edit needed. This is what fixes the old failure mode where a drop (e.g. Jennie's *Fallen Angel* EP) went uncounted until someone noticed.
