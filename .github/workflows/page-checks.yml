@@ -492,6 +492,18 @@ jobs:
         if: always()
         run: node .github/scripts/test_wrapped_charts.mjs
 
+      # PAGINATED READS THAT ORDER BY A NON-UNIQUE KEY. Measured 2026-12-31:
+      # the community's total campaign plays came back as 2,628,403, then
+      # 2,618,230, then 2,636,548, for a quantity the table says is 2,614,742 --
+      # because the read paged on `day_key` alone and every fan has a row for
+      # the same day, so pages overlapped. Every reading looked plausible and
+      # nothing compared two of them. The structural half of this file walks
+      # EVERY paginated read in the API, so the next one written is covered
+      # without an edit there.
+      - name: Paginated reads order by a unique key
+        if: always()
+        run: node .github/scripts/test_wrapped_pagination.mjs
+
       # THE CAPTURE THAT FILLS THOSE CHARTS, which nothing covered until
       # 2026-12-30, when 17 of 47 Stats.fm accounts stored NOTHING because two
       # rows shared one chart key. Stats.fm keeps several artist records with

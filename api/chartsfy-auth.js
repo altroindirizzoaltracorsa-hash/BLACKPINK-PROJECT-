@@ -1094,7 +1094,13 @@ export default async function handler(req, res) {
         q = q.ilike('spotify_account', extAccount.replace(/[\\%_]/g, m => `\\${m}`));
       }
       const { data: page } = await q
+        // `id` completes the sort; `listened_at` is second-granular and ties
+        // constantly, so on its own it cannot order a paginated read. This one
+        // is a diagnostic rather than a counting path, but a probe that
+        // silently double-counts candidate plays reports a match rate nobody
+        // can trust -- and this endpoint exists to decide a dedup tolerance.
         .order('listened_at', { ascending: true })
+        .order('id', { ascending: true })
         .range(off, off + PAGE - 1);
       if (!page || !page.length) break;
       ext.push(...page);

@@ -1608,7 +1608,16 @@ async function extensionTimesByTrack(sb, appUserId, fromMs, toMs, spotifyAccount
       const { data, error } = await sel
         .gte('listened_at', new Date(fromMs).toISOString())
         .lt('listened_at', new Date(toMs).toISOString())
+        // `id` completes the sort. `listened_at` is second-granular and a fan
+        // can run dozens of Spotify accounts, so ties are the norm, not the
+        // edge -- and an unordered tie makes a paginated read hand the same
+        // row back on two pages. Here that is the IRREVERSIBLE direction: a
+        // phantom duplicate becomes an extra dedup candidate, which can cancel
+        // a real Last.fm play that nothing afterwards can tell from a play
+        // never made. Measured on the Wrapped's community total, which came
+        // back four different ways for one quantity (api/wrapped.js allRows).
         .order('listened_at', { ascending: true })
+        .order('id', { ascending: true })
         .range(off, off + PAGE - 1);
       if (error) return null;
       if (!data || !data.length) break;

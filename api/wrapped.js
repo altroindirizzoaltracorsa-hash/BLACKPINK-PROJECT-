@@ -70,7 +70,13 @@ const GOAL_HISTORY_KEY = 'bu_goal_history_v1';
 // not merely missing a key -- it holds the OLD CHART, with JUMP and CLICK on
 // it, and would serve that for six hours looking exactly like the change
 // never deployed.
-const CACHE_SHAPE = 'v18';
+// v18 -> v19: NOT a shape change. The payload under v18 holds a WRONG
+// totalPlays -- it was computed by a paginated read whose sort key was not
+// unique, so pages overlapped and rows were counted twice (see allRows). The
+// key has to move or that inflated figure is served for the rest of its TTL,
+// which on a page going live tomorrow would read exactly like the fix never
+// deployed. A cached wrong number is worse than a cold cache.
+const CACHE_SHAPE = 'v19';
 const CACHE_KEY        = `bu_wrapped_community_${CACHE_SHAPE}`;
 
 // The community aggregate walks the whole user_daily_counts table (~15.5k rows,
@@ -144,22 +150,67 @@ export const NO_DAILY_HISTORY = [];
 // Walk every row in the window. Paginated because the client caps a select at
 // 1000 rows and silently returns exactly that many — a limit that looks like an
 // answer, which is how a total ends up 15x short with nothing in any log.
-export async function allRows(sb, { appUserId = null } = {}) {
+//
+// THE SORT KEY MUST BE UNIQUE, OR THE PAGES OVERLAP AND THE TOTAL IS A
+// DIFFERENT NUMBER EVERY TIME YOU ASK.
+//
+// This ordered by `day_key` alone, and `day_key` is about as non-unique as a
+// column gets here: every fan on the board has a row for the same day, so the
+// 2026-12-31 block alone is 200+ rows that the database may order ANY way it
+// likes. `OFFSET n LIMIT 1000` re-sorts on every page request, so a row that
+// sat at index 999 on one pass can sit at 1000 on the next: it comes back in
+// both pages and is counted twice, while whatever it displaced is never read.
+// Postgres gives no stability guarantee for tied rows across separate queries,
+// and in practice the tie order moves with the plan.
+//
+// MEASURED 2026-12-31, one quantity asked for four times:
+//
+//     SQL over the same rows (twice)   2,614,742   2,614,742
+//     the cached API payload                       2,628,403
+//     ?fresh=1                                     2,618,230
+//     ?fresh=1 again                               2,636,548
+//
+// A spread of 21,806 plays, always ABOVE the truth — duplicates dominating
+// misses, which is the signature. The owner asked why their Recap said 6.08%
+// when the table said 6.12%; this was the whole of it.
+//
+// It was invisible because every reading looks completely plausible on its own
+// and nothing compares two of them. The PERSONAL panel was never affected: one
+// fan has ~185 rows, so `appUserId` returns a short first page and the loop
+// never paginates at all. Only the community total, the community song ranking
+// and the community day chart were wrong — the three figures nobody can check
+// by eye.
+//
+// (day_key, app_user_id) is this table's primary key, so ordering by both makes
+// the sort total and the pagination deterministic. The dedupe after it is belt
+// and braces: ordering fixes the cause, and a Map keyed on the primary key
+// means a future change to the order can never silently double-count again.
+// `dupes` is reported rather than swallowed, because the only reason this
+// survived is that nothing counted it.
+export async function allRows(sb, { appUserId = null, onDupes = null } = {}) {
   const PAGE = 1000;
-  const out = [];
+  const seen = new Map();
+  let dupes = 0;
   for (let from = 0; ; from += PAGE) {
     let q = sb.from('user_daily_counts').select('*')
       .gte('day_key', WINDOW_FROM)
       .order('day_key', { ascending: true })
+      .order('app_user_id', { ascending: true })
       .range(from, from + PAGE - 1);
     if (appUserId) q = q.eq('app_user_id', appUserId);
     const { data, error } = await q;
     if (error) throw error;
-    out.push(...(data || []));
-    if ((data || []).length < PAGE) return out;
+    for (const r of (data || [])) {
+      const k = `${r.app_user_id}\u001f${r.day_key}`;
+      if (seen.has(k)) { dupes++; continue; }
+      seen.set(k, r);
+    }
+    if ((data || []).length < PAGE) break;
     // A table that somehow never reports a short page must not spin forever.
-    if (out.length > 500000) return out;
+    if (seen.size > 500000) break;
   }
+  if (onDupes) onDupes(dupes);
+  return [...seen.values()];
 }
 
 // Longest run of consecutive calendar days carrying at least one play. Walks the
@@ -501,7 +552,15 @@ async function winnersIndex(sb, from, windowTo, fresh = false) {
   for (let at = 0; ; at += PAGE) {
     const { data: page, error } = await sb.from('leaderboard_archive')
       .select('period,period_key,users').in('period', ['daily', 'weekly'])
-      .gte('period_key', from).order('period_key', { ascending: true })
+      // `period` is the tiebreaker, not decoration: (period, period_key) is
+      // this table's unique constraint, and `period_key` alone repeats for
+      // every daily/weekly pair. See allRows for what a non-unique sort key
+      // does to a paginated read -- it was measured handing back the same
+      // quantity four different ways. PAGE is 12 here, so a boundary falls
+      // every twelve rows and the exposure is far worse than it looks.
+      .gte('period_key', from)
+      .order('period_key', { ascending: true })
+      .order('period', { ascending: true })
       .range(at, at + PAGE - 1);
     if (error) { readErr = error.message || String(error); break; }
     data.push(...(page || []));
@@ -1076,7 +1135,12 @@ async function catalogAlbumArt(sb) {
   const read = await readPaged(() => sb.from('artist_tracks')
     .select('album,album_art_url')
     .not('album_art_url', 'is', null)
-    .order('album', { ascending: true }));
+    // `id` is the tiebreaker: `album` repeats across every track on a record,
+    // so on its own it cannot order a paginated read deterministically. A
+    // duplicate here is harmless (the same key overwrites in a Map) but a MISS
+    // is not -- the album silently loses its cover.
+    .order('album', { ascending: true })
+    .order('id', { ascending: true }));
   const exact = new Map();
   const looseAll = new Map();
   for (const r of (read.rows || [])) {
@@ -1153,7 +1217,12 @@ async function catalogShape(sb) {
   // having no sleeve. Two small reads beat one read doing two jobs badly.
   const read = await readPaged(() => sb.from('artist_tracks')
     .select('album,name')
-    .order('album', { ascending: true }));
+    // Same tiebreaker, and here a dropped row costs more than a cover: this
+    // map counts DISTINCT track names per release, and the ">= 2 tracks"
+    // test is what tells a record from a single. A row lost at a page
+    // boundary can push a two-track EP under that line and reclassify it.
+    .order('album', { ascending: true })
+    .order('id', { ascending: true }));
   const perAlbum = new Map();
   const songs = new Set();
   for (const r of (read.rows || [])) {
@@ -1670,14 +1739,26 @@ async function scrobbleCharts(sb, appUserId = null) {
   // Postgres rather than pulling them through a 1000-row window. The personal
   // panel reads the table, scoped to one fan, who holds ~1,500 rows at most.
   const read = appUserId
+    // THE TIEBREAKERS COMPLETE THE PRIMARY KEY, and they are what make the
+    // paged read deterministic. `plays` is wildly non-unique -- the tail of
+    // any chart is thousands of rows reading 1 or 2 -- so ordering by it
+    // alone lets pages overlap and the chart figures come back inflated by a
+    // different amount on every request. app_user_id is fixed by the .eq, so
+    // (source, handle, kind, artist, album, track) is the rest of the key;
+    // the pooled view has already grouped away source and handle.
     ? await readPaged(() => sb.from('wrapped_scrobble_charts')
         .select('kind,artist,album,track,plays,window_from,window_to,source')
         .eq('app_user_id', appUserId).or(wrArtistFilter)
-        .order('plays', { ascending: false }))
+        .order('plays', { ascending: false })
+        .order('kind', { ascending: true }).order('artist', { ascending: true })
+        .order('album', { ascending: true }).order('track', { ascending: true })
+        .order('source', { ascending: true }).order('handle', { ascending: true }))
     : await readPaged(() => sb.from('wrapped_scrobble_charts_pooled')
         .select('kind,artist,album,track,plays,window_from,window_to')
         .or(wrArtistFilter)
-        .order('plays', { ascending: false }));
+        .order('plays', { ascending: false })
+        .order('kind', { ascending: true }).order('artist', { ascending: true })
+        .order('album', { ascending: true }).order('track', { ascending: true }));
 
   const data = read.rows;
   // NULL, NEVER AN EMPTY CHART. A failed read and a fandom that played nothing
@@ -1905,7 +1986,13 @@ async function scrobbleCharts(sb, appUserId = null) {
 }
 
 async function communityWrapped(sb, windowTo, fresh = false) {
-  const rows = await allRows(sb);
+  // `pageDupes` should be 0 for ever now that the read is ordered by the whole
+  // primary key. It is carried into the payload rather than dropped because a
+  // non-zero value is the one signal that paginated reads have gone
+  // non-deterministic again, and the last time that happened the only symptom
+  // was a headline percentage that quietly disagreed with the table.
+  let pageDupes = 0;
+  const rows = await allRows(sb, { onDupes: (n) => { pageDupes = n; } });
   const agg = aggregate(rows, windowTo);
 
   // Days the community goal was crossed. Read straight off the goal history key,
@@ -1955,6 +2042,9 @@ async function communityWrapped(sb, windowTo, fresh = false) {
     og,
     totalPlays: agg.totalPlays,
     fans: agg.fans.size,
+    // Rows the paginated read handed back twice. 0 is the only acceptable
+    // value; anything else means the community figures above are inflated.
+    pageDupes,
     daily: agg.daily,
     busiestDay: agg.busiestDay,
     songs: agg.songs,

@@ -117,7 +117,14 @@ async function aggregateGoalDaysFromCounts(sb) {
     const { data: rows, error } = await sb
       .from('user_daily_counts')
       .select('day_key,jump,shutdown,ddududu,go')
+      // app_user_id completes the primary key. `day_key` alone repeats once
+      // per fan, so it cannot order a paginated read: pages overlap, a row is
+      // summed twice and whatever it displaced is never read. Measured on the
+      // Wrapped's own community total, which came back four different ways for
+      // one quantity (see allRows in api/wrapped.js). Here it would silently
+      // move a day's goal figure.
       .order('day_key', { ascending: false })
+      .order('app_user_id', { ascending: true })
       .range(from, from + PAGE - 1);
     if (error) throw error;
     for (const r of (rows || [])) {
@@ -1409,7 +1416,9 @@ async function handlerInner(req, res) {
       const { data: rows, error } = await sb
         .from('user_daily_counts')
         .select('day_key,jump,shutdown,ddududu,ltal,go')
+        // Same non-unique sort key, same fix — see the read above.
         .order('day_key', { ascending: false })
+        .order('app_user_id', { ascending: true })
         .range(from, from + PAGE - 1);
       if (error) return res.status(500).json({ error: error.message });
       for (const r of (rows || [])) {
@@ -1854,6 +1863,13 @@ async function handlerInner(req, res) {
         .from('user_daily_counts')
         .select('*')
         .eq('day_key', day)
+        // Ordered so the pagination is deterministic. Today this loop never
+        // reaches a second page -- one day is ~220 rows -- so this is latent
+        // rather than live, but an unordered paginated read is the same fault
+        // the Wrapped's community total was just measured committing, and a
+        // repair that double-counted a row would write the inflated figure
+        // into finalized history.
+        .order('app_user_id', { ascending: true })
         .range(from, from + 999);
       if (error) return res.status(500).json({ error: error.message });
       for (const r of (rows || [])) {
