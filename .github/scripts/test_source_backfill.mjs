@@ -53,8 +53,13 @@ function serve(routes) {
       const m = u.match(re);
       if (m) {
         const r = await fn(m, u);
-        if (r && r.__status) return { ok: false, status: r.__status, text: async () => r.body || '' };
-        return { ok: true, status: 200, text: async () => JSON.stringify(r), json: async () => r };
+        // `headers` is part of the contract: lbGet reads ListenBrainz's own
+        // rate-limit headers off a successful response, and a fake without them
+        // throws rather than failing a check -- a crash prints no FAIL line and
+        // scores as a pass to anything counting them.
+        const headers = { get: (k) => (r && r.__headers ? r.__headers[String(k).toLowerCase()] ?? null : null) };
+        if (r && r.__status) return { ok: false, status: r.__status, headers, text: async () => r.body || '' };
+        return { ok: true, status: 200, headers, text: async () => JSON.stringify(r), json: async () => r };
       }
     }
     throw new Error(`test fetch: nothing serves ${u}`);

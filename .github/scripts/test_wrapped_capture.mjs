@@ -95,6 +95,17 @@ const find = (rows, kind, artist, album = '', track = '') =>
   rows.find(x => x.kind === kind && x.artist === artist && x.album === album && x.track === track);
 
 // ── 1. the live failure: two records, one name ─────────────────────────────
+// A RESPONSE SHAPED LIKE A REAL ONE. lbGet reads r.text() (so an HTML refusal
+// can be reported by its STATUS rather than as "Unexpected token '<'") and
+// r.headers.get() (ListenBrainz publishes its own rate-limit budget). A fake
+// offering only json() throws out of the harness, and a crash prints no FAIL
+// line -- it scores as a pass to anything counting them.
+const lbRes = (payload) => ({
+  ok: true, status: 200,
+  headers: { get: () => null },
+  text: async () => JSON.stringify(payload),
+  json: async () => payload,
+});
 console.log('\n1. two Stats.fm artist records sharing a name');
 {
   // The real pair, from CLAUDE.md: 164843 'LISA' (hers) and 29679207 'LISA',
@@ -276,7 +287,7 @@ console.log('\n8. the write accounting');
   globalThis.fetch = async (url) => {
     asked.push(String(url));
     const page = PAGES[calls++] || [];
-    return { ok: true, json: async () => ({ payload: { listens: page } }) };
+    return lbRes({ payload: { listens: page } });
   };
   let out = null, err = null;
   try { out = await listenbrainzChartsFor('somefan', 1); } catch (e) { err = e; }
@@ -314,7 +325,7 @@ console.log('\n8. the write accounting');
   // album-less shapes (missing, and present-but-empty) are fed directly.
   const noAlbum = [listen(9, 'ROSÉ', 'toxic till the end'),
                    listen(8, 'LISA', 'Rockstar', '')];
-  globalThis.fetch = async () => ({ ok: true, json: async () => ({ payload: { listens: noAlbum } }) });
+  globalThis.fetch = async () => lbRes({ payload: { listens: noAlbum } });
   let bare = null;
   try { bare = await listenbrainzChartsFor('somefan', 1); } catch { bare = null; }
   globalThis.fetch = realFetch;
@@ -335,7 +346,7 @@ console.log('\n8. the write accounting');
   const prev = process.env.LB_MAX_PAGES;
   process.env.LB_MAX_PAGES = '3';
   const full = Array.from({ length: 1000 }, (_, i) => listen(100000 - i, 'BLACKPINK', 'JUMP', 'DEADLINE'));
-  globalThis.fetch = async () => ({ ok: true, json: async () => ({ payload: { listens: full } }) });
+  globalThis.fetch = async () => lbRes({ payload: { listens: full } });
   let overran = null;
   try { await listenbrainzChartsFor('somefan', 1); } catch (e) { overran = e; }
   globalThis.fetch = realFetch;
@@ -390,6 +401,57 @@ console.log('\n8. the write accounting');
   // allowlist with no reader behind it is a widening somebody applied ahead of
   // the code, which is the safe order; failing on it would make that order
   // impossible.
+}
+
+console.log('\n--- the ListenBrainz walk goes FORWARD, against a faithful server');
+{
+  // THE FIXTURE ABOVE CANNOT TELL FORWARD FROM BACKWARD. It hands back pages by
+  // a CALL COUNTER and ignores min_ts/max_ts entirely, so it passed against the
+  // broken walk -- the one that read a single page per account and silently
+  // truncated every ListenBrainz chart in the Recap.
+  //
+  // This server has the measured semantics instead (probe-listenbrainz-paging,
+  // run 52897478300): min_ts anchors the page to the OLDEST end of the range,
+  // min_ts wins when both bounds are given, and a page is newest-first within
+  // itself. Under it a backwards walk reads one page and a forward walk reads
+  // everything, so the two are finally distinguishable.
+  const realFetch = globalThis.fetch;
+  // 2500 listens against LB_PAGE, which that module reads at MODULE SCOPE and
+  // therefore cannot be lowered from here -- setting process.env.LB_PAGE after
+  // the staged import does nothing, and lowering it for the whole file would
+  // break the short-page fixture above. So the fixture is sized past the page
+  // instead: three pages of 1000, where a one-page walk reports 1000.
+  const all = [];
+  for (let i = 0; i < 2500; i++) {
+    all.push({ listened_at: 1000 + i * 10,
+               track_metadata: { artist_name: 'BLACKPINK', track_name: 'JUMP', release_name: 'DEADLINE' } });
+  }
+  const asked = [];
+  globalThis.fetch = async (url) => {
+    const sp = new URL(String(url)).searchParams;
+    asked.push(sp.get('min_ts'));
+    const min = sp.get('min_ts'), max = sp.get('max_ts');
+    const n = Number(sp.get('count') || 100);
+    const inRange = all
+      .filter(l => (min == null || l.listened_at >= Number(min))
+                && (max == null || l.listened_at <= Number(max)))
+      .sort((a, b) => a.listened_at - b.listened_at);
+    const pick = (min != null ? inRange.slice(0, n) : inRange.slice(-n))
+      .sort((a, b) => b.listened_at - a.listened_at);
+    return lbRes({ payload: { listens: pick } });
+  };
+  let out = null, err = null;
+  try { out = await listenbrainzChartsFor('somefan', 1); } catch (e) { err = e; }
+  globalThis.fetch = realFetch;
+
+  check(!err, 'it reads without throwing', err ? String(err.message) : '');
+  const art = (out?.rows || []).find(r => r.kind === 'artist' && r.artist === 'BLACKPINK');
+  // A walk that stops after one page reports 1000.
+  check(art?.plays === 2500, 'all 2500 listens are counted, not just the first page',
+        `plays=${art?.plays}`);
+  const mins = asked.map(Number);
+  check(mins.length > 1 && mins.every((v, i) => i === 0 || v > mins[i - 1]),
+        'and min_ts strictly INCREASES across the walk', asked.join(' '));
 }
 
 console.log(fails ? `\nFAILURES: ${fails}` : '\nAll correct.');

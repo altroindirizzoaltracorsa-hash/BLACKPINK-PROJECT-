@@ -141,10 +141,49 @@ async function lbGet(path, params) {
   if (wait > 0) await sleep(wait);
   lbLast = Date.now();
   lbCalls++;
-  const r = await fetch(LB + path + '?' + new URLSearchParams(params),
-                        { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(30000) });
-  if (!r.ok) throw new Error(`ListenBrainz HTTP ${r.status}`);
-  return r.json();
+  const url = LB + path + '?' + new URLSearchParams(params);
+  // RETRIED, BECAUSE A TRANSIENT REFUSAL COSTS A WHOLE ACCOUNT. Measured
+  // 2026-12-31: a 225-call run came back with `<!DOCTYPE ...` for five of ten
+  // accounts -- ListenBrainz rate limiting, served as an HTML page rather than
+  // JSON -- and with no retry each one threw out of the account entirely. The
+  // run reported `accounts read: 2/10` and looked like eight dead handles.
+  //
+  // A 404 IS NOT RETRIED. It means "no such user" and will not change, and
+  // retrying it spends the run's clock to learn nothing, which CLAUDE.md
+  // records costing the hourly refresh 18 of 213 rows.
+  for (let attempt = 0; attempt < 4; attempt++) {
+    let r;
+    try {
+      r = await fetch(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(45000) });
+    } catch (err) {
+      if (attempt === 3) throw new Error(`network: ${err.message}`);
+      await sleep(2000 * (attempt + 1));
+      continue;
+    }
+    if (r.status === 404) throw new Error('HTTP 404 no such ListenBrainz user');
+    const body = await r.text();
+    let json = null;
+    try { json = JSON.parse(body); } catch { /* an HTML refusal, not JSON */ }
+    if (r.ok && json) {
+      // ListenBrainz publishes its own budget. Honouring it is cheaper than
+      // being refused and backing off afterwards.
+      const left = Number(r.headers.get('x-ratelimit-remaining'));
+      const resetIn = Number(r.headers.get('x-ratelimit-reset-in'));
+      if (Number.isFinite(left) && left <= 1 && Number.isFinite(resetIn) && resetIn > 0) {
+        await sleep(Math.min(10000, resetIn * 1000 + 250));
+      }
+      return json;
+    }
+    if (attempt === 3) {
+      // THE STATUS, NOT THE PARSE ERROR. "Unexpected token '<'" says nothing
+      // about what happened; `HTTP 429` says it exactly, and the two have
+      // different fixes.
+      throw new Error(`HTTP ${r.status}${json ? '' : ' (not JSON)'} ${body.slice(0, 120).replace(/\s+/g, ' ')}`);
+    }
+    const ra = Number(r.headers.get('retry-after'));
+    await sleep(Number.isFinite(ra) && ra > 0 ? Math.min(30000, ra * 1000) : 2000 * (attempt + 1));
+  }
+  throw new Error('unreachable');
 }
 
 export async function lbDailyCountsFor(handle) {
