@@ -1,0 +1,120 @@
+name: Probe ListenBrainz listen paging
+
+# READ-ONLY. What order does /1/user/{u}/listens return, and what do min_ts and
+# max_ts actually do?
+#
+# WHY. backfill_source_daily.mjs and capture_wrapped_charts.mjs both walk this
+# endpoint BACKWARDS -- ask for a page, then set max_ts to the oldest listen
+# seen minus one -- and a dry run proved that walk reads exactly ONE page per
+# account: at count=1000 five accounts read 5000 plays, and at count=200 the
+# same five read 1000. The total scales with the page size, which is the shape
+# of a pager that stops after the first page.
+#
+# WHY A PROBE AND NOT A GUESS. Three explanations fit that evidence and they
+# have different fixes: the response is ascending (so the cursor is taken from
+# the wrong end), min_ts and max_ts cannot both be set (so one is ignored), or
+# the bounds are exclusive in a way that empties the second page. The API is
+# blocked from a Claude session, so it is asked from a runner.
+#
+# NO FAN HANDLE. It asks about a well-known PUBLIC ListenBrainz account, and
+# prints only epoch integers and counts -- never a title, an artist or one of
+# our fans' handles. The question is about the endpoint, not about anybody's
+# listening.
+
+on:
+  workflow_dispatch:
+    inputs:
+      user:
+        description: 'A PUBLIC ListenBrainz username to ask about. Never one of our fans.'
+        required: false
+        default: 'rob'
+      count:
+        description: 'Listens per request'
+        required: false
+        default: '5'
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Ask
+        env:
+          LB_USER: ${{ github.event.inputs.user }}
+          LB_COUNT: ${{ github.event.inputs.count }}
+        run: |
+          node --input-type=module -e '
+          const U = process.env.LB_USER || "rob";
+          const N = Number(process.env.LB_COUNT || 5);
+          const B = `https://api.listenbrainz.org/1/user/${encodeURIComponent(U)}/listens`;
+          const get = async (params) => {
+            const qs = new URLSearchParams({ count: String(N), ...params });
+            const r = await fetch(`${B}?${qs}`, { headers: { Accept: "application/json" } });
+            if (!r.ok) return { err: `HTTP ${r.status}` };
+            const d = await r.json();
+            const ls = d?.payload?.listens || [];
+            return { n: ls.length, ts: ls.map(l => l.listened_at),
+                     count: d?.payload?.count, latest: d?.payload?.latest_listen_ts,
+                     oldest: d?.payload?.oldest_listen_ts };
+          };
+          const show = (label, r) => {
+            if (r.err) { console.log(`${label}: ${r.err}`); return; }
+            const asc = r.ts.length > 1 && r.ts.every((v, i) => i === 0 || v >= r.ts[i - 1]);
+            const desc = r.ts.length > 1 && r.ts.every((v, i) => i === 0 || v <= r.ts[i - 1]);
+            console.log(`${label}: n=${r.n} order=${asc ? "ASCENDING (oldest first)" : desc ? "descending (newest first)" : "neither"}`);
+            console.log(`    ts: ${r.ts.join(" ")}`);
+          };
+
+          // The same window backfill_source_daily.mjs uses.
+          const FROM = Math.floor(Date.parse("2026-06-30T00:00:00Z") / 1000);
+          const TO   = Math.floor(Date.parse("2026-12-31T00:00:00Z") / 1000);
+          console.log(`user=${U} count=${N} window=${FROM}..${TO}`);
+          console.log("");
+          console.log("=== 1. what the four bound combinations return ===");
+          show("no bounds        ", await get({}));
+          show("min_ts only      ", await get({ min_ts: FROM }));
+          show("max_ts only      ", await get({ max_ts: TO - 1 }));
+          show("BOTH min and max ", await get({ min_ts: FROM, max_ts: TO - 1 }));
+
+          console.log("");
+          console.log("=== 2. the walk the backfill actually performs ===");
+          console.log("    (min_ts pinned, max_ts moved to the LAST item of the page minus one)");
+          let maxTs = TO - 1;
+          for (let i = 1; i <= 4; i++) {
+            const r = await get({ min_ts: FROM, max_ts: maxTs });
+            if (r.err) { console.log(`  page ${i}: ${r.err}`); break; }
+            console.log(`  page ${i}: asked max_ts=${maxTs}  got n=${r.n}  first=${r.ts[0] ?? "-"}  last=${r.ts[r.ts.length - 1] ?? "-"}`);
+            if (!r.n) { console.log("    EMPTY -> this is where the walk stops"); break; }
+            maxTs = r.ts[r.ts.length - 1] - 1;
+          }
+
+          console.log("");
+          console.log("=== 3. the same walk with the cursor from the MINIMUM timestamp ===");
+          console.log("    (what the walk should do if the response is ascending)");
+          let mx = TO - 1;
+          for (let i = 1; i <= 4; i++) {
+            const r = await get({ min_ts: FROM, max_ts: mx });
+            if (r.err) { console.log(`  page ${i}: ${r.err}`); break; }
+            const lo = Math.min(...r.ts);
+            console.log(`  page ${i}: asked max_ts=${mx}  got n=${r.n}  min=${Number.isFinite(lo) ? lo : "-"}`);
+            if (!r.n) break;
+            mx = lo - 1;
+          }
+
+          console.log("");
+          console.log("=== 4. max_ts ALONE, walked back (no min_ts at all) ===");
+          let m2 = TO - 1;
+          for (let i = 1; i <= 4; i++) {
+            const r = await get({ max_ts: m2 });
+            if (r.err) { console.log(`  page ${i}: ${r.err}`); break; }
+            console.log(`  page ${i}: asked max_ts=${m2}  got n=${r.n}  first=${r.ts[0] ?? "-"}  last=${r.ts[r.ts.length - 1] ?? "-"}`);
+            if (!r.n) break;
+            m2 = Math.min(...r.ts) - 1;
+          }
+          console.log("");
+          console.log("done.");
+          '
