@@ -4983,6 +4983,101 @@ could reproduce.
   and that row carries `librefm/souralis`. Ninth instance of a label asserting a
   cause nobody checked, this time in the data rather than in a message.
 
+## A PAGINATED READ ON A NON-UNIQUE SORT KEY RETURNS A DIFFERENT NUMBER EVERY TIME
+
+Found 2026-12-31 from the owner asking *"How did i go from over 10% to just
+6%?"* about the Recap's *"of every campaign stream we logged, N% was you"*
+slide. The fall itself was real and correct (below). Chasing it turned up a
+second thing: **the denominator was a different number every time anyone
+asked.** One quantity, four readings:
+
+| asked | community totalPlays |
+|---|---|
+| SQL over the same rows, twice | **2,614,742 · 2,614,742** |
+| the cached API payload | 2,628,403 |
+| `/api/wrapped?fresh=1` | 2,618,230 |
+| `/api/wrapped?fresh=1` again | **2,636,548** |
+
+A spread of **21,806 plays**, always above the truth.
+
+- **THE CAUSE IS ONE MISSING COLUMN IN AN `ORDER BY`.** `allRows()` paged
+  `user_daily_counts` with `.order('day_key')` and nothing else — and every fan
+  on the board has a row for the same day, so one `day_key` is 200+ **tied**
+  rows that Postgres may return in any order. `OFFSET n LIMIT 1000` re-sorts on
+  every page request, so a row sitting at index 999 on one pass sits at 1000 on
+  the next: it comes back in **both** pages and is counted twice, while whatever
+  displaced it is never read. Postgres gives no stability guarantee for tied
+  rows across separate queries, and the tie order moves with the plan.
+- **IT SURVIVED BECAUSE EVERY READING IS PLAUSIBLE ON ITS OWN AND NOTHING EVER
+  COMPARED TWO.** There is no error, no short page, no log line — just a
+  headline number that is quietly wrong by up to 1%. The only reason it
+  surfaced is that the owner remembered a different percentage.
+- **THE PERSONAL PANEL WAS NEVER AFFECTED, which is why no fan could report
+  it.** `allRows(sb, { appUserId })` is ~185 rows, so the first page is short
+  and the loop never paginates. Exactly the three figures nobody can check by
+  eye went wrong: the community total, the community song ranking and the
+  community day chart.
+- **Fixed by ordering on the whole primary key** (`day_key, app_user_id`),
+  **plus a dedupe that REPORTS what it caught** (`pageDupes` in the payload).
+  The two halves are independent and the mutations say so: dropping the
+  tiebreaker loses rows (2,715 of 2,717 in the harness) while the dedupe keeps
+  the *total* plausible, so a test asserting only the total passes against half
+  the fix. **`pageDupes === 0` is the check that bites.**
+  - The dedupe is not redundant: **OFFSET pagination against a LIVE table
+    re-reads a row whenever an insert lands before the current offset**, and the
+    hourly cron writes while the page is being read. A unique order does not
+    help there; the dedupe does.
+- **THE SAME SORT KEY WAS IN SIX OTHER PAGINATED READS**, all now carrying a
+  tiebreaker. The one that mattered most is `extensionTimesByTrack` in
+  `api/cron-scrobbles.js`, ordered by `listened_at` — second-granular, so ties
+  are the norm. A phantom duplicate there becomes an extra **dedup candidate**,
+  which can cancel a real Last.fm play; that is the irreversible direction this
+  file keeps warning about. `api/ingest-scrobble.js` was already ordering by
+  `id` and was the only one that was safe.
+- **`CACHE_SHAPE` v18 → v19, and this is NOT a shape change.** The cached
+  payload holds the inflated figure, so without the bump it is served for the
+  rest of its TTL and the fix reads exactly like a deploy that never happened.
+  **A cached wrong number is worse than a cold cache.**
+- **VERIFIED LIVE:** `shape: v19`, `pageDupes: 0`, and two independent
+  `?fresh=1` reads returning **2,614,847** and **2,614,847** — identical, and
+  105 above the SQL truth measured an hour earlier, which is an hour of real
+  streaming.
+- **`test_wrapped_pagination.mjs` has two halves and the second is the one with
+  a future.** It drives a fake that reproduces Postgres's freedom to reorder
+  tied rows; and it walks **every** paginated read in the API, requiring the
+  ordered-plus-`.eq()`-pinned columns to contain a known unique key of that
+  table, so the next read written is covered with no edit there. An
+  unrecognised table **fails** rather than passing — a read nobody could
+  classify is the next instance of this bug.
+  - **MY FIRST FIXTURE REMOVED THE CASE IT EXISTS TO TEST.** 10 days × **250**
+    fans puts the tie-group boundaries exactly on 1000 and 2000, i.e. exactly
+    on the page boundaries, so rotating a group could never push a row across
+    one — and the central mutation passed §1 and §2 clean, caught only by the
+    structural check. **247 fans** is the fixture; the row count per day must
+    not divide the page size.
+  - **THE SCANNER'S FIRST TWO WINDOWS WERE EACH WRONG IN THEIR OWN DIRECTION.**
+    Stopping at the chain's `;` makes a query built across two statements
+    (`let sel = sb.from(…); … await sel.order(…).range(…)`) **invisible**, and
+    its mutation was caught by nothing; taking everything up to the next
+    `sb.from(` swallowed an unrelated later `.range()` and flagged a six-row
+    select of an aggregate view. It is the chain's own statement plus any later
+    statement mentioning the variable it was assigned to.
+  - Mutation-tested seven ways, 1–4 real failures each.
+- **THE SHARE ITSELF WAS NOT A BUG, and the fall is the honest direction.**
+  The owner's signed-in profile holds 159,906 plays and barely moved; the
+  community went from ~1,549,854 before the 2026-12-30 Last.fm backfill to
+  2.61M after it — so 10.32% → 6.12%. **672,553 plays, 25.7% of the whole
+  window, are dated before 2026-08-13**, which is when `user_daily_counts`
+  began: those rows did not exist at all until that backfill. The 10% was
+  inflated by the community being under-counted, not by anyone being bigger.
+- **AND "YOU STREAMED 159,906" IS ONE PROFILE, NOT ONE PERSON.** The Recap is
+  computed for the `app_user_id` the reader is signed in as, and the owner has
+  **three**: 159,906 (Alice9629/Alice2996/Lovesickblink16/demibandwout),
+  107,937 (Blinksunited) and 81,627 (blackpinkshazam/prettysavageice) —
+  **349,470 combined, 13.37%**. Nothing merges profiles and nothing tells a
+  reader the other two exist. Not a bug; a product gap worth knowing before
+  anyone quotes their own number.
+
 ## THE WRAPPED WAS APOLOGISING FOR DATA IT NOW HAS
 
 Two stale claims, both corrected 2026-12-30, both user-visible with the Recap
