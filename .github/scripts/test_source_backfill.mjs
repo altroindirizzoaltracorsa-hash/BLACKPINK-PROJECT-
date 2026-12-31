@@ -372,5 +372,44 @@ console.log('\n--- 8. the source, and what the file must keep saying');
         'and it is dry unless WRITE=1 exactly');
 }
 
+console.log('\n--- 9. readExisting PAGES, because PostgREST caps a select at 1000 rows');
+{
+  // THIS IS THE BUG THAT COST 259,622 PLAYS ON 2026-12-31. readExisting batched
+  // 50 fans across a 184-day window -- up to ~9,200 rows -- with no .range(),
+  // and PostgREST silently returned 1000. Every row past the cap came back
+  // INVISIBLE, so mergeRows saw prev=null, Math.max(0, n) returned the
+  // backfilling source's own count, and the upsert OVERWROTE a combined
+  // all-sources figure with a single-source one. One fan's Recap went
+  // 159,906 -> 80,814.
+  //
+  // It is the same 1000-row cap api/wrapped.js was fixed for the same morning.
+  const { readExisting } = await import('./lib/daily_merge.mjs');
+  const CAP = 1000;
+  const rows = [];
+  for (let f = 0; f < 30; f++) {
+    for (let d = 0; d < 100; d++) {
+      rows.push({ app_user_id: `fan${f}`, day_key: `2026-07-${String((d % 28) + 1).padStart(2, '0')}-${d}`, jump: 1 });
+    }
+  }
+  // A SUPABASE THAT CAPS, exactly as the real one does. A fake that returns
+  // everything cannot see this bug -- which is why nothing caught it.
+  let requests = 0;
+  const sb = {
+    from: () => {
+      let fromIdx = 0, toIdx = CAP - 1;
+      const q = {
+        select: () => q, in: () => q, gte: () => q, lt: () => q, order: () => q,
+        range: (a, b) => { fromIdx = a; toIdx = Math.min(b, a + CAP - 1); return q; },
+        then: (res) => { requests++; res({ data: rows.slice(fromIdx, toIdx + 1), error: null }); },
+      };
+      return q;
+    },
+  };
+  const got = await readExisting(sb, [...new Set(rows.map(r => r.app_user_id))], '2026-06-30', '2026-12-31');
+  check(got.size === rows.length, 'every stored row is read, not just the first 1000',
+        `${got.size} of ${rows.length}`);
+  check(requests > 1, 'which takes more than one request', `requests=${requests}`);
+}
+
 console.log(`\nFAILURES: ${fails}`);
 process.exit(fails ? 1 : 0);

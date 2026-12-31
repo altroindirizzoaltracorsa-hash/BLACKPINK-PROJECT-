@@ -33,26 +33,42 @@ export async function trackColumns(sb) {
 
 // Every stored row for these fans in the window, keyed uid\0day.
 //
-// ORDERED BY THE WHOLE PRIMARY KEY, not by day_key alone. Every fan has a row
-// for the same day, so one day_key is 200+ TIED rows that Postgres may return
-// in any order; CLAUDE.md records that exact read making the Recap's community
-// total a different number every time it was computed. This read is batched
-// rather than paged, but the ordering costs nothing and the next person to add
-// a .range() here inherits it.
+// PAGED, AND THE PAGING IS WHY THIS FUNCTION EXISTS AS A FUNCTION. PostgREST
+// caps a select at 1000 rows and says nothing about it. This read asked for 50
+// fans across a 184-day window -- up to ~9,200 rows -- and got 1000. Every row
+// past the cap came back INVISIBLE, so `prev` was null, `Math.max(0, n)`
+// returned the backfilling source's own count, and the upsert OVERWROTE a
+// combined all-sources figure with a single-source one.
+//
+// MEASURED: on 2026-12-31 the Stats.fm run lowered 1,627 rows. One fan's Recap
+// went 159,906 -> 80,814, and their 20-24 November read jump 17/25/17/2/0 where
+// the untouched days either side read 148/149/146.
+//
+// IT IS THE SAME 1000-ROW CAP api/wrapped.js was fixed for the same morning,
+// reused four hours later. So: ordered by the WHOLE primary key (one day_key is
+// 200+ tied rows, and OFFSET over a non-unique sort returns a row twice and
+// another never), paged with .range(), and a page that comes back full is
+// followed by another rather than assumed to be the end.
 export async function readExisting(sb, uids, fromDay, toDay) {
   const existing = new Map();
+  const PAGE = 1000;
   for (let i = 0; i < uids.length; i += 50) {
     const slice = uids.slice(i, i + 50);
-    const { data, error } = await sb
-      .from('user_daily_counts')
-      .select('*')
-      .in('app_user_id', slice)
-      .gte('day_key', fromDay)
-      .lt('day_key', toDay)
-      .order('day_key', { ascending: true })
-      .order('app_user_id', { ascending: true });
-    if (error) throw new Error(`read existing: ${error.message}`);
-    for (const r of data || []) existing.set(r.app_user_id + '\u0000' + r.day_key, r);
+    for (let from = 0; ; from += PAGE) {
+      const { data, error } = await sb
+        .from('user_daily_counts')
+        .select('*')
+        .in('app_user_id', slice)
+        .gte('day_key', fromDay)
+        .lt('day_key', toDay)
+        .order('day_key', { ascending: true })
+        .order('app_user_id', { ascending: true })
+        .range(from, from + PAGE - 1);
+      if (error) throw new Error(`read existing: ${error.message}`);
+      const rows = data || [];
+      for (const r of rows) existing.set(r.app_user_id + '\u0000' + r.day_key, r);
+      if (rows.length < PAGE) break;
+    }
   }
   return existing;
 }
