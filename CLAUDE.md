@@ -5769,6 +5769,143 @@ second phase shipped the day before.
   (`test_scrobbler_help_autoopen.mjs`, `probe_live_popup.mjs`, this one) and
   only this one was answering a question the constant had stopped answering.
 
+---
+
+## THE 2026 RECAP HAD NO END DATE, AND ASKING FOR A COUNTDOWN IS WHAT FOUND IT
+
+Asked for 2026-12-31, the morning the Recap opened: *"Can you make a countdown
+for it? So when I share the cards it shows the countdown too"*, then scoped by
+the owner to **the two sharing cards generated on /soon**, not all eleven.
+
+- **THERE WAS NOTHING LEFT TO COUNT DOWN TO, which is why this was worth asking
+  about rather than guessing at.** `WR_RECAP_LAUNCH` had passed that morning and
+  the cards already read `OUT NOW`. The only live deadline was the one nobody
+  had written down: **today is the last day the Recap is about.**
+- **AND THE SERVER DID NOT ENFORCE IT.** `windowTo` was `wrappedDayKey(0)` —
+  today's UTC date, **rolling** — and `allRows` filtered `day_key >=
+  WINDOW_FROM` with **no upper bound at all**. So from 00:00 UTC on 1 January,
+  January's plays would have flowed into the "2026 Recap" and the window line
+  would have read `2027-01-01`, against the owner's own rule recorded in this
+  file: *"for the wrapped only from june … till December 31st"*.
+  - **FOUR READS WERE UNBOUNDED, NOT ONE.** `allRows`, `votesFor` (two queries),
+    `badgesFor` and `topVoters` all took only a `from`. **A partly capped year
+    is worse than an uncapped one**, because the page then contradicts itself
+    and only one half of it is wrong — a window line saying 31 December with a
+    vote count under it still climbing.
+  - **`winnersIndex` IS THE FIFTH AND IT WAS THE WORST SHAPE: `windowTo` was a
+    LABEL.** It was returned as `to:` and mixed into the cache key while the
+    rows were read from `from` to whenever, so the field asserted a window
+    nothing applied. Eleventh instance in this file of a label asserting
+    something nobody checked, and the only one found by reading rather than by
+    a fan reporting it.
+  - **IT COULD NOT HAVE BEEN SEEN TODAY.** On 2026-12-31 `wrappedDayKey(0)`
+    already returns `2026-12-31`, so the cap changes **no figure at all** until
+    the instant it is the only thing doing anything. That is what makes it a
+    test rather than a look — `test_wrapped.mjs` §5 asserts both bounds are
+    sent, §9 pins `WINDOW_TO` and the card's constant against it.
+  - **`windowTo` IS CLAMPED, NOT REPLACED** (`today > WINDOW_TO ? WINDOW_TO :
+    today`). It feeds the cache key, `rankSongs`' per-day-available rates and
+    the archive walk; before the cutoff it is today exactly as it was.
+  - **No `CACHE_SHAPE` bump, deliberately.** The payload is byte-identical today
+    (no row exists past today), so there is nothing stale to serve — and after
+    the cutoff the clamp is what keeps a 31 December payload *valid* instead of
+    being invalidated daily and recomputed with January in it.
+
+- **THE CARD IS A FROZEN SNAPSHOT, SO THE COUNTDOWN ALONE WOULD HAVE BEEN A
+  FIGURE NOBODY COULD DATE.** A fan shares a PNG at noon reading `12H 7M LEFT`;
+  at eleven at night it still reads `12H 7M LEFT` and nothing in it says how old
+  it is. So `wrCountdownText()` returns **two** strings and every caller draws
+  both: the countdown, which is the ask and goes stale, and
+  `COUNTING STOPS 00:00 UTC 1 JAN`, which cannot. Same rule as `SAMPLED 1-in-N`
+  on the visitor panel — **if a figure cannot survive being quoted without its
+  caveat, the caveat belongs in the figure.**
+  - **The deadline is SPELLED FROM THE CONSTANT** (`wrCountdownStamp()`), never
+    typed beside it. A hand-written "1 JAN" is a second copy of the one fact the
+    function exists to tell the truth about, and it would go on reading 1 JAN
+    after the constant moved.
+    - **AND THE CHECK FOR THAT PASSED AGAINST A HARDCODED STAMP, which is the
+      finding worth keeping.** The first test recomputed the expected string
+      from `WR_WINDOW_END` as the page reports it — a **mirror**, so replacing
+      the whole function body with the literal `'00:00 UTC 1 JAN'` failed
+      **nothing**: the literal and the derivation agree for exactly as long as
+      nobody moves the constant, which is the condition under which the check
+      is worthless. Caught only by running that mutation.
+    - **The fix is a parameter, not a source regex.** `wrCountdownStamp(end)`
+      and `wrCountdownText(now, end)` take the instant, so the test drives them
+      at an unrelated one (`13:45 UTC 5 MAR`) and a literal cannot survive it.
+      Not scaffolding: `wrCountdownText` already took `now` for the same
+      reason, and a formatter that can only ever spell one moment is the shape
+      the literal was hiding in. Both mutations — the literal, and ignoring the
+      argument — fail it now.
+  - **NEVER `0H 0M`, NEVER NEGATIVE.** Past the cutoff it reads `2026 IS FINAL`
+    / `COUNTING CLOSED …`, because a card that outlives its own deadline is the
+    one sentence on it that can be flatly wrong — the same objection that put
+    `OUT NOW` where `COMING 31 DECEMBER` used to be.
+  - **IT PAIRS WITH `OUT NOW` AND NEVER WITH `COMING`**, so the pre-launch card
+    is byte-identical to what it always was. A clock counting the year down
+    above a Recap nobody can open yet is a deadline to do something the card
+    does not let you do.
+  - Hours and minutes, never seconds: a per-second timer on a page whose card
+    can never have seconds is two formats for one clock. The **days** branch is
+    dead code today (the window closes less than a day after the Recap opened)
+    and alive the moment `WR_WINDOW_END` moves.
+
+- **`WR_WINDOW_END` IS A THIRD CONSTANT ON PURPOSE**, even though it lands on
+  the same instant as `WR_TAKEOVER_END` today. One is when the year closes, the
+  other is how long the domain keeps pushing the Recap. **This file has already
+  paid once for coupling two campaign dates into one** — the teaser's share
+  buttons outlived the cards they opened because the cards' gate and the copy's
+  gate were the same constant. Collapsing these two would mean a decision to
+  shorten the takeover silently shortened the year.
+  - **The duplication against the server's `WINDOW_TO` is FORCED, not lazy.**
+    These two cards are drawn for a signed-out visitor with **no payload**, so
+    `window.to` — the one field that would have shared the date — is exactly
+    what they cannot read. So the two copies are compared instead, the way
+    `test_linked_account_sources.mjs` compares the CHECK constraint against the
+    sources the server writes. The page test also asserts the bound is a **query
+    filter** and not another label.
+
+- **ONLY THE RENDER SHOWED THE SPACING, AND EVERY LINE WAS CORRECT BEFORE IT.**
+  First draft put the two lines at even gaps — 48px from the figure to the
+  deadline, 46px from the deadline to the category heading — so the deadline had
+  no more to do with the figure it qualifies than with the heading it has nothing
+  to do with, and four lines read as one crowded block. Now ~19px above and
+  ~38px below. The test pins the **claim** (the deadline is closer to its own
+  figure than to the heading) rather than the pixels, so retuning cannot quietly
+  undo it.
+  - **And it shipped at 0.42 alpha, the dimmest text on the card** — below
+    `OUT NOW` (0.78) and the group heading (0.45) — which is the wrong way round
+    for the only line still true a week after the screenshot. 0.58 now. Third
+    time this file has had to rescue load-bearing copy from a treatment chosen
+    for decoration, after the scrobbler sheet's 0.56rem/20%.
+
+- **THE PAGE CARRIES THE SAME CLOCK, TICKING.** Not asked for and done anyway,
+  because the first thing a reader does with a shared card is follow the link on
+  it, and a card saying `11H 20M LEFT` whose own landing page mentions no
+  deadline reads as a figure invented for an image. One `wrCountdownText`, so
+  the two cannot disagree. One timer, **cleared before it is set** —
+  `renderRecapSoon` runs on every `showPage('recapsoon')` and the service worker
+  reloads the document a second or two after a fresh build, so without the clear
+  a reader navigating back and forth accumulates timers all writing to one
+  element. `wrClockTick` is called **after** `innerHTML`, or it clears itself on
+  the first tick and the clock sits on the minute the page loaded at, for ever —
+  which looks exactly like a working countdown until somebody watches it.
+
+- **Mutation-tested fifteen ways**, every anchor asserted applied exactly once
+  and both files md5-verified back: the countdown gone from the card (4
+  failures), the deadline line dropped (2), `WR_WINDOW_END` moved with the
+  stamp left to follow (1 — the server cross-check), the stamp hardcoded (0,
+  then 1 after the parameter), the argument ignored, the closed state removed
+  so it counts negative (1), the clock drawn pre-launch (1), the four lines
+  evenly spaced again (2 — it put the deadline *below* the heading), the
+  deadline back to 0.42 (1), `UNDER A MINUTE` removed (1), the server bound
+  removed (1), the page's clock removed (2), the ticker's clear removed (1),
+  the day form removed (1).
+
+- **`/recap` ITSELF HAS NO CLOCK.** Scope was the cards; the page they come from
+  followed for the reason above, and the Recap did not. Not a decision anyone
+  took on the merits — ask before adding it.
+
 ## Auto-discovery of new releases
 
 `fetch_artist_streams.py` (the daily `fetch-catalog.yml` job) **auto-detects brand-new releases** so a fresh single/EP is counted from day one — no manual `FIXED_TRACKS` edit needed. This is what fixes the old failure mode where a drop (e.g. Jennie's *Fallen Angel* EP) went uncounted until someone noticed.

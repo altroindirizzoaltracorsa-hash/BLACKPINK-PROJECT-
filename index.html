@@ -1836,6 +1836,27 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
   .rs-title span { color: var(--pink); }
   .rs-sub { font-family: var(--wr-sans); font-size: 0.8rem; letter-spacing: 0.18em;
             text-transform: uppercase; color: var(--muted); margin-top: 0.9rem; }
+  /* ── THE CUTOFF CLOCK ───────────────────────────────────────────────────
+     The page half of the countdown drawn onto the two share cards. Bebas at
+     display size in pink, which is what the cards use, so the page and the
+     image a reader arrives from are recognisably the same thing.
+
+     THE SECOND LINE IS NOT SMALL PRINT. It carries the absolute deadline,
+     which is the only part of a countdown that stays true once it has been
+     screenshotted -- so it is 0.68rem at 62%, brighter and bigger than
+     .rs-sub and .rs-note beside it, and nowhere near the 0.56rem-at-20%
+     treatment this file has already had to undo once for load-bearing copy.
+
+     `.closed` drops the pink after the cutoff: pink is the site's urgency
+     colour and there is nothing left to be urgent about. */
+  .rs-clock { margin-top: 1.5rem; }
+  .rs-clock-big { display: block; font-family: var(--display);
+                  font-size: clamp(1.7rem, 7.5vw, 2.5rem); letter-spacing: 0.05em;
+                  line-height: 1; color: var(--pink); }
+  .rs-clock.closed .rs-clock-big { color: var(--white); }
+  .rs-clock-sub { display: block; font-family: var(--wr-sans); font-size: 0.68rem;
+                  letter-spacing: 0.16em; text-transform: uppercase;
+                  color: rgba(245,240,240,0.62); margin-top: 0.5rem; }
   .rs-group { font-family: var(--wr-sans); font-size: 0.6rem; letter-spacing: 0.3em;
               text-transform: uppercase; color: rgba(245,240,240,0.42);
               margin: 1.6rem 0 0.7rem; }
@@ -30866,6 +30887,86 @@ const WR_RECAP_LAUNCH = Date.UTC(2026, 11, 31, 0, 0, 0);   // 31 December 2026
 const WR_TAKEOVER_END = Date.UTC(2027, 0, 1, 0, 0, 0);   // teaser → the Recap
 const WR_LANDING_END  = Date.UTC(2027, 0, 7, 0, 0, 0);   // Recap → the home page
 
+// ── WHEN 2026 STOPS COUNTING ──────────────────────────────────────────────
+//
+// The instant after the last day the Recap is about: the end of day_key
+// 2026-12-31, which is 00:00 UTC on 1 January. Asked for 2026-12-31 ("can you
+// make a countdown for it? so when i share the cards it shows the countdown
+// too"), and the launch date was spent by then, so this is the only live
+// deadline there was to count down to.
+//
+// IT IS A THIRD CONSTANT ON PURPOSE, even though it lands on the same instant
+// as WR_TAKEOVER_END today. They are different facts: one is when the year
+// closes, the other is how long the domain keeps pushing the Recap, and this
+// file has already paid once for coupling two campaign dates into one -- the
+// teaser's share buttons outlived the cards they opened because the cards'
+// gate and the copy's gate were the same constant. Collapsing these two would
+// mean a decision to shorten the takeover silently shortened the year.
+//
+// THE SERVER HOLDS THE SAME DATE as WINDOW_TO in api/wrapped.js, and that
+// duplication is forced rather than lazy: these two cards are drawn for a
+// signed-out visitor with no payload, so `window.to` -- the one field that
+// would have shared it -- is exactly what they cannot read.
+// test_wrapped_page.mjs compares the two and fails on drift, the way
+// test_linked_account_sources.mjs compares the CHECK constraint against the
+// sources the server writes.
+const WR_WINDOW_END = Date.UTC(2027, 0, 1, 0, 0, 0);     // end of 2026-12-31 UTC
+
+// HOURS AND MINUTES, NEVER SECONDS, AND IT RETURNS THE DEADLINE TOO.
+//
+// A canvas card is a FROZEN SNAPSHOT. A fan who shares one at noon saying
+// "12H LEFT" has posted an image that still says 12H LEFT at eleven at night,
+// and nothing in it can tell a reader how old it is. So every caller gets two
+// strings: the countdown, which is what was asked for and goes stale, and the
+// absolute instant it counts to, which cannot. A stale "9H 40M LEFT" above
+// "COUNTING STOPS 00:00 UTC 1 JAN" is still checkable by whoever reads it;
+// the countdown alone is not. Same rule as SAMPLED 1-in-N on the visitor
+// panel -- if a figure cannot survive being quoted without its caveat, the
+// caveat belongs in the figure.
+//
+// NEVER 0H 0M, AND NEVER NEGATIVE. Past the cutoff it says the year is closed
+// instead of counting down into last week, because a card that outlives its
+// own deadline is the one sentence on it that can be flatly wrong -- the same
+// objection that put OUT NOW where "COMING 31 DECEMBER" used to be.
+//
+// DAYS ARE HANDLED although tonight can never need them: the window closes
+// less than a day after the Recap opened, so `d` is dead code today and alive
+// the moment WR_WINDOW_END is ever moved. Two lines against a function that
+// would otherwise read "47H 12M LEFT".
+//
+// THE DEADLINE IS SPELLED FROM THE CONSTANT, not typed out beside it. A
+// hand-written "00:00 UTC 1 JAN" is a second copy of the one fact this
+// function exists to tell the truth about, and it would go on reading 1 JAN
+// after the constant moved -- a caption asserting a deadline nobody enforces,
+// which is the same defect as the uncapped window the server half of this
+// change fixes.
+// IT TAKES THE INSTANT. Not scaffolding: `wrCountdownText` already took `now`
+// for exactly this reason, and a formatter that can only ever spell one moment
+// is the shape a hardcoded string hides inside. A mutation replacing the whole
+// body with '00:00 UTC 1 JAN' passed every check in the suite, because the test
+// recomputed the same string from the same constant and a mirror cannot see the
+// branch it mirrors -- so the test drives it at an unrelated instant instead.
+function wrCountdownStamp(end = WR_WINDOW_END) {
+  const d = new Date(end);
+  const MON = ['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
+  const hh = String(d.getUTCHours()).padStart(2, '0');
+  const mm = String(d.getUTCMinutes()).padStart(2, '0');
+  return `${hh}:${mm} UTC ${d.getUTCDate()} ${MON[d.getUTCMonth()]}`;
+}
+
+function wrCountdownText(now = Date.now(), end = WR_WINDOW_END) {
+  const ms = end - now;
+  const stops = `COUNTING STOPS ${wrCountdownStamp(end)}`;
+  if (ms <= 0) return { big: '2026 IS FINAL', sub: `COUNTING CLOSED ${wrCountdownStamp(end)}`, closed: true };
+  const mins  = Math.floor(ms / 60000);
+  const d = Math.floor(mins / 1440), h = Math.floor(mins / 60) % 24, m = mins % 60;
+  const big = d > 0 ? `${d}D ${h}H LEFT`
+            : h > 0 ? `${h}H ${m}M LEFT`
+            : m > 0 ? `${m}M LEFT`
+            :         'UNDER A MINUTE LEFT';
+  return { big, sub: stops, closed: false };
+}
+
 // ONE ANSWER, so routeInitial does not carry the campaign calendar inside an
 // `if`. Returns the page a bare `/` should open, or null for "leave it alone".
 function recapLanding(now = Date.now()) {
@@ -32162,6 +32263,49 @@ function wrTeaserPillsHtml(prefix) {
   return group(WR_TEASER_MINE, WR_TEASER_LINES) + group(WR_TEASER_OURS, WR_TEASER_LINES_US);
 }
 
+// ── THE SAME CLOCK, ON THE PAGE THE CARDS COME FROM ───────────────────────
+//
+// The ask was the cards, and this is the page they are generated on. A card
+// saying "11H 20M LEFT" whose own landing page says nothing about a deadline
+// reads as a figure somebody made up for an image -- and the first thing a
+// reader does with a shared card is follow the link on it. So the page shows
+// the same clock, from the same wrCountdownText, in the same words.
+//
+// THE PAGE'S COPY TICKS AND THE CARD'S CANNOT, which is the whole difference
+// between them and the reason the card carries the absolute instant as well.
+//
+// MINUTE RESOLUTION, POLLED EVERY 20s. Seconds would mean a per-second timer
+// and two different formats between the page and the card, and the card can
+// never have them. 20s is what keeps the minute flipping promptly without the
+// page claiming a precision it is not drawn at.
+function wrClockHtml(prefix) {
+  const cd = wrCountdownText();
+  return `<p class="${prefix}-clock${cd.closed ? ' closed' : ''}" id="${prefix}-clock">`
+    + `<span class="${prefix}-clock-big">${escapeHtml(cd.big)}</span>`
+    + `<span class="${prefix}-clock-sub">${escapeHtml(cd.sub)}</span>`
+    + '</p>';
+}
+
+// ONE TIMER, CLEARED BEFORE IT IS SET. renderRecapSoon runs on every
+// showPage('recapsoon'), and the service worker reloads the document on
+// controllerchange a second or two after a fresh build -- so without the
+// clear a reader who navigates back and forth accumulates timers, each
+// writing to the same element. It also stops itself once the element has gone,
+// which is what happens when the reader leaves the page.
+let _wrClockTimer = null;
+function wrClockTick(prefix) {
+  if (_wrClockTimer) clearInterval(_wrClockTimer);
+  _wrClockTimer = setInterval(() => {
+    const el = document.getElementById(`${prefix}-clock`);
+    if (!el) { clearInterval(_wrClockTimer); _wrClockTimer = null; return; }
+    const cd = wrCountdownText();
+    el.className = `${prefix}-clock${cd.closed ? ' closed' : ''}`;
+    el.innerHTML =
+        `<span class="${prefix}-clock-big">${escapeHtml(cd.big)}</span>`
+      + `<span class="${prefix}-clock-sub">${escapeHtml(cd.sub)}</span>`;
+  }, 20000);
+}
+
 // THE TWO SHARE CARDS, offered here rather than only inside the Recap -- the
 // Recap is not open yet, so the gallery that normally holds them is behind a
 // page nobody can reach. A teaser nobody can post is a teaser that reaches
@@ -32210,6 +32354,12 @@ function renderRecapSoon() {
     + `<p class="rs-kicker">${open ? 'Out now' : `Coming ${escapeHtml(launch)}`}</p>`
     + '<h1 class="rs-title">The Blinks United<br><span>Recap</span></h1>'
     + `<p class="rs-sub">${escapeHtml(WR_TEASER_SUB)}</p>`
+    // ABOVE THE PILLS AND BELOW THE TITLE, the same place the card puts it:
+    // after what the Recap is, before what is in it. Only once the Recap is
+    // open, for the reason wrTeaserCardBase gives -- a clock counting the year
+    // down above a Recap nobody can open yet is a deadline to do something the
+    // page does not let you do.
+    + (open ? wrClockHtml('rs') : '')
     + wrTeaserPillsHtml('rs')
     + (open
         ? '<a class="btn-primary rs-cta" href="/recap" onclick="showPage(\'wrapped\'); return false;">Open my Recap →</a>'
@@ -32220,6 +32370,13 @@ function renderRecapSoon() {
     // wall, and this site's actual job -- the campaigns, the countdowns, the
     // boards -- is behind it.
     + '<a class="rs-skip" href="/" onclick="return leaveRecapSoon();">Continue to blinksunited.com →</a>';
+
+  // AFTER innerHTML, NEVER BEFORE. The timer looks the element up by id on
+  // every tick, so starting it against markup that has not been written yet
+  // would simply clear itself on the first tick and the clock would sit on
+  // whatever minute the page loaded at, for ever -- which looks exactly like a
+  // working countdown until somebody watches it.
+  if (open) wrClockTick('rs');
 }
 
 // ONE BODY, TWO CARDS. Everything above the pills is identical on both and
@@ -32248,10 +32405,59 @@ function wrTeaserCardBase(ctx, W, H, opts) {
   // already reads BLINKSUNITED.COM/RECAP, so OUT NOW is actionable from a
   // screenshot in a way a past date is not.
   ctx.textAlign = 'center';
-  const dateLine = Date.now() >= WR_RECAP_LAUNCH
+  const launched = Date.now() >= WR_RECAP_LAUNCH;
+  const dateLine = launched
     ? 'OUT NOW'
     : `COMING ${_wrDate(new Date(WR_RECAP_LAUNCH).toISOString().slice(0, 10), true).toUpperCase()}`;
   wrCardLabel(ctx, dateLine, W / 2, 756 + WR_TEASER_DY, 27, 0.78, 5);
+
+  // ── THE CUTOFF CLOCK ────────────────────────────────────────────────────
+  //
+  // Asked for 2026-12-31: "can you make a countdown for it? so when i share
+  // the cards it shows the countdown too", scoped by the owner to these two
+  // cards. OUT NOW says the Recap is open; this says how long is left to
+  // change what is in it, which is the only thing a reader can still act on.
+  //
+  // IT PAIRS WITH OUT NOW AND NEVER WITH "COMING", so the pre-launch card is
+  // byte-identical to what it has always been. Before the launch a clock
+  // counting the year down sits above a Recap nobody can open yet, which
+  // reads as a deadline to do something the card does not let you do.
+  //
+  // TWO LINES, AND THE SMALL ONE IS THE LOAD-BEARING ONE. See
+  // wrCountdownText: the big figure is the ask and goes stale the moment the
+  // PNG is saved; the line under it is the absolute instant, which does not.
+  //
+  // DRAWN FROM THE SAME wrCountdownText AS THE PAGE, so a reader who taps
+  // through from a shared card finds the clock they were shown, in the same
+  // words and the same resolution. Two formatters would be two clocks, and
+  // the one that disagreed would be the one nobody re-read.
+  if (launched) {
+    const cd = wrCountdownText();
+    ctx.textAlign = 'center';
+    // Pink for the countdown, the site's own emphasis colour -- and the one
+    // the word RECAP above it is already set in, so the card has one accent
+    // rather than two. Fit to the card's width so a longer string (a day
+    // count, or UNDER A MINUTE LEFT) shrinks instead of running off the edge.
+    ctx.fillStyle = cd.closed ? '#F5F0F0' : '#FF0066';
+    ctx.letterSpacing = '4px';
+    fillTextFit(ctx, cd.big, W / 2, 836 + WR_TEASER_DY, 54, W - 220, WR_HEAD);
+    ctx.letterSpacing = '0px';
+    // THE TWO LINES ARE A PAIR AND THE GAPS SAY SO. First drawn evenly spaced
+    // -- 48px from the figure to the deadline, 46px from the deadline to the
+    // group heading below -- which gave the deadline no more to do with the
+    // figure it qualifies than with the heading it has nothing to do with, and
+    // the render read as one crowded block of four lines. The deadline sits
+    // ~19px under its figure and ~38px above the heading now, so the clock
+    // reads as one thing and the pills start somewhere else. Only the render
+    // shows this; every line was in the file and correct before the change.
+    //
+    // 0.58, NOT 0.42. At 0.42 the deadline was the dimmest text on the card --
+    // dimmer than OUT NOW (0.78) and than the group heading (0.45) -- which is
+    // the wrong way round for the one line that is still true a week after the
+    // image was saved. Contrast costs no width, and this file has already had
+    // to rescue load-bearing copy from a treatment chosen for decoration.
+    wrCardLabel(ctx, cd.sub, W / 2, 876 + WR_TEASER_DY, 21, 0.58, 3);
+  }
 
   // ONE GROUP PER CARD, so the pills get the room the combined card could not
   // give them: bigger type and more space.

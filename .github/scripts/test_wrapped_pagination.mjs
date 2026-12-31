@@ -109,12 +109,19 @@ function makeSb(rows, { rotateTies = true, insertAfterPage = null } = {}) {
   let live = rows.slice();
   let requests = 0;
   const sb = { from: () => {
-    const st = { orders: [], eqs: [], gte: null };
+    const st = { orders: [], eqs: [], gte: null, lte: null };
     const run = () => {
       const n = requests++;
       if (insertAfterPage !== null && n === insertAfterPage) live = [insertAfterPage_row, ...live];
+      // BOTH BOUNDS ARE APPLIED, not merely accepted. This stub had `gte` and
+      // no `lte` at all, so the day the Recap's window gained an upper bound
+      // the whole file died on "q.lte is not a function" -- and a stub that
+      // swallowed the call instead would have been worse, because it could
+      // never see the bound go missing again. The fixture's days all sit
+      // inside the window, so applying it changes no count here.
       let out = live.filter(r =>
         (!st.gte || r[st.gte[0]] >= st.gte[1]) &&
+        (!st.lte || r[st.lte[0]] <= st.lte[1]) &&
         st.eqs.every(([c, v]) => r[c] === v));
       // group by the ordered key, then rotate within each tie group
       const keyOf = (r) => st.orders.map(([c]) => String(r[c])).join('\u001f');
@@ -143,6 +150,7 @@ function makeSb(rows, { rotateTies = true, insertAfterPage = null } = {}) {
     const q = {
       select: () => q,
       gte: (c, v) => { st.gte = [c, v]; return q; },
+      lte: (c, v) => { st.lte = [c, v]; return q; },
       eq:  (c, v) => { st.eqs.push([c, v]); return q; },
       order: (c, o) => { st.orders.push([c, o?.ascending !== false]); return q; },
       range: (a, b) => { st.range = [a, b]; return q; },

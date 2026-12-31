@@ -3466,6 +3466,248 @@ console.log('\n--- 13b1bc. the takeover can actually share the two cards');
         'and never the continuing form', CTA.ours.split(' | ').slice(0, 5).join(' | '));
   check(CTA.mine.split(' | ').includes('YOURS'),
         'while the personal card heads with YOURS', CTA.mine.split(' | ').slice(0, 5).join(' | '));
+
+  // ── THE CUTOFF COUNTDOWN ────────────────────────────────────────────────
+  //
+  // Asked for 2026-12-31 and scoped by the owner to these two cards. Driven at
+  // instants rather than branched on today's date, for the reason the date-line
+  // checks above record in their own comment: every check in this file that was
+  // written against one side of a campaign date went red of its own accord on
+  // the day it was supposed to matter.
+  //
+  // THE y COORDINATES ARE CAPTURED, not just the strings. The first render of
+  // this block was correct in every line and unreadable: the deadline sat the
+  // same distance from the figure it qualifies as from the group heading it has
+  // nothing to do with, so four lines read as one crowded block. That is
+  // invisible to a text check and the whole reason the spacing is pinned.
+  const CLOCK = await t.evaluate(() => {
+    const read = (at) => {
+      const cv = document.createElement('canvas');
+      cv.width = WR_CARD_W; cv.height = WR_CARD_H;
+      const ctx = cv.getContext('2d');
+      const said = [];
+      const realFit = window.fillTextFit, realLabel = window.wrCardLabel;
+      const realNow = Date.now;
+      window.fillTextFit  = (c, txt, x, y, size) => { said.push({ t: String(txt), y, size }); return size; };
+      window.wrCardLabel  = (c, txt, x, y, size) => { said.push({ t: String(txt), y, size }); };
+      Date.now = () => at;
+      try { drawWrCardTeaser(ctx, WR_CARD_W, WR_CARD_H, {}, null); }
+      finally { window.fillTextFit = realFit; window.wrCardLabel = realLabel; Date.now = realNow; }
+      return said;
+    };
+    const MIN = 60000, HOUR = 3600000;
+    return {
+      end:     WR_WINDOW_END,
+      lastDay: new Date(WR_WINDOW_END - 1).toISOString().slice(0, 10),
+      stamp:   wrCountdownStamp(),
+      // DRIVEN AT AN UNRELATED INSTANT, which is the only thing that can tell
+      // a spelled deadline from a hardcoded one. Recomputing today's stamp
+      // from today's constant is a mirror: a mutation replacing the whole
+      // function body with the literal '00:00 UTC 1 JAN' passed every other
+      // check in this file, because the literal and the derivation agree for
+      // as long as nobody moves the constant.
+      stampAt: wrCountdownStamp(Date.UTC(2027, 2, 5, 13, 45)),
+      // The formatter on its own, so a format fault is told apart from a
+      // card that simply never drew it.
+      fmt: {
+        hm:    wrCountdownText(WR_WINDOW_END - (12 * HOUR + 7 * MIN)).big,
+        mOnly: wrCountdownText(WR_WINDOW_END - 40 * MIN).big,
+        under: wrCountdownText(WR_WINDOW_END - 30000).big,
+        days:  wrCountdownText(WR_WINDOW_END - 26 * HOUR).big,
+        past:  wrCountdownText(WR_WINDOW_END + HOUR),
+      },
+      running: read(WR_WINDOW_END - (12 * HOUR + 7 * MIN)),
+      past:    read(WR_WINDOW_END + HOUR),
+      pre:     read(WR_RECAP_LAUNCH - 86400000),
+    };
+  });
+  const said   = rows => rows.map(r => r.t);
+  const hasCd  = rows => said(rows).some(t => /LEFT$|^2026 IS FINAL$/.test(t));
+
+  check(said(CLOCK.running).includes('12H 7M LEFT'),
+        'the card says how long is left to add to 2026',
+        said(CLOCK.running).slice(0, 6).join(' | '));
+  // A CANVAS CARD IS A FROZEN SNAPSHOT, so the countdown alone is a figure a
+  // reader cannot date. The absolute instant beside it is the half that stays
+  // true however long the image is passed around.
+  check(said(CLOCK.running).includes(`COUNTING STOPS ${CLOCK.stamp}`),
+        'and the deadline beside it, which a screenshot cannot make stale',
+        said(CLOCK.running).slice(0, 6).join(' | '));
+  check(CLOCK.fmt.mOnly === '40M LEFT',
+        'under an hour it drops the hours instead of reading 0H 40M', CLOCK.fmt.mOnly);
+  check(CLOCK.fmt.under === 'UNDER A MINUTE LEFT',
+        'and under a minute it says so, never 0M LEFT', CLOCK.fmt.under);
+  check(CLOCK.fmt.days === '1D 2H LEFT',
+        'a window more than a day out counts days, not 26H', CLOCK.fmt.days);
+  // PAST THE CUTOFF IT STOPS, instead of counting down into last week. A card
+  // that outlives its own deadline is the one sentence on it that can be
+  // flatly wrong -- the same objection that replaced "COMING 31 DECEMBER".
+  check(CLOCK.fmt.past.closed === true && /FINAL/.test(CLOCK.fmt.past.big) &&
+        !/LEFT|-/.test(CLOCK.fmt.past.big),
+        'past the cutoff it says the year is closed, never a negative countdown',
+        `${CLOCK.fmt.past.big} / ${CLOCK.fmt.past.sub}`);
+  check(hasCd(CLOCK.past), 'and the card still draws that line rather than nothing',
+        said(CLOCK.past).slice(0, 6).join(' | '));
+  // IT PAIRS WITH "OUT NOW" AND NEVER WITH "COMING". Before the launch a clock
+  // counting the year down sits above a Recap nobody can open, which reads as a
+  // deadline to do something the card does not let you do.
+  check(!hasCd(CLOCK.pre),
+        'and before the Recap opened there is no clock on the card at all',
+        said(CLOCK.pre).slice(0, 6).join(' | '));
+
+  // THE DEADLINE IS SPELLED FROM THE CONSTANT. Recomputed here from
+  // WR_WINDOW_END as the page reports it, so a hand-typed "1 JAN" left behind
+  // after the constant moved is a mismatch rather than a caption nobody
+  // re-reads. The constant itself is pinned against the server below.
+  {
+    const d = new Date(CLOCK.end);
+    const MON = ['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
+    const want = `${String(d.getUTCHours()).padStart(2, '0')}:`
+               + `${String(d.getUTCMinutes()).padStart(2, '0')} UTC `
+               + `${d.getUTCDate()} ${MON[d.getUTCMonth()]}`;
+    check(CLOCK.stamp === want, 'the deadline on the card is spelled from the constant',
+          `${CLOCK.stamp} vs ${want}`);
+    check(CLOCK.stampAt === '13:45 UTC 5 MAR',
+          'and it really is spelled, not a literal that happens to match today',
+          CLOCK.stampAt);
+  }
+
+  // ── AND THE CARD'S CUTOFF IS THE SERVER'S ───────────────────────────────
+  //
+  // Two copies of one date, and the duplication is forced: these cards are
+  // drawn for a signed-out visitor with no payload, so `window.to` -- the one
+  // field that would have carried it -- is exactly what they cannot read. So
+  // the copies are compared instead, the way test_linked_account_sources.mjs
+  // compares the CHECK constraint against the sources the server writes.
+  //
+  // A CARD PROMISING A CUTOFF THE SERVER DOES NOT ENFORCE is the failure this
+  // guards: the window was uncapped until the countdown was asked for, and a
+  // clock saying "counting stops tonight" above figures that kept climbing
+  // into January would have been worse than no clock.
+  {
+    const api = await readFile(ROOT + '/api/wrapped.js', 'utf8');
+    const m = api.match(/^export const WINDOW_TO\s*=\s*'([\d-]+)'/m);
+    check(!!m, 'api/wrapped.js exports a WINDOW_TO the card can be checked against',
+          m ? m[1] : 'no export found');
+    check(!!m && m[1] === CLOCK.lastDay,
+          'and the card counts down to the end of exactly that day',
+          `server ${m ? m[1] : '?'} / card's last day ${CLOCK.lastDay}`);
+    // THE BOUND IS A QUERY FILTER, NOT A LABEL. winnersIndex carried `windowTo`
+    // as a returned field and a cache-key ingredient while reading every row
+    // from WINDOW_FROM onward, so `to:` asserted a window nothing applied.
+    const bounded = /\.lte\('day_key',\s*WINDOW_TO\)/.test(api);
+    check(bounded, 'and the row read is bounded by it, not merely labelled with it',
+          bounded ? 'allRows carries .lte(day_key, WINDOW_TO)' : 'no upper bound on the row read');
+  }
+
+  // ── THE TWO LINES ARE A PAIR, AND THE GAPS SAY SO ───────────────────────
+  //
+  // Pinned because the first render spaced all four evenly and read as one
+  // block. The claim is not "48px": it is that the deadline belongs to the
+  // figure above it rather than to the group heading below it, which survives
+  // any later retuning of the numbers themselves.
+  {
+    const at = txt => CLOCK.running.find(r => r.t === txt);
+    const big = at('12H 7M LEFT'), sub = at(`COUNTING STOPS ${CLOCK.stamp}`);
+    const out = at('OUT NOW'), head = at('YOURS');
+    const ok = big && sub && out && head;
+    check(!!ok, 'the countdown, the deadline, OUT NOW and the heading all drew',
+          ok ? 'all four' : `big ${!!big} sub ${!!sub} out ${!!out} head ${!!head}`);
+    if (ok) {
+      check(out.y < big.y && big.y < sub.y && sub.y < head.y,
+            'the clock sits under OUT NOW and above the category heading',
+            `OUT NOW ${out.y} -> ${big.y} -> ${sub.y} -> heading ${head.y}`);
+      check(sub.y - big.y < head.y - sub.y,
+            'and the deadline is closer to its own figure than to the heading below',
+            `${sub.y - big.y}px above vs ${head.y - sub.y}px below`);
+      // CONTRAST, NOT ONLY POSITION. At 0.42 the deadline was the dimmest text
+      // on the card -- below OUT NOW's 0.78 and the heading's 0.45 -- which is
+      // the wrong way round for the only line that is still true a week later.
+      const alpha = await t.evaluate(() => {
+        const src = String(wrTeaserCardBase);
+        const m = src.match(/wrCardLabel\(ctx,\s*cd\.sub,[^)]*?,\s*21,\s*([\d.]+),/);
+        return m ? Number(m[1]) : null;
+      });
+      check(alpha !== null && alpha >= 0.55,
+            'and it is drawn brightly enough to be read, not as small print',
+            `alpha ${alpha}`);
+    }
+  }
+
+  // ── THE SAME CLOCK ON THE PAGE THE CARDS COME FROM ──────────────────────
+  //
+  // The ask was the cards; this is the page a reader lands on from one. A card
+  // saying "11H 20M LEFT" whose own landing page mentions no deadline reads as
+  // a figure invented for an image.
+  const PAGECLOCK = await t.evaluate(() => {
+    const read = () => {
+      const el = document.getElementById('rs-clock');
+      if (!el) return null;
+      const big = el.querySelector('.rs-clock-big');
+      const sub = el.querySelector('.rs-clock-sub');
+      const alphaOf = n => {
+        const m = getComputedStyle(n).color.match(/rgba?\(([^)]+)\)/);
+        const p = m ? m[1].split(',').map(v => parseFloat(v)) : [];
+        return p.length === 4 ? p[3] : 1;
+      };
+      const sizeOf = n => parseFloat(getComputedStyle(n).fontSize);
+      const grp = document.querySelector('#recap-soon .rs-group');
+      return { big: big && big.textContent, sub: sub && sub.textContent,
+               subSize: sub && sizeOf(sub), subAlpha: sub && alphaOf(sub),
+               grpSize: grp && sizeOf(grp), grpAlpha: grp && alphaOf(grp),
+               bigFamily: big && getComputedStyle(big).fontFamily.split(',')[0] };
+    };
+    const now = read();
+    // BEFORE THE LAUNCH THERE IS NO CLOCK, same rule as the card: a deadline
+    // above a Recap nobody can open yet asks for something the page does not
+    // let anyone do. Driven at the instant rather than branched on today.
+    const realNow = Date.now;
+    let pre;
+    try {
+      Date.now = () => WR_RECAP_LAUNCH - 86400000;
+      renderRecapSoon();
+      pre = !!document.getElementById('rs-clock');
+    } finally { Date.now = realNow; renderRecapSoon(); }
+    return { now, pre };
+  });
+  check(!!PAGECLOCK.now && /LEFT$|FINAL$/.test(PAGECLOCK.now.big || ''),
+        'the takeover page carries the same clock the cards are drawn with',
+        PAGECLOCK.now ? `${PAGECLOCK.now.big} / ${PAGECLOCK.now.sub}` : 'no #rs-clock');
+  check(!PAGECLOCK.pre,
+        'and it is absent before the Recap opens, exactly as on the card',
+        PAGECLOCK.pre ? 'a clock rendered pre-launch' : 'absent');
+  // THE DEADLINE LINE IS NOT SMALL PRINT. This file has twice had to rescue
+  // load-bearing copy from a treatment picked for decoration -- the scrobbler
+  // sheet at 0.56rem/20%, and the card's own 0.42 alpha a few checks above.
+  // The claim is relative so it survives a type-scale change: the line that
+  // stays true after a screenshot outranks the decorative group label.
+  check(PAGECLOCK.now && PAGECLOCK.now.grpSize != null &&
+        PAGECLOCK.now.subSize > PAGECLOCK.now.grpSize &&
+        PAGECLOCK.now.subAlpha > PAGECLOCK.now.grpAlpha,
+        'and the deadline under it outranks the decorative labels beside it',
+        PAGECLOCK.now ? `clock ${PAGECLOCK.now.subSize}px/${PAGECLOCK.now.subAlpha} vs group ${PAGECLOCK.now.grpSize}px/${PAGECLOCK.now.grpAlpha}` : '-');
+
+  // ONE TIMER, CLEARED BEFORE IT IS SET. renderRecapSoon runs on every
+  // showPage('recapsoon') and the service worker reloads the document a second
+  // or two after a fresh build, so without the clear a reader who navigates
+  // back and forth accumulates timers all writing to the same element.
+  const TICK = await t.evaluate(() => {
+    const realSet = window.setInterval, realClear = window.clearInterval;
+    let sets = 0, clears = 0;
+    const ids = [];
+    window.setInterval = (fn, ms) => { sets++; const id = realSet(fn, ms); ids.push(id); return id; };
+    window.clearInterval = (id) => { clears++; return realClear(id); };
+    try { renderRecapSoon(); renderRecapSoon(); }
+    finally {
+      window.setInterval = realSet; window.clearInterval = realClear;
+      ids.forEach(realClear);
+    }
+    return { sets, clears };
+  });
+  check(TICK.sets === 2 && TICK.clears >= 1,
+        'rendering the page twice leaves one ticker, not two',
+        `${TICK.sets} set, ${TICK.clears} cleared`);
+
   await t.close();
 }
 

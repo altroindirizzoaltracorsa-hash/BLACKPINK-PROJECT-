@@ -88,6 +88,34 @@ const COMMUNITY_TTL_S = 6 * 60 * 60;
 
 export const WINDOW_FROM = '2026-06-30';
 
+// THE LAST DAY THE 2026 RECAP COUNTS, and it is a CAP rather than a label.
+//
+// `windowTo` was `wrappedDayKey(0)` — today's UTC date, rolling — and allRows
+// filtered `day_key >= WINDOW_FROM` with no upper bound at all. So at 00:00 UTC
+// on 1 January, January's plays would have flowed into the "2026 Recap" and the
+// window line would have read 2027-01-01, against the owner's own rule recorded
+// in CLAUDE.md: "for the wrapped only from june (when the first account was
+// connected) till December 31st". Nothing would have reported it; every figure
+// would simply have kept climbing, plausibly, for ever.
+//
+// FOUND BECAUSE A COUNTDOWN WAS ASKED FOR, 2026-12-31. The teaser cards now say
+// how long is left to add to 2026, and a card that promises a cutoff the server
+// does not enforce is the one sentence on it that can be flatly wrong — the same
+// objection that put OUT NOW on it in the first place. So the cap and the clock
+// shipped together.
+//
+// TODAY IT IS A NO-OP, which is why it needs a test rather than a look: on
+// 2026-12-31 wrappedDayKey(0) already returns this date, so capping changes no
+// figure until the instant it is the only thing doing anything.
+//
+// THE CLIENT HOLDS THE SAME INSTANT as WR_WINDOW_END in index.html, because the
+// teaser cards are drawn for a signed-out visitor who has no payload to read
+// `window.to` from — so the one place the date could have been shared is the one
+// place it cannot be. test_wrapped_page.mjs compares the two, the way
+// test_linked_account_sources.mjs compares the CHECK constraint against the
+// sources the server writes.
+export const WINDOW_TO = '2026-12-31';
+
 function supabase() {
   if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_KEY) return null;
   return createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY);
@@ -194,6 +222,11 @@ export async function allRows(sb, { appUserId = null, onDupes = null } = {}) {
   for (let from = 0; ; from += PAGE) {
     let q = sb.from('user_daily_counts').select('*')
       .gte('day_key', WINDOW_FROM)
+      // BOTH ENDS, or the Recap keeps growing past the year it is about. The
+      // lower bound has always been here; the upper one was missing, and a
+      // missing upper bound on a rolling window is invisible until the day it
+      // isn't. See WINDOW_TO.
+      .lte('day_key', WINDOW_TO)
       .order('day_key', { ascending: true })
       .order('app_user_id', { ascending: true })
       .range(from, from + PAGE - 1);
@@ -361,11 +394,17 @@ const VOTE_TABLES = [
   { table: 'collab_user_votes',    label: 'Collab Awards' },
 ];
 
-async function votesFor(sb, from, appUserId = null) {
+// `to` IS NOT OPTIONAL IN PRACTICE, even though it has a default. Every
+// window-scoped helper on this page took only `from`, so capping allRows alone
+// would have left the Recap half capped: the window line saying 31 December
+// while the vote and badge counts under it kept climbing into January. A
+// partly-capped year is worse than an uncapped one, because the page then
+// contradicts itself and only one half of it is wrong. See WINDOW_TO.
+async function votesFor(sb, from, appUserId = null, to = WINDOW_TO) {
   const out = { total: 0, byAward: [], mamaDays: 0 };
   for (const { table, label } of VOTE_TABLES) {
     try {
-      let q = sb.from(table).select('app_user_id,votes').gte('day', from).limit(20000);
+      let q = sb.from(table).select('app_user_id,votes').gte('day', from).lte('day', to).limit(20000);
       if (appUserId) q = q.eq('app_user_id', appUserId);
       const { data, error } = await q;
       if (error) continue;
@@ -375,7 +414,7 @@ async function votesFor(sb, from, appUserId = null) {
     } catch { /* one award missing must not cost the other two */ }
   }
   try {
-    let q = sb.from('mama_x_votes').select('app_user_id,day').gte('day', from).limit(20000);
+    let q = sb.from('mama_x_votes').select('app_user_id,day').gte('day', from).lte('day', to).limit(20000);
     if (appUserId) q = q.eq('app_user_id', appUserId);
     const { data } = await q;
     out.mamaDays = (data || []).length;
@@ -456,7 +495,7 @@ async function specialBadgeCounts(sb) {
 // who scrobbles through Stats.fm or the extension alone has no row here at all.
 // That is a real hole, and the page reports the figure as absent rather than
 // as a zero, because zero would read as "you earned none".
-async function badgesFor(sb, from, appUserId = null) {
+async function badgesFor(sb, from, appUserId = null, to = WINDOW_TO) {
   let handles = null;
   if (appUserId) {
     const { data } = await sb.from('linked_accounts')
@@ -465,7 +504,7 @@ async function badgesFor(sb, from, appUserId = null) {
     if (!handles.length) return { stamps: null, days: null, byTrack: [], reason: 'no Last.fm account linked' };
   }
   const { data, error } = await sb.from('user_stamps')
-    .select('lfm_username,day_key,stamps').gte('day_key', from).limit(20000);
+    .select('lfm_username,day_key,stamps').gte('day_key', from).lte('day_key', to).limit(20000);
   if (error) return { stamps: null, days: null, byTrack: [], reason: 'unavailable' };
   const rows = handles
     ? (data || []).filter(r => handles.includes(String(r.lfm_username || '').toLowerCase()))
@@ -517,7 +556,11 @@ async function badgesFor(sb, from, appUserId = null) {
 // carries the same ids.
 const WINS_KEY = 'bu_wrapped_wins_v1';
 
-async function winnersIndex(sb, from, windowTo, fresh = false) {
+// `windowTo` DEFAULTS TO THE CAP RATHER THAN TO null, in both of these. The
+// bound below is a real query filter now, and `.lte('period_key', null)` is not
+// a filter -- it is a request PostgREST either rejects or reads as nothing.
+// A caller that omits the window must get the window, never no window.
+async function winnersIndex(sb, from, windowTo = WINDOW_TO, fresh = false) {
   // ?fresh=1 has to reach THIS cache too, or a forced refresh rebuilds the
   // community payload around a stale index and still reports the old wins —
   // a refresh that refreshes some of the page is worse than one that
@@ -559,6 +602,17 @@ async function winnersIndex(sb, from, windowTo, fresh = false) {
       // quantity four different ways. PAGE is 12 here, so a boundary falls
       // every twelve rows and the exposure is far worse than it looks.
       .gte('period_key', from)
+      // AND AN UPPER BOUND, which `windowTo` only LABELLED until 2026-12-31.
+      // It was returned as `to:` and mixed into the cache key while the rows
+      // themselves were read from `from` to whenever — so a January board win
+      // would have been counted into the 2026 Recap under a field saying the
+      // window ended in December. A label asserting something nobody enforced.
+      // Weekly keys are the week's Monday in the same 'YYYY-MM-DD' shape as a
+      // daily key (cron-scrobbles.js: dayKey(weekFrom)), so one lexicographic
+      // bound is right for both. The week straddling the new year is kept: its
+      // Monday is 28 December, and a weekly board earned partly in January is
+      // inherent in a weekly board, not something a bound can fix.
+      .lte('period_key', windowTo)
       .order('period_key', { ascending: true })
       .order('period', { ascending: true })
       .range(at, at + PAGE - 1);
@@ -612,7 +666,7 @@ async function winnersIndex(sb, from, windowTo, fresh = false) {
   return idx;
 }
 
-async function leaderboardWins(sb, from, appUserId = null, windowTo = null, fresh = false) {
+async function leaderboardWins(sb, from, appUserId = null, windowTo = WINDOW_TO, fresh = false) {
   const idx = await winnersIndex(sb, from, windowTo, fresh);
   // UNREADABLE IS NOT ZERO. `ok: false` travels to the page so it can say it
   // does not know, rather than printing a 0 that reads as "you never won".
@@ -846,12 +900,12 @@ async function topStreamers(sb, rows, limit = 10) {
 }
 
 // Who voted the most in the window, across every award that records a count.
-async function topVoters(sb, from, limit = 10) {
+async function topVoters(sb, from, limit = 10, to = WINDOW_TO) {
   const byFan = new Map();
   for (const { table } of VOTE_TABLES) {
     try {
       const { data, error } = await sb.from(table)
-        .select('app_user_id,votes').gte('day', from).limit(20000);
+        .select('app_user_id,votes').gte('day', from).lte('day', to).limit(20000);
       if (error) continue;
       for (const r of (data || [])) {
         const v = num(r.votes);
@@ -2317,7 +2371,14 @@ export default async function handler(req, res) {
   // themselves would keep seeing the old one with nothing to explain it.
   _boardPromise = null;
   _ogPromise = null;
-  const windowTo  = wrappedDayKey(0);
+  // CLAMPED, NOT JUST TODAY'S DATE. ISO dates compare lexicographically, so the
+  // smaller string is the earlier day. Before the cutoff this is today, exactly
+  // as it was; after it, it stops at the last day the Recap is about. It feeds
+  // the cache key, rankSongs' per-day-available rates and the archive walk, so
+  // all three stay inside the year rather than drifting out of it one day at a
+  // time. See WINDOW_TO.
+  const today     = wrappedDayKey(0);
+  const windowTo  = today > WINDOW_TO ? WINDOW_TO : today;
 
   const sb = supabase();
   if (!sb) return res.status(503).json({ error: 'Server not configured' });

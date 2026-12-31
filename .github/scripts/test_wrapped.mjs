@@ -263,10 +263,18 @@ console.log('\n--- 5. a full page is not mistaken for the whole table');
   // so a single unpaginated read would report a community total 15x short and
   // nothing anywhere would say so.
   let calls = 0;
+  // THE STUB RECORDS THE BOUNDS RATHER THAN SWALLOWING THEM. It had `gte` and
+  // no `lte` at all, so the day the window gained an upper bound this section
+  // died on "q.lte is not a function" -- and a stub that answers whatever is
+  // asked of it cannot see a bound that went missing either. Both are the same
+  // fault: a stand-in more forgiving than the service it stands in for.
+  const filters = [];
   const fake = {
     from: () => {
       const q = {
-        select: () => q, gte: () => q, order: () => q, eq: () => q,
+        select: () => q, order: () => q, eq: () => q,
+        gte: (c, v) => { filters.push(['gte', c, v]); return q; },
+        lte: (c, v) => { filters.push(['lte', c, v]); return q; },
         range: (from, to) => {
           calls++;
           const n = Math.max(0, Math.min(2500, to + 1) - from);
@@ -282,6 +290,21 @@ console.log('\n--- 5. a full page is not mistaken for the whole table');
   const rows = await m.allRows(fake);
   check(rows.length === 2500, 'all 2500 rows are read', `got ${rows.length} in ${calls} pages`);
   check(calls === 3, 'in three pages', `got ${calls}`);
+  // ── AND IT IS BOUNDED AT BOTH ENDS ────────────────────────────────────
+  //
+  // The lower bound had always been here; the upper one was missing, and a
+  // missing upper bound on a ROLLING window is invisible until the day it is
+  // the only thing doing anything. `windowTo` was today's UTC date, so at
+  // 00:00 UTC on 1 January, January's plays would have flowed into the "2026
+  // Recap" and every figure would have gone on climbing, plausibly, for ever.
+  // Found because a countdown was asked for on 2026-12-31: a card promising
+  // that counting stops tonight, above a server that never stopped counting.
+  const lo = filters.find(f => f[0] === 'gte' && f[1] === 'day_key');
+  const hi = filters.find(f => f[0] === 'lte' && f[1] === 'day_key');
+  check(lo && lo[2] === m.WINDOW_FROM, 'and the read starts at the window',
+        lo ? String(lo[2]) : 'no lower bound');
+  check(hi && hi[2] === m.WINDOW_TO, 'and ENDS at it, rather than running on past the year',
+        hi ? String(hi[2]) : 'no upper bound -- the Recap keeps growing into next year');
 }
 
 // ── 6. the day boundary ─────────────────────────────────────────────────
@@ -386,6 +409,25 @@ console.log('\n--- 9. the window starts where the project did');
   // the claim.
   check(/earliest linked account/i.test(src),
         'and the file says why, so the next reader does not "fix" it to January');
+  // THE OTHER END, which had no constant at all until 2026-12-31. The owner's
+  // rule, recorded in CLAUDE.md: "for the wrapped only from june (when the
+  // first account was connected) till December 31st."
+  check(m.WINDOW_TO === '2026-12-31',
+        'and ends on the last day of the year it is named after', m.WINDOW_TO);
+  // THE CARD HOLDS THE SAME DATE and cannot read it from the payload -- the
+  // two teaser cards are drawn for a signed-out visitor who has no payload at
+  // all, so `window.to` is exactly the field they cannot see. index.html's
+  // WR_WINDOW_END is the instant AFTER this day, and test_wrapped_page.mjs
+  // compares the two from the other side.
+  const page9 = readFileSync('.github/../index.html', 'utf8');
+  const html = page9;
+  check(/WR_WINDOW_END/.test(html) &&
+        new Date(html.match(/const WR_WINDOW_END = Date\.UTC\(([^)]*)\)/)
+          ? Date.UTC(...html.match(/const WR_WINDOW_END = Date\.UTC\(([^)]*)\)/)[1]
+              .split(',').map(v => Number(v.trim())))
+          : NaN).toISOString().slice(0, 10) === '2027-01-01',
+        'and the card counts down to the instant that day ends',
+        (html.match(/const WR_WINDOW_END = Date\.UTC\([^)]*\)/) || ['not found'])[0]);
 }
 
 // ── 10. it answers without a key ────────────────────────────────────────
