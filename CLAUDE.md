@@ -5078,6 +5078,56 @@ A spread of **21,806 plays**, always above the truth.
   reader the other two exist. Not a bug; a product gap worth knowing before
   anyone quotes their own number.
 
+## "YOU HAVE PLAYS ON 19 OF THEM" — I READ 19 ROWS OF A 25-ROW TABLE AND CALLED THE TAIL ZERO
+
+Reported 2026-12-31: *"check again cause I streamed these songs too. Not many
+times, but I did."* They had. **Nothing was wrong with the data, the pipeline or
+the columns** — the six songs I had named as zero were rows 20–25 of a
+descending sort, and I had read the first nineteen.
+
+| | be1c2f49 | 82d5bc02 | 65200784 |
+|---|---|---|---|
+| heaven | 943 | 919 | 374 |
+| sth | 933 | 710 | 473 |
+| cobra | 324 | **366** | 55 |
+| v12 | 313 | **333** | 60 |
+| sweat | 295 | **339** | 57 |
+| cutuoff | 285 | **329** | 59 |
+
+- **THE SIX WERE THE SIX SMALLEST, WHICH IS WHY THE TRUNCATION WAS INVISIBLE.**
+  The query ordered by plays descending and printed `(25 rows)`; the last line I
+  read was `solo | 1374` and every one of the six sits below it. A cut at an
+  arbitrary row looks like a cut; a cut at the end of a sorted list looks like
+  the list.
+- **IT WAS MY OWN `head -N` ON THE ACTIONS LOG, NOT A CAP ANYWHERE.** The run's
+  log holds all 25 rows and still does. So there was no round number to notice,
+  no short page, no `(1000 rows)` — **the instrument that truncated the read was
+  the command I typed to look at it**, which is the one layer no probe can
+  report on.
+- **SECOND TIME A TRUNCATED ACTIONS LOG HAS PRODUCED A FALSE FINDING HERE**, and
+  the first is recorded a few sections up: the `ttte` board read off capped
+  `::notice` output, where *"five fans have one"* and *"five notices survived
+  the cap"* were indistinguishable and cost two false hypotheses. **The lesson
+  did not transfer because that one is filed as a fact about `probe-page.yml`
+  and this one is about `head`.** Read the row count psql prints and compare it
+  against the rows you actually have, whatever truncated them.
+- **"ZERO" IS THE CLAIM TO DISTRUST, AND IT WAS PRESENTED AS A FINDING.** The
+  reply said *"the six at zero are…"* — asserting a measured absence for songs
+  the measurement never showed. Tenth instance in this file of a label asserting
+  something nobody checked, and the cheapest one yet to have avoided: the figure
+  was on screen.
+- **WHAT THE RE-CHECK DID ESTABLISH, so it was not wasted.**
+  `supabase/2026_12_probe_six_zero_songs.sql` (read-only) asks every source in
+  turn, and two results are worth keeping. **The 2026-12-29 column migration is
+  confirmed repaired**: `v12`, `cobra`, `cutuoff` and `sweat` all carry a first
+  play on **2026-10-22**, two months before their columns existed, so the
+  raw-play backfill really did write history into them. And **`82d5bc02` is the
+  heavier profile on four of the six**, which is the three-profile split again
+  rather than anything about these songs.
+- **`chartsfy_scrobbles` holds NONE of the six, and that is expected, not a
+  gap**: Chartsfy retains about five days and the last play of any of them was
+  mid-December.
+
 ## THE WRAPPED WAS APOLOGISING FOR DATA IT NOW HAS
 
 Two stale claims, both corrected 2026-12-30, both user-visible with the Recap
