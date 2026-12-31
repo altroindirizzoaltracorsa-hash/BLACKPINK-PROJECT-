@@ -69,9 +69,21 @@ jobs:
             console.log(`    ts: ${r.ts.join(" ")}`);
           };
 
-          // The same window backfill_source_daily.mjs uses.
-          const FROM = Math.floor(Date.parse("2026-06-30T00:00:00Z") / 1000);
-          const TO   = Math.floor(Date.parse("2026-12-31T00:00:00Z") / 1000);
+          // THE WINDOW IS DERIVED FROM THE ACCOUNT, not pinned to the backfill is.
+          // The first run of this probe asked about 30 June -> 31 December and got
+          // n=0 from every bounded call -- because that account last listened in
+          // February, so every "min_ts" section was measuring an empty range and
+          // could not tell a working bound from a broken one. An empty answer that
+          // reads like a finding is this repo's most-repeated failure.
+          const probe = await (await fetch(`${B}?count=1`, { headers: { Accept: "application/json" } })).json();
+          const newest = probe?.payload?.listens?.[0]?.listened_at;
+          if (!Number.isFinite(newest)) {
+            console.log(`::error::${U} has no listens at all; nothing to measure.`);
+            process.exit(1);
+          }
+          const TO   = newest + 1;
+          const FROM = newest - 30 * 86400;
+          console.log(`derived from the account's OWN newest listen (${newest}); 30-day window`);
           console.log(`user=${U} count=${N} window=${FROM}..${TO}`);
           console.log("");
           console.log("=== 1. what the four bound combinations return ===");
