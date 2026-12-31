@@ -67,6 +67,11 @@
  */
 import { createClient } from '@supabase/supabase-js';
 import { lfmTrackIdFor } from '../../api/cron-scrobbles.js';
+// THE MERGE IS SHARED, NOT COPIED (extracted verbatim 2026-12-31 so the
+// ListenBrainz/Stats.fm backfill uses the same one). Re-exported because it is
+// what test_lastfm_backfill.mjs drives, and because it is the whole risk here.
+import { trackColumns, readExisting, mergeRows, writeRows } from './lib/daily_merge.mjs';
+export { mergeRows };
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SERVICE_KEY  = process.env.SUPABASE_SERVICE_KEY;
@@ -197,76 +202,7 @@ async function lastfmHandles() {
   return LIMIT > 0 ? out.slice(0, LIMIT) : out;
 }
 
-// WHICH COLUMNS THE TABLE HAS, read from the table rather than from a list.
-// A hand-kept list of track ids is what made the Chartsfy day-end repair throw
-// on every pass that had work to do, for its whole life, while reporting the
-// reason into a payload nobody read.
-async function trackColumns() {
-  const { data, error } = await sb.from('user_daily_counts').select('*').limit(1);
-  if (error) throw new Error(`user_daily_counts sample: ${error.message}`);
-  const row = (data || [])[0];
-  if (!row) throw new Error('user_daily_counts is empty; not guessing which columns exist');
-  const skip = new Set(['app_user_id', 'day_key', 'updated_at', 'by_source', 'chartsfy_counts', 'id']);
-  return Object.keys(row).filter(k => !skip.has(k) && typeof row[k] === 'number');
-}
 
-// ── the merge, pulled out so it can be driven directly ─────────────────────
-//
-// IT IS THE WHOLE RISK OF THIS SCRIPT. Everything above only reads; this is
-// what decides what lands in a store whose daily figures are high-water marks
-// and therefore cannot be lowered afterwards. Three rules, and each fails
-// silently if it goes:
-//
-//   * greatest(), never a sum, against what is stored.
-//   * a column the table does not have is SKIPPED AND NAMED, never written --
-//     PostgREST rejects the whole request over one unknown column, which is how
-//     the Chartsfy day-end repair did nothing for its entire life.
-//   * a row whose every column is already >= ours is not written at all, so a
-//     re-run is a genuine no-op rather than a no-op-shaped UPDATE.
-export function mergeRows(perFan, existing, colSet, nowIso = new Date().toISOString()) {
-  const writes = [];
-  const perDayGain = new Map();
-  const skippedCols = new Set();
-  let rowsNew = 0, rowsRaised = 0, playsGained = 0;
-  const cols = [...colSet];
-  for (const [uid, days] of perFan) {
-    for (const [day, counts] of days) {
-      const prev = existing.get(uid + '\u0000' + day) || null;
-      const row = { app_user_id: uid, day_key: day, updated_at: nowIso };
-      let gained = 0, changed = false;
-      // EVERY ROW CARRIES EVERY COLUMN, and this is not tidiness.
-      //
-      // PostgREST builds ONE insert from the whole batch using the UNION of the
-      // payload's keys, fills a key a row lacks with NULL -- not with the
-      // column's DEFAULT -- and then writes that NULL back through
-      // `DO UPDATE SET col = excluded.col`. So a row carrying only the songs its
-      // fan played did two things at once: it was rejected outright on a
-      // not-null column (`null value in column "jump"`, which is how this was
-      // found -- the whole 185,417-play write failed at batch 0), and for a row
-      // that did insert it would have ZEROED every song the fan did not play
-      // that day. The second is the dangerous one: it reads as a successful
-      // write and silently empties a day.
-      //
-      // So an unplayed column takes the STORED figure, never 0, and a figure can
-      // still only rise. For a brand-new row there is nothing stored and 0 is
-      // the truth.
-      for (const id of cols) {
-        const was = Number(prev?.[id] || 0);
-        const n = Number(counts[id] || 0);
-        const now = Math.max(was, n);
-        if (now !== was) { changed = true; gained += now - was; }
-        row[id] = now;
-      }
-      for (const id of Object.keys(counts)) if (!colSet.has(id)) skippedCols.add(id);
-      if (!changed) continue;
-      if (prev) rowsRaised++; else rowsNew++;
-      playsGained += gained;
-      perDayGain.set(day, (perDayGain.get(day) || 0) + gained);
-      writes.push(row);
-    }
-  }
-  return { writes, rowsNew, rowsRaised, playsGained, perDayGain, skippedCols };
-}
 
 async function main() {
   console.log(`WRITE=${WRITE ? 1 : 0}  window: ${FROM_DAY} -> ${TO_DAY} (exclusive)`);
@@ -282,7 +218,7 @@ async function main() {
   }
   if (!WRITE) console.log('DRY RUN -- nothing is written. Set WRITE=1 to store.\n');
 
-  const cols = await trackColumns();
+  const cols = await trackColumns(sb);
   console.log(`track columns the table has: ${cols.length}`);
   const colSet = new Set(cols);
 
@@ -328,18 +264,7 @@ async function main() {
 
   // ── merge ────────────────────────────────────────────────────────────────
   const uids = [...perFan.keys()];
-  const existing = new Map();          // uid\0day -> row
-  for (let i = 0; i < uids.length; i += 50) {
-    const slice = uids.slice(i, i + 50);
-    const { data, error } = await sb
-      .from('user_daily_counts')
-      .select('*')
-      .in('app_user_id', slice)
-      .gte('day_key', FROM_DAY)
-      .lt('day_key', TO_DAY);
-    if (error) throw new Error(`read existing: ${error.message}`);
-    for (const r of data || []) existing.set(r.app_user_id + '\u0000' + r.day_key, r);
-  }
+  const existing = await readExisting(sb, uids, FROM_DAY, TO_DAY);
 
   const { writes, rowsNew, rowsRaised, playsGained, perDayGain, skippedCols } =
     mergeRows(perFan, existing, colSet);
@@ -361,16 +286,11 @@ async function main() {
   }
 
   let stored = 0;
-  for (let i = 0; i < writes.length; i += 200) {
-    const batch = writes.slice(i, i + 200);
-    const { error } = await sb
-      .from('user_daily_counts')
-      .upsert(batch, { onConflict: 'app_user_id,day_key' });
-    if (error) {
-      console.error(`::error::write failed at batch ${i}: ${error.message}`);
-      return 4;
-    }
-    stored += batch.length;
+  try {
+    stored = await writeRows(sb, writes);
+  } catch (e) {
+    console.error(`::error::${e.message}`);
+    return 4;
   }
   console.log(`\nrows stored: ${stored}`);
   return 0;

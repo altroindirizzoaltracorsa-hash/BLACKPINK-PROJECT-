@@ -511,6 +511,15 @@ jobs:
       # on the conflict key. The loud half of that heals itself; a duplicate
       # straddling the 500-row chunk boundary is two statements and the second
       # silently overwrites the first.
+      - name: The ListenBrainz/Stats.fm day-level backfill
+        if: always()
+        # Two readers whose output lands in a store with HIGH-WATER-MARK daily
+        # figures: a day written too high can never be lowered. What this pins is
+        # which day a play falls in (Stats.fm stamps the play's END, everything
+        # else its start), that each source keeps the matcher the hourly cron
+        # uses for it, and that a truncated read refuses rather than merging as a
+        # smaller figure -- the failure that looks exactly like an answer.
+        run: node .github/scripts/test_source_backfill.mjs
       - name: The Wrapped capture (duplicate chart keys)
         if: always()
         run: node .github/scripts/test_wrapped_capture.mjs

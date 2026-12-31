@@ -1,0 +1,301 @@
+/*
+ * test_source_backfill.mjs -- backfill_source_daily.mjs (ListenBrainz + Stats.fm)
+ *
+ *   node .github/scripts/test_source_backfill.mjs
+ *
+ * WHAT IS AT STAKE. This script writes user_daily_counts, whose daily figures
+ * are HIGH-WATER MARKS: a day written too high can never be lowered. The merge
+ * itself is lib/daily_merge.mjs and is covered by test_lastfm_backfill.mjs, so
+ * what is tested here is everything the two new READERS decide before the merge
+ * sees it -- which day a play lands in, whether it is a campaign play at all,
+ * and whether a short read can pass itself off as a complete one.
+ *
+ * NO STAGING. backfill_lastfm_daily.mjs has to be copied into a temp directory
+ * with its main() cut out before a test can touch it; this module is guarded by
+ * BACKFILL_NO_MAIN instead, so the test drives THE REAL FILE. Each section
+ * re-imports it with a cache-busting query so the module-scope window constants
+ * can differ, and `globalThis.fetch` is replaced per section.
+ */
+import { readFileSync } from 'node:fs';
+
+let fails = 0;
+const ok  = (m, d = '') => console.log(`  ok   ${m}${d ? `  (${d})` : ''}`);
+const bad = (m, d = '') => { fails++; console.log(`  FAIL ${m}${d ? `  (${d})` : ''}`); };
+const check = (c, m, d = '') => c ? ok(m, d) : bad(m, d);
+
+process.env.BACKFILL_NO_MAIN      = '1';
+process.env.SUPABASE_URL          = 'https://example.invalid';
+process.env.SUPABASE_SERVICE_KEY  = 'test-only-not-a-key';
+process.env.UPSTASH_REDIS_REST_URL   = 'https://example.invalid';
+process.env.UPSTASH_REDIS_REST_TOKEN = 'test-only-not-a-key';
+// Nothing in a test should sleep for a shared API's sake: there is no shared
+// API here. CLAUDE.md records a suite taking 70 seconds purely on pacing, which
+// read as a hang and cost a real investigation.
+process.env.LB_RATE_PER_SEC       = '100000';
+process.env.STATSFM_RATE_PER_SEC  = '100000';
+
+let gen = 0;
+async function load(env = {}) {
+  for (const [k, v] of Object.entries(env)) {
+    if (v === null) delete process.env[k]; else process.env[k] = String(v);
+  }
+  return import(`./backfill_source_daily.mjs?v=${++gen}`);
+}
+
+// ── fake transports ─────────────────────────────────────────────────────────
+let calls = [];
+function serve(routes) {
+  calls = [];
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    calls.push(u);
+    for (const [re, fn] of routes) {
+      const m = u.match(re);
+      if (m) {
+        const r = await fn(m, u);
+        if (r && r.__status) return { ok: false, status: r.__status, text: async () => r.body || '' };
+        return { ok: true, status: 200, text: async () => JSON.stringify(r), json: async () => r };
+      }
+    }
+    throw new Error(`test fetch: nothing serves ${u}`);
+  };
+}
+const qp = (u, k) => Number(new URL(u).searchParams.get(k));
+
+const lbListen = (iso, track, artist = 'BLACKPINK') =>
+  ({ listened_at: Math.floor(Date.parse(iso) / 1000),
+     track_metadata: { track_name: track, artist_name: artist } });
+
+// ───────────────────────────────────────────────────────────────────────────
+console.log('--- 1. the module loads and exports what the backfill needs');
+{
+  const m = await load({ FROM: '2026-12-01', TO: '2026-12-05' });
+  // A HARNESS THAT CANNOT LOAD THE MODULE ASSERTS NOTHING and prints no FAIL
+  // line while doing it -- the trap CLAUDE.md records five harnesses falling
+  // into, where a crash scored as a pass to anything counting failures.
+  check(typeof m.lbDailyCountsFor === 'function', 'lbDailyCountsFor is exported');
+  check(typeof m.sfmDailyCountsFor === 'function', 'sfmDailyCountsFor is exported');
+  check(typeof m.sfmPlayStartMs === 'function', 'sfmPlayStartMs is exported');
+}
+
+console.log('\n--- 2. ListenBrainz: a listen lands in the UTC day it happened in');
+{
+  const m = await load({ FROM: '2026-12-01', TO: '2026-12-05', LB_PAGE: '1000' });
+  serve([[/listens/, () => ({ payload: { listens: [
+    lbListen('2026-12-02T10:00:00Z', 'JUMP'),
+    lbListen('2026-12-02T23:59:30Z', 'JUMP'),
+    lbListen('2026-12-03T00:00:30Z', 'Shut Down'),
+    // Read but not counted: not a campaign song, and a live cut of one.
+    lbListen('2026-12-03T01:00:00Z', 'Pink Venom'),
+    lbListen('2026-12-03T02:00:00Z', 'DDU-DU DDU-DU (Live)'),
+    // Outside the window entirely.
+    lbListen('2026-11-30T12:00:00Z', 'JUMP'),
+    lbListen('2026-12-06T12:00:00Z', 'JUMP'),
+  ] } })]]);
+  const r = await m.lbDailyCountsFor('someone');
+  const days = [...r.byDay.keys()].sort();
+  check(days.join(',') === '2026-12-02,2026-12-03', 'only in-window days exist', days.join(','));
+  check((r.byDay.get('2026-12-02') || {}).jump === 2, 'both of that day\'s plays counted');
+  check((r.byDay.get('2026-12-03') || {}).shutdown === 1,
+        'a play 30 seconds after midnight is the NEXT day');
+  check(r.byDay.get('2026-12-03').jump === undefined, 'and nothing leaks between days');
+  // THE REAL MATCHER, not a stub: a live cut and a non-campaign song are the
+  // two things that must be read and not counted, and a stubbed matcher would
+  // make this a test of the stub.
+  check(r.read === 5 && r.tracked === 3,
+        'an untracked song and a live cut are read but not counted',
+        JSON.stringify({ read: r.read, tracked: r.tracked }));
+}
+
+console.log('\n--- 3. ListenBrainz: it pages BACKWARDS and refuses to return short');
+{
+  const m = await load({ FROM: '2026-12-01', TO: '2026-12-05', LB_PAGE: '2' });
+  let served = 0;
+  serve([[/listens/, (_x, u) => {
+    served++;
+    const maxTs = qp(u, 'max_ts');
+    // Two per page, each older than the last, so the walk has to follow max_ts.
+    if (served > 3) return { payload: { listens: [] } };
+    const base = Date.parse('2026-12-04T00:00:00Z') / 1000;
+    const a = Math.min(maxTs, base - (served - 1) * 7200);
+    return { payload: { listens: [
+      { listened_at: a,        track_metadata: { track_name: 'JUMP', artist_name: 'BLACKPINK' } },
+      { listened_at: a - 3600, track_metadata: { track_name: 'JUMP', artist_name: 'BLACKPINK' } },
+    ] } };
+  }]]);
+  const r = await m.lbDailyCountsFor('deep');
+  check(r.tracked === 6, 'every page is counted, not just the first', `tracked=${r.tracked}`);
+  const maxes = calls.map(u => qp(u, 'max_ts'));
+  check(maxes.length > 1 && maxes.every((v, i) => i === 0 || v < maxes[i - 1]),
+        'and max_ts strictly decreases, so it really walks backwards');
+}
+{
+  // A SHORT READ MERGES AS A SMALLER FIGURE AND greatest() HIDES IT FOR EVER,
+  // so running out of pages has to throw rather than return what it managed.
+  const m = await load({ FROM: '2026-12-01', TO: '2026-12-05', LB_PAGE: '2', LB_MAX_PAGES: '3' });
+  serve([[/listens/, (_x, u) => ({ payload: { listens: [
+    { listened_at: qp(u, 'max_ts'),     track_metadata: { track_name: 'JUMP', artist_name: 'BLACKPINK' } },
+    { listened_at: qp(u, 'max_ts') - 1, track_metadata: { track_name: 'JUMP', artist_name: 'BLACKPINK' } },
+  ] } })]]);
+  let msg = '';
+  try { await m.lbDailyCountsFor('endless'); } catch (e) { msg = e.message; }
+  check(/more than 3 pages/.test(msg) && /refusing to store a partial window/.test(msg),
+        'a handle deeper than the page cap throws instead of returning short', msg.slice(0, 60));
+}
+
+console.log('\n--- 4. Stats.fm: endTime is a play END, so the start is what buckets it');
+{
+  const m = await load({ FROM: '2026-12-01', TO: '2026-12-05' });
+  const S = m.sfmPlayStartMs;
+  const end = Date.parse('2026-12-02T12:00:00Z');
+  check(S({ endTime: '2026-12-02T12:00:00Z', playedMs: 180000 }) === end - 180000,
+        'a number is subtracted from the end time');
+  check(S({ endTime: '2026-12-02T12:00:00Z', playedMs: '180000' }) === end - 180000,
+        'and a numeric string is parsed');
+  // Number(null) is 0, and so are Number(''), Number([]) and Number(false).
+  // Every one passes a finite check, gives `start = end - 0`, and stamps the
+  // play with its END -- the quiet fallback the function exists to refuse.
+  for (const [label, v] of [['null', null], ["''", ''], ['[]', []], ['false', false],
+                            ['undefined', undefined], ['NaN-ish', 'abc']]) {
+    check(S({ endTime: '2026-12-02T12:00:00Z', playedMs: v }) === null,
+          `playedMs ${label} DROPS the play rather than using the end time`);
+  }
+  check(S({ endTime: 'not a date', playedMs: 180000 }) === null, 'an unparsable endTime drops it');
+  check(S({ endTime: '2026-12-02T12:00:00Z', playedMs: 9e9 }) === null,
+        'and an absurd duration drops it rather than landing in 1970');
+}
+
+console.log('\n--- 5. Stats.fm: the day bucket is the START, resolved through trackId');
+{
+  const m = await load({ FROM: '2026-12-01', TO: '2026-12-05', STATSFM_CHUNK_DAYS: '30' });
+  const plays = [
+    // STRADDLES MIDNIGHT: ends 00:01:00 on the 3rd, played 3 minutes, so it
+    // BEGAN at 23:58 on the 2nd and belongs to the 2nd -- as it would for every
+    // other source, all of which stamp the start.
+    { trackId: 't-jump', endTime: '2026-12-03T00:01:00Z', playedMs: 180000 },
+    { trackId: 't-jump', endTime: '2026-12-03T10:00:00Z', playedMs: 180000 },
+    // The prefix matcher's own case: a non-bracketed title suffix, and LiSA's
+    // casing. trackKey (the Last.fm rule) would miss both.
+    { trackId: 't-ccety', endTime: '2026-12-03T11:00:00Z', playedMs: 200000 },
+    // Resolved, and deliberately not a campaign song.
+    { trackId: 't-pv', endTime: '2026-12-03T12:00:00Z', playedMs: 180000 },
+    // Not in any top/tracks list -> UNRESOLVED, which is its own number.
+    { trackId: 't-ghost', endTime: '2026-12-03T13:00:00Z', playedMs: 180000 },
+    // Outside the window on its own clock.
+    { trackId: 't-jump', endTime: '2026-11-20T10:00:00Z', playedMs: 180000 },
+  ];
+  serve([
+    [/\/users\/handle$/, () => ({ item: { customId: 'cid' } })],
+    [/\/top\/tracks/,  () => ({ items: [
+      { track: { id: 't-jump',  name: 'JUMP',       artists: [{ name: 'BLACKPINK' }] }, streams: 2 },
+      { track: { id: 't-ccety', name: 'Christmas Came Early This Year', artists: [{ name: 'LiSA' }] }, streams: 1 },
+      { track: { id: 't-pv',    name: 'Pink Venom', artists: [{ name: 'BLACKPINK' }] }, streams: 1 },
+    ] })],
+    [/\/streams/, (_x, u) => ({ items: plays.filter(p => {
+      const t = Date.parse(p.endTime);
+      return t >= qp(u, 'after') && t < qp(u, 'before');
+    }) })],
+  ]);
+  const r = await m.sfmDailyCountsFor('handle');
+  const days = [...r.byDay.keys()].sort();
+  check(days.join(',') === '2026-12-02,2026-12-03', 'two days, from the START times', days.join(','));
+  check((r.byDay.get('2026-12-02') || {}).jump === 1,
+        'the play that ENDED on the 3rd is counted on the 2nd');
+  check((r.byDay.get('2026-12-03') || {}).jump === 1, 'and the 3rd keeps only its own');
+  check((r.byDay.get('2026-12-03') || {}).ccety === 1,
+        'a suffixed title under LiSA resolves via the PRODUCTION prefix matcher');
+  check(r.untracked === 1 && r.unresolved === 1,
+        '"not a campaign song" and "could not be identified" are separate numbers',
+        JSON.stringify({ untracked: r.untracked, unresolved: r.unresolved }));
+  check(r.tracked === 3, 'three tracked plays in all', `tracked=${r.tracked}`);
+}
+
+console.log('\n--- 6. Stats.fm: a chunk at its limit is SPLIT, never trusted');
+{
+  // offset and page are IGNORED upstream, so halving the DATE range is the only
+  // way to see past the limit. A chunk returning exactly `limit` items is
+  // indistinguishable from a complete one -- which is the failure that looks
+  // like an answer.
+  const m = await load({ FROM: '2026-12-01', TO: '2026-12-05',
+                         STATSFM_CHUNK_DAYS: '30', STATSFM_PLAYS_LIMIT: '100' });
+  const all = [];
+  for (let i = 0; i < 150; i++) {
+    all.push({ trackId: 't-jump',
+               endTime: new Date(Date.parse('2026-12-01T00:10:00Z') + i * 1800_000).toISOString(),
+               playedMs: 180000 });
+  }
+  serve([
+    [/\/users\/handle$/, () => ({ item: { customId: 'cid' } })],
+    [/\/top\/tracks/, () => ({ items: [
+      { track: { id: 't-jump', name: 'JUMP', artists: [{ name: 'BLACKPINK' }] }, streams: 1 },
+    ] })],
+    [/\/streams/, (_x, u) => {
+      const hit = all.filter(p => {
+        const t = Date.parse(p.endTime);
+        return t >= qp(u, 'after') && t < qp(u, 'before');
+      });
+      return { items: hit.slice(0, qp(u, 'limit')) };
+    }],
+  ]);
+  const r = await m.sfmDailyCountsFor('handle');
+  check(r.splits > 0, 'the truncated chunk was split and re-asked', `splits=${r.splits}`);
+  check(r.tracked === 150, 'and every play is recovered, not just the first limit',
+        `tracked=${r.tracked}`);
+}
+{
+  // A SINGLE DAY THAT STILL TRUNCATES IS REFUSED rather than stored short:
+  // there is nothing left to split.
+  const m = await load({ FROM: '2026-12-01', TO: '2026-12-02',
+                         STATSFM_CHUNK_DAYS: '1', STATSFM_PLAYS_LIMIT: '5' });
+  serve([
+    [/\/users\/handle$/, () => ({ item: { customId: 'cid' } })],
+    [/\/top\/tracks/, () => ({ items: [] })],
+    [/\/streams/, (_x, u) => ({ items: Array.from({ length: qp(u, 'limit') }, (_v, i) => (
+      { trackId: 't', endTime: `2026-12-01T0${i}:00:00Z`, playedMs: 1000 })) }),
+    ],
+  ]);
+  let msg = '';
+  try { await m.sfmDailyCountsFor('handle'); } catch (e) { msg = e.message; }
+  check(/refusing to store a partial window/.test(msg),
+        'an unsplittable truncated chunk throws', msg.slice(0, 70));
+}
+
+console.log('\n--- 7. Stats.fm: the vanity handle is resolved to its customId');
+{
+  const m = await load({ FROM: '2026-12-01', TO: '2026-12-02', STATSFM_CHUNK_DAYS: '30' });
+  serve([
+    [/\/users\/vanity$/, () => ({ item: { customId: 'real-id-42' } })],
+    [/\/top\/tracks/, () => ({ items: [] })],
+    [/\/streams/, () => ({ items: [] })],
+  ]);
+  await m.sfmDailyCountsFor('vanity');
+  // Skipping this hop 404s a perfectly good account and reads as "this fan
+  // deleted their Stats.fm" -- a cause nobody checked.
+  check(calls.some(u => u.includes('/users/real-id-42/streams')),
+        'the plays are asked of the customId, not of the stored handle',
+        calls.filter(u => u.includes('streams')).map(u => new URL(u).pathname).join(' '));
+}
+
+console.log('\n--- 8. the source, and what the file must keep saying');
+{
+  const src = readFileSync('.github/scripts/backfill_source_daily.mjs', 'utf8');
+  // ONE MERGE, SHARED. A local copy would drift from the Last.fm backfill's, and
+  // the drift would be invisible because both only ever raise a figure.
+  check(/import \{ trackColumns, readExisting, mergeRows, writeRows \} from '\.\/lib\/daily_merge\.mjs'/.test(src),
+        'the merge is imported from lib/daily_merge.mjs');
+  check(!/^export function mergeRows/m.test(src), 'and this file carries no copy of it');
+  // TWO SOURCES, TWO PRODUCTION MATCHERS. One rule for both would disagree with
+  // the hourly cron about whether a play is a campaign play.
+  check(/import \{ lfmTrackIdFor \} from '\.\.\/\.\.\/api\/cron-scrobbles\.js'/.test(src),
+        'ListenBrainz uses the cron\'s own matcher');
+  check(/import \{ sfmTrackIdOf \} from '\.\.\/\.\.\/api\/statsfm\.js'/.test(src),
+        'and Stats.fm uses api/statsfm.js\' own, imported rather than copied');
+  check(/if \(TO_DAY > TODAY_UTC\) \{/.test(src) && /must not reach past today/.test(src),
+        'today is refused, because every row is written whole');
+  check(/hourly cron/.test(src), 'and the source says why, where the guard is');
+  check(/const WRITE    = process\.env\.WRITE === '1';/.test(src),
+        'and it is dry unless WRITE=1 exactly');
+}
+
+console.log(`\nFAILURES: ${fails}`);
+process.exit(fails ? 1 : 0);

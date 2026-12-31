@@ -44,6 +44,12 @@ const CUTS = [
   // matcher would make §6's "a live cut is not counted" a test of the stub.
   [`import { lfmTrackIdFor } from '../../api/cron-scrobbles.js';`,
    `import { lfmTrackIdFor } from '${root}api/cron-scrobbles.js';`],
+  // SAME REASONING FOR THE SHARED MERGE, which moved into lib/daily_merge.mjs on
+  // 2026-12-31 so the ListenBrainz/Stats.fm backfill uses one copy of it. It is
+  // repointed rather than stubbed because mergeRows IS the thing under test
+  // here; a stub would make every section below a test of the stub.
+  [`import { trackColumns, readExisting, mergeRows, writeRows } from './lib/daily_merge.mjs';`,
+   `import { trackColumns, readExisting, mergeRows, writeRows } from '${root}.github/scripts/lib/daily_merge.mjs';`],
   [`const sb = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false } });`,
    `const sb = null;`],
   [`main().then(c => process.exit(c)).catch(err => {`, `const _unused = (() => {`],

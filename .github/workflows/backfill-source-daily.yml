@@ -1,0 +1,91 @@
+name: Backfill user_daily_counts from ListenBrainz and Stats.fm
+
+# WHY THIS EXISTS. backfill-lastfm-daily.yml repaired the Last.fm share of the
+# Recap window (30 June -> 29 December, 1,363,507 plays over seven runs) and
+# said in its own write-up what it did NOT repair: ListenBrainz and Stats.fm had
+# no day-level backfill, so a fan whose plays went through either is still short
+# for every day their row did not exist. Daily figures are HIGH-WATER MARKS, so
+# nothing repairs that later on its own.
+#
+# POPULATIONS, measured (CLAUDE.md's source-pair table): statsfm 48 fans / 70
+# accounts, listenbrainz 9 fans / 10 accounts. Small in people; the Stats.fm one
+# is not small in plays.
+#
+# NEITHER IS DEADLINED, unlike Last.fm, whose direct read stops on 1 January.
+# ListenBrainz is free and ungated and Stats.fm needs no key, so this can be
+# re-run whenever and a cautious first pass costs nothing.
+#
+# DRY BY DEFAULT. The per-month gains it prints are the ones it will write,
+# computed by the same code.
+#
+# IT CAN ONLY RAISE A FIGURE. Every write is greatest(recorded, source) per song
+# per fan per day -- the same lib/daily_merge.mjs the Last.fm backfill uses --
+# so re-running is a genuine no-op and a bad read costs nothing.
+#
+# SUGGESTED ORDER. One source and one account first (only_handle), read the
+# unresolved/split counters, then the source whole, then the other.
+
+on:
+  workflow_dispatch:
+    inputs:
+      write:
+        description: 'Set to 1 to actually store. Anything else is a dry run.'
+        required: false
+        default: '0'
+      source:
+        description: 'listenbrainz, statsfm, or both (comma-separated)'
+        required: false
+        default: 'listenbrainz,statsfm'
+      from:
+        description: 'First UTC day to backfill (YYYY-MM-DD)'
+        required: false
+        default: '2026-06-30'
+      to:
+        description: 'Day to stop BEFORE, exclusive. Must not reach today.'
+        required: false
+        default: '2026-12-31'
+      only_handle:
+        description: 'Just one handle, for a cheap first look'
+        required: false
+        default: ''
+      limit_handles:
+        description: 'Stop after N accounts (0 = all). Use it to size the run.'
+        required: false
+        default: '0'
+      statsfm_chunk_days:
+        description: 'Days per /streams request. Lower it only if splits are many.'
+        required: false
+        default: '30'
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      # Installed at the REPO ROOT on purpose: node resolves a bare import from
+      # the importing module's own directory upward, and both matchers being
+      # imported live in api/.
+      - run: npm install @supabase/supabase-js@2.45.4 @upstash/redis@1.28.4 --no-save
+      - name: Backfill
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          # api/cron-scrobbles.js opens with an unguarded Redis.fromEnv(), which
+          # throws when these are missing. The client is constructed and never
+          # used -- the only thing imported from it is lfmTrackIdFor, so that
+          # ListenBrainz is matched here by exactly the rule the hourly board
+          # uses. Dummies, never real credentials.
+          UPSTASH_REDIS_REST_URL: https://example.invalid
+          UPSTASH_REDIS_REST_TOKEN: unused-by-this-script
+          WRITE: ${{ github.event.inputs.write }}
+          SOURCE: ${{ github.event.inputs.source }}
+          FROM: ${{ github.event.inputs.from }}
+          TO: ${{ github.event.inputs.to }}
+          ONLY_HANDLE: ${{ github.event.inputs.only_handle }}
+          LIMIT_HANDLES: ${{ github.event.inputs.limit_handles }}
+          STATSFM_CHUNK_DAYS: ${{ github.event.inputs.statsfm_chunk_days }}
+        run: node .github/scripts/backfill_source_daily.mjs
