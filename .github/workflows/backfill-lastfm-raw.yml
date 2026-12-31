@@ -1,0 +1,91 @@
+name: Store raw Last.fm plays before the key goes
+
+# WHY THIS EXISTS AND WHY IT IS DATED
+#
+# Last.fm Pro is not being renewed; the API stops being read on 1 January 2027.
+# user.getRecentTracks is the ONLY Last.fm method with dates in it, so after that
+# no dated Last.fm history can be obtained again.
+#
+# Everything stored until now was aggregated: user_daily_counts keeps
+# (fan, UTC day, track id) for the 25 campaign songs, wrapped_scrobble_charts
+# keeps per-entity totals with NO dates inside, bu_lfm_cache_v1 keeps undated
+# all-time totals. backfill_lastfm_daily.mjs discarded the rest -- every
+# non-campaign play, and the time of day for all of them.
+#
+# SAFE TO RUN AT ANY TIME. It writes to lastfm_scrobbles and nothing else: no
+# published figure moves, nothing here is a high-water mark, and inserts are
+# ON CONFLICT DO NOTHING so a re-run is a no-op and an interrupted run resumes
+# by being run again. There is no destructive direction.
+#
+# APPLY supabase/lastfm_scrobbles.sql FIRST -- without the table (and its
+# service_role grant) every insert is refused at runtime.
+#
+# SIZE. ~2M plays over the Recap window. December alone measured 348,513 plays
+# across 262 handles in 2,055 calls, so the full window is roughly 12,000 calls,
+# ~50 minutes of pure API time at 4/sec plus write latency. Going further back
+# than June is a separate run per month: the deepest account measured 388,619
+# plays ALL TIME, which is ~1,900 pages for that handle alone.
+
+on:
+  workflow_dispatch:
+    inputs:
+      write:
+        description: 'Set to 1 to actually store. Anything else is a dry run.'
+        required: false
+        default: '0'
+      from:
+        description: 'First UTC day (YYYY-MM-DD). Default is the first linked account.'
+        required: false
+        default: '2026-06-30'
+      to:
+        description: 'Day to stop BEFORE, exclusive (YYYY-MM-DD)'
+        required: false
+        default: '2027-01-01'
+      only_handle:
+        description: 'Just one Last.fm handle, for a cheap first look'
+        required: false
+        default: ''
+      limit_handles:
+        description: 'Stop after N handles (0 = all). Use it to size the run.'
+        required: false
+        default: '0'
+      skip_handles:
+        description: 'Resume: skip the first N handles of the ordered list.'
+        required: false
+        default: '0'
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    # Long on purpose: the whole window is ~12,000 paced API calls. A run that
+    # hits the limit is not a loss -- re-dispatch with skip_handles set to the
+    # last index the log printed.
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      # Installed at the REPO ROOT on purpose: node resolves a bare import from
+      # the importing module's own directory upward, and the matcher being
+      # imported lives in api/.
+      - run: npm install @supabase/supabase-js@2.45.4 @upstash/redis@1.28.4 --no-save
+      - name: Backfill
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          LASTFM_KEY: ${{ secrets.LASTFM_KEY }}
+          # api/cron-scrobbles.js opens with an unguarded Redis.fromEnv(), which
+          # throws when these are missing. The client is constructed and never
+          # used -- the only thing imported is lfmTrackIdFor, so this and the
+          # hourly board cannot disagree about what a campaign play is.
+          # Dummies, never real credentials.
+          UPSTASH_REDIS_REST_URL: https://example.invalid
+          UPSTASH_REDIS_REST_TOKEN: unused-by-this-script
+          WRITE: ${{ github.event.inputs.write }}
+          FROM: ${{ github.event.inputs.from }}
+          TO: ${{ github.event.inputs.to }}
+          ONLY_HANDLE: ${{ github.event.inputs.only_handle }}
+          LIMIT_HANDLES: ${{ github.event.inputs.limit_handles }}
+          SKIP_HANDLES: ${{ github.event.inputs.skip_handles }}
+        run: node .github/scripts/backfill_lastfm_raw.mjs
