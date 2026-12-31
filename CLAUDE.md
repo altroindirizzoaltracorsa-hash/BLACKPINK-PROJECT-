@@ -5078,6 +5078,75 @@ A spread of **21,806 plays**, always above the truth.
   reader the other two exist. Not a bug; a product gap worth knowing before
   anyone quotes their own number.
 
+## A BACKFILL OVERWROTE 259,622 PLAYS WITH WHAT IT COULD NOT SEE, AND THE CAP WAS THE ONE FIXED THAT MORNING
+
+Reported 2026-12-31 as *"How the fuck did I go from 159k to 80k?!?!"* over two
+screenshots of the same Recap slide four hours apart. Real, and mine.
+
+`readExisting` in `lib/daily_merge.mjs` batched 50 fans across the 184-day
+window — up to ~9,200 rows — with **no `.range()`**. **PostgREST caps a select
+at 1000 rows and says nothing about it.** So every row past the cap came back
+INVISIBLE, `mergeRows` saw `prev = null`, `Math.max(0, n)` returned the
+backfilling source's own count, and the upsert replaced a combined all-sources
+figure with a single-source one.
+
+| | |
+|---|---|
+| rows lowered | **513** (of 1,630 the run touched) |
+| fans | **44** |
+| plays | **259,622** |
+| the reporting fan | 159,906 → **80,814** |
+| their 2026-11-22 | `jump` 17, where the archive held **91** |
+
+- **IT IS THE SAME 1000-ROW CAP `api/wrapped.js` WAS FIXED FOR THAT MORNING**,
+  with a section in this file headed *"a paginated read on a non-unique sort key
+  returns a different number every time"*. I wrote that section and then reused
+  the broken pattern four hours later, in a script that **writes** instead of
+  reads. **Reading about a trap is not the same as recognising its shape**, and
+  the shape here was "a read whose size nobody bounded", not "a read that
+  paginates".
+- **THE SILENT HALF IS THE DANGEROUS HALF.** An unpaged read that is *too small*
+  looks exactly like a correct one — no error, no short page, no round number in
+  the output, because the figure it produces is the merge's output and not the
+  read's. The dry run reported `rows CREATED: 1370`, which reads as "this fan
+  had no row yet" and was really "I could not see the row that is there".
+- **A FAKE THAT RETURNS EVERYTHING CANNOT SEE THIS, which is why 33 green checks
+  did not.** `test_source_backfill.mjs` §9 now drives `readExisting` against a
+  stand-in that **caps exactly as PostgREST does**; reverting the fix fails it
+  with `1000 of 3000`. Same lesson as the ListenBrainz fake two hours earlier in
+  the same session: *a stand-in more forgiving than the service it stands in for
+  cannot see the one failure the code exists to survive.*
+
+**RESTORED IN FULL FROM `leaderboard_archive`** (`2026_12_restore_from_archive.sql`).
+
+- **It is a real backup and nobody knew.** `archivePeriod()` freezes a `users`
+  jsonb blob once a day, and each entry carries **`appUserId`** plus a `scores`
+  object holding **every `daily_<track>`** — the exact columns that were
+  overwritten — for **183 days covering 2026-06-30 → 12-30**. Nothing in any
+  backfill touches it.
+- **`greatest(stored, archived)`, so it can only RAISE.** A row the backfill did
+  not damage cannot move, a row whose live figure has since grown keeps the
+  larger one, and a re-run is a no-op. `still_below` went to **0**.
+- **The archive is a FLOOR, not a ceiling**: it freezes at ~23:53, so a day the
+  cron raised after the snapshot is restored to the snapshot rather than to its
+  final value. A bounded shortfall on the last minutes of a day, against losing
+  the whole combined figure.
+- **The columns are read from `information_schema`, never hand-listed** — a
+  hand-kept list of 25 track ids is what made the Chartsfy day-end repair a
+  no-op for its whole life.
+- **MY FIRST JOIN FOUND NOTHING AND I NEARLY READ THAT AS "the archive cannot
+  help"**: the blob keys it **`appUserId`**, camelCase, and I joined on
+  `app_user_id`. `matched_in_archive: 0` is what a wrong join and an empty
+  backup look like alike. One probe printing the field names settled it.
+- **It repaired MORE than that night's run** — 44 fans, where the Stats.fm run
+  touched ~30 — because the Last.fm backfills the night before used the same
+  unpaged read at 50 fans × ~30 days, which is also over 1000.
+
+**WHAT TO DO BEFORE ANY FUTURE BACKFILL:** read `leaderboard_archive` first and
+keep it. It is the only independent copy of these figures, and it is the reason
+this was recoverable at all rather than a reconstruction from sources that would
+have had to re-create a SUM out of four `greatest()` passes.
+
 ## "YOU HAVE PLAYS ON 19 OF THEM" — I READ 19 ROWS OF A 25-ROW TABLE AND CALLED THE TAIL ZERO
 
 Reported 2026-12-31: *"check again cause I streamed these songs too. Not many
