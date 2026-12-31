@@ -76,7 +76,7 @@ const GOAL_HISTORY_KEY = 'bu_goal_history_v1';
 // key has to move or that inflated figure is served for the rest of its TTL,
 // which on a page going live tomorrow would read exactly like the fix never
 // deployed. A cached wrong number is worse than a cold cache.
-const CACHE_SHAPE = 'v22';
+const CACHE_SHAPE = 'v23';
 const CACHE_KEY        = `bu_wrapped_community_${CACHE_SHAPE}`;
 
 // The community aggregate walks the whole user_daily_counts table (~15.5k rows,
@@ -1257,11 +1257,16 @@ async function catalogShape(sb) {
     if (!albumName.has(ak)) albumName.set(ak, r.album);
     if (!releases.has(ak)) continue;         // a single is no home for a single
     const sk = wrAlbumKey(r.name);
-    // DEFENSIVE AND UNREACHABLE TODAY, recorded as such rather than written
-    // up as proven: removing it fails no check, because a chart row whose name
-    // is also a release hits the `releases.has(k)` branch first and never
-    // reaches the fold. It stays because songAlbum is a map anything could
-    // read, and a song mapped to itself is a trap for the next caller.
+    // NO LONGER UNREACHABLE, and this comment used to say it was. It read
+    // "removing it fails no check, because a chart row whose name is also a
+    // release hits the `releases.has(k)` branch first and never reaches the
+    // fold" -- true of an ALBUM row, and false from the moment derived track
+    // rows arrived, because those deliberately skip that branch. The absence
+    // this guard creates is now handled explicitly in wrAlbumsOnly's fromTrack
+    // branch, which falls back to the release of the same name. The guard
+    // STAYS: songAlbum is a map anything could read, and a song mapped to
+    // itself is a trap for the next caller. A guard described as unreachable
+    // is a guard nobody re-reads when the thing that reaches it is added.
     if (sk === ak) continue;                 // the release is named after it
     // AMBIGUOUS MEANS DROP, NOT PICK. A live cut and its studio cut can
     // normalise to one key across two records; folding onto a guess invents
@@ -1411,6 +1416,30 @@ function wrAlbumsOnly(rows, shape, extraHomes = null) {
         || ((lk !== k && !wrIsOtherEdition(r.album) && shape.songAlbum)
               ? shape.songAlbum.get(lk) : null);
       if (home) { pending.push([home, r, false]); derivedPlaced++; continue; }
+      // THE TITLE TRACK, which is the most played song on its own record and
+      // was being DROPPED. catalogShape skips a song whose key equals its
+      // album's (`sk === ak`, "the release is named after it") so that
+      // songAlbum never maps a song to itself -- and its comment called that
+      // guard "defensive and unreachable today, because a chart row whose name
+      // is also a release hits the releases.has(k) branch first". True of an
+      // ALBUM row, and these rows deliberately skip that branch: a track name
+      // must be read as a song or `CLICK` the song charts as `CLICK` the
+      // record. So a derived row for a title track reached a songAlbum with
+      // nothing in it, fell through to iTunes, and was dropped. Measured on
+      // one fan's Fallen Angel EP: 6,910 + 2,298 + 922 plays of the title track
+      // gone, the chart reading 8,897 against 16,729.
+      //
+      // ASKED AFTER songAlbum AND NEVER BEFORE IT. `CLICK` is a song on ME and
+      // also a release of its own; tier 1 answers ME and must keep winning, or
+      // this fix reinstates the very trap the fromTrack branch exists for. A
+      // standalone single is still dropped, because `releases` needs two
+      // distinct tracks and a one-track release is not in it.
+      if (shape.releases.has(k)) {
+        pending.push([k, r, false]); derivedPlaced++; continue;
+      }
+      if (lk !== k && !wrIsOtherEdition(r.album) && shape.releases.has(lk)) {
+        pending.push([lk, r, false]); derivedPlaced++; continue;
+      }
       // Tier 2, the same iTunes answer the single-fold uses, and re-validated
       // against the catalogue so a stale cached answer cannot conjure a record.
       const extra = extraHomes ? (extraHomes.get(k) || extraHomes.get(lk)) : null;

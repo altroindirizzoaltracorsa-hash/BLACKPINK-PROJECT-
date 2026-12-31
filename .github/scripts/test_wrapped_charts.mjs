@@ -1336,11 +1336,80 @@ console.log('\n--- 19. the pictures are reported, so a blank card can be explain
   const charts = await scrobbleCharts(sbWith([trow('extension', 'CLICK', 600)],
     { tables: { artist_tracks: CAT } }));
   const shp = charts.coverage?.albumShape || {};
+  const byAlbum = Object.fromEntries((charts.albums || []).map(a => [a.album, a.streams]));
   // It must have gone down the SONG path, which is what derivedPlaced counts.
   // keptKnown is the release branch, and a derived row must never reach it.
   check(shp.derivedPlaced === 1 && shp.keptKnown === 0,
         'the derived row took the song path, not the release path',
         JSON.stringify({ placed: shp.derivedPlaced, keptKnown: shp.keptKnown }));
+  // AND WHICH RECORD IT LANDED ON, which is the half that was missing. Asking
+  // only whether it was PLACED passes when it is placed on the wrong one -- so
+  // the mutation that checks `releases` before songAlbum, reinstating exactly
+  // the trap this section exists for, failed nothing.
+  check(byAlbum['ME'] === 600 && !('CLICK' in byAlbum),
+        'and it landed on ME, the record it is a song on -- not on CLICK',
+        JSON.stringify(byAlbum));
+}
+
+// ── 24c. THE REAL FALLEN ANGEL NUMBERS, END TO END ──────────────────────────
+// Reported 2026-12-31 and NOT closed by reasoning: the live chart reads 8,898
+// where the captured and derived figures imply ~16,700. Every row below is the
+// measured production data (2026_12_probe_fallen_angel.sql, one fan), fed
+// through the real rule, so the answer is either "the rule produces 8,898 and
+// here is where" or "the rule produces 16,700 and the live difference is in the
+// data". Guessing between those two is what this section exists to stop.
+{
+  console.log('\n--- 24c. the real Fallen Angel rows, end to end');
+  const CAT = [
+    // The catalogue holds the EP with TWO of its three tracks: the lead single
+    // keeps the single's name and never joined it.
+    { album: 'Fallen Angel', name: 'Fallen Angel' },
+    { album: 'Fallen Angel', name: 'Heaven' },
+    { album: 'Less than a Lover', name: 'Less Than a Lover' },
+  ];
+  const t = (source, track, plays) =>
+    row({ kind: 'track', source, artist: 'Jennie', track, album: '', plays });
+  const al = (source, album, plays) =>
+    row({ kind: 'album', source, artist: 'Jennie', album, track: '', plays });
+
+  __resetArtMemos();
+  // iTunes places the lead single on the EP, which is what the live run does:
+  // `Less than a Lover` is absent from droppedTop.
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({ results: [
+    { trackName: 'Less Than a Lover', artistName: 'JENNIE',
+      collectionName: 'Fallen Angel - EP' },
+  ] }) });
+  let charts;
+  try {
+    charts = await scrobbleCharts(sbWith([
+      al('lastfm', 'Fallen Angel', 3426), al('lastfm', 'Less than a Lover', 1670),
+      t('lastfm', 'Fallen Angel', 2298), t('lastfm', 'Heaven', 489),
+      t('lastfm', 'Less Than a Lover', 2309),
+      t('extension', 'Fallen Angel', 6910), t('extension', 'Heaven', 1088),
+      t('extension', 'Less Than a Lover', 1807),
+      t('statsfm', 'Fallen Angel', 922), t('statsfm', 'Heaven', 248),
+      t('statsfm', 'Less Than a Lover', 658),
+      // THE TITLE TRACK UNDER A LONGER RELEASE NAME. Scrobblers report
+      // `Power Trip (from GTAVI: The Album)` and `Sun Showers (From "...")`
+      // for the same recording, so the loose key has to reach the record too.
+      // Without a row of this shape the mutation that drops the loose branch
+      // is a no-op and reports as caught.
+      t('chartsfy', 'Fallen Angel (from the EP)', 500),
+    ], { tables: { artist_tracks: CAT } }));
+  } finally { globalThis.fetch = realFetch; }
+
+  const byAlbum = Object.fromEntries((charts.albums || []).map(a => [a.album, a.streams]));
+  const shp = charts.coverage?.albumShape || {};
+  // last.fm: max(captured 3426+1670, derived 2298+489+2309) = 5096 either way.
+  // extension: 6910+1088+1807 = 9805. stats.fm: 922+248+658 = 1828.
+  check(byAlbum['Fallen Angel'] === 5096 + 9805 + 1828 + 500,
+        'the EP carries every source, lead and title track included (5096+9805+1828+500)',
+        JSON.stringify({ chart: byAlbum, bySource: shp.bySource,
+                         dropped: shp.droppedTop }));
+  check(!('Less than a Lover' in byAlbum),
+        'and the lead single is not charted as a record of its own',
+        JSON.stringify(Object.keys(byAlbum)));
 }
 
 console.log(`\n${fails ? `FAILURES: ${fails}` : 'All correct.'}`);
