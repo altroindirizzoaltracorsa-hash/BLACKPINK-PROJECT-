@@ -5341,15 +5341,45 @@ albums."* Measured and exactly right, to the digit.
   Christmas Came Early 988` — **every one a standalone single, dropped on
   purpose** by the 2026-12-29 rule, so 18 drops is mostly intended behaviour
   rather than a hole.
-- **STILL NOT RECONCILED, AND RECORDED AS SUCH RATHER THAN EXPLAINED.** Fallen
-  Angel reads **8,898** where the captured and derived figures imply ~16,700
-  (`2026_12_probe_fallen_angel.sql`: lastfm captured 3,426 + its own
-  `Less than a Lover` 1,670; extension derived 6,910 + 1,088 + 1,807; statsfm
-  1,828). `Less than a Lover` is **not** in `droppedTop`, so it is being placed,
-  and the per-album maximum is live. **One of those assumed inputs must be
-  wrong and measuring has not yet said which** — do not write up a cause for
-  this without instrumenting the per-record contribution per source. PRESS PLAY
-  reconciles exactly (15,533), so whatever this is, it is not the rule itself.
+- **AND THE GAP WAS A REAL BUG: EVERY RECORD'S TITLE TRACK WAS BEING DROPPED.**
+  Fallen Angel read 8,898 where the measured per-source figures imply 16,729,
+  and reasoning could not close it — so the real production rows went into the
+  suite (`test_wrapped_charts.mjs` §24c) and the rule produced **8,897**. The
+  breakdown named it at once: every source's derived side was short by exactly
+  the song called *Fallen Angel* — lastfm 2,798 = Heaven + Less Than a Lover,
+  extension 2,895 and statsfm 906 the same two songs. **The title track is the
+  most played song on its own record**, and it reached nothing.
+  - **THE CAUSE WAS A GUARD WHOSE OWN COMMENT SAID IT COULD NOT BE REACHED.**
+    `catalogShape` skips a song whose key equals its album's (`sk === ak`, *"the
+    release is named after it"*) so `songAlbum` never maps a song to itself, and
+    the comment read: *"DEFENSIVE AND UNREACHABLE TODAY … removing it fails no
+    check, because a chart row whose name is also a release hits the
+    `releases.has(k)` branch first and never reaches the fold."* **True of an
+    ALBUM row, and false from the moment derived track rows arrived** — those
+    deliberately skip that branch, because a track name must be read as a song
+    or `CLICK` the song charts as `CLICK` the record. So a derived title track
+    met an empty `songAlbum`, fell through to iTunes, and was dropped.
+    **A guard described as unreachable is a guard nobody re-reads when the thing
+    that reaches it is added**; the comment now records what changed rather than
+    being deleted, and the guard stays, because a song mapped to itself is a
+    trap for the next caller.
+  - **The fallback is asked AFTER `songAlbum` and never before it.** `CLICK` is
+    a song on ME and also a release of its own, so tier 1 must keep answering ME
+    or this reinstates the very trap the `fromTrack` branch exists for. A
+    standalone single is still dropped, since `releases` needs two distinct
+    tracks. The loose key is covered for `Power Trip (from GTAVI: The Album)`
+    and friends.
+  - **PRESS PLAY reconciled all along (15,533) BECAUSE IT HAS NO TITLE TRACK**,
+    which is why the rule itself was never in doubt and why one album had to be
+    reproduced end to end instead of argued about. **Live after the fix: Fallen
+    Angel 16,730.**
+  - **Two of the three mutations were NO-OPS first**, both for the same reason:
+    §24b asked only whether a derived row was **placed**, which passes when it is
+    placed on the **wrong record** (so checking `releases` before `songAlbum`
+    failed nothing), and no fixture carried a title track under a longer release
+    name. Both do now. `catalogShape`'s guard remains a genuine no-op for
+    behaviour and the source says so rather than letting it read as
+    load-bearing.
 - **THE REAL FIX FOR THE WHOLE CLASS, still not built and already named one
   section up:** `artist_tracks` is unique on `(artist_id, name)` and album
   membership is **derived from track rows**, so a lead single keeps the single's
