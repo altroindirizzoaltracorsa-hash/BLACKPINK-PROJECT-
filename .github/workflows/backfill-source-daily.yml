@@ -56,6 +56,10 @@ on:
         description: 'Days per /streams request. Lower it only if splits are many.'
         required: false
         default: '30'
+      lb_page:
+        description: 'ListenBrainz listens per request (max 1000). A DISCRIMINATOR: if the pager works, a smaller page must read the SAME total, not fewer.'
+        required: false
+        default: '1000'
 
 jobs:
   backfill:
@@ -88,4 +92,5 @@ jobs:
           ONLY_HANDLE: ${{ github.event.inputs.only_handle }}
           LIMIT_HANDLES: ${{ github.event.inputs.limit_handles }}
           STATSFM_CHUNK_DAYS: ${{ github.event.inputs.statsfm_chunk_days }}
+          LB_PAGE: ${{ github.event.inputs.lb_page }}
         run: node .github/scripts/backfill_source_daily.mjs
