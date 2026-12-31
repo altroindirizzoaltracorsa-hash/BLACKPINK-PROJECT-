@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-31T05:37:33.311Z",
+  "generatedAt": "2026-12-31T14:04:51.463Z",
   "date": "2026-12-31",
   "regions": {
     "us": {
@@ -8,7 +8,7 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 144,
+          "position": 133,
           "name": "Dracula (with JENNIE)",
           "artists": "Tame Impala",
           "member": "JENNIE"
@@ -25,13 +25,27 @@
       "region": "Australia",
       "cc": "au",
       "totalEntries": 199,
-      "hits": []
+      "hits": [
+        {
+          "position": 114,
+          "name": "Dracula (with JENNIE)",
+          "artists": "Tame Impala",
+          "member": "JENNIE"
+        }
+      ]
     },
     "ca": {
       "region": "Canada",
       "cc": "ca",
       "totalEntries": 199,
-      "hits": []
+      "hits": [
+        {
+          "position": 50,
+          "name": "Dracula (with JENNIE)",
+          "artists": "Tame Impala",
+          "member": "JENNIE"
+        }
+      ]
     },
     "de": {
       "region": "Germany",
@@ -69,7 +83,7 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 113,
+          "position": 122,
           "name": "APT.",
           "artists": "ROSÉ & Bruno Mars",
           "member": "ROSÉ"
@@ -92,7 +106,14 @@
       "region": "Singapore",
       "cc": "sg",
       "totalEntries": 99,
-      "hits": []
+      "hits": [
+        {
+          "position": 51,
+          "name": "APT.",
+          "artists": "ROSÉ & Bruno Mars",
+          "member": "ROSÉ"
+        }
+      ]
     },
     "ph": {
       "region": "Philippines",
@@ -112,40 +133,70 @@
           "member": "LISA"
         },
         {
-          "position": 36,
-          "name": "Tarantino",
-          "artists": "LISA",
-          "member": "LISA"
-        },
-        {
-          "position": 42,
-          "name": "Dream",
-          "artists": "LISA",
-          "member": "LISA"
-        },
-        {
-          "position": 70,
+          "position": 27,
           "name": "Leave With Me",
           "artists": "LISA",
           "member": "LISA"
         },
         {
-          "position": 142,
+          "position": 56,
+          "name": "Dream",
+          "artists": "LISA",
+          "member": "LISA"
+        },
+        {
+          "position": 83,
+          "name": "DDU-DU DDU-DU",
+          "artists": "BLACKPINK",
+          "member": "BLACKPINK"
+        },
+        {
+          "position": 92,
           "name": "Less than a Lover",
           "artists": "JENNIE",
           "member": "JENNIE"
         },
         {
-          "position": 155,
+          "position": 96,
           "name": "SaWaDiKa",
           "artists": "LISA",
           "member": "LISA"
         },
         {
-          "position": 198,
+          "position": 107,
           "name": "One Of The Girls",
           "artists": "The Weeknd, JENNIE & Lily Rose Depp",
           "member": "JENNIE"
+        },
+        {
+          "position": 113,
+          "name": "Moonlit Floor (Kiss Me)",
+          "artists": "LISA",
+          "member": "LISA"
+        },
+        {
+          "position": 115,
+          "name": "Tarantino",
+          "artists": "LISA",
+          "member": "LISA"
+        },
+        {
+          "position": 132,
+          "name": "number one girl",
+          "artists": "ROSÉ",
+          "member": "ROSÉ"
+        },
+        {
+          "position": 161,
+          "name": "Pink Venom",
+          "artists": "BLACKPINK",
+          "member": "BLACKPINK"
+        },
+        {
+          "position": 165,
+          "name": "Sweat",
+          "artists": "LISA",
+          "member": "LISA"
         }
       ]
     },
@@ -155,10 +206,22 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 196,
-          "name": "One Of The Girls",
-          "artists": "The Weeknd, JENNIE & Lily Rose Depp",
-          "member": "JENNIE"
+          "position": 133,
+          "name": "SaWaDiKa",
+          "artists": "LISA",
+          "member": "LISA"
+        },
+        {
+          "position": 153,
+          "name": "ADDICTED",
+          "artists": "JISOO",
+          "member": "JISOO"
+        },
+        {
+          "position": 190,
+          "name": "number one girl",
+          "artists": "ROSÉ",
+          "member": "ROSÉ"
         }
       ]
     },
@@ -166,38 +229,26 @@
       "region": "Malaysia",
       "cc": "my",
       "totalEntries": 199,
-      "hits": [
-        {
-          "position": 31,
-          "name": "APT.",
-          "artists": "ROSÉ & Bruno Mars",
-          "member": "ROSÉ"
-        },
-        {
-          "position": 65,
-          "name": "ADDICTED",
-          "artists": "JISOO",
-          "member": "JISOO"
-        },
-        {
-          "position": 132,
-          "name": "FLOWER",
-          "artists": "JISOO",
-          "member": "JISOO"
-        },
-        {
-          "position": 162,
-          "name": "Typa Girl",
-          "artists": "BLACKPINK",
-          "member": "BLACKPINK"
-        }
-      ]
+      "hits": []
     },
     "vn": {
       "region": "Vietnam",
       "cc": "vn",
       "totalEntries": 199,
-      "hits": []
+      "hits": [
+        {
+          "position": 85,
+          "name": "LIÊN KHÚC 100K LỘN XỘN",
+          "artists": "The Masked Singer, KHỈ XÙ MÌ, NGỰA ROSÉ & Hồng Ngoc",
+          "member": "ROSÉ"
+        },
+        {
+          "position": 104,
+          "name": "Pretty Savage",
+          "artists": "BLACKPINK",
+          "member": "BLACKPINK"
+        }
+      ]
     },
     "in": {
       "region": "India",
@@ -205,7 +256,7 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 20,
+          "position": 10,
           "name": "Dracula (with JENNIE)",
           "artists": "Tame Impala",
           "member": "JENNIE"
@@ -216,14 +267,7 @@
       "region": "New Zealand",
       "cc": "nz",
       "totalEntries": 199,
-      "hits": [
-        {
-          "position": 150,
-          "name": "APT.",
-          "artists": "ROSÉ & Bruno Mars",
-          "member": "ROSÉ"
-        }
-      ]
+      "hits": []
     },
     "nl": {
       "region": "Netherlands",
@@ -235,7 +279,14 @@
       "region": "Sweden",
       "cc": "se",
       "totalEntries": 199,
-      "hits": []
+      "hits": [
+        {
+          "position": 40,
+          "name": "JUMP",
+          "artists": "BLACKPINK",
+          "member": "BLACKPINK"
+        }
+      ]
     },
     "no": {
       "region": "Norway",
@@ -249,10 +300,10 @@
       "totalEntries": 199,
       "hits": [
         {
-          "position": 50,
-          "name": "Dracula (with JENNIE)",
-          "artists": "Tame Impala",
-          "member": "JENNIE"
+          "position": 184,
+          "name": "Niña de Mi Corazón",
+          "artists": "Karlos Rosé",
+          "member": "ROSÉ"
         }
       ]
     },
@@ -272,7 +323,14 @@
       "region": "Chile",
       "cc": "cl",
       "totalEntries": 199,
-      "hits": []
+      "hits": [
+        {
+          "position": 53,
+          "name": "As If It's Your Last",
+          "artists": "BLACKPINK",
+          "member": "BLACKPINK"
+        }
+      ]
     },
     "co": {
       "region": "Colombia",
@@ -314,14 +372,7 @@
       "region": "Switzerland",
       "cc": "ch",
       "totalEntries": 199,
-      "hits": [
-        {
-          "position": 124,
-          "name": "APT.",
-          "artists": "ROSÉ & Bruno Mars",
-          "member": "ROSÉ"
-        }
-      ]
+      "hits": []
     },
     "pt": {
       "region": "Portugal",
@@ -349,7 +400,7 @@
     }
   },
   "summary": {
-    "totalHits": 18,
+    "totalHits": 26,
     "regionsChecked": 38
   }
 }
