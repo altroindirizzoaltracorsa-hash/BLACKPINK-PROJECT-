@@ -76,7 +76,7 @@ const GOAL_HISTORY_KEY = 'bu_goal_history_v1';
 // key has to move or that inflated figure is served for the rest of its TTL,
 // which on a page going live tomorrow would read exactly like the fix never
 // deployed. A cached wrong number is worse than a cold cache.
-const CACHE_SHAPE = 'v20';
+const CACHE_SHAPE = 'v21';
 const CACHE_KEY        = `bu_wrapped_community_${CACHE_SHAPE}`;
 
 // The community aggregate walks the whole user_daily_counts table (~15.5k rows,
@@ -1944,73 +1944,93 @@ async function scrobbleCharts(sb, appUserId = null) {
   let albumSourceChoice = null;
   try {
     const shape = await catalogShape(sb);
-    // ── PER SOURCE, THE LARGER OF THE TWO ────────────────────────────────────
+    // ── PER ALBUM, PER SOURCE: THE VIEW THAT SAW MORE OF THAT RECORD ────────
     //
-    // A source's captured album rows and its derived track rows describe THE
-    // SAME PLAYS, so they are alternatives and never addends: adding them would
-    // double a fan's own figure, which is the one direction that cannot be
-    // argued away.
+    // EVERY SOURCE IS ADDED. What is chosen between is two views of ONE
+    // source's own data: the album strings it reported (kind='album') and its
+    // track titles put onto records through the catalogue. Those describe THE
+    // SAME PLAYS, so within a source they are alternatives and never addends --
+    // adding them doubles a fan's own figure, the one direction that cannot be
+    // argued away. Across sources the chosen figures are SUMMED.
     //
-    // WHY NOT ALWAYS DERIVE. Last.fm reports an album for songs our catalogue
-    // does not know, so its captured rows beat its derived ones (214,711 against
-    // ~194,000 on the measured fan: 90.3% of its titles place). Why not always
-    // capture: the extension and Chartsfy report no album at all. Neither rule
-    // alone is right, and which wins is a property of the source's data rather
-    // than something to decide in advance -- so it is measured per source, per
-    // request, and reported.
+    // WHY PER ALBUM AND NOT PER SOURCE. The first version of this chose one
+    // view per source for all of its albums, and the owner caught what that
+    // costs: Last.fm's album strings beat its track titles overall (91,716
+    // against 65,385 on the reporting fan), so they won on EVERY record --
+    // including Fallen Angel, where its track titles had seen more. One
+    // source's weaker view was applied to a record where its stronger view had
+    // the answer. Per album, each source contributes whichever of its own two
+    // views saw more of THAT record.
     //
-    // Measured by PLACEABLE plays, not by raw plays: a derived row the fold
-    // cannot home contributes nothing to the chart, so counting it would pick
-    // the losing side.
-    if (shape && (capturedBySource.size || derivedBySource.size)) {
-      const placeable = (rows) => rows.reduce((sum, r) => {
-        const k = wrAlbumKey(r.album);
-        if (shape.songAlbum && shape.songAlbum.has(k)) return sum + r.streams;
-        const lk = wrAlbumKeyLoose(r.album);
-        if (lk !== k && !wrIsOtherEdition(r.album) && shape.songAlbum && shape.songAlbum.has(lk)) {
-          return sum + r.streams;
-        }
-        return sum;
-      }, 0);
-      const chosen = [];
+    // IT CANNOT INFLATE. Each view is a SUBSET of the source's real plays --
+    // the captured one misses records the scrobbler named no album for, the
+    // derived one misses titles the catalogue cannot place -- so per record
+    // each is at most the truth, and so is the larger of them. Summing over
+    // records therefore stays at or under that source's real total.
+    //
+    // The fold runs once per source per side rather than once over a merged
+    // pool, because a maximum has to be taken AFTER a song has been placed on
+    // its record: before the fold, "SaWaDiKa" and "PRESS PLAY" are different
+    // keys and there is nothing to compare.
+    const rawPool = [];
+    for (const m of capturedBySource.values()) rawPool.push(...m.values());
+    for (const l of derivedBySource.values()) rawPool.push(...l);
+    // Tier 2 for the singles the catalogue cannot place. Asked BEFORE the rule
+    // runs rather than inside it, so wrAlbumsOnly stays synchronous and
+    // testable: the part worth pinning is the rule, not the lookup. Asked over
+    // BOTH sides at once, so one answer serves every fold below.
+    const extra = await resolveUnplacedSingles(shape, rawPool.length ? rawPool : albumPool);
+    let shaped;
+    if (shape && rawPool.length) {
+      const COUNTERS = ['droppedSingles', 'keptKnown', 'keptUnknown', 'merged',
+                        'folded', 'foldedPlays', 'foldedByItunes', 'deduped',
+                        'dedupedPlays', 'longNames', 'derivedPlaced',
+                        'derivedDropped', 'derivedDroppedPlays'];
+      const agg = { rows: [], ran: true };
+      for (const c of COUNTERS) agg[c] = 0;
+      const perAlbum = new Map();
       const report = {};
       for (const src of new Set([...capturedBySource.keys(), ...derivedBySource.keys()])) {
         const cap = [...(capturedBySource.get(src)?.values() || [])];
         const der = derivedBySource.get(src) || [];
-        const capTotal = cap.reduce((sum, r) => sum + r.streams, 0);
-        const derTotal = placeable(der);
-        const useDerived = derTotal > capTotal;
-        report[src] = { captured: capTotal, derivedPlaceable: derTotal,
-                        used: useDerived ? 'tracks' : 'albums' };
-        chosen.push(...(useDerived ? der : cap));
+        const a = wrAlbumsOnly(cap, shape, extra.homes);
+        const b = wrAlbumsOnly(der, shape, extra.homes);
+        for (const c of COUNTERS) agg[c] += (a[c] || 0) + (b[c] || 0);
+        const sideByKey = new Map();
+        for (const r of a.rows) {
+          sideByKey.set(wrAlbumKey(r.album), { row: r, cap: r.streams, der: 0 });
+        }
+        for (const r of b.rows) {
+          const bk = wrAlbumKey(r.album);
+          const e = sideByKey.get(bk);
+          if (e) e.der = r.streams;
+          else sideByKey.set(bk, { row: r, cap: 0, der: r.streams });
+        }
+        let fromTracks = 0, capTotal = 0, derTotal = 0;
+        for (const [bk, e] of sideByKey) {
+          capTotal += e.cap; derTotal += e.der;
+          if (e.der > e.cap) fromTracks++;
+          const take = e.der > e.cap ? e.der : e.cap;
+          const cur = perAlbum.get(bk);
+          if (cur) cur.streams += take;
+          else perAlbum.set(bk, { album: e.row.album, artist: e.row.artist, streams: take });
+        }
+        // REPORTED PER SOURCE so a source that silently stops reporting albums,
+        // or a catalogue that stops placing its titles, is visible: both read as
+        // a chart that is merely smaller. `albumsFromTracks` is how many records
+        // that source's track titles won, which is the per-album choice in one
+        // number.
+        report[src] = { captured: capTotal, derived: derTotal,
+                        albums: sideByKey.size, albumsFromTracks: fromTracks };
       }
+      agg.rows = [...perAlbum.values()];
       albumSourceChoice = report;
-      // MERGED BY RAW NAME BEFORE THE FOLD, which preserves an existing
-      // diagnostic rather than changing any figure. byAlbum used to merge every
-      // source onto one key, so wrAlbumsOnly's `deduped` counted only what it
-      // was built to count: two SPELLINGS of one record meeting under one name
-      // (the " - EP" store suffix). Handing it one row per source per name
-      // would have it count every ordinary cross-source match as well, and a
-      // counter whose job is to flag a new spelling would read in the hundreds.
-      //
-      // CAPTURED AND DERIVED ARE KEPT APART IN THE KEY. They take different
-      // paths through the fold -- a derived row is a song and is never read as
-      // a release -- so merging a captured album "CLICK" with a derived song
-      // "CLICK" would hand the pair whichever flag happened to survive.
-      const mergedPool = new Map();
-      for (const r of chosen) {
-        const mk = `${r.fromTrack ? 'T' : 'A'}\u0000${r.artist}\u0000${r.album}`;
-        const cur = mergedPool.get(mk);
-        if (cur) { cur.streams += r.streams; continue; }
-        mergedPool.set(mk, { ...r });
-      }
-      albumPool = [...mergedPool.values()];
+      shaped = agg;
+    } else {
+      // No catalogue: every row is kept and nothing is folded, which is the
+      // same safe direction as an unrecognised name.
+      shaped = wrAlbumsOnly(albumPool, shape, extra.homes);
     }
-    // Tier 2 for the singles the catalogue cannot place. Asked BEFORE the rule
-    // runs rather than inside it, so wrAlbumsOnly stays synchronous and
-    // testable: the part worth pinning is the rule, not the lookup.
-    const extra = await resolveUnplacedSingles(shape, albumPool);
-    const shaped = wrAlbumsOnly(albumPool, shape, extra.homes);
     albumPool = shaped.rows;
     albumShape = { ran: shaped.ran, droppedSingles: shaped.droppedSingles,
                    keptKnown: shaped.keptKnown, keptUnknown: shaped.keptUnknown,

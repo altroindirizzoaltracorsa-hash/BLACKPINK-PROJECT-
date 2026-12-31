@@ -1251,8 +1251,18 @@ console.log('\n--- 19. the pictures are reported, so a blank card can be explain
     // ever meets, `deduped` is 0 however the pool is built, and the mutation
     // that removes the pre-merge passes.
     arow('statsfm', 'PRESS PLAY', 1200),
-    // THE EXTENSION: no album row exists at all, so its tracks are the only
-    // view there is. 9000 > 0.
+    // ── THE PER-ALBUM CASE, which is what the owner's correction is about ──
+    // Last.fm's album strings beat its track titles for PRESS PLAY (3000 > 900)
+    // and LOSE badly for DEADLINE (100 against 7000). Choosing one view per
+    // SOURCE applies whichever won overall to both records; per album each
+    // record gets the view that saw more of it. Without a record that splits
+    // the other way, a per-source rule and a per-album rule agree and the
+    // mutation between them is a no-op.
+    arow('lastfm', 'DEADLINE', 100),
+    trow('lastfm', 'JUMP', 4000), trow('lastfm', 'GO', 3000),
+    // THE EXTENSION: no album row exists at all, so its track titles are the
+    // only view it has. This is the whole of the reported bug -- these plays
+    // reached nothing.
     trow('extension', 'V12', 5000), trow('extension', 'Cobra', 4000),
     // A DERIVED ROW THE CATALOGUE CANNOT PLACE. An album row we do not
     // recognise is KEPT -- it may be a real record nobody told us about -- but
@@ -1264,34 +1274,40 @@ console.log('\n--- 19. the pictures are reported, so a blank card can be explain
   check(charts.ok === true, 'the read succeeded');
   const byAlbum = Object.fromEntries((charts.albums || []).map(a => [a.album, a.streams]));
 
-  // THE HEADLINE. Captured Last.fm (3000) + derived extension (9000). Under the
-  // shipped bug this read 3000 and nothing anywhere said so.
+  // EVERY SOURCE IS ADDED. 3000 (last.fm's albums) + 1200 (stats.fm's albums)
+  // + 9000 (the extension's tracks, its only view). Under the shipped bug this
+  // read 3000 and nothing anywhere said so.
   check(byAlbum['PRESS PLAY'] === 13200,
-        'the extension\'s plays reach the album chart (3000 + 1200 captured + 9000 derived)',
+        'every source is added: 3000 + 1200 captured + 9000 derived',
         JSON.stringify(byAlbum));
-  // THE OTHER DIRECTION, and it is the one that would inflate a fan's own
-  // figure: adding Last.fm's captured rows AND its derived tracks counts that
-  // source twice (3000+900+9000 = 12900).
+  // THE PER-ALBUM HALF. Last.fm's own track titles saw more of DEADLINE than
+  // its album strings did, so DEADLINE takes 7000 -- while PRESS PLAY above
+  // keeps 3000 from the other view of the SAME source, in the same request.
+  check(byAlbum['DEADLINE'] === 7000,
+        'and one source can use a different view per record (DEADLINE 7000, PRESS PLAY 3000)',
+        JSON.stringify(byAlbum));
+  // THE DIRECTION THAT INFLATES A FAN'S OWN FIGURE: adding a source's two views
+  // together counts it twice (3000 + 900 + 1200 + 9000 = 14100 on PRESS PLAY).
   check(byAlbum['PRESS PLAY'] !== 14100,
-        'and a source is never counted on both sides at once',
+        'and a source is never counted on both of its views at once',
         String(byAlbum['PRESS PLAY']));
 
   const shp = charts.coverage?.albumShape || {};
-  check(shp.bySource && shp.bySource.lastfm?.used === 'albums',
-        'last.fm contributed its CAPTURED albums (3000 > 900 placeable)',
+  check(shp.bySource && shp.bySource.lastfm?.albumsFromTracks === 1
+        && shp.bySource.lastfm?.albums === 2,
+        'last.fm won one of its two records from tracks and one from albums',
         JSON.stringify(shp.bySource));
-  check(shp.bySource && shp.bySource.extension?.used === 'tracks',
-        'the extension contributed its DERIVED tracks (9000 > 0)',
+  check(shp.bySource && shp.bySource.extension?.albumsFromTracks === 1,
+        'and the extension won its only record from tracks (it has no other view)',
         JSON.stringify(shp.bySource));
 
-  check(!('Dracula (with JENNIE)' in byAlbum),
-        'a song the catalogue cannot place is not charted as an album');
-  check(shp.derivedDropped === 1 && shp.derivedDroppedPlays === 7777,
-        'and it is reported as a DERIVED drop with its cost, not folded into droppedSingles',
+  check(!('Dracula (with JENNIE)' in byAlbum) && !("Ain't In LA" in byAlbum),
+        'a song the catalogue cannot place is not charted as an album',
+        JSON.stringify(Object.keys(byAlbum)));
+  check(shp.derivedDropped === 2 && shp.derivedDroppedPlays === 12777,
+        'and each is reported as a DERIVED drop with its cost, not as droppedSingles',
         JSON.stringify({ placed: shp.derivedPlaced, dropped: shp.derivedDropped,
                          plays: shp.derivedDroppedPlays, singles: shp.droppedSingles }));
-  check(shp.derivedPlaced === 2,
-        'the two placeable derived rows were placed', String(shp.derivedPlaced));
   // `deduped` must still mean "two SPELLINGS of one record met", not "two
   // sources reported the same name". Last.fm and Stats.fm both naming PRESS
   // PLAY is the ordinary case and has to cost nothing here, or the counter that
