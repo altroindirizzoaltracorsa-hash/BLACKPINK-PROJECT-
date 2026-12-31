@@ -255,12 +255,21 @@ async function coldHome(q = '') {
   await pg.waitForFunction(() => typeof maybeShowMilestonePop === 'function', { timeout: 60000 });
   return pg;
 }
-const takeoverLive = await (async () => {
+// WHICH LANDING A BARE `/` TAKES, ASKED OF THE PAGE RATHER THAN OF A DATE.
+// This used to read `Date.now() < WR_RECAP_LAUNCH`, and on 31 December the
+// landing calendar grew a second phase that does not share that constant --
+// so the guard said "the takeover expired" while the takeover was still live,
+// took the else branch, and the whole section failed against correct code.
+// `recapLanding()` is the one answer routeInitial itself reads: 'recapsoon',
+// 'wrapped', or null for the home page.
+const landing = await (async () => {
   const t = await coldHome();
-  const live = await t.evaluate(() => typeof WR_RECAP_LAUNCH !== 'undefined' && Date.now() < WR_RECAP_LAUNCH);
+  const l = await t.evaluate(() =>
+    typeof recapLanding === 'function' ? recapLanding() : null);
   await t.close();
-  return live;
+  return l;
 })();
+const takeoverLive = landing === 'recapsoon';
 
 // 11b. DURING THE TAKEOVER IT ARRIVES WHEN THE FAN CONTINUES PAST THE TEASER,
 // and not before. This is the live behaviour until 31 December, so it is the
@@ -277,9 +286,23 @@ if (takeoverLive) {
   await pageT.evaluate(() => leaveRecapSoon());
   check(await popUp(pageT), 'and arrives once the fan continues to the site');
   await pageT.close();
+} else if (landing === 'wrapped') {
+  // THE SECOND PHASE OF THE LANDING: a bare `/` is the Recap itself, which
+  // routeInitial also returns before the popup hook for -- and unlike the
+  // teaser there is no "continue to the site" link to press, so the crossing
+  // waits until the reader navigates. Both halves are the claim: nothing
+  // opens over the Recap, and home still delivers it.
+  const pageW = await coldHome();
+  const onRecap = await pageW.evaluate(() => [...document.querySelectorAll('.page')]
+    .filter(e => getComputedStyle(e).display !== 'none').map(e => e.id).join(','));
+  check(onRecap === 'page-wrapped', 'a bare / shows the Recap while it holds the landing', onRecap);
+  check(!(await pageW.$('#ms-pop')), 'and the popup does not open over it');
+  await pageW.evaluate(() => showPage('home'));
+  check(await popUp(pageW), 'and arrives once the reader reaches the home page');
+  await pageW.close();
 } else {
   const pageD = await coldHome();
-  check(await popUp(pageD), 'a bare / delivers the popup (takeover expired)');
+  check(await popUp(pageD), 'a bare / delivers the popup (landing campaign over)');
   await pageD.close();
 }
 await ctxR.close();

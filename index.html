@@ -30809,23 +30809,36 @@ const WR_CARDS = [
   // nothing to draw on a `you` card even if it belonged there.
   { id: 'streamers', label: 'TOP STREAMERS',
     ok: d => d.scope !== 'you' && (d.streamers || []).length >= 3, draw: drawWrCardStreamers },
-  // THE TEASER, and it RETIRES ITSELF. It is offered on the fandom scope only
-  // and only before the launch date, so nobody has to remember to take it
-  // down -- a "coming soon" card still on offer in January is the kind of
-  // thing that sits there for a year because removing it is nobody's job.
-  // TWO OF THEM, one per half of the Recap. A fan sharing "mine is coming"
-  // and the account posting "the fandom's is coming" are different posts with
-  // different calls to action -- the single combined card had to end on ONE
-  // of them, and it ended on "link a scrobbler", which is the wrong ask to
-  // put in front of somebody who will never link one and is still getting the
-  // fandom's year.
+  // THE TEASER, TWO OF THEM, one per half of the Recap. A fan sharing "mine"
+  // and the account posting "the fandom's" are different posts with different
+  // calls to action -- the single combined card had to end on ONE of them, and
+  // it ended on "link a scrobbler", which is the wrong ask to put in front of
+  // somebody who will never link one and is still getting the fandom's year.
   //
-  // Both are offered in both scopes, and neither reads anything from `d`:
-  // they are also opened from /soon, where no Recap payload exists.
+  // GATED ON THE PAGE, NOT ON A DATE, and that is a correction. These two used
+  // to read `Date.now() < WR_RECAP_LAUNCH` on the reasoning that a "coming
+  // soon" card still on offer in January is the kind of thing that sits there
+  // for a year because removing it is nobody's job. True of the WORDING and
+  // false of the cards: the moment the Recap opened, /soon -- which is still a
+  // real page, still the landing page until 1 January, and now reading "Out
+  // now" -- had no share cards at all. Reported in those words the same day:
+  // "where are the sharing cards gone?"
+  //
+  // `teaserOnly` is set by wrBuildCardData when there is NO Recap payload,
+  // which happens on exactly one page: /soon. So the condition is the real one
+  // -- these are the cards for the landing page -- rather than a date that
+  // merely correlated with it, they cannot retire while the page they belong
+  // to exists, and they stay out of the Recap's own gallery, where a poster
+  // advertising the Recap sits next to nine cards made of the reader's own
+  // year. Pre-launch the date gate did put them in that gallery; nobody could
+  // reach it then, and they should not be there now.
+  //
+  // Neither reads a figure from `d`, which is what lets them draw at all with
+  // no payload behind them.
   { id: 'teaser', label: 'TEASER · YOURS', noEyebrow: true,
-    ok: () => Date.now() < WR_RECAP_LAUNCH, draw: drawWrCardTeaser },
+    ok: d => !!d.teaserOnly, draw: drawWrCardTeaser },
   { id: 'teaserus', label: 'TEASER · THE FANDOM\'S', noEyebrow: true,
-    ok: () => Date.now() < WR_RECAP_LAUNCH, draw: drawWrCardTeaserUs },
+    ok: d => !!d.teaserOnly, draw: drawWrCardTeaserUs },
 ];
 
 // When the Recap opens to everyone. ONE definition: the card's date line, the
@@ -32158,16 +32171,22 @@ function wrTeaserPillsHtml(prefix) {
 // format lock, Share/Copy/Download and the picker are all already there, and
 // a second path to the same drawing is how two renderings of one card drift.
 //
-// THEY RETIRE WITH THE CARDS THEY OPEN, off the same constant. Both teaser
-// entries in WR_CARDS gate on `Date.now() < WR_RECAP_LAUNCH` so nobody has to
-// remember to take them down -- and these two buttons did not, so from the
-// moment the Recap opened they called openWrappedCard for a card the picker
-// no longer offers. wrCardCur() then fell back to WR_CARDS[0], which reads
-// d.window.from, and the teaser payload carries no window: a TypeError and a
-// dead modal, on the one page a first-time visitor lands on, on launch day.
-// Found by test_wrapped_page §13b1bc going red of its own accord.
+// THEY DO NOT RETIRE, AND THE GATE THAT MADE THEM IS THE BUG BELOW TWICE
+// OVER. These buttons once had no gate while both teaser entries in WR_CARDS
+// gated on `Date.now() < WR_RECAP_LAUNCH`, so from the moment the Recap opened
+// they called openWrappedCard for a card the picker no longer offered:
+// wrCardCur() fell back to WR_CARDS[0], which reads d.window.from, and the
+// teaser payload carries no window -- a TypeError and a dead modal, on the one
+// page a first-time visitor lands on, on launch day. Found by
+// test_wrapped_page §13b1bc going red of its own accord.
+//
+// Gating these buttons on the same constant fixed the crash and removed the
+// feature: /soon then had no share cards at all, which is what was reported
+// hours later. The cards are gated on `teaserOnly` now -- the page, not the
+// date -- so the picker always has them here and there is nothing left for
+// this function to guard. The no-card early return in openWrappedCard stays
+// as the general guard, for any scope whose gates all refuse.
 function wrTeaserShareHtml(prefix) {
-  if (Date.now() >= WR_RECAP_LAUNCH) return '';
   return `<div class="${prefix}-share">`
     + `<button type="button" onclick="openTeaserCard('teaser')">\u2b21 Share yours</button>`
     + `<button type="button" onclick="openTeaserCard('teaserus')">\u2b21 Share the fandom's</button>`
@@ -32221,11 +32240,18 @@ function wrTeaserCardBase(ctx, W, H, opts) {
   fillTextFit(ctx, 'RECAP', W / 2, 700 + WR_TEASER_DY, 152, W - 150, WR_HEAD);
   ctx.letterSpacing = '0px';
 
-  // The date, spelled the way the rest of the site spells dates.
-  const launch = new Date(WR_RECAP_LAUNCH);
+  // THE DATE LINE FLIPS WITH THE PAGE'S OWN KICKER, off the one constant both
+  // read. Before the launch it is the date, spelled the way the rest of the
+  // site spells dates; from the launch it is OUT NOW, because the cards no
+  // longer retire and a card promising a Recap that is already open is the
+  // one sentence on it that can be flatly wrong. The footer underneath
+  // already reads BLINKSUNITED.COM/RECAP, so OUT NOW is actionable from a
+  // screenshot in a way a past date is not.
   ctx.textAlign = 'center';
-  wrCardLabel(ctx, `COMING ${_wrDate(launch.toISOString().slice(0, 10), true).toUpperCase()}`,
-              W / 2, 756 + WR_TEASER_DY, 27, 0.78, 5);
+  const dateLine = Date.now() >= WR_RECAP_LAUNCH
+    ? 'OUT NOW'
+    : `COMING ${_wrDate(new Date(WR_RECAP_LAUNCH).toISOString().slice(0, 10), true).toUpperCase()}`;
+  wrCardLabel(ctx, dateLine, W / 2, 756 + WR_TEASER_DY, 27, 0.78, 5);
 
   // ONE GROUP PER CARD, so the pills get the room the combined card could not
   // give them: bigger type and more space.

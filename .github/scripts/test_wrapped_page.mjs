@@ -661,14 +661,20 @@ const CARDS = await page.evaluate(async () => {
   }
   return out;
 });
-// ONE DEFINITION OF "HAS IT OPENED YET", used by every check below that is a
-// different claim either side of the launch. Three of them were written with
-// the pre-launch answer hardcoded and went red by themselves on 31 December,
-// which is how the dead teaser share buttons were found -- so this is also
-// the shape the rest of them should have had from the start.
-const PRE_LAUNCH = Date.now() < Date.UTC(2026, 11, 31);
-// SEVEN before the launch date, five after it: the two teasers retire
-// themselves together.
+// NO "HAS IT OPENED YET" BRANCH ANY MORE, and its absence is the point. There
+// used to be one constant here that eight checks branched on; three of those
+// were written with the pre-launch answer hardcoded and went red by
+// themselves on 31 December, which is how the dead teaser share buttons were
+// found -- and the fix for THAT then took the share cards off /soon
+// altogether. The teaser cards are gated on the PAGE now rather than on a
+// date, so every check below makes one claim in both phases, and the two that
+// really do differ either side of the launch (the card's date line) drive the
+// instant instead of reading the clock.
+// FIVE, IN BOTH PHASES, and that is a claim rather than a count: the two
+// teasers are gated on `teaserOnly`, which this fixture's real payload is
+// not, so they belong to /soon and never to the Recap's own gallery. It used
+// to be seven before the launch and five after it, off a date gate -- the gate
+// that left /soon with no share cards at all.
 //
 // NOT NINE: TOP ALBUMS and TOP ARTISTS are in the picker now, and this
 // fixture's `artists`/`albums` carry the Spotify CATALOGUE shape on purpose
@@ -676,34 +682,44 @@ const PRE_LAUNCH = Date.now() < Date.UTC(2026, 11, 31);
 // worth having here rather than a gap -- the positive case is §15, and this
 // count going to seven would mean a catalogue-shaped payload had reached a
 // share image.
-const wantCards = PRE_LAUNCH ? 7 : 5;
+const wantCards = 5;
 check(CARDS.length === wantCards,
       `the community scope offers ${wantCards} cards`, CARDS.map(c => c.id).join(','));
 
-// THE TEASER RETIRES ITSELF, which is the only part of it worth a test. A
-// "coming soon" card still on offer in January is the kind of thing that sits
-// there for a year because taking it down is nobody's job -- so the gate is
-// driven at three instants rather than trusted.
+// THE TEASER BELONGS TO /soon AND NOWHERE ELSE, which is the only part of the
+// gate worth a test now. It used to retire on the launch date, and the three
+// instants driven here were driving that -- the gate that took the share
+// cards off /soon the moment the Recap opened. The condition is `teaserOnly`,
+// set by wrBuildCardData when there is no Recap payload, so it is asked both
+// ways and at both instants: a payload must never put a teaser in the
+// gallery, and the absence of one must offer it whatever the date says.
 const TEASE = await page.evaluate(() => {
   // BOTH of them, driven together: two cards with one gate between them is
-  // one card still on offer in January.
+  // one card offered in a place the other is not.
   const ids = ['teaser', 'teaserus'];
   const cards = ids.map(id => WR_CARDS.find(c => c.id === id));
   const d = { ..._wrCardData, scope: 'community' };
-  const at = (t, dd = d) => { const real = Date.now; Date.now = () => t;
+  const soon = { scope: 'community', teaserOnly: true, songs: [], daily: [],
+                 streamers: [], albums: [], artists: [], stats: [],
+                 name: null, fandom: null, total: null, window: null };
+  const at = (t, dd) => { const real = Date.now; Date.now = () => t;
                       try { return cards.map(c => c.ok(dd)); } finally { Date.now = real; } };
   const all = (a) => a.every(Boolean), none = (a) => a.every(v => v === false);
   return {
     found: cards.every(Boolean),
     launch: WR_RECAP_LAUNCH,
-    before: all(at(WR_RECAP_LAUNCH - 86400000)),
-    onTheDay: !none(at(WR_RECAP_LAUNCH)),
-    after: !none(at(WR_RECAP_LAUNCH + 86400000)),
-    // BOTH SCOPES NOW, and that is the change rather than an oversight: the
+    // On /soon: offered before the launch AND after it.
+    soonBefore: all(at(WR_RECAP_LAUNCH - 86400000, soon)),
+    soonAfter:  all(at(WR_RECAP_LAUNCH + 86400000, soon)),
+    // In the gallery, where a real payload has been fetched: never, at either
+    // instant. Pre-launch the date gate did put them here.
+    galleryBefore: none(at(WR_RECAP_LAUNCH - 86400000, d)),
+    galleryAfter:  none(at(WR_RECAP_LAUNCH + 86400000, d)),
+    // BOTH SCOPES, and that is the change rather than an oversight: the
     // fandom's teaser is the one a signed-out visitor shares, and the
     // personal one is what a fan posts about their own -- neither reads a
     // figure, so neither needs a payload to be honest.
-    personal: all(at(WR_RECAP_LAUNCH - 86400000, { ...d, scope: 'you' })),
+    personal: all(at(WR_RECAP_LAUNCH + 86400000, { ...soon, scope: 'you' })),
     noEyebrow: cards.every(c => c.noEyebrow === true),
     draws: cards.map(c => c.draw && c.draw.name),
   };
@@ -715,10 +731,12 @@ check(new Set(TEASE.draws).size === 2,
 check(TEASE.launch === Date.UTC(2026, 11, 31),
       'the launch date is 31 December 2026, in UTC like everything else here',
       new Date(TEASE.launch).toISOString());
-check(TEASE.before === true, 'the teaser is offered the day before');
-check(TEASE.onTheDay === false && TEASE.after === false,
-      'and gone from the day it opens, without anyone taking it down',
-      `on the day: ${TEASE.onTheDay}, after: ${TEASE.after}`);
+check(TEASE.soonBefore === true && TEASE.soonAfter === true,
+      'both are offered on /soon, before the launch and after it',
+      `before: ${TEASE.soonBefore}, after: ${TEASE.soonAfter}`);
+check(TEASE.galleryBefore === true && TEASE.galleryAfter === true,
+      'and never in the Recap\'s own gallery, at either instant',
+      `before: ${TEASE.galleryBefore}, after: ${TEASE.galleryAfter}`);
 check(TEASE.personal === true,
       'and both are offered on a fan\'s own cards too, since neither reads a figure',
       String(TEASE.personal));
@@ -737,17 +755,27 @@ check(TEASE.noEyebrow, 'and it opts out of the window eyebrow', String(TEASE.noE
 // happily on a card showing a count that happened to be spelled out.
 // drawNoise is stubbed because wrCardGround lays Math.random() over
 // everything and no two renders are otherwise alike.
+//
+// THE PAYLOAD IS FLAGGED `teaserOnly`, WHICH IS WHAT MAKES THIS A TEST AT ALL.
+// The card is gated on that flag now, so against the gallery's own payload
+// wrCards() never offers it and this whole section would skip -- reporting
+// green while asserting nothing, which is the shape this file keeps losing
+// to. Flagging a payload that is otherwise FULL of real figures is also the
+// stronger fixture: the real /soon payload carries none, so poisoning it
+// would be poisoning nulls.
 const TEASE_BLIND = await page.evaluate(() => {
-  const i = wrCards().findIndex(c => c.id === 'teaser');
-  if (i < 0) return { skip: true };
   const cv = document.getElementById('card-canvas');
   const noise = window.drawNoise; window.drawNoise = () => {};
   const keep = _wrCardData, keepIdx = _wrCardIdx;
   try {
+    const asSoon = { ...keep, teaserOnly: true };
+    _wrCardData = asSoon;
+    const i = wrCards().findIndex(c => c.id === 'teaser');
+    if (i < 0) return { skip: true, why: 'teaser not offered on a teaserOnly payload' };
     _wrCardIdx = i;
-    drawWrappedCard(cv, keep, _cardLogo);
+    drawWrappedCard(cv, asSoon, _cardLogo);
     const real = cv.toDataURL('image/png');
-    _wrCardData = { ...keep,
+    _wrCardData = { ...asSoon,
       total: 999999999, songs: [], daily: [], streamers: [], stats: [['X', '1'], ['Y', '2'], ['Z', '3']],
       window: { from: '2001-01-01', to: '2001-01-02', daysWithPlays: 1 },
       // `name` IS NOT POISONED, and that is not a loophole. It feeds the
@@ -768,11 +796,9 @@ const TEASE_BLIND = await page.evaluate(() => {
     return { skip: false, same: real === poisoned };
   } finally { window.drawNoise = noise; _wrCardData = keep; _wrCardIdx = keepIdx; wrCardRedraw(); }
 });
-// The fourth check written with the pre-launch answer hardcoded: it renders
-// the teaser through the picker, which stops offering it on the launch day.
-if (PRE_LAUNCH) check(!TEASE_BLIND.skip && TEASE_BLIND.same,
+check(!TEASE_BLIND.skip && TEASE_BLIND.same,
       'and it draws nothing from the payload, so it cannot leak a figure',
-      TEASE_BLIND.skip ? 'no teaser offered' : `identical: ${TEASE_BLIND.same}`);
+      TEASE_BLIND.skip ? TEASE_BLIND.why : `identical: ${TEASE_BLIND.same}`);
 
 // A TEASER IS A PROMISE, and the cheapest way to break one is to list a
 // section that is not built. "Your top artist" is exactly that -- the artist
@@ -3201,16 +3227,14 @@ console.log('\n--- 13b1ba. the three cards carry a question mark');
   check(LAYOUT.cta && LAYOUT.cta.t >= LAYOUT.lowestPill,
         'the call to action sits clear of the last category, not on top of it',
         `pills end ${LAYOUT.lowestPill}, button starts ${LAYOUT.cta && LAYOUT.cta.t}`);
-  // THE BUTTONS RETIRE WITH THE CARDS THEY OPEN, so after the launch the
-  // claim is that they are GONE -- not that they are positioned well. They
-  // used to be drawn unconditionally while both teaser entries in WR_CARDS
-  // gated themselves on the launch date, which left two buttons on the
-  // landing page opening a card the picker no longer offered.
-  check(PRE_LAUNCH
-          ? (LAYOUT.share && LAYOUT.share.t >= LAYOUT.cta.b)
-          : !LAYOUT.share,
-        PRE_LAUNCH ? 'and the share buttons sit below it, not through it'
-                   : 'and the teaser share buttons are gone now the Recap has opened',
+  // THE BUTTONS ARE THERE IN BOTH PHASES, and the claim is that they sit
+  // below the call to action rather than through it. They have been wrong in
+  // both directions: drawn unconditionally while the cards they open gated
+  // themselves on the launch date (two buttons opening nothing), then gated
+  // on the same date (no share cards on /soon at all, reported the same day).
+  // Both the buttons and the cards are gated on the PAGE now.
+  check(LAYOUT.share && LAYOUT.share.t >= LAYOUT.cta.b,
+        'and the share buttons sit below it, not through it',
         `button ends ${LAYOUT.cta && LAYOUT.cta.b}, share ${LAYOUT.share ? 'starts ' + LAYOUT.share.t : 'absent'}`);
   await q.close();
 }
@@ -3235,26 +3259,21 @@ console.log('\n--- 13b1bc. the takeover can actually share the two cards');
   // AND ONLY THE CARDS THAT READ NOTHING SURVIVE IT. `numbers` has no gate of
   // its own (`ok: () => true` before this), so it would have drawn a poster
   // of dashes on a page that has no figures at all.
-  check(PRE_LAUNCH
-          ? (GATE.offers && GATE.offers.length === 2 &&
-             GATE.offers.every(id => id === 'teaser' || id === 'teaserus'))
-          : (GATE.offers && GATE.offers.length === 0),
-        PRE_LAUNCH ? 'and only the two teasers are offered from it, never a card of dashes'
-                   : 'and after the launch it offers nothing at all, the teasers having retired',
+  check(GATE.offers && GATE.offers.length === 2 &&
+        GATE.offers.every(id => id === 'teaser' || id === 'teaserus'),
+        'and only the two teasers are offered from it, never a card of dashes',
         (GATE.offers || []).join(',') || '(none)');
 
   const BTNS = await t.evaluate(() =>
     [...document.querySelectorAll('#recap-soon .rs-share button')].map(b => b.textContent.trim()));
-  check(BTNS.length === (PRE_LAUNCH ? 2 : 0),
-        PRE_LAUNCH ? 'the takeover offers both share cards'
-                   : 'and the takeover stops offering them, rather than linking to nothing',
+  check(BTNS.length === 2, 'the takeover offers both share cards',
         BTNS.join(' | ') || '(none)');
 
-  // A BUTTON THAT SURVIVES ITS CARD MUST NOT THROW. The two are gated off the
-  // same constant now, so this cannot be reached through the page -- but
-  // openWrappedCard is called from the gallery and the story too, and the
-  // fallback it used to take (wrCardCur() -> WR_CARDS[0] -> read d.window)
-  // threw mid-draw and left an empty modal open over the page.
+  // A BUTTON THAT SURVIVES ITS CARD MUST NOT THROW. It cannot be reached
+  // through this page any more -- buttons and cards are gated on the same
+  // condition -- but openWrappedCard is called from the gallery and the story
+  // too, and the fallback it used to take (wrCardCur() -> WR_CARDS[0] -> read
+  // d.window) threw mid-draw and left an empty modal open over the page.
   const DEAD = await t.evaluate(async () => {
     try {
       await openTeaserCard('teaser');
@@ -3266,19 +3285,17 @@ console.log('\n--- 13b1bc. the takeover can actually share the two cards');
   });
   check(DEAD.threw === false, 'opening a card no gate offers throws nothing',
         DEAD.threw ? DEAD.why : 'no throw');
-  check(PRE_LAUNCH ? DEAD.shown === true : DEAD.shown === false,
-        PRE_LAUNCH ? 'and the modal opens' : 'and opens no empty modal over the page',
+  check(DEAD.shown === true, 'and the modal opens',
         `overlay shown: ${DEAD.shown}`);
 
   // DOES IT OPEN? Pressing it is the test; a button wired to a function that
   // returns early looks identical from the markup.
   //
-  // ONLY WHILE THE BUTTONS EXIST. After the launch there is no surface to
-  // press and both cards are off the picker, so these four checks are about
-  // something that is gone -- while the two DRAWINGS are still covered below,
-  // which call drawWrCardTeaser directly and do not go through the gate.
+  // IN BOTH PHASES. These four checks were once skipped after the launch, on
+  // the reasoning that there was no surface left to press -- which was true
+  // of the bug and not of the feature.
   const OPENED = [];
-  for (const id of (PRE_LAUNCH ? ['teaser', 'teaserus'] : [])) {
+  for (const id of ['teaser', 'teaserus']) {
     const r = await t.evaluate(async (which) => {
       // THE NOISE LAYER IS RANDOM, so two renders of ONE card differ by a few
       // hundred bytes -- which means the "two different cards" comparison
@@ -3305,15 +3322,13 @@ console.log('\n--- 13b1bc. the takeover can actually share the two cards');
     }, id);
     OPENED.push(r);
   }
-  if (PRE_LAUNCH) {
-    check(OPENED.every(o => o.shown), 'and pressing one opens the card modal',
-          OPENED.map(o => o.shown).join(', '));
-    check(OPENED.every(o => o.w === 1080 && o.h === 1920),
-          'in the 9:16 story frame both cards are laid out to',
-          OPENED.map(o => `${o.w}x${o.h}`).join(', '));
-    check(OPENED.every(o => o.ink > 400), 'with a drawn card in it, not an empty frame',
-          OPENED.map(o => o.ink).join(', '));
-  }
+  check(OPENED.every(o => o.shown), 'and pressing one opens the card modal',
+        OPENED.map(o => o.shown).join(', '));
+  check(OPENED.every(o => o.w === 1080 && o.h === 1920),
+        'in the 9:16 story frame both cards are laid out to',
+        OPENED.map(o => `${o.w}x${o.h}`).join(', '));
+  check(OPENED.every(o => o.ink > 400), 'with a drawn card in it, not an empty frame',
+        OPENED.map(o => o.ink).join(', '));
   // THE SAME '?' ON THE CARD. The second check below reads as the important
   // one -- textBaseline is canvas-wide, so leaving it on 'middle' would move
   // the title and every pill half a line up -- and it is NOT load-bearing:
@@ -3365,47 +3380,69 @@ console.log('\n--- 13b1bc. the takeover can actually share the two cards');
   // THE TWO ARE DIFFERENT CARDS. Two buttons opening one drawing is the
   // likeliest way this ships wrong, and it looks perfectly healthy: both
   // open, both draw, both share.
-  if (PRE_LAUNCH) check(OPENED[0].png !== OPENED[1].png,
+  check(OPENED[0].png !== OPENED[1].png,
         'and they are two different cards, not one card behind two buttons',
         `${OPENED[0].png.length} vs ${OPENED[1].png.length} bytes, identical: ${OPENED[0].png === OPENED[1].png}`);
   // SHARE/COPY/DOWNLOAD ALL GO THROUGH toBlob, which throws on a tainted
   // canvas -- so a card that renders perfectly can still be unshareable.
   // toDataURL above would have thrown too; this says so explicitly.
   //
-  // AFTER THE LAUNCH THERE IS NO TEASER TO OPEN, and asking anyway would test
-  // nothing while reading green: openTeaserCard returns without drawing, so
-  // toBlob would be measuring whatever was last on the shared canvas. The
-  // same property is checked on the cards that are live, in §15, by requiring
-  // every cover and face to be fetched from our own origin.
-  if (PRE_LAUNCH) {
-    const CLEAN = await t.evaluate(async () => {
-      await openTeaserCard('teaserus');
-      const cv = document.getElementById('card-canvas');
-      const okBlob = await new Promise(r => { try { cv.toBlob(b => r(!!b)); } catch (e) { r(false); } });
-      closeCard();
-      return okBlob;
-    });
-    check(CLEAN, 'and the canvas is clean, so Share, Copy and Download work', String(CLEAN));
-  }
+  // THE PRECONDITION IS ASSERTED, because openTeaserCard returning without
+  // drawing would leave toBlob measuring whatever was last on the shared
+  // canvas -- green, and about nothing. This block was once skipped after the
+  // launch for that reason; the cards are offered here in both phases now, so
+  // the honest version is to require the modal and then read the canvas.
+  const CLEAN = await t.evaluate(async () => {
+    await openTeaserCard('teaserus');
+    const cv = document.getElementById('card-canvas');
+    const shown = getComputedStyle(document.getElementById('card-overlay')).display !== 'none';
+    const okBlob = await new Promise(r => { try { cv.toBlob(b => r(!!b)); } catch (e) { r(false); } });
+    closeCard();
+    return { shown, okBlob };
+  });
+  check(CLEAN.shown && CLEAN.okBlob,
+        'and the canvas is clean, so Share, Copy and Download work',
+        `modal shown: ${CLEAN.shown}, toBlob: ${CLEAN.okBlob}`);
 
   // THE WRONG ASK IS THE POINT OF SPLITTING THEM. The fandom's half needs no
   // account; telling its reader to link a scrobbler says the Recap is for
   // somebody else.
   const CTA = await t.evaluate(() => {
-    const read = (fn) => {
+    const read = (fn, at) => {
       const cv = document.createElement('canvas');
       cv.width = WR_CARD_W; cv.height = WR_CARD_H;
       const ctx = cv.getContext('2d');
       const said = [];
       const realFit = window.fillTextFit, realLabel = window.wrCardLabel;
+      const realNow = Date.now;
       window.fillTextFit = (c, t) => { said.push(String(t)); };
       window.wrCardLabel = (c, t) => { said.push(String(t)); };
+      if (at != null) Date.now = () => at;
       try { fn(ctx, WR_CARD_W, WR_CARD_H, {}, null); }
-      finally { window.fillTextFit = realFit; window.wrCardLabel = realLabel; }
+      finally { window.fillTextFit = realFit; window.wrCardLabel = realLabel; Date.now = realNow; }
       return said.join(' | ');
     };
-    return { mine: read(drawWrCardTeaser), ours: read(drawWrCardTeaserUs) };
+    return { mine: read(drawWrCardTeaser), ours: read(drawWrCardTeaserUs),
+             // THE DATE LINE AT BOTH INSTANTS, driven rather than branched on
+             // today's date. Every check here that was written against one
+             // side of the launch went red of its own accord on 31 December.
+             dayBefore: read(drawWrCardTeaser, WR_RECAP_LAUNCH - 86400000),
+             dayAfter:  read(drawWrCardTeaser, WR_RECAP_LAUNCH + 86400000),
+             launchDate: _wrDate(new Date(WR_RECAP_LAUNCH).toISOString().slice(0, 10), true).toUpperCase() };
   });
+  // THE CARD STOPS SAYING "COMING" WHEN THE RECAP IS OPEN. These two no
+  // longer retire on the launch date -- they are the landing page's cards and
+  // the landing page outlives the launch -- so the one sentence on them that
+  // could be flatly wrong is the date, and it has to flip with the page's own
+  // kicker. A card promising a Recap a reader can already open is worse than
+  // no card.
+  check(CTA.dayBefore.split(' | ').includes(`COMING ${CTA.launchDate}`),
+        'the day before, the card still names the launch date',
+        CTA.dayBefore.split(' | ').slice(0, 5).join(' | '));
+  check(CTA.dayAfter.split(' | ').includes('OUT NOW') &&
+        !/COMING/i.test(CTA.dayAfter),
+        'and from the launch it reads OUT NOW, never a date that has passed',
+        CTA.dayAfter.split(' | ').slice(0, 5).join(' | '));
   // NEITHER CARD CARRIES AN INSTRUCTION, asked for 2026-12-14. An image is
   // the one surface where "link a scrobbler" cannot be followed -- nobody
   // taps a screenshot -- so the ask lives on the page, where it is a link.

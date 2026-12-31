@@ -5690,6 +5690,85 @@ At reset, substitute it with blinksunited.com/recap."*
   A check taken a day either side of a boundary passes on any date arithmetic
   at all, which is how the four expired checks above got written.
 
+**AND THEN /soon HAD NO SHARE CARDS AT ALL, BECAUSE THE FIX ABOVE WAS THE
+SECOND HALF OF THE SAME MISTAKE.** Reported hours later, on launch day:
+*"https://www.blinksunited.com/soon where are the sharing cards gone?"* They
+were gone because I had taken them, and the entry above records the reasoning
+without noticing it had stopped being true.
+
+- **THE TWO HALVES WERE GATED ON ONE DATE, FIRST ONE WAY AND THEN THE OTHER.**
+  The buttons on `/soon` were drawn unconditionally while both teaser entries
+  in `WR_CARDS` gated on `Date.now() < WR_RECAP_LAUNCH` — two buttons opening
+  a card the picker no longer offered, which fell back to `WR_CARDS[0]`, read
+  `d.window.from` on a payload with no window, and left a dead modal. Gating
+  the **buttons** on the same constant fixed the crash and **removed the
+  feature**. Both edits are defensible, and together they are a page with no
+  share cards on the day its subject went live.
+- **THE REAL CONDITION IS THE PAGE, NOT THE DATE** — `ok: d => !!d.teaserOnly`.
+  `wrBuildCardData` sets `teaserOnly` when there is no Recap payload, which
+  happens on exactly one page: `/soon`. So the cards cannot retire while the
+  page they belong to exists, they stay out of the Recap's own gallery (nine
+  cards of the reader's own year, where a poster advertising the Recap is
+  noise), and `wrTeaserShareHtml` needs no gate of its own — one condition,
+  not two that have already disagreed twice.
+  - A date **correlated** with the page right up to the launch, which is why
+    it read as the condition. Pre-launch the date gate also put both teasers
+    in the gallery; nobody could reach it then, and they should not be there
+    now.
+- **THE DATE LINE ON THE CARD FLIPS WITH THE PAGE'S OWN KICKER**, off
+  `WR_RECAP_LAUNCH` — `COMING 31 DECEMBER 2026` before, **`OUT NOW`** after.
+  That sentence is the only thing on either card that can be flatly wrong once
+  they stop retiring, and the footer already reads `BLINKSUNITED.COM/RECAP`,
+  so `OUT NOW` is actionable from a screenshot in a way a past date is not.
+- **`PRE_LAUNCH` IS GONE FROM THE TEST, AND ITS ABSENCE IS THE POINT.** Eight
+  checks branched on it; three had been written with the pre-launch answer
+  hardcoded and went red by themselves on 31 December (which is how the dead
+  buttons were found), and then the fix for *that* was itself written as a
+  branch. Every check now makes **one claim in both phases**, and the two that
+  genuinely differ — the card's date line — **drive the instant** instead of
+  reading the clock.
+  - The card count went `PRE_LAUNCH ? 7 : 5` → **5, as a claim rather than a
+    count**: the teasers are gated on `teaserOnly`, which the gallery fixture's
+    real payload is not.
+  - **The blind-render check would have silently stopped asserting anything.**
+    It finds the teaser through `wrCards()`, which on the gallery payload no
+    longer offers it, so it would have skipped — green, about nothing. It now
+    flags a payload that is otherwise **full of real figures**, which is also a
+    stronger fixture than the real `/soon` payload: poisoning that one would be
+    poisoning nulls.
+  - **The clean-canvas check asserts its own precondition.** It was skipped
+    after the launch on the grounds that `openTeaserCard` would return without
+    drawing, leaving `toBlob` measuring whatever was last on the shared canvas.
+    It requires the modal now and then reads the canvas.
+- Rendered and looked at, per this file's own rule: `/soon` carries both
+  buttons under the call to action, and both cards draw at 1080×1920 reading
+  **OUT NOW**.
+
+**AND THE SECOND LANDING PHASE LEFT A DIFFERENT SUITE RED, FOR THE SAME
+REASON.** `test_yt_milestone_pop.mjs` asked *"is the takeover live?"* with
+`Date.now() < WR_RECAP_LAUNCH` — the one-constant calendar — so on 31 December
+it answered **no while the takeover was still up**, took its else branch and
+asserted a bare `/` delivers the milestone popup. A bare `/` was the teaser,
+so the check failed **against correct code** and had been failing since the
+second phase shipped the day before.
+
+- **It asks `recapLanding()` now**, which is the one answer `routeInitial`
+  itself reads, and it has **three** branches rather than two. The middle one
+  is not a rename of the old else: during the Recap phase a bare `/` returns
+  before the popup hook **and there is no "continue to the site" link to
+  press**, so the crossing waits until the reader navigates — asserted as
+  both halves (nothing opens over the Recap, home still delivers it).
+- **Both branches were driven before this was called done**, the Recap one by
+  moving `WR_TAKEOVER_END` into the past for a single run and md5-verifying
+  `index.html` back. A branch that cannot be reached today is a branch nobody
+  has run.
+- **The lesson is the one this file keeps paying for from a new direction:** a
+  check that reads a campaign constant is coupled to that campaign's calendar,
+  and splitting the calendar silently re-points it. Grep for the constant when
+  a calendar grows a phase — `WR_RECAP_LAUNCH` had three other readers
+  (`test_scrobbler_help_autoopen.mjs`, `probe_live_popup.mjs`, this one) and
+  only this one was answering a question the constant had stopped answering.
+
 ## Auto-discovery of new releases
 
 `fetch_artist_streams.py` (the daily `fetch-catalog.yml` job) **auto-detects brand-new releases** so a fresh single/EP is counted from day one — no manual `FIXED_TRACKS` edit needed. This is what fixes the old failure mode where a drop (e.g. Jennie's *Fallen Angel* EP) went uncounted until someone noticed.
