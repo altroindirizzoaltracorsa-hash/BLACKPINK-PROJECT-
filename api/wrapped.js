@@ -76,7 +76,7 @@ const GOAL_HISTORY_KEY = 'bu_goal_history_v1';
 // key has to move or that inflated figure is served for the rest of its TTL,
 // which on a page going live tomorrow would read exactly like the fix never
 // deployed. A cached wrong number is worse than a cold cache.
-const CACHE_SHAPE = 'v19';
+const CACHE_SHAPE = 'v20';
 const CACHE_KEY        = `bu_wrapped_community_${CACHE_SHAPE}`;
 
 // The community aggregate walks the whole user_daily_counts table (~15.5k rows,
@@ -1343,9 +1343,11 @@ function wrAlbumsOnly(rows, shape, extraHomes = null) {
   if (!shape) {
     return { rows, ran: false, droppedSingles: 0, keptKnown: 0, keptUnknown: 0,
              merged: 0, folded: 0, foldedPlays: 0, foldedByItunes: 0,
-             deduped: 0, dedupedPlays: 0, longNames: 0 };
+             deduped: 0, dedupedPlays: 0, longNames: 0,
+             derivedPlaced: 0, derivedDropped: 0, derivedDroppedPlays: 0 };
   }
   let droppedSingles = 0, keptKnown = 0, keptUnknown = 0, folded = 0, foldedPlays = 0;
+  let derivedPlaced = 0, derivedDropped = 0, derivedDroppedPlays = 0;
   let foldedByItunes = 0, deduped = 0, dedupedPlays = 0, longNames = 0;
   // CLONED, because the fold below ADDS to a row's figure and the caller's
   // array is built once per request and read by more than this. wrMergeEditions
@@ -1387,6 +1389,29 @@ function wrAlbumsOnly(rows, shape, extraHomes = null) {
   for (const src of rows) {
     const r = { ...src };
     const k = wrAlbumKey(r.album);
+
+    // A ROW DERIVED FROM A TRACK. Its name is a SONG and never a release, so
+    // the release check below is SKIPPED for it: `CLICK` is both a song and a
+    // release in the catalogue, and charting the song as the album is exactly
+    // the trap. Unplaceable means DROPPED, not charted -- an album row we
+    // cannot recognise is kept because it may be a real record nobody told us
+    // about, where a song we cannot place is still a song.
+    if (r.fromTrack) {
+      const lk = wrAlbumKeyLoose(r.album);
+      const home = (shape.songAlbum && shape.songAlbum.get(k))
+        || ((lk !== k && !wrIsOtherEdition(r.album) && shape.songAlbum)
+              ? shape.songAlbum.get(lk) : null);
+      if (home) { pending.push([home, r, false]); derivedPlaced++; continue; }
+      // Tier 2, the same iTunes answer the single-fold uses, and re-validated
+      // against the catalogue so a stale cached answer cannot conjure a record.
+      const extra = extraHomes ? (extraHomes.get(k) || extraHomes.get(lk)) : null;
+      if (extra && shape.releases.has(extra)) {
+        pending.push([extra, r, true]); derivedPlaced++; continue;
+      }
+      derivedDropped++; derivedDroppedPlays += r.streams;
+      continue;
+    }
+
     if (shape.releases.has(k)) { keptKnown++; place(k, r); continue; }
 
     // THE STORE SUFFIX, which is a shop's shelf label and not part of the
@@ -1453,7 +1478,13 @@ function wrAlbumsOnly(rows, shape, extraHomes = null) {
   // fixes, and a single total could not say which one moved.
   return { rows: e.rows, ran: true, droppedSingles, keptKnown, keptUnknown,
            merged: e.merged, folded, foldedPlays, foldedByItunes,
-           deduped, dedupedPlays, longNames };
+           deduped, dedupedPlays, longNames,
+           // DERIVED ROWS GET THEIR OWN COUNTERS. "placed on a record" and
+           // "was a song we could not place" are different facts with
+           // different fixes, and neither belongs inside droppedSingles --
+           // that one is about chart rows a scrobbler named after a single,
+           // and derivedDropped climbing means the CATALOGUE has a hole.
+           derivedPlaced, derivedDropped, derivedDroppedPlays };
 }
 
 // iTunes still lists the singles Spotify's catalogue folded into later albums.
@@ -1754,7 +1785,7 @@ async function scrobbleCharts(sb, appUserId = null) {
         .order('album', { ascending: true }).order('track', { ascending: true })
         .order('source', { ascending: true }).order('handle', { ascending: true }))
     : await readPaged(() => sb.from('wrapped_scrobble_charts_pooled')
-        .select('kind,artist,album,track,plays,window_from,window_to')
+        .select('kind,artist,album,track,plays,window_from,window_to,source')
         .or(wrArtistFilter)
         .order('plays', { ascending: false })
         .order('kind', { ascending: true }).order('artist', { ascending: true })
@@ -1774,6 +1805,12 @@ async function scrobbleCharts(sb, appUserId = null) {
     return { ok: false, reason: `read truncated at ${data.length} rows (hit the page ceiling)` };
   }
 
+  // PER SOURCE, not merged, because the album figure is chosen per source.
+  // capturedBySource holds the kind='album' rows a source reported; derivedBySource
+  // holds its kind='track' rows restated as song-named rows, which the fold below
+  // puts onto a record. Summing both for one source would count it twice.
+  const capturedBySource = new Map();
+  const derivedBySource = new Map();
   const byAlbum = new Map();
   const byTrack = new Map();
   const members = new Map();
@@ -1850,7 +1887,22 @@ async function scrobbleCharts(sb, appUserId = null) {
       const cur = byAlbum.get(key) || { album: r.album, artist: r.artist, streams: 0 };
       cur.streams += plays;
       byAlbum.set(key, cur);
+      const src = String(r.source || 'unknown');
+      let m = capturedBySource.get(src);
+      if (!m) { m = new Map(); capturedBySource.set(src, m); }
+      const c2 = m.get(key) || { album: r.album, artist: r.artist, streams: 0 };
+      c2.streams += plays;
+      m.set(key, c2);
     } else if (r.kind === 'track') {
+      // THE SAME PLAY, RESTATED AS A SONG-NAMED ALBUM CANDIDATE. The extension
+      // and Chartsfy store no album string, so they produce no album rows at
+      // all and were worth ZERO to this chart -- measured on one fan as 205,262
+      // plays of 420,000. Their track rows carry a real title, and the fold
+      // below already knows how to put a song on its record.
+      const dsrc = String(r.source || 'unknown');
+      let dl = derivedBySource.get(dsrc);
+      if (!dl) { dl = []; derivedBySource.set(dsrc, dl); }
+      dl.push({ album: r.track, artist: r.artist, streams: plays, fromTrack: true });
       const key = `${r.artist}\u0000${r.track}`;
       const cur = byTrack.get(key) || { name: r.track, artist: r.artist, streams: 0 };
       cur.streams += plays;
@@ -1885,10 +1937,75 @@ async function scrobbleCharts(sb, appUserId = null) {
   let albumShape = { ran: false, droppedSingles: 0, keptKnown: 0, keptUnknown: 0,
                      merged: 0, folded: 0, foldedPlays: 0,
                      itunesAsked: 0, itunesPlaced: 0, foldedByItunes: 0,
-                     deduped: 0, dedupedPlays: 0, longNames: 0 };
+                     deduped: 0, dedupedPlays: 0, longNames: 0,
+                     derivedPlaced: 0, derivedDropped: 0, derivedDroppedPlays: 0,
+                     bySource: null };
   let albumPool = [...byAlbum.values()];
+  let albumSourceChoice = null;
   try {
     const shape = await catalogShape(sb);
+    // ── PER SOURCE, THE LARGER OF THE TWO ────────────────────────────────────
+    //
+    // A source's captured album rows and its derived track rows describe THE
+    // SAME PLAYS, so they are alternatives and never addends: adding them would
+    // double a fan's own figure, which is the one direction that cannot be
+    // argued away.
+    //
+    // WHY NOT ALWAYS DERIVE. Last.fm reports an album for songs our catalogue
+    // does not know, so its captured rows beat its derived ones (214,711 against
+    // ~194,000 on the measured fan: 90.3% of its titles place). Why not always
+    // capture: the extension and Chartsfy report no album at all. Neither rule
+    // alone is right, and which wins is a property of the source's data rather
+    // than something to decide in advance -- so it is measured per source, per
+    // request, and reported.
+    //
+    // Measured by PLACEABLE plays, not by raw plays: a derived row the fold
+    // cannot home contributes nothing to the chart, so counting it would pick
+    // the losing side.
+    if (shape && (capturedBySource.size || derivedBySource.size)) {
+      const placeable = (rows) => rows.reduce((sum, r) => {
+        const k = wrAlbumKey(r.album);
+        if (shape.songAlbum && shape.songAlbum.has(k)) return sum + r.streams;
+        const lk = wrAlbumKeyLoose(r.album);
+        if (lk !== k && !wrIsOtherEdition(r.album) && shape.songAlbum && shape.songAlbum.has(lk)) {
+          return sum + r.streams;
+        }
+        return sum;
+      }, 0);
+      const chosen = [];
+      const report = {};
+      for (const src of new Set([...capturedBySource.keys(), ...derivedBySource.keys()])) {
+        const cap = [...(capturedBySource.get(src)?.values() || [])];
+        const der = derivedBySource.get(src) || [];
+        const capTotal = cap.reduce((sum, r) => sum + r.streams, 0);
+        const derTotal = placeable(der);
+        const useDerived = derTotal > capTotal;
+        report[src] = { captured: capTotal, derivedPlaceable: derTotal,
+                        used: useDerived ? 'tracks' : 'albums' };
+        chosen.push(...(useDerived ? der : cap));
+      }
+      albumSourceChoice = report;
+      // MERGED BY RAW NAME BEFORE THE FOLD, which preserves an existing
+      // diagnostic rather than changing any figure. byAlbum used to merge every
+      // source onto one key, so wrAlbumsOnly's `deduped` counted only what it
+      // was built to count: two SPELLINGS of one record meeting under one name
+      // (the " - EP" store suffix). Handing it one row per source per name
+      // would have it count every ordinary cross-source match as well, and a
+      // counter whose job is to flag a new spelling would read in the hundreds.
+      //
+      // CAPTURED AND DERIVED ARE KEPT APART IN THE KEY. They take different
+      // paths through the fold -- a derived row is a song and is never read as
+      // a release -- so merging a captured album "CLICK" with a derived song
+      // "CLICK" would hand the pair whichever flag happened to survive.
+      const mergedPool = new Map();
+      for (const r of chosen) {
+        const mk = `${r.fromTrack ? 'T' : 'A'}\u0000${r.artist}\u0000${r.album}`;
+        const cur = mergedPool.get(mk);
+        if (cur) { cur.streams += r.streams; continue; }
+        mergedPool.set(mk, { ...r });
+      }
+      albumPool = [...mergedPool.values()];
+    }
     // Tier 2 for the singles the catalogue cannot place. Asked BEFORE the rule
     // runs rather than inside it, so wrAlbumsOnly stays synchronous and
     // testable: the part worth pinning is the rule, not the lookup.
@@ -1915,7 +2032,16 @@ async function scrobbleCharts(sb, appUserId = null) {
                    // go -- different facts with different fixes, so they are
                    // never one number. droppedSingles climbing is the signal
                    // that the catalogue has stopped placing a release.
-                   folded: shaped.folded, foldedPlays: shaped.foldedPlays };
+                   folded: shaped.folded, foldedPlays: shaped.foldedPlays,
+                   derivedPlaced: shaped.derivedPlaced,
+                   derivedDropped: shaped.derivedDropped,
+                   derivedDroppedPlays: shaped.derivedDroppedPlays,
+                   // WHICH SIDE EACH SOURCE CONTRIBUTED, and it has to be
+                   // readable: a source silently flipping from `albums` to
+                   // `tracks` changes what every figure on the chart is made
+                   // of, and `null` here means the catalogue never loaded --
+                   // which is not the same as "every source chose albums".
+                   bySource: albumSourceChoice };
   } catch { /* report ran:false and chart everything */ }
   // Re-sorted after the merge, because folding an edition into its album
   // changes that album's figure and therefore its rank -- Ruby's two rows add

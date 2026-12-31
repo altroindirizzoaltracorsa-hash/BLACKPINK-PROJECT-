@@ -1203,5 +1203,129 @@ console.log('\n--- 19. the pictures are reported, so a blank card can be explain
         a === b ? '' : `\n    cron:    ${a}\n    wrapped: ${b}`);
 }
 
+// ── 24. THE ALBUM CHART TAKES, PER SOURCE, THE LARGER OF TWO VIEWS ──────────
+//
+// Reported 2026-12-31: "you say among my most scrobbled albums there are press
+// play with like 5.9k streams ... but i streamed sawadika over 10k, Tarantino
+// oke 4k times". Measured and exactly right. The chart was built only from
+// kind='album' rows, and the extension and Chartsfy store no album string at
+// all -- on that fan, 205,262 extension plays with ZERO album rows against
+// Last.fm's 214,711, so about half the listening was invisible to this one
+// chart while every figure on it looked plausible.
+//
+// WHY THE RULE IS PER SOURCE AND NOT A STRAIGHT REPLACEMENT. A source's
+// captured album rows and its derived track rows describe THE SAME PLAYS, so
+// they are alternatives, never addends. And neither side wins everywhere:
+// Last.fm reports an album for songs our catalogue does not know (90.3% of its
+// titles place, so captured beats derived), while the extension reports none at
+// all. The fixture below reproduces BOTH, so a mutation that always derives and
+// one that never derives each fail.
+{
+  console.log('\n--- 24. the album chart takes the larger view, per source');
+  const CAT = [
+    // PRESS PLAY, two tracks, so the catalogue reads it as a release.
+    { album: 'PRESS PLAY', name: 'V12' }, { album: 'PRESS PLAY', name: 'Cobra' },
+    { album: 'DEADLINE', name: 'JUMP' }, { album: 'DEADLINE', name: 'GO' },
+  ];
+  const trow = (source, track, plays) =>
+    row({ kind: 'track', source, artist: 'LISA', track, album: '', plays });
+  const arow = (source, album, plays) =>
+    row({ kind: 'album', source, artist: 'LISA', album, track: '', plays });
+
+  __resetArtMemos();
+  const charts = await scrobbleCharts(sbWith([
+    // LAST.FM: its captured album figure BEATS its placeable tracks, which is
+    // the measured reality and the reason the captured path is not simply
+    // replaced. 3000 > 900.
+    arow('lastfm', 'PRESS PLAY', 3000),
+    trow('lastfm', 'V12', 500), trow('lastfm', 'Cobra', 400),
+    // AND A HEAVY TITLE THE CATALOGUE CANNOT PLACE, which is what makes the
+    // choice measure PLACEABLE plays rather than raw ones. Last.fm's raw track
+    // total is now 5900 -- more than its captured 3000 -- while only 900 of it
+    // can reach a record. Counting the raw figure picks the losing side and
+    // costs the fan 2100 plays on this album; without this row that mutation is
+    // a no-op and reports as caught.
+    trow('lastfm', 'Ain\'t In LA', 5000),
+    // A SECOND SOURCE NAMING THE SAME RECORD, which is the ordinary case and is
+    // what makes the dedup-signal check below mean anything: without it nothing
+    // ever meets, `deduped` is 0 however the pool is built, and the mutation
+    // that removes the pre-merge passes.
+    arow('statsfm', 'PRESS PLAY', 1200),
+    // THE EXTENSION: no album row exists at all, so its tracks are the only
+    // view there is. 9000 > 0.
+    trow('extension', 'V12', 5000), trow('extension', 'Cobra', 4000),
+    // A DERIVED ROW THE CATALOGUE CANNOT PLACE. An album row we do not
+    // recognise is KEPT -- it may be a real record nobody told us about -- but
+    // a song we cannot place is still a song, so this one is DROPPED rather
+    // than charted as an album called "Dracula (with JENNIE)".
+    trow('extension', 'Dracula (with JENNIE)', 7777),
+  ], { tables: { artist_tracks: CAT } }));
+
+  check(charts.ok === true, 'the read succeeded');
+  const byAlbum = Object.fromEntries((charts.albums || []).map(a => [a.album, a.streams]));
+
+  // THE HEADLINE. Captured Last.fm (3000) + derived extension (9000). Under the
+  // shipped bug this read 3000 and nothing anywhere said so.
+  check(byAlbum['PRESS PLAY'] === 13200,
+        'the extension\'s plays reach the album chart (3000 + 1200 captured + 9000 derived)',
+        JSON.stringify(byAlbum));
+  // THE OTHER DIRECTION, and it is the one that would inflate a fan's own
+  // figure: adding Last.fm's captured rows AND its derived tracks counts that
+  // source twice (3000+900+9000 = 12900).
+  check(byAlbum['PRESS PLAY'] !== 14100,
+        'and a source is never counted on both sides at once',
+        String(byAlbum['PRESS PLAY']));
+
+  const shp = charts.coverage?.albumShape || {};
+  check(shp.bySource && shp.bySource.lastfm?.used === 'albums',
+        'last.fm contributed its CAPTURED albums (3000 > 900 placeable)',
+        JSON.stringify(shp.bySource));
+  check(shp.bySource && shp.bySource.extension?.used === 'tracks',
+        'the extension contributed its DERIVED tracks (9000 > 0)',
+        JSON.stringify(shp.bySource));
+
+  check(!('Dracula (with JENNIE)' in byAlbum),
+        'a song the catalogue cannot place is not charted as an album');
+  check(shp.derivedDropped === 1 && shp.derivedDroppedPlays === 7777,
+        'and it is reported as a DERIVED drop with its cost, not folded into droppedSingles',
+        JSON.stringify({ placed: shp.derivedPlaced, dropped: shp.derivedDropped,
+                         plays: shp.derivedDroppedPlays, singles: shp.droppedSingles }));
+  check(shp.derivedPlaced === 2,
+        'the two placeable derived rows were placed', String(shp.derivedPlaced));
+  // `deduped` must still mean "two SPELLINGS of one record met", not "two
+  // sources reported the same name". Last.fm and Stats.fm both naming PRESS
+  // PLAY is the ordinary case and has to cost nothing here, or the counter that
+  // flags a new spelling reads in the hundreds and stops being read.
+  check(shp.deduped === 0,
+        'and an ordinary cross-source match is not reported as a spelling dedup',
+        JSON.stringify({ deduped: shp.deduped, dedupedPlays: shp.dedupedPlays }));
+}
+
+// ── 24b. A TRACK ROW IS NEVER READ AS A RELEASE ─────────────────────────────
+// `CLICK` is both a song and a release in the real catalogue. For a kind='album'
+// row that name means the record; for a kind='track' row it means the song, and
+// taking the release branch for a derived row charts the song as its own album
+// -- a figure that looks entirely reasonable and is the wrong thing.
+{
+  console.log('\n--- 24b. a derived row is a song, never a release');
+  const CAT = [
+    { album: 'ME', name: 'CLICK' }, { album: 'ME', name: 'earthquake' },
+    // CLICK also exists as its own release, with two entries, so
+    // shape.releases knows the name.
+    { album: 'CLICK', name: 'CLICK' }, { album: 'CLICK', name: 'CLICK (Sped Up)' },
+  ];
+  const trow = (source, track, plays) =>
+    row({ kind: 'track', source, artist: 'JISOO', track, album: '', plays });
+  __resetArtMemos();
+  const charts = await scrobbleCharts(sbWith([trow('extension', 'CLICK', 600)],
+    { tables: { artist_tracks: CAT } }));
+  const shp = charts.coverage?.albumShape || {};
+  // It must have gone down the SONG path, which is what derivedPlaced counts.
+  // keptKnown is the release branch, and a derived row must never reach it.
+  check(shp.derivedPlaced === 1 && shp.keptKnown === 0,
+        'the derived row took the song path, not the release path',
+        JSON.stringify({ placed: shp.derivedPlaced, keptKnown: shp.keptKnown }));
+}
+
 console.log(`\n${fails ? `FAILURES: ${fails}` : 'All correct.'}`);
 process.exit(fails ? 1 : 0);
