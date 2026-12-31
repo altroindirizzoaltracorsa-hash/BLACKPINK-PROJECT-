@@ -514,7 +514,19 @@ async function lbGet(path, params) {
       await sleep(2000 * (attempt + 1));
       continue;
     }
-    if (r.status === 404) throw new Error('HTTP 404 no such ListenBrainz user');
+    if (r.status === 404) {
+      // code 6 is "this source does not have that handle", which every reader
+      // raises the same way so main() can count it apart from a real failure.
+      // Without it a dead handle is counted with the failures, the run exits 4,
+      // and a capture that stored everything it could reads as partial -- which
+      // is how a red run stops being read at all. Last.fm and Stats.fm both set
+      // it; this reader did not, so five dead handles failed the 2026-12-31
+      // capture while its own failure text said "no such ListenBrainz user" and
+      // the "no such handle" column read 0.
+      const e = new Error('HTTP 404 no such ListenBrainz user');
+      e.code = 6;
+      throw e;
+    }
     const body = await r.text();
     let json = null;
     try { json = JSON.parse(body); } catch { /* an HTML refusal, not JSON */ }

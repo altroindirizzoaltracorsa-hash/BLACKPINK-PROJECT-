@@ -454,5 +454,49 @@ console.log('\n--- the ListenBrainz walk goes FORWARD, against a faithful server
         'and min_ts strictly INCREASES across the walk', asked.join(' '));
 }
 
+// ── 8. EVERY READER RAISES "NO SUCH HANDLE" THE SAME WAY ────────────────────
+// A handle the source does not have is its own outcome, not a failure of ours,
+// and main() tells the two apart by err.code === 6. The ListenBrainz reader
+// threw a plain Error, so on 2026-12-31 five dead handles were counted as
+// FAILURES: the run exited 4 and a capture that had stored everything it could
+// read as partial -- while its own failure text said "no such ListenBrainz
+// user" and the "no such handle" column read 0. A red run that is really fine
+// is how a red run stops being read at all.
+//
+// Checked in SOURCE, across every reader at once, because the behavioural half
+// needs a live 404 from each service and the property being pinned is "no
+// reader is the odd one out", which a test of one reader cannot state.
+{
+  console.log('\n--- 8. every reader marks a missing handle with code 6');
+  // KEYED ON THE 404 ITSELF, not on the message. The first version of this
+  // counted 'HTTP 404 no such <service> user' strings and demanded three of
+  // them -- which failed on correct code, because Last.fm's reader detects its
+  // own 404 alongside the API's error=6 and words the message differently. The
+  // property is "every place that sees a 404 from a source raises something
+  // main() counts as a missing handle", so that is what is asked.
+  // COMMENTS STRIPPED FIRST. A source-shape check that scans a window reads
+  // the prose in it too, and the explanation sitting above one of these throws
+  // is nine lines long -- enough to push `e.code = 6` out of the window and
+  // report correct code as unmarked, which is exactly what the first run of
+  // this check did. CLAUDE.md records the same trap costing test_today_server_floor
+  // a red run against correct code.
+  const bare = src.replace(/^\s*\/\/.*$/gm, '');
+  const fourOhFours = [...bare.matchAll(/r\.status === 404/g)];
+  check(fourOhFours.length >= 3,
+        'every reader detects a 404 from its source',
+        `${fourOhFours.length} sites`);
+  const unmarked = [];
+  for (const m of fourOhFours) {
+    // The marker may sit either side of the throw, so the window spans both.
+    const win = bare.slice(m.index, m.index + 420);
+    if (!/\.code\s*=\s*6/.test(win)) {
+      unmarked.push(bare.slice(m.index, m.index + 90).split('\n')[0].trim());
+    }
+  }
+  check(unmarked.length === 0,
+        'and each is marked code 6, so it counts as a missing handle and not a failure',
+        unmarked.length ? `UNMARKED: ${unmarked.join(' | ')}` : '');
+}
+
 console.log(fails ? `\nFAILURES: ${fails}` : '\nAll correct.');
 process.exit(fails ? 1 : 0);
