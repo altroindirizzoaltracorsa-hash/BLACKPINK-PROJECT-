@@ -127,7 +127,6 @@ begin
        and arch.day_key = d.day_key
        and (%s false)
   $f$, sets, conds);
-  raise notice 'rows updated: %%', (select count(*) from public.user_daily_counts);
 end $$;
 
 \echo
