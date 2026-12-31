@@ -5312,14 +5312,51 @@ albums."* Measured and exactly right, to the digit.
 - **MEASURED AFTER, on the reporting fan: PRESS PLAY 5,973 → 15,533 (2.6×) and
   Fallen Angel 5,096 → 8,898.** Community chart: DEADLINE 1,017,769 · BORN PINK
   313,981 · Fallen Angel 284,004 · PRESS PLAY 237,362 · SQUARE UP 146,511.
-- **THE RESIDUAL, named rather than smoothed over: the choice is PER SOURCE
-  ACROSS ALL ALBUMS, not per album.** Last.fm's captured total wins overall for
-  that fan (91,716 > 65,385) and therefore wins on **every** album — including
-  Fallen Angel, where its derived figure would have been higher. So 8,898 is
-  still short of the ~16,700 the per-song figures imply. A per-`(source, album)`
-  maximum would be strictly better and still cannot double count within a
-  source; it needs the fold run per source per side and the counters
-  reconciled, which is why it was not done the day before the Recap ships.
+- **PER ALBUM, NOT PER SOURCE — the owner's correction, same day.** *"so you
+  only used the data of ONE source?! I've been telling you to add up all the
+  scrobblers!!!"* Every source **was** already added and my write-up said
+  otherwise by being badly worded. But the correction lands anyway: the first
+  version chose one view per source for **all** of its records, so Last.fm's
+  album strings — which beat its track titles overall (91,716 against 65,385) —
+  won on **every** record, including Fallen Angel, where its own track titles
+  had seen more. One source's weaker view applied to a record where its
+  stronger view had the answer.
+  - **The fold now runs once per source per side**, because a maximum can only
+    be taken **after** a song has been placed on its record: before the fold,
+    `SaWaDiKa` and `PRESS PLAY` are different keys and there is nothing to
+    compare.
+  - **IT CANNOT INFLATE, which is what makes a maximum safe.** Each view is a
+    **subset** of that source's real plays — the captured one misses records the
+    scrobbler named no album for, the derived one misses titles the catalogue
+    cannot place — so per record each is at most the truth, and so is the larger
+    of them. Summing over records stays at or under the source's real total.
+  - Live: `lastfm 3 of 36 records from tracks · statsfm 14 of 19 · extension 20
+    of 20 · chartsfy 8 of 8 · listenbrainz 7 of 7`.
+- **`droppedTop` NAMES THE RECORDS THAT LOST PLAYS.** `itunesPlaced: 6 of 30
+  asked` and `droppedSingles: 18` cannot say **which** record is short, and
+  guessing is how this project keeps writing labels nobody checked — the
+  unparsed-credit counter cried wolf for exactly this reason until it named its
+  heaviest entries. Live on the owner: `new trick 4,012 · CLICK 3,849 ·
+  ADDICTED 2,000 · Power Trip (from GTAVI) 1,439 · Goals (FIFA) 1,146 ·
+  Christmas Came Early 988` — **every one a standalone single, dropped on
+  purpose** by the 2026-12-29 rule, so 18 drops is mostly intended behaviour
+  rather than a hole.
+- **STILL NOT RECONCILED, AND RECORDED AS SUCH RATHER THAN EXPLAINED.** Fallen
+  Angel reads **8,898** where the captured and derived figures imply ~16,700
+  (`2026_12_probe_fallen_angel.sql`: lastfm captured 3,426 + its own
+  `Less than a Lover` 1,670; extension derived 6,910 + 1,088 + 1,807; statsfm
+  1,828). `Less than a Lover` is **not** in `droppedTop`, so it is being placed,
+  and the per-album maximum is live. **One of those assumed inputs must be
+  wrong and measuring has not yet said which** — do not write up a cause for
+  this without instrumenting the per-record contribution per source. PRESS PLAY
+  reconciles exactly (15,533), so whatever this is, it is not the rule itself.
+- **THE REAL FIX FOR THE WHOLE CLASS, still not built and already named one
+  section up:** `artist_tracks` is unique on `(artist_id, name)` and album
+  membership is **derived from track rows**, so a lead single keeps the single's
+  name and never joins its EP — the Fallen Angel EP holds 2 of its 3 tracks and
+  PRESS PLAY 5 of 6. Fetching each release's tracklist in
+  `fetch_artist_streams.py` would make this exact instead of inferred, and would
+  retire the iTunes tier's 30-ask cap along with it.
 - **`test_wrapped_charts.mjs` §24/§24b, mutation-tested eight ways**, every
   anchor asserted applied exactly once and `api/wrapped.js` md5-verified back:
   the shipped bug (6 failures, reading PRESS PLAY 3000) · always derive (crash)
