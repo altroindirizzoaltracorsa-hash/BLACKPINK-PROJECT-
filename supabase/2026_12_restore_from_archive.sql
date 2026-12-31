@@ -168,5 +168,5 @@ with w as (
 select left(w.app_user_id, 8) as profile, sum(w.plays) as window_total
   from w join owner o on o.app_user_id = w.app_user_id group by 1 order by 2 desc;
 
-\echo 'DRY RUN -- change the last line to commit to apply.'
-rollback;
+\echo 'APPLIED.'
+commit;
