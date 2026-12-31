@@ -4270,6 +4270,63 @@ the biggest. 25 chart rows were in that state. Fixed with a second tier
 
 ---
 
+## NO OTHER ALBUM LOSES ITS TITLE TRACK — AND FALLEN ANGEL WAS NEVER THE ONLY ONE
+
+Asked 2026-12-31, straight after the title-track fix: *"check the other albums
+for the same title track issue"*. Measured rather than reasoned from the fix's
+shape — `supabase/2026_12_probe_title_tracks.sql` and
+`2026_12_probe_uncatalogued_credited.sql`, both read-only, board-wide
+aggregates and Spotify catalogue metadata only.
+
+- **THE DEFECT HAD A BOUND NOBODY HAD DRAWN, and it is five records, not
+  one.** The catalogue holds **69 albums; 31 are releases** (≥2 distinct track
+  names) and **only 5 of those 31 have a song sharing their own name**: KILL
+  THIS LOVE, KILL THIS LOVE (JP Ver.), EYES CLOSED (with ZAYN) [2X], Fallen
+  Angel and LALISA. All five were being dropped and all five are placed now —
+  **145,376 plays, 4.3% of every credited track-row play**, not the one album
+  that happened to get reported.
+- **THE OTHER 26 RELEASES COULD NEVER HAVE HAD IT.** DEADLINE's title track is
+  JUMP; BORN PINK has no song called Born Pink. A release whose name is not
+  also a song name has nothing for the fallback to be missing.
+- **WHERE THE FIX STOPS IS THE PART WORTH KNOWING: it reaches a record only if
+  the catalogue holds a SECOND track for it.** `catalogShape` counts an album
+  as a release at ≥2 distinct track names, so the **38 albums the catalogue
+  holds ONE track for** fall through to iTunes instead — which is capped at 30
+  asks a request and can refuse. **Only two of those 38 genuinely belong to an
+  EP**: `SaWaDiKa` → PRESS PLAY (140,148 board-wide) and `Less Than a Lover` →
+  Fallen Angel (126,747). Both are placed live — neither appears in
+  `droppedTop` on either scope, and the owner's panel reads Fallen Angel
+  **16,730** and PRESS PLAY **15,533**.
+- **The rest of that class are standalone singles and are dropped ON PURPOSE**
+  by the 2026-12-29 rule. Live `droppedTop`, community scope: CLICK 156,573 ·
+  ADDICTED 99,004 · new trick 89,508 · Sun Showers 31,041 · Leave With Me
+  23,879 · Goals 22,724 · Power Trip 17,569. Every one is a single, counted as
+  a track and not as a record.
+
+  | where a credited play lands | songs | plays | share |
+  |---|---|---|---|
+  | placed by `songAlbum` | 151 | 2,295,219 | 67.7% |
+  | **placed by the TITLE-TRACK fallback** | **5** | **145,376** | **4.3%** |
+  | own single only — needs iTunes | 37 | 920,548 | 27.2% |
+  | not in the catalogue — dropped | 208 | 28,435 | 0.8% |
+
+- **THE FIRST VERSION OF THAT TABLE READ 9% UNCATALOGUED AND THE DENOMINATOR
+  WAS WRONG.** It counted **every** track row in `wrapped_scrobble_charts`,
+  and the capture stores a fan's **whole** chart — so 20,675 of those "songs"
+  are other artists the album chart never looks at, because `scrobbleCharts`
+  filters on `wrCreditedTo` first. With the credited filter it is **0.8% over
+  208 songs**, and what is left is YouTube video titles (`'GO' M/V`,
+  `Only on YouTube Shorts`) and odd spellings. **A percentage over the wrong
+  population is this file's most-repeated failure**, and it was committed again
+  in the probe written to answer a question about correctness.
+- **`itunesAsked: 30, itunesPlaced: 5` on the community chart**, i.e. the cap
+  is being hit. That is comfortable while the at-risk class is 38 albums of
+  which 2 matter; it stops being comfortable the moment the catalogue grows
+  more one-track albums that are really EP tracks. **The real fix is the one
+  already named two sections up** — fetch each release's tracklist in
+  `fetch_artist_streams.py`, so membership is read rather than inferred, which
+  retires the iTunes tier and this whole class with it.
+
 ## THE WRAPPED CAPTURE READ LAST.FM ONLY, AND THAT LEFT 58 ACTIVE FANS WITH NOTHING
 
 Asked for 2026-12-30: *"On pulling from all scrobblers: agreed, and it's not
@@ -5505,6 +5562,92 @@ one tap to several — which is where every new failure comes from.
   Node stack and no `FAILURES:` line — so that click is guarded now.
 
 ---
+
+## TOP ALBUMS AND TOP ARTISTS JOINED THE SHARE CARDS — AND A RETIRED CARD LEFT TWO LIVE BUTTONS BEHIND
+
+Asked for 2026-12-31 alongside the title-track fix: *"for the sharing cards
+also add the ones that we added with albums and artists"*. Both cards ship in
+both scopes. The note above `WR_CARDS` had predicted the work exactly — *"an
+artist card is wrCardCollage and wrCardRankList with a different array, not a
+new card from scratch"* — and that held.
+
+- **THE COVERS AND FACES GO THROUGH `/api/proxy-image?url=`, AND THAT IS THE
+  ONE THING THAT FAILS SILENTLY.** `/api/wrapped` hands back upstream URLs
+  (`i.scdn.co`, `is1-ssl.mzstatic.com`), and **drawing a cross-origin image
+  TAINTS the canvas** — after which `toBlob()` throws and Share, Copy and
+  Download all fail together, on a card that looked perfect on screen. The
+  sleeves have gone through the proxy for this reason since the cards were
+  built; these are the first card art that arrives as a **URL** rather than as
+  a track id, so they needed their own cache (`_wrUrlArt`) rather than reusing
+  `_wrCardArt`.
+- **A REMEMBERED MISS IS `null`, AND `in` IS WHAT MAKES IT ONE.** `if
+  (_wrUrlArt[u])` would re-fetch every blank cover on every flip, which is the
+  same negative-cache collapse `memberFaces` and the album cover cache each
+  already carry a comment about.
+- **BOTH CARDS CARRY THE SCOPE CAVEAT, AND IT IS NOT DECORATION.** Every other
+  figure in the picker is the campaign tracks the site follows; these two count
+  **every BLACKPINK song scrobbled**. Unlabelled they read as campaign figures
+  and look absurd beside them — the story slides carry the same sentence under
+  the same two charts for the same reason.
+- **TOTALS WHATEVER THE PER-DAY TOGGLE SAYS.** The album and artist rows carry
+  one figure and no per-day one, so a fan with the toggle on would read a
+  totals column under a card saying nothing about which it is, while every
+  other card says "A DAY". The label states it (`SCROBBLES, ALL IN`) rather
+  than leaving it to be inferred.
+- **THE CATALOGUE SHAPE TAKES BOTH CARDS OFF THE PICKER**, through the same
+  `wrScrobbleAlbums` guard the panel and the story use: an album row carrying a
+  `tracks` key is the Spotify catalogue shape, and those figures were taken off
+  this page on 2026-12-05 for reading as wrong rather than as partial. A share
+  image is the last place to put them back.
+- **`wrCardFace` IS ROUND ON PURPOSE.** A square photograph in a column of
+  square sleeves reads as another cover, and the artist card would then look
+  like a second album card with the wrong titles on it. It is a flag on
+  `wrCardRankList` (`opts.round`) rather than a second list renderer, for the
+  same reason `opts.art` is a flag: a list of people and a list of records
+  differ in one tile and must not fork the layout they share.
+
+**TWO THINGS ONLY THE RENDER SHOWED, both in `wrCardRankList` and both the
+shape this file keeps recording on the targets card — a constant measured
+correctly once and then outliving the sizes it was taken from.**
+
+- **THE VALUE COLUMN WAS A HARDCODED 300px.** Right for the song lists, whose
+  rows are 128–132px and whose figures are six digits; the artist list runs at
+  **186px**, where the same figure is drawn half as big again. It is measured
+  in the font it will be drawn in now, with a `Math.max(300, …)` floor so
+  **every existing card is byte-identical** — this only ever widens.
+- **A PORTRAIT WITH NO PICTURE DREW THE RANK, which is already printed beside
+  it at twice the size.** Two "5"s a few pixels apart read as a rendering
+  fault rather than as a placeholder. A face falls back to the name's initial;
+  a sleeve still shows the rank, which is what every other card does and what
+  those cards have been reviewed looking like.
+
+Neither was visible in the code and neither would have failed a string check.
+**Render both cards and look at them** — that rule is in this file for the
+targets card and it earned its keep again here.
+
+**AND THE TEST FOUND A LIVE BUG ON LAUNCH DAY THAT HAD NOTHING TO DO WITH THE
+CARDS.** `test_wrapped_page.mjs` §13b1bc went red by itself: **both teaser
+cards retire at `WR_RECAP_LAUNCH` and the two buttons that open them did
+not.** So from 00:00 UTC on 31 December, `/soon` carried *"⬡ Share yours"* and
+*"⬡ Share the fandom's"* over a card the picker no longer offered —
+`wrCardCur()` fell back to `WR_CARDS[0]`, which reads `d.window.from`, and the
+teaser payload carries no window: a `TypeError` and a dead modal, on the page a
+first-time visitor lands on.
+
+- **Fixed at both ends.** `wrTeaserShareHtml` gates on the same constant the
+  cards do, so the buttons cannot outlive them again; and `openWrappedCard`
+  **opens nothing when no gate offered a card**, instead of falling back to
+  card one. That fallback is reachable from the gallery and the story too, not
+  only from here.
+- **FOUR CHECKS IN THAT FILE HAD THE PRE-LAUNCH ANSWER HARDCODED** and expired
+  together — the teaser's blind-render check, the takeover's offers list, its
+  button count and the share-row layout. They read `PRE_LAUNCH` now, one
+  definition, in the shape the card-count check already had. **A dated check
+  that only states one side of its date is a check that will go red on the day
+  it matters most**, and here that was the day the thing it guards went live.
+- **The card count stays 7/5, NOT 9/7**, and that is a property rather than a
+  gap: this file's fixture carries the catalogue shape on purpose, so both new
+  cards are correctly refused there. §15 is the positive case.
 
 ## Auto-discovery of new releases
 

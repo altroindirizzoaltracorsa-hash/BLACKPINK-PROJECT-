@@ -661,9 +661,22 @@ const CARDS = await page.evaluate(async () => {
   }
   return out;
 });
+// ONE DEFINITION OF "HAS IT OPENED YET", used by every check below that is a
+// different claim either side of the launch. Three of them were written with
+// the pre-launch answer hardcoded and went red by themselves on 31 December,
+// which is how the dead teaser share buttons were found -- so this is also
+// the shape the rest of them should have had from the start.
+const PRE_LAUNCH = Date.now() < Date.UTC(2026, 11, 31);
 // SEVEN before the launch date, five after it: the two teasers retire
 // themselves together.
-const wantCards = Date.now() < 1798675200000 ? 7 : 5;   // Date.UTC(2026,11,31)
+//
+// NOT NINE: TOP ALBUMS and TOP ARTISTS are in the picker now, and this
+// fixture's `artists`/`albums` carry the Spotify CATALOGUE shape on purpose
+// (see the comment on them), which both cards refuse. That is a property
+// worth having here rather than a gap -- the positive case is §15, and this
+// count going to seven would mean a catalogue-shaped payload had reached a
+// share image.
+const wantCards = PRE_LAUNCH ? 7 : 5;
 check(CARDS.length === wantCards,
       `the community scope offers ${wantCards} cards`, CARDS.map(c => c.id).join(','));
 
@@ -755,7 +768,9 @@ const TEASE_BLIND = await page.evaluate(() => {
     return { skip: false, same: real === poisoned };
   } finally { window.drawNoise = noise; _wrCardData = keep; _wrCardIdx = keepIdx; wrCardRedraw(); }
 });
-check(!TEASE_BLIND.skip && TEASE_BLIND.same,
+// The fourth check written with the pre-launch answer hardcoded: it renders
+// the teaser through the picker, which stops offering it on the launch day.
+if (PRE_LAUNCH) check(!TEASE_BLIND.skip && TEASE_BLIND.same,
       'and it draws nothing from the payload, so it cannot leak a figure',
       TEASE_BLIND.skip ? 'no teaser offered' : `identical: ${TEASE_BLIND.same}`);
 
@@ -3149,9 +3164,17 @@ console.log('\n--- 13b1ba. the three cards carry a question mark');
   check(LAYOUT.cta && LAYOUT.cta.t >= LAYOUT.lowestPill,
         'the call to action sits clear of the last category, not on top of it',
         `pills end ${LAYOUT.lowestPill}, button starts ${LAYOUT.cta && LAYOUT.cta.t}`);
-  check(LAYOUT.share && LAYOUT.share.t >= LAYOUT.cta.b,
-        'and the share buttons sit below it, not through it',
-        `button ends ${LAYOUT.cta && LAYOUT.cta.b}, share starts ${LAYOUT.share && LAYOUT.share.t}`);
+  // THE BUTTONS RETIRE WITH THE CARDS THEY OPEN, so after the launch the
+  // claim is that they are GONE -- not that they are positioned well. They
+  // used to be drawn unconditionally while both teaser entries in WR_CARDS
+  // gated themselves on the launch date, which left two buttons on the
+  // landing page opening a card the picker no longer offered.
+  check(PRE_LAUNCH
+          ? (LAYOUT.share && LAYOUT.share.t >= LAYOUT.cta.b)
+          : !LAYOUT.share,
+        PRE_LAUNCH ? 'and the share buttons sit below it, not through it'
+                   : 'and the teaser share buttons are gone now the Recap has opened',
+        `button ends ${LAYOUT.cta && LAYOUT.cta.b}, share ${LAYOUT.share ? 'starts ' + LAYOUT.share.t : 'absent'}`);
   await q.close();
 }
 
@@ -3175,19 +3198,50 @@ console.log('\n--- 13b1bc. the takeover can actually share the two cards');
   // AND ONLY THE CARDS THAT READ NOTHING SURVIVE IT. `numbers` has no gate of
   // its own (`ok: () => true` before this), so it would have drawn a poster
   // of dashes on a page that has no figures at all.
-  check(GATE.offers && GATE.offers.length === 2 &&
-        GATE.offers.every(id => id === 'teaser' || id === 'teaserus'),
-        'and only the two teasers are offered from it, never a card of dashes',
-        (GATE.offers || []).join(','));
+  check(PRE_LAUNCH
+          ? (GATE.offers && GATE.offers.length === 2 &&
+             GATE.offers.every(id => id === 'teaser' || id === 'teaserus'))
+          : (GATE.offers && GATE.offers.length === 0),
+        PRE_LAUNCH ? 'and only the two teasers are offered from it, never a card of dashes'
+                   : 'and after the launch it offers nothing at all, the teasers having retired',
+        (GATE.offers || []).join(',') || '(none)');
 
   const BTNS = await t.evaluate(() =>
     [...document.querySelectorAll('#recap-soon .rs-share button')].map(b => b.textContent.trim()));
-  check(BTNS.length === 2, 'the takeover offers both share cards', BTNS.join(' | '));
+  check(BTNS.length === (PRE_LAUNCH ? 2 : 0),
+        PRE_LAUNCH ? 'the takeover offers both share cards'
+                   : 'and the takeover stops offering them, rather than linking to nothing',
+        BTNS.join(' | ') || '(none)');
+
+  // A BUTTON THAT SURVIVES ITS CARD MUST NOT THROW. The two are gated off the
+  // same constant now, so this cannot be reached through the page -- but
+  // openWrappedCard is called from the gallery and the story too, and the
+  // fallback it used to take (wrCardCur() -> WR_CARDS[0] -> read d.window)
+  // threw mid-draw and left an empty modal open over the page.
+  const DEAD = await t.evaluate(async () => {
+    try {
+      await openTeaserCard('teaser');
+      const ov = document.getElementById('card-overlay');
+      const shown = getComputedStyle(ov).display !== 'none';
+      if (shown) closeCard();
+      return { threw: false, shown };
+    } catch (e) { return { threw: true, shown: null, why: String(e && e.message) }; }
+  });
+  check(DEAD.threw === false, 'opening a card no gate offers throws nothing',
+        DEAD.threw ? DEAD.why : 'no throw');
+  check(PRE_LAUNCH ? DEAD.shown === true : DEAD.shown === false,
+        PRE_LAUNCH ? 'and the modal opens' : 'and opens no empty modal over the page',
+        `overlay shown: ${DEAD.shown}`);
 
   // DOES IT OPEN? Pressing it is the test; a button wired to a function that
   // returns early looks identical from the markup.
+  //
+  // ONLY WHILE THE BUTTONS EXIST. After the launch there is no surface to
+  // press and both cards are off the picker, so these four checks are about
+  // something that is gone -- while the two DRAWINGS are still covered below,
+  // which call drawWrCardTeaser directly and do not go through the gate.
   const OPENED = [];
-  for (const id of ['teaser', 'teaserus']) {
+  for (const id of (PRE_LAUNCH ? ['teaser', 'teaserus'] : [])) {
     const r = await t.evaluate(async (which) => {
       // THE NOISE LAYER IS RANDOM, so two renders of ONE card differ by a few
       // hundred bytes -- which means the "two different cards" comparison
@@ -3214,13 +3268,15 @@ console.log('\n--- 13b1bc. the takeover can actually share the two cards');
     }, id);
     OPENED.push(r);
   }
-  check(OPENED.every(o => o.shown), 'and pressing one opens the card modal',
-        OPENED.map(o => o.shown).join(', '));
-  check(OPENED.every(o => o.w === 1080 && o.h === 1920),
-        'in the 9:16 story frame both cards are laid out to',
-        OPENED.map(o => `${o.w}x${o.h}`).join(', '));
-  check(OPENED.every(o => o.ink > 400), 'with a drawn card in it, not an empty frame',
-        OPENED.map(o => o.ink).join(', '));
+  if (PRE_LAUNCH) {
+    check(OPENED.every(o => o.shown), 'and pressing one opens the card modal',
+          OPENED.map(o => o.shown).join(', '));
+    check(OPENED.every(o => o.w === 1080 && o.h === 1920),
+          'in the 9:16 story frame both cards are laid out to',
+          OPENED.map(o => `${o.w}x${o.h}`).join(', '));
+    check(OPENED.every(o => o.ink > 400), 'with a drawn card in it, not an empty frame',
+          OPENED.map(o => o.ink).join(', '));
+  }
   // THE SAME '?' ON THE CARD. The second check below reads as the important
   // one -- textBaseline is canvas-wide, so leaving it on 'middle' would move
   // the title and every pill half a line up -- and it is NOT load-bearing:
@@ -3272,20 +3328,28 @@ console.log('\n--- 13b1bc. the takeover can actually share the two cards');
   // THE TWO ARE DIFFERENT CARDS. Two buttons opening one drawing is the
   // likeliest way this ships wrong, and it looks perfectly healthy: both
   // open, both draw, both share.
-  check(OPENED[0].png !== OPENED[1].png,
+  if (PRE_LAUNCH) check(OPENED[0].png !== OPENED[1].png,
         'and they are two different cards, not one card behind two buttons',
         `${OPENED[0].png.length} vs ${OPENED[1].png.length} bytes, identical: ${OPENED[0].png === OPENED[1].png}`);
   // SHARE/COPY/DOWNLOAD ALL GO THROUGH toBlob, which throws on a tainted
   // canvas -- so a card that renders perfectly can still be unshareable.
   // toDataURL above would have thrown too; this says so explicitly.
-  const CLEAN = await t.evaluate(async () => {
-    await openTeaserCard('teaserus');
-    const cv = document.getElementById('card-canvas');
-    const okBlob = await new Promise(r => { try { cv.toBlob(b => r(!!b)); } catch (e) { r(false); } });
-    closeCard();
-    return okBlob;
-  });
-  check(CLEAN, 'and the canvas is clean, so Share, Copy and Download work', String(CLEAN));
+  //
+  // AFTER THE LAUNCH THERE IS NO TEASER TO OPEN, and asking anyway would test
+  // nothing while reading green: openTeaserCard returns without drawing, so
+  // toBlob would be measuring whatever was last on the shared canvas. The
+  // same property is checked on the cards that are live, in §15, by requiring
+  // every cover and face to be fetched from our own origin.
+  if (PRE_LAUNCH) {
+    const CLEAN = await t.evaluate(async () => {
+      await openTeaserCard('teaserus');
+      const cv = document.getElementById('card-canvas');
+      const okBlob = await new Promise(r => { try { cv.toBlob(b => r(!!b)); } catch (e) { r(false); } });
+      closeCard();
+      return okBlob;
+    });
+    check(CLEAN, 'and the canvas is clean, so Share, Copy and Download work', String(CLEAN));
+  }
 
   // THE WRONG ASK IS THE POINT OF SPLITTING THEM. The fandom's half needs no
   // account; telling its reader to link a scrobbler says the Recap is for
@@ -3995,6 +4059,174 @@ console.log('\n--- 14. the story skips what did not happen');
         'and the four rows without one get no empty box at all',
         `empty=${shaped.emptyArtBoxes} imgs=${shaped.memberImgs}`);
   await you.close();
+}
+
+// ── §15 · THE TOP ALBUMS AND TOP ARTISTS SHARE CARDS ──────────────────────
+//
+// Asked for 2026-12-31, alongside the title-track fix: "for the sharing cards
+// also add the ones that we added with albums and artists".
+//
+// THREE THINGS CAN GO WRONG HERE AND NONE OF THEM THROWS.
+//   · the card is offered against the Spotify CATALOGUE shape, and a share
+//     image goes out carrying figures this page removed on 2026-12-05 for
+//     reading as wrong rather than as partial;
+//   · the covers are drawn straight from i.scdn.co / mzstatic, which TAINTS
+//     the canvas -- the card renders perfectly and then Share, Copy and
+//     Download all fail together at the one moment nobody is watching a
+//     console;
+//   · the scope caveat goes missing, and an all-catalogue total sits in a
+//     picker where every other figure is the campaign tracks.
+console.log('\n--- 15. the album and artist share cards');
+{
+  const R = await page.evaluate(async () => {
+    const keepA = _wrData.artists, keepB = _wrData.albums;
+    const keepData = _wrCardData, keepIdx = _wrCardIdx;
+    const offers = (d) => WR_CARDS.filter(c => c.ok(d)).map(c => c.id);
+    const out = {};
+    try {
+      // 1. THE CATALOGUE SHAPE. `artists` as a bare array and album rows
+      // carrying `tracks` is what /api/wrapped sent before the scrobble
+      // charts existed, and it is what the top of this file's fixture still
+      // holds on purpose.
+      _wrData.artists = [{ id: 'a1', name: 'BLACKPINK', streams: 9 },
+                         { id: 'a2', name: 'LISA', streams: 8 },
+                         { id: 'a3', name: 'JISOO', streams: 7 }];
+      _wrData.albums = [{ album: 'BORN PINK', streams: 9, tracks: 8 },
+                        { album: 'THE ALBUM', streams: 8, tracks: 8 },
+                        { album: 'rosie', streams: 7, tracks: 12 }];
+      out.catalogue = offers(wrBuildCardData('community'));
+
+      // 2. THE SCROBBLE SHAPE. One row without a picture in each list, which
+      // is the only case that can catch a card drawing a blank where a
+      // placeholder belongs -- the mixed fixture, same as the story's.
+      _wrData.artists = { members: [
+        { name: 'BLACKPINK', streams: 900, art: 'https://i.scdn.co/bp.jpg' },
+        { name: 'JISOO', streams: 400, art: 'https://i.scdn.co/js.jpg' },
+        { name: 'LISA', streams: 120 }] };
+      _wrData.albums = [
+        { album: 'DEADLINE', artist: 'BLACKPINK', streams: 5610, art: 'https://i.scdn.co/dl.jpg' },
+        { album: 'rosie', artist: 'ROSÉ', streams: 2340 },
+        { album: 'ME', artist: 'JISOO', streams: 990 }];
+      const d = wrBuildCardData('community');
+      out.shaped = offers(d);
+      out.rows = { albums: d.albums.length, artists: d.artists.length };
+
+      // 3. SAME-ORIGIN ART. The property is "nothing is loaded from the
+      // upstream host", so the loader is driven with the two hosts
+      // /api/wrapped really hands back and the URLs it asks for are read.
+      const realLoad = window.loadImg;
+      const seen = [];
+      window.loadImg = (u) => { seen.push(u); return Promise.reject(new Error('no net')); };
+      try {
+        _wrUrlArt = {};
+        const urls = ['https://i.scdn.co/bp.jpg', 'https://is1-ssl.mzstatic.com/y.jpg'];
+        await _wrLoadUrlArt(urls);
+        out.asked = seen.slice();
+        // A remembered miss, or every blank cover is re-fetched on every flip.
+        await _wrLoadUrlArt(urls);
+        out.askedAgain = seen.length;
+      } finally { window.loadImg = realLoad; }
+
+      // 4. RENDERED. Canvas has no DOM to read, so every fillText is captured
+      // and the strings are the card's content.
+      const cv = document.getElementById('card-canvas');
+      cv.width = WR_CARD_W; cv.height = WR_CARD_H;
+      const noise = window.drawNoise; window.drawNoise = () => {};
+      const proto = CanvasRenderingContext2D.prototype;
+      const realFill = proto.fillText;
+      // WHICH TILE EACH LIST DREW. A round portrait in a column of square
+      // sleeves is the one thing that separates the artist card from a second
+      // album card with the wrong titles on it, and it is invisible to every
+      // string check above -- `opts.round` could stop being read and nothing
+      // else here would move.
+      const realFace = window.wrCardFace, realSleeve = window.wrCardSleeve;
+      const draw = (id) => {
+        const i = wrCards().findIndex(c => c.id === id);
+        if (i < 0) return { missing: true, strings: [], png: '', faces: 0, sleeves: 0 };
+        const strings = [];
+        let faces = 0, sleeves = 0;
+        // WHAT A TILE WITH NO PICTURE FALLS BACK TO. Every cover in this
+        // fixture fails to load, so every tile is a placeholder -- which is
+        // the only state in which this is visible at all.
+        const marks = [];
+        proto.fillText = function (t, ...rest) {
+          strings.push(String(t)); return realFill.call(this, t, ...rest);
+        };
+        // (ctx, img, x, y, s, mark, shadow) -- index 5. The first version read
+        // a[4] and collected the tile SIZE, which is a number and therefore
+        // looked like a rank: 186,186,186 against an expected 1,2,3.
+        window.wrCardFace = (...a) => { faces++; marks.push(a[5]); return realFace(...a); };
+        window.wrCardSleeve = (...a) => { sleeves++; marks.push(a[5]); return realSleeve(...a); };
+        try { _wrCardIdx = i; drawWrappedCard(cv, d, _cardLogo); }
+        finally {
+          proto.fillText = realFill;
+          window.wrCardFace = realFace; window.wrCardSleeve = realSleeve;
+        }
+        return { missing: false, strings, png: cv.toDataURL('image/png'), faces, sleeves, marks };
+      };
+      _wrCardData = d;
+      try { out.alb = draw('albums'); out.art = draw('artists'); }
+      finally { window.drawNoise = noise; }
+      return out;
+    } finally {
+      _wrData.artists = keepA; _wrData.albums = keepB;
+      _wrCardData = keepData; _wrCardIdx = keepIdx;
+    }
+  });
+
+  check(!R.catalogue.includes('albums') && !R.catalogue.includes('artists'),
+        'the catalogue shape takes BOTH cards off the picker',
+        R.catalogue.join(','));
+  check(R.shaped.includes('albums') && R.shaped.includes('artists'),
+        'and the scrobble shape puts both on it', R.shaped.join(','));
+  check(R.rows.albums === 3 && R.rows.artists === 3,
+        'with every row the payload carried',
+        `albums=${R.rows.albums} artists=${R.rows.artists}`);
+
+  check(R.asked.length === 2 && R.asked.every(u => u.startsWith('/api/proxy-image?url=')),
+        'covers and faces are fetched through our own origin, never from the upstream host',
+        JSON.stringify(R.asked));
+  check(R.asked.every(u => /%3A%2F%2F/.test(u)),
+        'and the upstream URL is encoded into it rather than concatenated raw',
+        JSON.stringify(R.asked));
+  check(R.askedAgain === 2, 'a failed cover is remembered, not re-fetched on every flip',
+        `asked ${R.askedAgain} time(s) across two passes`);
+
+  check(!R.alb.missing && !R.art.missing, 'both cards draw');
+  for (const [who, g, want] of [
+    ['albums', R.alb, ['OUR TOP ALBUMS', 'DEADLINE', 'ROSIE', 'ME', '5,610', '2,340', '990']],
+    ['artists', R.art, ['OUR TOP ARTISTS', 'BLACKPINK', 'JISOO', 'LISA', '900', '400', '120']],
+  ]) {
+    const missing = want.filter(w => !g.strings.includes(w));
+    check(missing.length === 0, `the ${who} card prints its own rows and figures`,
+          missing.length ? `missing: ${missing.join(', ')}` : want.join(' · '));
+    // THE CAVEAT, which is the one thing on these two cards that can mislead.
+    check(g.strings.some(s => /NOT ONLY THE CAMPAIGN TRACKS/i.test(s)),
+          `and the ${who} card says it is not campaign-only`,
+          g.strings.find(s => /CAMPAIGN/i.test(s)) || '(absent)');
+    // A value column sized for one card and reused by the other is how a
+    // title ends up clipped on exactly one of them.
+    const cut = g.strings.filter(s => /…$/.test(s));
+    check(cut.length === 0, `and nothing on the ${who} card is clipped at this width`,
+          cut.join(' | ') || 'none');
+  }
+  check(R.alb.png !== R.art.png && R.alb.png.length > 1000,
+        'and they are two different images, not one card listed twice');
+  check(R.alb.sleeves > 0 && R.alb.faces === 0,
+        'the album card draws square sleeves', `sleeves=${R.alb.sleeves} faces=${R.alb.faces}`);
+  check(R.art.faces === 3 && R.art.sleeves === 0,
+        'and the artist card draws round portraits, one per row',
+        `faces=${R.art.faces} sleeves=${R.art.sleeves}`);
+  // A FACE WITH NO PICTURE SHOWS THE NAME'S INITIAL, not the rank -- the rank
+  // is already printed beside it at twice the size, and two "3"s a few pixels
+  // apart read as a rendering fault. A sleeve still shows the rank, which is
+  // what every other card here has always done.
+  check(R.art.marks.join(',') === 'B,J,L',
+        'a portrait with no picture falls back to the name\'s initial',
+        R.art.marks.join(','));
+  check(R.alb.marks.slice(-3).join(',') === '1,2,3',
+        'while a sleeve with no cover still falls back to its rank',
+        R.alb.marks.join(','));
 }
 
 console.log('\n--- console errors');

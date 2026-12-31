@@ -30736,6 +30736,34 @@ async function _wrLoadCardArt(ids) {
   }));
 }
 
+// ALBUM COVERS AND MEMBER FACES COME AS URLs, NOT AS TRACK IDS, so they need
+// their own cache: /api/wrapped resolves a cover from the catalogue, from
+// iTunes or not at all, and a member's photograph from Spotify oEmbed. The key
+// is the URL itself, which is the only thing a chart row carries.
+//
+// THROUGH THE PROXY FOR THE SAME REASON THE SLEEVES ARE. Those URLs point at
+// i.scdn.co and is1-ssl.mzstatic.com, and drawing a cross-origin image taints
+// the canvas -- after which toBlob() throws and Share, Copy and Download all
+// fail together, on a card that looked perfect on screen. Same-origin bytes
+// through /api/proxy-image?url= keep the canvas clean.
+let _wrUrlArt = {};
+async function _wrLoadUrlArt(urls) {
+  await Promise.all([...new Set((urls || []).filter(Boolean))].map(async u => {
+    if (u in _wrUrlArt) return;
+    // null = asked and failed, so a dead cover is not re-fetched on every flip.
+    // wrCardSleeve and wrCardFace both draw a placeholder for null, which is
+    // why a missing picture is never a missing card.
+    _wrUrlArt[u] = await loadImg('/api/proxy-image?url=' + encodeURIComponent(u)).catch(() => null);
+  }));
+}
+
+// Every URL a card might draw, in one list, so the two call sites that await
+// artwork (the modal and the thumbnail strip) cannot drift about which cards
+// get pictures.
+function _wrCardArtUrls(d) {
+  return [...(d.albums || []).map(a => a.art), ...(d.artists || []).map(m => m.art)];
+}
+
 // THE CARD LIST. `ok` is what keeps a card off the picker when the data behind
 // it is not there -- a fan with one day of plays has no chart worth drawing,
 // and the community scope has no OG rank or streak of its own. A card that
@@ -30747,6 +30775,22 @@ const WR_CARDS = [
   { id: 'numbers', label: 'THE NUMBERS',       ok: d => !d.teaserOnly,                  draw: drawWrCardNumbers },
   { id: 'top5',    label: 'TOP FIVE',          ok: d => d.songs.length >= 3,            draw: drawWrCardTop5 },
   { id: 'song',    label: 'SONG OF THE YEAR',  ok: d => d.songs.length >= 1,            draw: drawWrCardSong },
+  // THE TWO THE PAYLOAD HAS CARRIED SINCE THE CHARTS LANDED. The note below
+  // this list has promised them since the cards were rebuilt -- "an artist
+  // card is wrCardCollage and wrCardRankList with a different array, not a new
+  // card from scratch" -- and that turned out to be exactly right.
+  //
+  // THREE IS THE FLOOR, as it is for TOP FIVE: two rows is an answer with
+  // nothing to rank it against, and a card that renders two rows in a band
+  // sized for five reads as one that failed to load.
+  //
+  // `d.albums` is already filtered through wrScrobbleAlbums in the assembly,
+  // so a payload carrying the Spotify CATALOGUE shape (rows with `tracks`)
+  // arrives here empty and the card is simply not offered -- those figures
+  // were taken off this page on 2026-12-05 for reading as wrong rather than
+  // as partial, and a share image is the last place to put them back.
+  { id: 'albums',  label: 'TOP ALBUMS',        ok: d => (d.albums || []).length >= 3,   draw: drawWrCardAlbums },
+  { id: 'artists', label: 'TOP ARTISTS',       ok: d => (d.artists || []).length >= 3,  draw: drawWrCardArtists },
   { id: 'chart',   label: 'DAY BY DAY',        ok: d => (d.daily || []).length >= 7,    draw: drawWrCardChart },
   { id: 'fandom',  label: 'ME IN THE FANDOM',  ok: d => d.scope === 'you' && !!d.fandom, draw: drawWrCardFandom },
   // COMMUNITY ONLY, and the mirror of the fandom card above: that one is a
@@ -30936,7 +30980,8 @@ async function wrRenderCardStrip(scope) {
     // wrCardSleeve already draws a placeholder tile for art it does not have,
     // so the first pass is a complete card with blank sleeves rather than a
     // broken one, and the second pass fills them in.
-    await _wrLoadCardArt(data.songs.map(s => s.id));
+    await Promise.all([_wrLoadCardArt(data.songs.map(s => s.id)),
+                       _wrLoadUrlArt(_wrCardArtUrls(data))]);
     for (let i = 0; i < thumbs.length; i++) paint(i, thumbs[i]);
   } finally {
     _wrCardData = keepData;
@@ -31018,6 +31063,7 @@ function wrBuildCardData(scope) {
   // so. Every `ok` gate above is written against the figures, so only the
   // cards that read nothing survive it.
   if (!src) return { scope, teaserOnly: true, songs: [], daily: [], streamers: [],
+                     albums: [], artists: [],
                      stats: [], name: null, fandom: null, total: null, window: null };
   const y = scope === 'you' ? src.you : null;
   return {
@@ -31026,6 +31072,22 @@ function wrBuildCardData(scope) {
     total:  scope === 'you' ? y.plays : src.totalPlays,
     songs:  wrSortSongs(scope === 'you' ? y.songs : src.songs).slice(0, 5),
     unit:   _wrSort,
+    // `src.albums` / `src.artists`, NEVER `y.albums`. Both panels read these
+    // from the TOP LEVEL of the payload -- the personal response puts them
+    // beside `you`, not inside it -- and reading them off `y` is exactly the
+    // binding that made the panel's two charts say "coming soon" for every fan
+    // however much they had captured. Same keys, same position, both scopes.
+    //
+    // THE SAME GUARD THE PANEL AND THE STORY USE: a row carrying a `tracks`
+    // key is the Spotify CATALOGUE shape, and those figures were removed from
+    // this page for reading as wrong rather than as partial. An empty array
+    // here takes the card off the picker rather than drawing catalogue totals
+    // onto a share image.
+    albums: wrScrobbleAlbums(src.albums)
+              ? src.albums.filter(a => a?.album && a.streams > 0).slice(0, 5) : [],
+    // BLACKPINK plus the four, which is why the card says ARTIST and not
+    // MEMBER: the group is in this ranking and is not a member of itself.
+    artists: (src.artists?.members || []).filter(m => m?.name && m.streams > 0).slice(0, 5),
     // WHO THE CARD BELONGS TO. A share image with no name on it is anonymous
     // the moment it leaves this page, which is most of why the old one read as
     // a generic poster.
@@ -31070,6 +31132,17 @@ function wrBuildCardData(scope) {
 async function openWrappedCard(scope, cardId) {
   const data = wrBuildCardData(scope);
   if (!data) return;
+  // NOTHING TO SHOW IS NOT CARD ONE. wrCardCur() falls back to WR_CARDS[0]
+  // when the filtered list is empty, which is THE NUMBERS -- a card that
+  // reads d.window and d.total. Against a payload whose gates all refused
+  // (the teaser after launch, a scope with no figures) that fallback throws
+  // mid-draw and leaves an empty modal open over the page. A caller with no
+  // card to open opens nothing.
+  const _keepIdx = _wrCardIdx, _keepData = _wrCardData;
+  _wrCardData = data;
+  const _offered = wrCards().length;
+  _wrCardData = _keepData; _wrCardIdx = _keepIdx;
+  if (!_offered) return;
   const overlay = document.getElementById('card-overlay');
   const label   = document.getElementById('card-box-label');
   overlay.style.display = 'flex';
@@ -31095,9 +31168,12 @@ async function openWrappedCard(scope, cardId) {
 
   await document.fonts.ready;
   _cardLogo = await getBuLogo();
-  // The sleeves before the first draw, or card 1 of 5 paints empty boxes and
-  // only looks right once the fan has flipped away and back.
-  await _wrLoadCardArt(_wrCardData.songs.map(s => s.id));
+  // The sleeves before the first draw, or card 1 paints empty boxes and only
+  // looks right once the fan has flipped away and back. The covers and faces
+  // go with them rather than after: a fan can open straight onto TOP ALBUMS
+  // from its thumbnail, so "the first card" is not always the first card.
+  await Promise.all([_wrLoadCardArt(_wrCardData.songs.map(s => s.id)),
+                     _wrLoadUrlArt(_wrCardArtUrls(_wrCardData))]);
   const want = cardId ? wrCards().findIndex(c => c.id === cardId) : 0;
   _wrCardIdx = want > 0 ? want : 0;
   drawWrappedCard(canvas, _wrCardData, _cardLogo);
@@ -31300,6 +31376,51 @@ function wrCardSleeve(ctx, img, x, y, s, rank, shadow) {
   ctx.strokeStyle = 'rgba(245,240,240,0.16)'; ctx.lineWidth = 1.5; ctx.stroke();
 }
 
+// A ROUND PORTRAIT, for the one list whose rows are PEOPLE rather than
+// records. Same contract as wrCardSleeve — same arguments, a placeholder when
+// there is no picture — so wrCardRankList can swap one for the other on a
+// flag instead of forking.
+//
+// ROUND IS NOT DECORATION HERE. A square photograph in a column of square
+// sleeves reads as another cover, and the artist card would then look like a
+// second album card with the wrong titles on it.
+function wrCardFace(ctx, img, x, y, s, rank, shadow) {
+  const cx = x + s / 2, cy = y + s / 2, r = s / 2;
+  ctx.save();
+  if (shadow) {
+    ctx.shadowColor = 'rgba(0,0,0,0.55)';
+    ctx.shadowBlur = s * 0.16;
+    ctx.shadowOffsetY = s * 0.04;
+  }
+  ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fillStyle = '#1a0b14'; ctx.fill();
+  ctx.restore();
+
+  ctx.save();
+  ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.clip();
+  if (img) {
+    // COVER-CROPPED, not stretched. An oEmbed portrait is square today and a
+    // squashed face is the one failure nobody would call a rendering bug —
+    // they would simply think the card looks wrong.
+    const side = Math.min(img.width, img.height) || 1;
+    const sx = (img.width - side) / 2, sy = (img.height - side) / 2;
+    ctx.drawImage(img, sx, sy, side, side, x, y, s, s);
+  } else {
+    const g = ctx.createLinearGradient(x, y, x + s, y + s);
+    g.addColorStop(0, '#2a0f1c'); g.addColorStop(1, '#53122f');
+    ctx.fillStyle = g; ctx.fillRect(x, y, s, s);
+    if (rank != null) {
+      ctx.fillStyle = 'rgba(245,240,240,0.5)';
+      ctx.textAlign = 'center';
+      ctx.font = `${Math.round(s * 0.42)}px ${WR_HEAD}`;
+      ctx.fillText(String(rank), cx, cy + s * 0.16);
+    }
+  }
+  ctx.restore();
+  ctx.beginPath(); ctx.arc(cx, cy, r - 0.75, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(245,240,240,0.16)'; ctx.lineWidth = 1.5; ctx.stroke();
+}
+
 // ARTWORK AS A PILE, NOT A GRID. A neat column of covers is a contact sheet;
 // overlapped and tilted, the same five covers read as something assembled.
 // This is the piece the future Top Artists and Top Albums cards need, so it
@@ -31412,10 +31533,24 @@ function wrCardTitle(ctx, W, text, y, size = 118) {
 // and a list of songs differ in one thing and should not fork the renderer.
 function wrCardRankList(ctx, W, rows, y0, step, size, opts) {
   const withArt = !opts || opts.art !== false;
+  // `round` picks the portrait drawer instead of the sleeve one. A flag rather
+  // than a second list renderer, for the reason the `art` flag exists: a list
+  // of people and a list of records differ in the shape of one tile and must
+  // not fork the layout they share.
+  const tile = opts && opts.round ? wrCardFace : wrCardSleeve;
   rows.forEach((r, i) => {
     const top = y0 + i * step;
     const mid = top + size / 2;
-    if (withArt) wrCardSleeve(ctx, r.art, 72, top, size, i + 1, true);
+    // WHAT A TILE WITH NO PICTURE SHOWS. A sleeve shows the rank, which is
+    // what every card here has always done. A PORTRAIT shows the name's
+    // initial instead, because the rank is already printed a few pixels to its
+    // right at twice the size -- a numeral inside the circle reads as the same
+    // number drawn twice rather than as a placeholder. Caught by rendering the
+    // card, not by reading it.
+    const mark = opts && opts.round
+      ? (String(r.title || '').trim().charAt(0).toUpperCase() || String(i + 1))
+      : i + 1;
+    if (withArt) tile(ctx, r.art, 72, top, size, mark, true);
 
     const nx = withArt ? 72 + size + 34 : 72;
     ctx.textAlign = 'left';
@@ -31429,7 +31564,19 @@ function wrCardRankList(ctx, W, rows, y0, step, size, opts) {
     // twice the width of "9" and ran straight into the name. The floor keeps
     // one-digit rows spaced as before so the song lists do not shift.
     const tx = nx + Math.max(ctx.measureText(rank).width, size * 0.26) + Math.round(size * 0.20);
-    const valW = r.value ? 300 : 0;
+    // MEASURED IN THE FONT IT WILL BE DRAWN IN, not a constant. 300 was right
+    // for the song lists, whose rows are 128-132px and whose figures are six
+    // digits; the artist list runs at 186px, where the same figure is drawn
+    // half as big again, and a wider one would print through the name with
+    // nothing in the layout to say so. The floor keeps every existing card
+    // byte-identical -- this only ever widens.
+    let valW = 0;
+    if (r.value) {
+      ctx.font = `${Math.round(size * 0.42)}px ${WR_HEAD}`;
+      ctx.letterSpacing = '2px';
+      valW = Math.max(300, Math.ceil(ctx.measureText(String(r.value)).width) + 32);
+      ctx.letterSpacing = '0px';
+    }
     ctx.fillStyle = '#F5F0F0';
     ctx.font = `${Math.round(size * 0.40)}px ${WR_HEAD}`;
     ctx.letterSpacing = '2px';
@@ -31542,7 +31689,81 @@ function drawWrCardSong(ctx, W, H, d, logo) {
               W / 2, y + S + 440, 24, 0.45, 5);
 }
 
-// ── 4. DAY BY DAY ─────────────────────────────────────────────────────────
+// ── 4. TOP ALBUMS ─────────────────────────────────────────────────────────
+// TOP FIVE's shape with a different array, which is what the note above the
+// card list said these would be. The pile and the numbered list already exist;
+// only the rows change.
+function drawWrCardAlbums(ctx, W, H, d, logo) {
+  const albums = d.albums.slice(0, 5);
+  wrCardTitle(ctx, W, d.scope === 'you' ? 'MY TOP ALBUMS' : 'OUR TOP ALBUMS', 226, 122);
+  ctx.textAlign = 'center';
+  // TOTALS WHATEVER THE TOGGLE SAYS, and the label is why that is safe. The
+  // album and artist charts carry one figure per row and no per-day one, so a
+  // fan with the per-day toggle on would otherwise read a totals column under
+  // a card that says nothing about which it is -- while every other card in
+  // the picker says "A DAY". The label states it instead of inheriting it.
+  wrCardLabel(ctx, 'SCROBBLES, ALL IN', W / 2, 282, 24, 0.45, 5);
+
+  wrCardCollage(ctx, albums.map(a => _wrUrlArt[a.art]), W / 2, 620, 420);
+
+  // The band is filled rather than the row height fixed, the same as TOP
+  // FIVE: a fan with three records gets three rows centred in the band, not
+  // three at the top of it and a third of the card empty underneath.
+  const TOP = 940, BOT = 1650;
+  const step = Math.min(172, (BOT - TOP) / Math.max(1, albums.length));
+  const art  = Math.min(132, Math.round(step - 34));
+  const y0   = TOP + ((BOT - TOP) - step * albums.length) / 2;
+  wrCardRankList(ctx, W, albums.map(a => ({
+    art: _wrUrlArt[a.art], title: a.album, sub: a.artist, value: _wrFmt(a.streams),
+  })), y0, step, art);
+
+  wrCardScopeNote(ctx, W, H, d);
+}
+
+// ── 5. TOP ARTISTS ────────────────────────────────────────────────────────
+// A ranked list and nothing else, at the biggest rows this frame holds. No
+// hero row above it: an "artist of the year" block plus a list underneath is
+// two answers to one question, and SONG OF THE YEAR already owns that shape.
+//
+// ARTISTS, NOT MEMBERS. BLACKPINK is in this ranking and is not a member of
+// itself -- the page's own heading was corrected from "member" to "artist" for
+// exactly that reason, and a card is the last place to reintroduce it.
+function drawWrCardArtists(ctx, W, H, d, logo) {
+  const rows = d.artists.slice(0, 5);
+  wrCardTitle(ctx, W, d.scope === 'you' ? 'MY TOP ARTISTS' : 'OUR TOP ARTISTS', 236, 124);
+  ctx.textAlign = 'center';
+  wrCardLabel(ctx, 'SCROBBLES, ALL IN', W / 2, 294, 24, 0.45, 5);
+
+  const TOP = 420, BOT = 1650;
+  const step = Math.min(250, (BOT - TOP) / Math.max(1, rows.length));
+  const face = Math.min(186, Math.round(step - 54));
+  const y0   = TOP + ((BOT - TOP) - step * rows.length) / 2;
+  wrCardRankList(ctx, W, rows.map(m => ({
+    art: _wrUrlArt[m.art], title: m.name, value: _wrFmt(m.streams),
+  })), y0, step, face, { round: true });
+
+  wrCardScopeNote(ctx, W, H, d);
+}
+
+// EVERY BLACKPINK SONG, NOT ONLY THE CAMPAIGN ONES — and it has to be ON the
+// card. Every other figure in this picker is the campaign tracks the site
+// follows; these two count the whole catalogue, so an unlabelled album total
+// reads as a campaign total and looks absurd beside one. The story slides
+// carry the same sentence under the same two charts for the same reason.
+//
+// fillTextFit rather than a fixed size: the fandom wording is 76 characters
+// and clears the frame by a few pixels at 24px in one font stack and not in
+// another, which is not a thing to leave to a fallback face.
+function wrCardScopeNote(ctx, W, H, d) {
+  ctx.textAlign = 'center';
+  ctx.fillStyle = 'rgba(245,240,240,0.42)';
+  fillTextFit(ctx, d.scope === 'you'
+      ? 'EVERY BLACKPINK SONG I SCROBBLED — NOT ONLY THE CAMPAIGN TRACKS'
+      : 'EVERY BLACKPINK SONG WE SCROBBLED — NOT ONLY THE CAMPAIGN TRACKS',
+    W / 2, H - 196, 24, W - 120, WR_SANS);
+}
+
+// ── 6. DAY BY DAY ─────────────────────────────────────────────────────────
 // The daily series, which the payload has carried since day one and no card
 // has ever drawn. The peak is marked rather than merely listed, because the
 // point of a shape is where its peak is.
@@ -31609,7 +31830,7 @@ function drawWrCardChart(ctx, W, H, d, logo) {
   });
 }
 
-// ── 7. THE TEASER ─────────────────────────────────────────────────────────
+// ── 9. THE TEASER ─────────────────────────────────────────────────────────
 // Something to post BEFORE the Recap opens.
 //
 // IT TEASES THE CATEGORIES, NOT THE FIGURES. Two earlier versions got this
@@ -31898,7 +32119,17 @@ function wrTeaserPillsHtml(prefix) {
 // It goes through openWrappedCard like every other card: the modal, the
 // format lock, Share/Copy/Download and the picker are all already there, and
 // a second path to the same drawing is how two renderings of one card drift.
+//
+// THEY RETIRE WITH THE CARDS THEY OPEN, off the same constant. Both teaser
+// entries in WR_CARDS gate on `Date.now() < WR_RECAP_LAUNCH` so nobody has to
+// remember to take them down -- and these two buttons did not, so from the
+// moment the Recap opened they called openWrappedCard for a card the picker
+// no longer offers. wrCardCur() then fell back to WR_CARDS[0], which reads
+// d.window.from, and the teaser payload carries no window: a TypeError and a
+// dead modal, on the one page a first-time visitor lands on, on launch day.
+// Found by test_wrapped_page §13b1bc going red of its own accord.
 function wrTeaserShareHtml(prefix) {
+  if (Date.now() >= WR_RECAP_LAUNCH) return '';
   return `<div class="${prefix}-share">`
     + `<button type="button" onclick="openTeaserCard('teaser')">\u2b21 Share yours</button>`
     + `<button type="button" onclick="openTeaserCard('teaserus')">\u2b21 Share the fandom's</button>`
@@ -32009,7 +32240,7 @@ function drawWrCardTeaserUs(ctx, W, H, d, logo) {
   return wrTeaserCardBase(ctx, W, H, { heading: WR_TEASER_OURS_SOLO, lines: WR_TEASER_LINES_US });
 }
 
-// ── 6. TOP STREAMERS ──────────────────────────────────────────────────────
+// ── 8. TOP STREAMERS ──────────────────────────────────────────────────────
 // The fandom's roll of honour. NO AVATARS: topStreamers carries an avatar URL
 // per fan, and drawing a cross-origin image taints the canvas -- after which
 // toBlob throws and Share, Copy and Download fail together. Routing ten of
@@ -32031,7 +32262,7 @@ function drawWrCardStreamers(ctx, W, H, d, logo) {
                  y0, step, size, { art: false });
 }
 
-// ── 5. ME IN THE FANDOM ───────────────────────────────────────────────────
+// ── 7. ME IN THE FANDOM ───────────────────────────────────────────────────
 // The only card about belonging rather than listening, and the one with the
 // most unread data behind it: shareOfCommunity, og.rank, leaderboard wins and
 // votes have all been in the payload from the start.
