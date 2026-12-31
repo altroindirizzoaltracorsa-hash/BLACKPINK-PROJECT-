@@ -304,6 +304,52 @@ run('§10', () => {
         'album is stored and nullable (coverage is the scrobbler\'s, not the API\'s)');
 });
 
+// ── §11 chunking: a gap loses a year and nobody notices ──────────────────
+await run('§11', async () => {
+  // Driven through a fresh import so FROM/TO are the span under test. A chunker
+  // whose pieces leave a gap, overlap, or run oldest-first all produce a
+  // plausible-looking list; only the arithmetic over the whole span tells them
+  // apart, and the ORDER is what decides what a cut-off run keeps.
+  process.env.FROM = '2016-01-01';
+  process.env.TO   = '2026-07-01';
+  process.env.CHUNK_MONTHS = '12';
+  const m = await import(`${SRC}?chunks=${Date.now()}`);
+  const cs = m.windowChunks();
+  process.env.CHUNK_MONTHS = '0';
+  process.env.FROM = '2026-06-30';
+  process.env.TO   = '2099-01-01';
+
+  const span = Date.parse('2026-07-01T00:00:00Z') / 1000 - Date.parse('2016-01-01T00:00:00Z') / 1000;
+  const covered = cs.reduce((a, c) => a + (c.to - c.from), 0);
+  // IT MUST ACTUALLY CHUNK, and this is the check that was missing: coverage,
+  // ordering and the floor clamp are ALL satisfied by one window spanning the
+  // lot, so ignoring CHUNK_MONTHS entirely passed every other assertion here
+  // (measured -- mutation M14 scored 0). Bounding each request is the whole
+  // point: a 10-year request can trip MAX_PAGES and lose a deep handle for the
+  // entire span, where a one-year request loses one year of one fan.
+  const longest = Math.max(...cs.map(c => (c.to - c.from) / 86400));
+  check(cs.length === 11 && longest <= 366,
+        'the span is really split, and no piece is longer than CHUNK_MONTHS',
+        `${cs.length} chunks, longest ${longest.toFixed(0)} days`);
+  check(covered === span, 'the chunks cover the whole span with no gap and no overlap',
+        `${cs.length} chunks, ${covered}s of ${span}s`);
+  check(cs.every((c, i) => i === 0 || c.to === cs[i - 1].from),
+        'and they meet exactly end-to-start');
+  // NEWEST FIRST, because a cut-off run loses the tail: the loss must be the
+  // oldest and thinnest history, never the current year's.
+  check(cs[0].to === Date.parse('2026-07-01T00:00:00Z') / 1000,
+        'the newest chunk is first, so a cut-off run keeps the recent years',
+        cs[0].label);
+  check(cs[cs.length - 1].from === Date.parse('2016-01-01T00:00:00Z') / 1000,
+        'and the oldest is clamped to FROM rather than running past it',
+        cs[cs.length - 1].label);
+
+  const one = (await import(`${SRC}?one=${Date.now()}`)).windowChunks();
+  check(one.length === 1,
+        'CHUNK_MONTHS=0 is one window, so every earlier run behaves as before',
+        `${one.length} chunk(s)`);
+});
+
 console.log(`\nchecks: ${checks}`);
 console.log(`FAILURES: ${fails}`);
 process.exit(fails ? 1 : 0);

@@ -50,9 +50,21 @@ on:
         required: false
         default: '0'
       skip_handles:
-        description: 'Resume: skip the first N handles of the ordered list.'
+        description: 'Resume: skip the first N handles, of the FIRST chunk only.'
         required: false
         default: '0'
+      chunk_months:
+        description: 'Sweep the span in pieces of N months, newest first. 0 = one window.'
+        required: false
+        default: '0'
+      skip_chunks:
+        description: 'Resume: skip the first N chunks (they are newest-first).'
+        required: false
+        default: '0'
+      max_pages:
+        description: 'Refuse a handle past N pages (200 plays each). Raise it for deep history.'
+        required: false
+        default: '1200'
 
 jobs:
   backfill:
@@ -88,4 +100,7 @@ jobs:
           ONLY_HANDLE: ${{ github.event.inputs.only_handle }}
           LIMIT_HANDLES: ${{ github.event.inputs.limit_handles }}
           SKIP_HANDLES: ${{ github.event.inputs.skip_handles }}
+          CHUNK_MONTHS: ${{ github.event.inputs.chunk_months }}
+          SKIP_CHUNKS: ${{ github.event.inputs.skip_chunks }}
+          MAX_PAGES: ${{ github.event.inputs.max_pages }}
         run: node .github/scripts/backfill_lastfm_raw.mjs

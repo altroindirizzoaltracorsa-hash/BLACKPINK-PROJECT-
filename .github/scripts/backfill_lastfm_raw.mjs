@@ -68,6 +68,10 @@ const TO_DAY   = process.env.TO   || '2027-01-01';   // exclusive
 const ONLY     = (process.env.ONLY_HANDLE || '').trim().toLowerCase();
 const LIMIT    = Number(process.env.LIMIT_HANDLES || 0);
 const SKIP     = Number(process.env.SKIP_HANDLES || 0);
+// 0 = one request per handle for the whole window, which is every run before
+// 2026-12-31. Set it to sweep a long span in bounded pieces -- see windowChunks.
+const CHUNK_MONTHS = Math.max(0, Number(process.env.CHUNK_MONTHS || 0));
+const SKIP_CHUNKS  = Math.max(0, Number(process.env.SKIP_CHUNKS || 0));
 
 const LFM_KEY  = process.env.LASTFM_KEY || '666b8ef2f3cc360fbc20df275fba2981';
 const RATE     = Math.max(1, Number(process.env.LASTFM_RATE_PER_SEC || 4));
@@ -141,7 +145,7 @@ const textOf = (v) => {
  * second gets N-1 so both rows survive -- a key without it would reproduce the
  * bug test_chartsfy_cron.mjs §7 exists for, permanently and in storage.
  */
-export async function rawPlaysFor(uid, handle) {
+export async function rawPlaysFor(uid, handle, from = FROM, to = TO) {
   const rows = [];
   const seen = new Map();          // uid|handle|uts|artist|track -> count so far
   let pages = 1, seenPlays = 0, nowPlaying = 0, undated = 0, tracked = 0;
@@ -152,7 +156,7 @@ export async function rawPlaysFor(uid, handle) {
                       + 'refusing to report a partial window as complete');
     }
     const d = await lfm({ method: 'user.getRecentTracks', user: handle,
-                          from: String(FROM), to: String(TO - 1),
+                          from: String(from), to: String(to - 1),
                           limit: '200', page: String(page) });
     const rt = d?.recenttracks;
     const list = Array.isArray(rt?.track) ? rt.track : (rt?.track ? [rt.track] : []);
@@ -176,7 +180,7 @@ export async function rawPlaysFor(uid, handle) {
       if (s?.['@attr']?.nowplaying) { nowPlaying++; continue; }
       if (!s?.date?.uts) { undated++; continue; }
       const uts = Number(s.date.uts);
-      if (!Number.isFinite(uts) || uts < FROM || uts >= TO) continue;
+      if (!Number.isFinite(uts) || uts < from || uts >= to) continue;
 
       const artist = textOf(s.artist);
       const track  = typeof s.name === 'string' ? s.name.trim() : '';
@@ -270,47 +274,101 @@ async function lastfmHandles() {
   return LIMIT > 0 ? after.slice(0, LIMIT) : after;
 }
 
+/*
+ * THE WINDOW IS SWEPT NEWEST-FIRST, IN BOUNDED CHUNKS.
+ *
+ * Two reasons, and the first is the one that decides the order. A deep handle is
+ * ~1,900 pages over its whole Last.fm life, so one 20-year request risks tripping
+ * MAX_PAGES and LOSING THAT HANDLE ENTIRELY for the whole span -- a refusal is
+ * per request, so a bounded chunk confines it to one year of one fan. And
+ * because a run can be cut off (the timeout, a usage limit, the key being
+ * cancelled), the order decides WHAT survives being cut off: newest-first means
+ * the loss is always the oldest and thinnest history, never this year's.
+ *
+ * CHUNK_MONTHS=0 keeps the original single-window behaviour, which is what every
+ * run before 2026-12-31 used and what the test drives.
+ */
+export function windowChunks() {
+  if (!CHUNK_MONTHS) return [{ from: FROM, to: TO, label: `${FROM_DAY} -> ${TO_DAY}` }];
+  const out = [];
+  const end = new Date(TO_DAY + 'T00:00:00Z');
+  const floor = new Date(FROM_DAY + 'T00:00:00Z');
+  let hi = end;
+  while (hi > floor) {
+    const lo = new Date(hi);
+    lo.setUTCMonth(lo.getUTCMonth() - CHUNK_MONTHS);
+    const from = lo < floor ? floor : lo;
+    out.push({
+      from: Math.floor(from.getTime() / 1000),
+      to: Math.floor(hi.getTime() / 1000),
+      label: `${from.toISOString().slice(0, 10)} -> ${hi.toISOString().slice(0, 10)}`,
+    });
+    hi = from;
+  }
+  return out;                        // already newest-first
+}
+
 async function main() {
   console.log(`WRITE=${WRITE ? 1 : 0}  window: ${FROM_DAY} -> ${TO_DAY} (exclusive)`);
   if (!WRITE) console.log('DRY RUN -- nothing is written. Set WRITE=1 to store.\n');
 
   const handles = await lastfmHandles();
   console.log(`last.fm handles: ${handles.length}`
-              + (SKIP > 0 ? `  (skipped the first ${SKIP})` : '') + '\n');
+              + (SKIP > 0 ? `  (skipping the first ${SKIP} of the first chunk)` : ''));
+
+  const chunks = windowChunks().slice(SKIP_CHUNKS);
+  console.log(`chunks: ${chunks.length}, newest first`
+              + (SKIP_CHUNKS > 0 ? `  (skipped ${SKIP_CHUNKS})` : '') + '\n');
 
   const failures = [];
   let okHandles = 0, totalPlays = 0, totalTracked = 0, totalInserted = 0;
   let totalNowPlaying = 0, totalUndated = 0, maxPages = 0, withAlbum = 0;
 
-  for (let i = 0; i < handles.length; i++) {
-    const h = handles[i];
-    try {
-      const r = await rawPlaysFor(h.uid, h.handle);
-      okHandles++;
-      totalPlays += r.seenPlays;
-      totalTracked += r.tracked;
-      totalNowPlaying += r.nowPlaying;
-      totalUndated += r.undated;
-      withAlbum += r.rows.filter(x => x.album).length;
-      if (r.pages > maxPages) maxPages = r.pages;
+  outer:
+  for (let c = 0; c < chunks.length; c++) {
+    const chunk = chunks[c];
+    // RESUME IS TWO-DIMENSIONAL, so SKIP_HANDLES applies to the FIRST chunk only.
+    // "died at chunk 3, handle 120" resumes exactly as SKIP_CHUNKS=3
+    // SKIP_HANDLES=120; applying it to every chunk would silently skip the same
+    // 120 fans in all of them.
+    const from = c === 0 ? SKIP : 0;
+    console.log(`--- chunk ${SKIP_CHUNKS + c + 1}/${SKIP_CHUNKS + chunks.length}: ${chunk.label} ---`);
 
-      let ins = 0;
-      if (WRITE && r.rows.length) ins = await storeRows(sb, r.rows);
-      totalInserted += ins;
+    for (let i = from; i < handles.length; i++) {
+      const h = handles[i];
+      try {
+        const r = await rawPlaysFor(h.uid, h.handle, chunk.from, chunk.to);
+        okHandles++;
+        totalPlays += r.seenPlays;
+        totalTracked += r.tracked;
+        totalNowPlaying += r.nowPlaying;
+        totalUndated += r.undated;
+        withAlbum += r.rows.filter(x => x.album).length;
+        if (r.pages > maxPages) maxPages = r.pages;
 
-      // PER HANDLE, so an interrupted run can be resumed with SKIP_HANDLES=<i+1>
-      // and so a handle that reads a lot and stores nothing is visible.
-      console.log(`  [${String(SKIP + i + 1).padStart(4)}] ${h.handle}: `
-                  + `${r.seenPlays} plays over ${r.pages} page(s)`
-                  + (WRITE ? `, inserted ${ins}` : ''));
-    } catch (e) {
-      failures.push(`${h.handle}: ${e.message}`);
-      console.log(`  [${String(SKIP + i + 1).padStart(4)}] ${h.handle}: FAILED -- ${e.message}`);
-      if (proGated) break;
+        let ins = 0;
+        if (WRITE && r.rows.length) ins = await storeRows(sb, r.rows);
+        totalInserted += ins;
+
+        // PER HANDLE, so a cut-off run resumes from the last line printed, and
+        // so a handle that reads a lot and stores nothing is visible. Quiet
+        // handles are not printed once a chunk is plainly working, or a 12-chunk
+        // sweep of 355 handles buries the ones that matter in 4,000 lines.
+        if (r.seenPlays || ins) {
+          console.log(`  [${String(SKIP_CHUNKS + c + 1).padStart(2)}/${String(i + 1).padStart(4)}] `
+                      + `${h.handle}: ${r.seenPlays} plays over ${r.pages} page(s)`
+                      + (WRITE ? `, inserted ${ins}` : ''));
+        }
+      } catch (e) {
+        failures.push(`[chunk ${SKIP_CHUNKS + c + 1}] ${h.handle}: ${e.message}`);
+        console.log(`  [${String(SKIP_CHUNKS + c + 1).padStart(2)}/${String(i + 1).padStart(4)}] `
+                    + `${h.handle}: FAILED -- ${e.message}`);
+        if (proGated) break outer;
+      }
     }
   }
 
-  console.log(`\nhandles read: ${okHandles}/${handles.length}   failed: ${failures.length}`);
+  console.log(`\nhandle-chunks read: ${okHandles}   failed: ${failures.length}`);
   console.log(`last.fm calls: ${lfmCalls}   deepest handle: ${maxPages} page(s)`);
   console.log(`plays in window: ${totalPlays}   of them campaign tracks: ${totalTracked}`);
   // THE ALBUM IS THE POINT, so its coverage is reported rather than assumed. The
