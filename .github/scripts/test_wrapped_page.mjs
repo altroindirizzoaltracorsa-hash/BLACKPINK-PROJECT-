@@ -3439,10 +3439,19 @@ console.log('\n--- 13b1bc. the takeover can actually share the two cards');
   check(CTA.dayBefore.split(' | ').includes(`COMING ${CTA.launchDate}`),
         'the day before, the card still names the launch date',
         CTA.dayBefore.split(' | ').slice(0, 5).join(' | '));
-  check(CTA.dayAfter.split(' | ').includes('OUT NOW') &&
-        !/COMING/i.test(CTA.dayAfter),
-        'and from the launch it reads OUT NOW, never a date that has passed',
-        CTA.dayAfter.split(' | ').slice(0, 5).join(' | '));
+  // AND FROM THE LAUNCH THERE IS NO DATE LINE AT ALL. This asserted OUT NOW
+  // until 2026-12-31, when the owner had it removed in answer to the clock
+  // below it: "why does it say out now and there's a countdown?". INVERTED
+  // RATHER THAN DELETED, because the hazard is permanent and specific -- a
+  // bare countdown on a teaser card defaults to "left until it is out", so
+  // OUT NOW directly above it is read as a contradiction, and the misreading
+  // is accidentally accurate besides (WR_WINDOW_END and WR_TAKEOVER_END are
+  // the same instant, so the clock really does also count to /soon becoming
+  // /recap). If a card ever needs to say the Recap is open again, the fix is
+  // to give the big line an object, not to put OUT NOW back above it.
+  check(!/OUT NOW/.test(CTA.dayAfter) && !/COMING/i.test(CTA.dayAfter),
+        'and from the launch it carries no date line: not OUT NOW, not a past date',
+        CTA.dayAfter.split(' | ').slice(0, 6).join(' | '));
   // NEITHER CARD CARRIES AN INSTRUCTION, asked for 2026-12-14. An image is
   // the one surface where "link a scrobbler" cannot be followed -- nobody
   // taps a screenshot -- so the ask lives on the page, where it is a link.
@@ -3609,20 +3618,34 @@ console.log('\n--- 13b1bc. the takeover can actually share the two cards');
   {
     const at = txt => CLOCK.running.find(r => r.t === txt);
     const big = at('12H 7M LEFT'), sub = at(`COUNTING STOPS ${CLOCK.stamp}`);
-    const out = at('OUT NOW'), head = at('YOURS');
-    const ok = big && sub && out && head;
-    check(!!ok, 'the countdown, the deadline, OUT NOW and the heading all drew',
-          ok ? 'all four' : `big ${!!big} sub ${!!sub} out ${!!out} head ${!!head}`);
+    // THE TITLE IS THE UPPER ANCHOR, because OUT NOW used to be and is gone.
+    const title = at('RECAP'), head = at('YOURS');
+    const ok = big && sub && title && head;
+    check(!!ok, 'the countdown, the deadline, the title and the heading all drew',
+          ok ? 'all four' : `big ${!!big} sub ${!!sub} title ${!!title} head ${!!head}`);
     if (ok) {
-      check(out.y < big.y && big.y < sub.y && sub.y < head.y,
-            'the clock sits under OUT NOW and above the category heading',
-            `OUT NOW ${out.y} -> ${big.y} -> ${sub.y} -> heading ${head.y}`);
+      check(title.y < big.y && big.y < sub.y && sub.y < head.y,
+            'the clock sits under the title and above the category heading',
+            `RECAP ${title.y} -> ${big.y} -> ${sub.y} -> heading ${head.y}`);
       check(sub.y - big.y < head.y - sub.y,
             'and the deadline is closer to its own figure than to the heading below',
             `${sub.y - big.y}px above vs ${head.y - sub.y}px below`);
+      // IT IS ITS OWN BAND, NOT A SUBTITLE OF "RECAP". With OUT NOW gone the
+      // clock was first left where it was, 136px under the title and 64px over
+      // the heading, so it grouped with the pills list it has nothing to do
+      // with; pulled all the way up it sat under RECAP and invited a worse
+      // reading still -- that the RECAP expires tonight. Both were visible only
+      // in the render. The claim pinned is the one that survives retuning.
+      // THE CLAIM IS "NO NEARER THE TITLE THAN THE HEADING", which is exactly
+      // "not a second line of RECAP" and leaves the safe direction free. A
+      // first version allowed anything past 0.6 of the lower gap and PASSED
+      // against the very layout it was written to reject.
+      check(big.y - title.y >= head.y - big.y,
+            'and it stands clear of the title rather than reading as its subtitle',
+            `${big.y - title.y}px under RECAP, ${head.y - big.y}px over the heading`);
       // CONTRAST, NOT ONLY POSITION. At 0.42 the deadline was the dimmest text
-      // on the card -- below OUT NOW's 0.78 and the heading's 0.45 -- which is
-      // the wrong way round for the only line that is still true a week later.
+      // on the card -- below the group heading's 0.45 -- which is the wrong way
+      // round for the only line that is still true a week later.
       const alpha = await t.evaluate(() => {
         const src = String(wrTeaserCardBase);
         const m = src.match(/wrCardLabel\(ctx,\s*cd\.sub,[^)]*?,\s*21,\s*([\d.]+),/);
@@ -3652,9 +3675,11 @@ console.log('\n--- 13b1bc. the takeover can actually share the two cards');
       };
       const sizeOf = n => parseFloat(getComputedStyle(n).fontSize);
       const grp = document.querySelector('#recap-soon .rs-group');
+      const kick = document.querySelector('#recap-soon .rs-kicker');
       return { big: big && big.textContent, sub: sub && sub.textContent,
                subSize: sub && sizeOf(sub), subAlpha: sub && alphaOf(sub),
                grpSize: grp && sizeOf(grp), grpAlpha: grp && alphaOf(grp),
+               kicker: kick ? kick.textContent.trim() : null,
                bigFamily: big && getComputedStyle(big).fontFamily.split(',')[0] };
     };
     const now = read();
@@ -3662,13 +3687,15 @@ console.log('\n--- 13b1bc. the takeover can actually share the two cards');
     // above a Recap nobody can open yet asks for something the page does not
     // let anyone do. Driven at the instant rather than branched on today.
     const realNow = Date.now;
-    let pre;
+    let pre, preKicker;
     try {
       Date.now = () => WR_RECAP_LAUNCH - 86400000;
       renderRecapSoon();
       pre = !!document.getElementById('rs-clock');
+      const k = document.querySelector('#recap-soon .rs-kicker');
+      preKicker = k ? k.textContent.trim() : null;
     } finally { Date.now = realNow; renderRecapSoon(); }
-    return { now, pre };
+    return { now, pre, preKicker };
   });
   check(!!PAGECLOCK.now && /LEFT$|FINAL$/.test(PAGECLOCK.now.big || ''),
         'the takeover page carries the same clock the cards are drawn with',
@@ -3676,6 +3703,20 @@ console.log('\n--- 13b1bc. the takeover can actually share the two cards');
   check(!PAGECLOCK.pre,
         'and it is absent before the Recap opens, exactly as on the card',
         PAGECLOCK.pre ? 'a clock rendered pre-launch' : 'absent');
+  // THE PAGE IS CUT WITH THE CARD, NOT LEFT BEHIND IT. "Out now" came off the
+  // kicker on 2026-12-31 for the same reason it came off the card -- it sits
+  // directly above this clock and reads as a contradiction. The two are one
+  // decision off one constant, and nothing asserted the page half at all until
+  // now, so a later edit could have put the kicker back above the clock with
+  // the card left alone and no run would have gone red. The pre-launch kicker
+  // is pinned in the same check, because deleting it outright would be the
+  // other way to make this pass.
+  check(PAGECLOCK.now && PAGECLOCK.now.kicker === null,
+        'and the page carries no "Out now" kicker above it, as on the card',
+        PAGECLOCK.now ? `kicker ${JSON.stringify(PAGECLOCK.now.kicker)}` : '-');
+  check(typeof PAGECLOCK.preKicker === 'string' && /^Coming /.test(PAGECLOCK.preKicker),
+        'while before the launch the page still names the date',
+        JSON.stringify(PAGECLOCK.preKicker));
   // THE DEADLINE LINE IS NOT SMALL PRINT. This file has twice had to rescue
   // load-bearing copy from a treatment picked for decoration -- the scrobbler
   // sheet at 0.56rem/20%, and the card's own 0.42 alpha a few checks above.

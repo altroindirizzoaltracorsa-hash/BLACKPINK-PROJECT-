@@ -5906,6 +5906,68 @@ the owner to **the two sharing cards generated on /soon**, not all eleven.
   followed for the reason above, and the Recap did not. Not a decision anyone
   took on the merits — ask before adding it.
 
+- **AND "OUT NOW" CAME OFF BOTH SURFACES THE SAME DAY, BECAUSE THE CLOCK AND IT
+  CONTRADICTED EACH OTHER.** Reported within hours of the countdown shipping:
+  *"Why does it say out now and there's a countdown? Like the countdown leads up
+  to turn blinksunited.com/soon to blinksunited.com/recap"*. Two faults, and the
+  second is the one that cannot be written around.
+  - **A BARE COUNTDOWN ON A TEASER CARD DEFAULTS TO "LEFT UNTIL IT IS OUT."**
+    The big line said `9H 39M LEFT` — "LEFT" with **no object** — in 54px pink
+    directly under `OUT NOW`. The only thing naming what was ending was
+    `COUNTING STOPS 00:00 UTC 1 JAN` at 21px and 0.58 alpha, i.e. the line
+    nobody reads first. This file's own rule about a figure having to carry its
+    caveat *in* the figure, applied to a caveat and missed on the figure.
+  - **AND THE MISREADING THEY OFFERED IS ACCIDENTALLY ACCURATE, which is what
+    makes wording alone insufficient.** `WR_WINDOW_END` and `WR_TAKEOVER_END`
+    are **the same instant** — 00:00 UTC 1 Jan — so that clock genuinely *does*
+    also count down to `/soon` becoming `/recap`. One clock, two events. No
+    sub-line can separate them, because the meaning is taken from the 54px line.
+    The three-constants note above predicted the coupling and not this.
+  - **THE OWNER CHOSE "REMOVE OUT NOW" OVER "GIVE THE BIG LINE AN OBJECT."** The
+    alternative offered was keeping `OUT NOW` and making the countdown read
+    `9H 39M TO ADD STREAMS`. **What is lost is recorded at the code rather than
+    argued away:** nothing on the card now says the Recap is already open — only
+    the footer URL and the pills. **If it ever reads as "coming soon, bookmark
+    it", the fix is the object on the big line, NOT putting `OUT NOW` back above
+    the clock.**
+  - **THE PAGE WAS CUT WITH THE CARD, NOT LEFT BEHIND IT.** The card's date line
+    and `renderRecapSoon`'s `.rs-kicker` are one decision off one constant, and
+    the source says so; splitting them is the coupling failure this file already
+    paid for in the other direction (the teaser's share buttons outlived the
+    cards they opened). The page loses least by it — `Open my Recap →` sits a few
+    lines below and says the same thing as a **control** rather than as a claim.
+  - **THE BAND MOVED UP 16px, A THIRD OF THE SLOT, AND ALL THREE OPTIONS HAD TO
+    BE RENDERED.** Left where it was (136px under the title, 64px over the
+    heading) the clock grouped with the pills list it has nothing to do with.
+    Pulled up the full 40px to sit centred in the freed space it read as
+    `RECAP`'s second line — **and that is worse than the fault being fixed,
+    because "RECAP / 9H 33M LEFT" says the Recap itself expires tonight**, which
+    is untrue and alarming. At 16px it lands 120/120. **Distance from the title
+    is protective here, not slack.** Invisible in the source; only the render
+    tells the three apart.
+  - **MY FIRST GEOMETRY CHECK PASSED AGAINST THE LAYOUT IT WAS WRITTEN TO
+    REJECT.** It allowed anything past 0.6 of the lower gap, and the pulled-up
+    version clears that. The claim pinned is now `big.y - title.y >= head.y -
+    big.y` — exactly *"not a second line of RECAP"* — which leaves the safe
+    direction free and catches the unsafe one.
+  - **NOTHING ASSERTED THE PAGE KICKER AT ALL**, so the page half could have
+    been reverted with the card left alone and no run would have gone red. Now
+    checked at both instants in one place, because deleting the pre-launch
+    `Coming 31 December 2026` is the other way to make the post-launch check
+    pass.
+  - **The date-line check was INVERTED, not deleted**, because the hazard is
+    permanent: it now fails if a post-launch card carries `OUT NOW` *or* a date.
+  - Mutation-tested five ways: `OUT NOW` back on the card, `Out now` back on the
+    page, the clock pulled up the full 40px, and each surface's **pre-launch**
+    line deleted.
+  - **The render script's fixed `waitForTimeout(1600)` read an empty page on one
+    run and a full one on the next with `index.html` unchanged** — the page's
+    third-party scripts must each time out through the session proxy first. It
+    waits on `typeof openTeaserCard === 'function'`, then on the share row, and
+    **every read retries**, because the service worker reloads the document a
+    second or two after load and `page.evaluate` throws mid-read. `.rs-title` is
+    in the **static** markup and is a false signal for "the page rendered".
+
 ## Auto-discovery of new releases
 
 `fetch_artist_streams.py` (the daily `fetch-catalog.yml` job) **auto-detects brand-new releases** so a fresh single/EP is counted from day one — no manual `FIXED_TRACKS` edit needed. This is what fixes the old failure mode where a drop (e.g. Jennie's *Fallen Angel* EP) went uncounted until someone noticed.
