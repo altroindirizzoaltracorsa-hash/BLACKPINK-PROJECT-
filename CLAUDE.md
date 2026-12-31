@@ -5231,6 +5231,117 @@ days from going live.
 
 ---
 
+## THE ALBUM CHART WAS BLIND TO EVERY SOURCE THAT REPORTS NO ALBUM
+
+Reported 2026-12-31: *"you say among my most scrobbled albums there are press
+play with like 5.9k streams and fallen angel with like 5k. But … i streamed
+sawadika over 10k, Tarantino oke 4k times … So i guess you undercounted all
+albums."* Measured and exactly right, to the digit.
+
+- **THE CHART WAS BUILT ONLY FROM `kind='album'` ROWS, AND TWO SOURCES NEVER
+  PRODUCE ANY.** `extension_scrobbles` and `chartsfy_scrobbles` store no album
+  string at all — CLAUDE.md already recorded that as *"an extension-only fan has
+  no album chart"*, which badly understated it: the failure is not a fan with no
+  chart, it is **every fan who uses the extension ALONGSIDE another source**,
+  whose chart looks populated and is about half of what it should be. Measured
+  on the reporting fan:
+
+  | source | artist plays | album rows | track rows |
+  |---|---|---|---|
+  | **extension** | 205,262 | **none** | 205,262 |
+  | lastfm | 214,811 | 214,711 | 214,811 |
+  | **statsfm** | 34,485 | **10,222** | 31,972 |
+  | listenbrainz | 2,043 | 1,695 | 2,043 |
+  | **chartsfy** | 493 | **none** | 493 |
+
+  PRESS PLAY read Last.fm's 3,571 plus a folded SaWaDiKa 2,402 = **5,973** —
+  the "5.9k" reported — against **11,201** in-window across every source.
+  Fallen Angel: 3,426 + 1,670 = **5,096** against **12,895**.
+- **IT WAS INVISIBLE BECAUSE EVERY FIGURE ON IT WAS PLAUSIBLE.** No error, no
+  empty chart, no short read, no round number: the right albums in the right
+  order, each roughly half of what it should be. Nothing in the payload could
+  have contradicted it, and nothing did for as long as the chart existed.
+  **Stats.fm is the same fault at a third of the size and would have outlived
+  the fix**: `top/albums` returns only the fan's top 50, so it reported 10,222
+  of its own 31,972 plays — a source that DOES report albums and still
+  under-reports them.
+- **THE FIX: PER SOURCE, THE LARGER OF TWO VIEWS** (`capturedBySource` /
+  `derivedBySource` in `scrobbleCharts`). A source's captured album rows and its
+  track rows restated as song-named candidates describe **THE SAME PLAYS**, so
+  they are alternatives and **never addends** — adding them doubles a fan's own
+  figure, which is the one direction that cannot be argued away.
+  - **PER SOURCE, BECAUSE NEITHER SIDE WINS EVERYWHERE.** Last.fm reports an
+    album for songs our catalogue does not know, so its captured rows beat its
+    derived ones (2,776,206 against 1,902,387 board-wide; 90.3% of its titles
+    place); the extension reports none at all. Which wins is a property of that
+    source's data, not something to decide in advance, so it is measured per
+    source, per request, and **reported** in `coverage.albumShape.bySource`.
+    Live, 2026-12-31: `lastfm albums · listenbrainz albums · extension tracks ·
+    statsfm tracks · chartsfy tracks` — three of five changed behaviour.
+  - **MEASURED BY PLACEABLE PLAYS, NOT RAW ONES.** A derived row the fold cannot
+    home contributes nothing, so counting it picks the losing side and costs the
+    fan plays. Board-wide placement is **91.1% by plays** (extension 99.6,
+    chartsfy 97.2, listenbrainz 92.2, lastfm 90.3, statsfm 85.4) — measured by
+    `2026_12_probe_track_to_album_rate.sql` **before** any of this was built,
+    because a derive that dropped a third of the plays would have been an
+    undercount of a different shape.
+  - **A DERIVED ROW IS A SONG, NEVER A RELEASE, so the release branch is skipped
+    for it.** `CLICK` is both a song and a release in the catalogue; for a track
+    row that name means the song, and taking the release branch charts the song
+    as its own album — a figure that looks entirely reasonable. **Unplaceable
+    means DROPPED, not charted**: an album row we cannot recognise is kept
+    because it may be a real record nobody told us about, where a song we cannot
+    place is still a song.
+  - **`derivedPlaced` / `derivedDropped` / `derivedDroppedPlays` ARE THEIR OWN
+    COUNTERS.** `derivedDropped` climbing means the **CATALOGUE** has a hole,
+    which is a different fact from `droppedSingles` (a scrobbler naming a record
+    after its single) and has a different fix. Live: 168 placed, 101 dropped
+    carrying 164,496 plays — the ~9% hole, visible rather than silent.
+  - **The pool is merged by raw name before the fold**, which changes no figure
+    and preserves a diagnostic: `deduped` keeps meaning *"two SPELLINGS of one
+    record met"* instead of counting every ordinary cross-source match, which
+    would put a counter whose job is to flag a new spelling into the hundreds.
+    Captured and derived are kept **apart in that key**, since they take
+    different paths through the fold.
+- **`CACHE_SHAPE` v19 → v20.** The cached payload holds the **OLD CHART**, not a
+  missing key, so without the bump the fix reads exactly like a deploy that
+  never happened, for six hours.
+- **The pooled view now carries `source`** (`2026_12_pooled_view_source.sql`,
+  appended **last** so `create or replace view` accepts it). The personal read
+  already selected it; the community chart could not apply the rule without it.
+- **MEASURED AFTER, on the reporting fan: PRESS PLAY 5,973 → 15,533 (2.6×) and
+  Fallen Angel 5,096 → 8,898.** Community chart: DEADLINE 1,017,769 · BORN PINK
+  313,981 · Fallen Angel 284,004 · PRESS PLAY 237,362 · SQUARE UP 146,511.
+- **THE RESIDUAL, named rather than smoothed over: the choice is PER SOURCE
+  ACROSS ALL ALBUMS, not per album.** Last.fm's captured total wins overall for
+  that fan (91,716 > 65,385) and therefore wins on **every** album — including
+  Fallen Angel, where its derived figure would have been higher. So 8,898 is
+  still short of the ~16,700 the per-song figures imply. A per-`(source, album)`
+  maximum would be strictly better and still cannot double count within a
+  source; it needs the fold run per source per side and the counters
+  reconciled, which is why it was not done the day before the Recap ships.
+- **`test_wrapped_charts.mjs` §24/§24b, mutation-tested eight ways**, every
+  anchor asserted applied exactly once and `api/wrapped.js` md5-verified back:
+  the shipped bug (6 failures, reading PRESS PLAY 3000) · always derive (crash)
+  · both sides summed (3, reading 14100) · derived rows taking the album path
+  (4) · an unplaceable derived row charted (1) · chosen by raw plays (4) ·
+  `bySource` not reported (2) · the pool not pre-merged (1).
+  - **TWO OF THOSE WERE NO-OPS AGAINST THE FIRST FIXTURE and reported as
+    caught.** Raw and placeable picked the same side for every source in it, and
+    no second source named the same record, so *"chosen by raw plays"* and
+    *"the pool not pre-merged"* both passed against broken code. The fixture now
+    carries a heavy **unplaceable** Last.fm title (raw 5,900 > captured 3,000
+    while placeable 900 < 3,000) and a **second** source naming PRESS PLAY.
+    *A fixture that removes the case is worse than no fixture*, for the fourth
+    time in this file.
+- **TWO PROBES FAILED FOR REASONS THAT WERE MINE, not the data's.** A `uuid =
+  text` join (`user_daily_counts.app_user_id` is **TEXT** where every other
+  table holds it as UUID), and `CREATE FUNCTION` inside `pg_temp` — **a temp
+  object is still a write** under `default_transaction_read_only`, the same trap
+  the temp-view probe hit. The key is inlined in the SQL instead.
+
+---
+
 ## THE RECAP'S TWO ORDERING GAMES — GUESS BEFORE THE ANSWER
 
 Asked for 2026-12-30, off the back of the wall: *"In the most streamed artist
