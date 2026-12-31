@@ -59,7 +59,10 @@ const LISTS = [
   ['api/ingest-scrobble.js', 'TRACKS (the extension matcher)',
    /const TRACKS = \[([\s\S]*?)\n\];/],
   ['api/statsfm.js', 'TRACKS (Musicat / Stats.fm matcher)',
-   /const TRACKS = \[([\s\S]*?)\n    \];/],
+   // Module scope since 2026-12-31 (exported so the day-level backfill shares
+   // this exact rule instead of carrying a fifth copy), hence the unindented
+   // closer -- it used to be declared inside the request handler.
+   /const TRACKS = \[([\s\S]*?)\n\];/],
   ['api/leaderboard.js', 'rankTids() (the campaign *_all sums)',
    /const rankTids = \(\) => \[([\s\S]*?)\];/],
   ['api/leaderboard.js', 'extensionCountsForUser empty()',

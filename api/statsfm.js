@@ -216,6 +216,147 @@ export function sfmCacheKey({ username, win, weekTag, sinceTag, playsTag, playsE
     + `:w${weekTag}:s${sinceTag}:p${playsTag}:e${playsEndTag}`;
 }
 
+// ── THE STATS.FM MATCHER, AT MODULE SCOPE SO IT CAN BE IMPORTED ────────────
+//
+// TRACKS, artistExact, countTracks and sfmTrackIdOf were declared INSIDE the
+// request handler until 2026-12-31, which CLAUDE.md records as a real cost in
+// three separate places: every test of this rule had to MIRROR it and then
+// assert in source that the handler still calls the original, because "a
+// mirrored test cannot detect the removal of the branch it mirrors".
+//
+// WHAT FORCED THE MOVE. The ListenBrainz/Stats.fm day-level backfill needs to
+// ask "is this play one of the campaign songs?" of Stats.fm records, and the
+// only alternatives were a FIFTH copy of a title matcher -- this repo already
+// spent a month with four that agreed when written and silently disagreed
+// later, so the same play counted or not depending on how a fan listened -- or
+// a different rule in the backfill from the one the hourly cron uses, which is
+// the same drift wearing a different hat.
+//
+// THIS IS PURE CODE MOTION. Not one character of the rule changed; it is the
+// same text, dedented, with `export` in front. The handler's call sites are
+// untouched and resolve to these bindings instead of to its own.
+
+// artistExact: NFC, never case-folded. The long note at MEMBER_BY_SPOTIFY in
+// the handler is why -- an NFC and an NFD "é" are one name in two spellings,
+// while two casings can be two different people.
+export const artistExact = (x) => String(x || '').normalize('NFC').trim();
+
+export const TRACKS = [
+  { id: 'jump',        prefix: 'jump',              artist: 'BLACKPINK' },
+  { id: 'shutdown',    prefix: 'shut down',         artist: 'BLACKPINK' },
+  { id: 'ddududu',     prefix: 'ddu-du ddu-du',     artist: 'BLACKPINK' },
+  { id: 'go',          prefix: 'go',                artist: 'BLACKPINK' },
+  { id: 'ltal',        prefix: 'less than a lover', artist: 'JENNIE' },
+  { id: 'sawadika',    prefix: 'sawadika',          artist: 'LISA' },
+  { id: 'click',       prefix: 'click',             artist: 'JISOO' },
+  { id: 'fallenangel', prefix: 'fallen angel',      artist: 'JENNIE' },
+  { id: 'heaven',      prefix: 'heaven',            artist: 'JENNIE' },
+  { id: 'newtrick',    prefix: 'new trick',         artist: 'ROSÉ' },
+  // PRESS PLAY EP (LISA). SaWaDiKa is track 1 and already has its entry
+  // above — it keeps the id it has carried since September.
+  { id: 'v12',         prefix: 'v12',               artist: 'LISA' },
+  { id: 'cobra',       prefix: 'cobra',             artist: 'LISA' },
+  { id: 'tarantino',   prefix: 'tarantino',         artist: 'LISA' },
+  { id: 'cutuoff',     prefix: 'cut u off',         artist: 'LISA' },
+  { id: 'sweat',       prefix: 'sweat',             artist: 'LISA' },
+  // JISOO solo single (2026-10-30) — missed when the song shipped, so
+  // Stats.fm/Musicat reported 0 for it however much it was played.
+  { id: 'addicted',    prefix: 'addicted',          artist: 'JISOO' },
+  // JENNIE for the Netflix film "Steps" (2026-11-06). A PREFIX match, so
+  // whatever soundtrack attribution Spotify hangs off the end of the title
+  // — "(From the Netflix Film ...)", "- From the Netflix Film ..." — is
+  // matched either way. This is the one of the three matchers that does
+  // not care which punctuation the suffix arrives with.
+  { id: 'sth',         prefix: 'someone to hold',   artist: 'JENNIE' },
+  // LISA for ALWAYS LALISA (2026-11-18). A PREFIX match, so whatever
+  // soundtrack attribution hangs off the end — "(Featured in Always
+  // Lalisa)" today, something else on a re-release — is matched either
+  // way. This matcher is the one that does not care about punctuation.
+  { id: 'lwm',         prefix: 'leave with me',     artist: 'LISA' },
+  // JENNIE on the GTA VI album (2026-11-20). A PREFIX match, so the
+  // soundtrack attribution Spotify hangs off the end — "(from GTAVI: The
+  // Album)" — is matched without this list having to carry it.
+  { id: 'powertrip',   prefix: 'power trip',        artist: 'JENNIE' },
+  // JISOO for THE ANGRY BIRDS MOVIE 3 (2026-11-20). A PREFIX match, so the
+  // film attribution Spotify hangs off the end is matched without this
+  // list carrying it.
+  { id: 'sunshowers',  prefix: 'sun showers',       artist: 'JISOO' },
+  // LISA (2026-12-04). A PREFIX match, so a listing that appends "This
+  // Year" or a soundtrack attribution is caught without this list
+  // carrying it — the broadest of the four matchers, deliberately.
+  { id: 'ccety',       prefix: 'christmas came early', artist: 'LISA' },
+  // The four 1 Billion Project targets, promoted 2026-12-16. This is the
+  // broadest of the four matchers (startsWith), which is what catches a
+  // release-name suffix without listing it -- and isDifferentRecording()
+  // is what still keeps remixes and live cuts out.
+  { id: 'flower',      prefix: 'flower',               artist: 'JISOO' },
+  { id: 'solo',        prefix: 'solo',                 artist: 'JENNIE' },
+  { id: 'ttte',        prefix: 'toxic till the end',   artist: 'ROSÉ' },
+  { id: 'rockstar',    prefix: 'rockstar',             artist: 'LISA' },
+];
+
+export function countTracks(list) {
+  const result = {};
+  for (const t of TRACKS) {
+    result[t.id] = list
+      .filter(i => {
+        const name = (i.track?.name ?? i.name ?? '').toLowerCase();
+        const artists = i.track?.artists ?? i.artists ?? [];
+        // Remixes and live versions do not count — see isDifferentRecording
+        // above. THIS MATCHER IS THE BROADEST OF THE FOUR and so the one
+        // the rule matters most on: a PREFIX match counts
+        // 'ddu-du ddu-du (remix)' AND 'ddu-du ddu-du - remix', where the
+        // three title-EQUALITY matchers only ever counted the bracketed
+        // form. Checked before the prefix, not after, so a different
+        // recording never reaches the artist compare.
+        // ARTIST CASE-INSENSITIVELY, AND THIS WAS AN EXACT `===` UNTIL
+        // 2026-12-04. Stats.fm spells her **LiSA** — capital L, lowercase
+        // i — and every entry here says 'LISA', so `'LiSA' === 'LISA'`
+        // was false and EVERY LISA TRACK READ ZERO on this path, for
+        // every fan: Leave With Me, SaWaDiKa, all five PRESS PLAY tracks,
+        // and Christmas Came Early on release day. Reported as "cce has 0
+        // scrobbles from anyone"; measured with probe-statsfm-title.yml,
+        // which printed `artists=['LiSA']` against 219 all-time streams.
+        //
+        // Nothing else was wrong: the same account's JUMP, Shut Down,
+        // DDU-DU, GO, new trick, Power Trip and Sun Showers all matched
+        // Stats.fm's own figures exactly, because BLACKPINK, JENNIE,
+        // JISOO and ROSÉ happen to be spelled as we spell them. One
+        // artist's casing differing is not a thing to notice by eye.
+        //
+        // The other three matchers all lowercase already (cron-scrobbles,
+        // ingest-scrobble, index.html) — this was the only `===`, which
+        // is exactly why only Stats.fm was affected.
+        //
+        // The title prefix still has to match, which is what keeps this
+        // safe: there IS an unrelated Japanese artist spelled LiSA, and a
+        // case-insensitive compare alone would reach her. She would also
+        // have to have released a song whose title starts with one of
+        // ours for a single play to be miscounted.
+        // Case-INSENSITIVE here, and deliberately NOT the same rule as
+        // MEMBER_MAP above, which is case-sensitive because the name is
+        // its only condition. Here the title prefix has already matched,
+        // which is what makes folding 'LiSA' onto 'LISA' safe: see the
+        // long note at MEMBER_MAP for the two Stats.fm records involved.
+        const same = (x, y) => artistExact(x).toLowerCase() === artistExact(y).toLowerCase();
+        return !isDifferentRecording(name)
+          && name.startsWith(t.prefix) && artists.some(a => same(a?.name, t.artist));
+      })
+      .reduce((sum, i) => sum + (i.streams ?? i.count ?? Math.round((i.playedMs ?? 0) / 180000)), 0);
+  }
+  return result;
+}
+
+// Which tracked song is this record, if any. `streams: 1` makes the count
+// land on exactly the matching id, so the answer is read off countTracks'
+// own output instead of re-deciding it here.
+export const sfmTrackIdOf = (rec) => {
+  const counted = countTracks([{ track: rec, streams: 1 }]);
+  for (const t of TRACKS) if ((counted[t.id] || 0) > 0) return t.id;
+  return null;
+};
+
+
 export default async function handler(request) {
   if (request.method === 'OPTIONS') {
     return new Response(null, { status: 204, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET', 'Access-Control-Allow-Headers': '*' } });
@@ -465,7 +606,6 @@ export default async function handler(request) {
     // identically and are different strings, so normalising them is a pure
     // win (it equates two spellings of ONE name), where lowercasing merges
     // names that belong to different people.
-    const artistExact = (x) => String(x || '').normalize('NFC').trim();
     const MEMBER_MAP = {};
     for (const [display, id] of [['JISOO', 'jisoo'], ['LISA', 'lisa'], ['ROSÉ', 'rose'], ['JENNIE', 'jennie']]) {
       MEMBER_MAP[artistExact(display)] = id;
@@ -548,111 +688,7 @@ export default async function handler(request) {
     }
     const artistPlays = bpGroupPlays + Object.values(memberPlays).reduce((s, v) => s + v, 0);
 
-    const TRACKS = [
-      { id: 'jump',        prefix: 'jump',              artist: 'BLACKPINK' },
-      { id: 'shutdown',    prefix: 'shut down',         artist: 'BLACKPINK' },
-      { id: 'ddududu',     prefix: 'ddu-du ddu-du',     artist: 'BLACKPINK' },
-      { id: 'go',          prefix: 'go',                artist: 'BLACKPINK' },
-      { id: 'ltal',        prefix: 'less than a lover', artist: 'JENNIE' },
-      { id: 'sawadika',    prefix: 'sawadika',          artist: 'LISA' },
-      { id: 'click',       prefix: 'click',             artist: 'JISOO' },
-      { id: 'fallenangel', prefix: 'fallen angel',      artist: 'JENNIE' },
-      { id: 'heaven',      prefix: 'heaven',            artist: 'JENNIE' },
-      { id: 'newtrick',    prefix: 'new trick',         artist: 'ROSÉ' },
-      // PRESS PLAY EP (LISA). SaWaDiKa is track 1 and already has its entry
-      // above — it keeps the id it has carried since September.
-      { id: 'v12',         prefix: 'v12',               artist: 'LISA' },
-      { id: 'cobra',       prefix: 'cobra',             artist: 'LISA' },
-      { id: 'tarantino',   prefix: 'tarantino',         artist: 'LISA' },
-      { id: 'cutuoff',     prefix: 'cut u off',         artist: 'LISA' },
-      { id: 'sweat',       prefix: 'sweat',             artist: 'LISA' },
-      // JISOO solo single (2026-10-30) — missed when the song shipped, so
-      // Stats.fm/Musicat reported 0 for it however much it was played.
-      { id: 'addicted',    prefix: 'addicted',          artist: 'JISOO' },
-      // JENNIE for the Netflix film "Steps" (2026-11-06). A PREFIX match, so
-      // whatever soundtrack attribution Spotify hangs off the end of the title
-      // — "(From the Netflix Film ...)", "- From the Netflix Film ..." — is
-      // matched either way. This is the one of the three matchers that does
-      // not care which punctuation the suffix arrives with.
-      { id: 'sth',         prefix: 'someone to hold',   artist: 'JENNIE' },
-      // LISA for ALWAYS LALISA (2026-11-18). A PREFIX match, so whatever
-      // soundtrack attribution hangs off the end — "(Featured in Always
-      // Lalisa)" today, something else on a re-release — is matched either
-      // way. This matcher is the one that does not care about punctuation.
-      { id: 'lwm',         prefix: 'leave with me',     artist: 'LISA' },
-      // JENNIE on the GTA VI album (2026-11-20). A PREFIX match, so the
-      // soundtrack attribution Spotify hangs off the end — "(from GTAVI: The
-      // Album)" — is matched without this list having to carry it.
-      { id: 'powertrip',   prefix: 'power trip',        artist: 'JENNIE' },
-      // JISOO for THE ANGRY BIRDS MOVIE 3 (2026-11-20). A PREFIX match, so the
-      // film attribution Spotify hangs off the end is matched without this
-      // list carrying it.
-      { id: 'sunshowers',  prefix: 'sun showers',       artist: 'JISOO' },
-      // LISA (2026-12-04). A PREFIX match, so a listing that appends "This
-      // Year" or a soundtrack attribution is caught without this list
-      // carrying it — the broadest of the four matchers, deliberately.
-      { id: 'ccety',       prefix: 'christmas came early', artist: 'LISA' },
-      // The four 1 Billion Project targets, promoted 2026-12-16. This is the
-      // broadest of the four matchers (startsWith), which is what catches a
-      // release-name suffix without listing it -- and isDifferentRecording()
-      // is what still keeps remixes and live cuts out.
-      { id: 'flower',      prefix: 'flower',               artist: 'JISOO' },
-      { id: 'solo',        prefix: 'solo',                 artist: 'JENNIE' },
-      { id: 'ttte',        prefix: 'toxic till the end',   artist: 'ROSÉ' },
-      { id: 'rockstar',    prefix: 'rockstar',             artist: 'LISA' },
-    ];
 
-    function countTracks(list) {
-      const result = {};
-      for (const t of TRACKS) {
-        result[t.id] = list
-          .filter(i => {
-            const name = (i.track?.name ?? i.name ?? '').toLowerCase();
-            const artists = i.track?.artists ?? i.artists ?? [];
-            // Remixes and live versions do not count — see isDifferentRecording
-            // above. THIS MATCHER IS THE BROADEST OF THE FOUR and so the one
-            // the rule matters most on: a PREFIX match counts
-            // 'ddu-du ddu-du (remix)' AND 'ddu-du ddu-du - remix', where the
-            // three title-EQUALITY matchers only ever counted the bracketed
-            // form. Checked before the prefix, not after, so a different
-            // recording never reaches the artist compare.
-            // ARTIST CASE-INSENSITIVELY, AND THIS WAS AN EXACT `===` UNTIL
-            // 2026-12-04. Stats.fm spells her **LiSA** — capital L, lowercase
-            // i — and every entry here says 'LISA', so `'LiSA' === 'LISA'`
-            // was false and EVERY LISA TRACK READ ZERO on this path, for
-            // every fan: Leave With Me, SaWaDiKa, all five PRESS PLAY tracks,
-            // and Christmas Came Early on release day. Reported as "cce has 0
-            // scrobbles from anyone"; measured with probe-statsfm-title.yml,
-            // which printed `artists=['LiSA']` against 219 all-time streams.
-            //
-            // Nothing else was wrong: the same account's JUMP, Shut Down,
-            // DDU-DU, GO, new trick, Power Trip and Sun Showers all matched
-            // Stats.fm's own figures exactly, because BLACKPINK, JENNIE,
-            // JISOO and ROSÉ happen to be spelled as we spell them. One
-            // artist's casing differing is not a thing to notice by eye.
-            //
-            // The other three matchers all lowercase already (cron-scrobbles,
-            // ingest-scrobble, index.html) — this was the only `===`, which
-            // is exactly why only Stats.fm was affected.
-            //
-            // The title prefix still has to match, which is what keeps this
-            // safe: there IS an unrelated Japanese artist spelled LiSA, and a
-            // case-insensitive compare alone would reach her. She would also
-            // have to have released a song whose title starts with one of
-            // ours for a single play to be miscounted.
-            // Case-INSENSITIVE here, and deliberately NOT the same rule as
-            // MEMBER_MAP above, which is case-sensitive because the name is
-            // its only condition. Here the title prefix has already matched,
-            // which is what makes folding 'LiSA' onto 'LISA' safe: see the
-            // long note at MEMBER_MAP for the two Stats.fm records involved.
-            const same = (x, y) => artistExact(x).toLowerCase() === artistExact(y).toLowerCase();
-            return !isDifferentRecording(name)
-              && name.startsWith(t.prefix) && artists.some(a => same(a?.name, t.artist));
-          })
-          .reduce((sum, i) => sum + (i.streams ?? i.count ?? Math.round((i.playedMs ?? 0) / 180000)), 0);
-      }
-      return result;
-    }
 
     const tracks = countTracks(items);
     const tracksToday = countTracks(todayItems);
@@ -688,14 +724,6 @@ export default async function handler(request) {
         if (rec && rec.id != null && !idToRecord.has(rec.id)) idToRecord.set(rec.id, rec);
       }
     }
-    // Which tracked song is this record, if any. `streams: 1` makes the count
-    // land on exactly the matching id, so the answer is read off countTracks'
-    // own output instead of re-deciding it here.
-    const trackIdOfRecord = (rec) => {
-      const counted = countTracks([{ track: rec, streams: 1 }]);
-      for (const t of TRACKS) if ((counted[t.id] || 0) > 0) return t.id;
-      return null;
-    };
     let playsResolved = 0, playsUnresolved = 0, playsUntracked = 0, playsBadDuration = 0;
     // ── STATS.FM STAMPS THE END OF A PLAY. EVERYTHING ELSE STAMPS THE START. ──
     //
@@ -770,7 +798,7 @@ export default async function handler(request) {
         seen.add(pid);
         const rec = idToRecord.get(p?.trackId);
         if (!rec) { unresolved++; continue; }
-        const tid = trackIdOfRecord(rec);
+        const tid = sfmTrackIdOf(rec);
         if (!tid) { untracked++; continue; }
         const t = startOfPlay(p);
         if (!t) {
