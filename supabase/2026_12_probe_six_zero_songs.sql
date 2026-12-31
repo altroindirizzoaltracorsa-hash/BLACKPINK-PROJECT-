@@ -29,13 +29,19 @@
 -- [TEMPORARY] VIEW -- a temp object is still a write -- and a CTE is scoped to
 -- one statement, so the owner CTE is repeated in each section below. That is
 -- deliberate duplication, not an oversight.
+-- COLUMN TYPES DIFFER BETWEEN THE TABLES, and that is what the first run of
+-- this probe died on (`operator does not exist: uuid = text`).
+-- user_daily_counts.app_user_id is TEXT; linked_accounts, extension_scrobbles,
+-- chartsfy_scrobbles and wrapped_scrobble_charts all hold it as UUID. So the
+-- owner CTE emits text and EVERY join casts the table side to text -- one rule
+-- in every section, rather than remembering which table is which.
 set default_transaction_read_only = on;
 set statement_timeout = '120s';
 
 \echo
 \echo '=== 0. the three profiles, resolved from the handles the owner named ==='
 with owner as (
-  select distinct app_user_id
+  select distinct app_user_id::text as app_user_id
     from public.linked_accounts
    where lower(source_username) in ('blinksunited','blackpinkshazam','alice9629',
          'demibandwout','alice2996','lovesickblink16','snetilw','prettysavageice')
@@ -44,14 +50,14 @@ select left(o.app_user_id::text, 8) as profile,
        count(*)                     as linked_accounts,
        string_agg(distinct la.source, ', ' order by la.source) as sources
   from owner o
-  join public.linked_accounts la on la.app_user_id = o.app_user_id
+  join public.linked_accounts la on la.app_user_id::text = o.app_user_id
  group by 1
  order by 2 desc;
 
 \echo
 \echo '=== 1. user_daily_counts: the six songs, per owner profile, whole window ==='
 with owner as (
-  select distinct app_user_id
+  select distinct app_user_id::text as app_user_id
     from public.linked_accounts
    where lower(source_username) in ('blinksunited','blackpinkshazam','alice9629',
          'demibandwout','alice2996','lovesickblink16','snetilw','prettysavageice')
@@ -65,7 +71,7 @@ select left(t.app_user_id::text, 8) as profile,
        sum(t.sweat)    as sweat,
        sum(t.heaven + t.sth + t.v12 + t.cobra + t.cutuoff + t.sweat) as six_total
   from public.user_daily_counts t
-  join owner o on o.app_user_id = t.app_user_id
+  join owner o on o.app_user_id = t.app_user_id::text
  where t.day_key >= '2026-06-30'
  group by 1
  order by 8 desc;
@@ -83,7 +89,7 @@ union all select 'sweat',   sum(sweat),   count(*) filter (where sweat   > 0), m
 \echo
 \echo '=== 3. extension_scrobbles (raw, ours): the six track_ids, per owner profile ==='
 with owner as (
-  select distinct app_user_id
+  select distinct app_user_id::text as app_user_id
     from public.linked_accounts
    where lower(source_username) in ('blinksunited','blackpinkshazam','alice9629',
          'demibandwout','alice2996','lovesickblink16','snetilw','prettysavageice')
@@ -94,7 +100,7 @@ select left(e.app_user_id::text, 8) as profile,
        min(e.listened_at)::date     as first_play,
        max(e.listened_at)::date     as last_play
   from public.extension_scrobbles e
-  join owner o on o.app_user_id = e.app_user_id
+  join owner o on o.app_user_id = e.app_user_id::text
  where e.track_id in ('heaven','sth','v12','cobra','cutuoff','sweat')
    and e.listened_at >= timestamptz '2026-06-30 00:00:00+00'
  group by 1, 2
@@ -103,7 +109,7 @@ select left(e.app_user_id::text, 8) as profile,
 \echo
 \echo '=== 4. chartsfy_scrobbles (raw, ours): the six track_ids, per owner profile ==='
 with owner as (
-  select distinct app_user_id
+  select distinct app_user_id::text as app_user_id
     from public.linked_accounts
    where lower(source_username) in ('blinksunited','blackpinkshazam','alice9629',
          'demibandwout','alice2996','lovesickblink16','snetilw','prettysavageice')
@@ -114,7 +120,7 @@ select left(c.app_user_id::text, 8) as profile,
        min(c.played_at)::date   as first_play,
        max(c.played_at)::date   as last_play
   from public.chartsfy_scrobbles c
-  join owner o on o.app_user_id = c.app_user_id
+  join owner o on o.app_user_id = c.app_user_id::text
  where (c.track_id in ('heaven','sth','v12','cobra','cutuoff','sweat')
         or c.track =  'Heaven'
         or c.track ilike 'Someone to Hold%'
@@ -128,7 +134,7 @@ select left(c.app_user_id::text, 8) as profile,
 \echo '=== 5. wrapped_scrobble_charts (captured per-track, per-source): the six titles ==='
 \echo '    THIS is where a Stats.fm / ListenBrainz play shows up with no daily row behind it.'
 with owner as (
-  select distinct app_user_id
+  select distinct app_user_id::text as app_user_id
     from public.linked_accounts
    where lower(source_username) in ('blinksunited','blackpinkshazam','alice9629',
          'demibandwout','alice2996','lovesickblink16','snetilw','prettysavageice')
@@ -138,7 +144,7 @@ select left(w.app_user_id::text, 8) as profile,
        w.track,
        sum(w.plays) as plays
   from public.wrapped_scrobble_charts w
-  join owner o on o.app_user_id = w.app_user_id
+  join owner o on o.app_user_id = w.app_user_id::text
  where w.kind = 'track'
    and (   w.track ilike 'heaven'
         or w.track ilike 'someone to hold%'
@@ -171,7 +177,7 @@ select w.source,
 \echo
 \echo '=== 7. for scale: the SAME profiles on two songs that DO report, as a control ==='
 with owner as (
-  select distinct app_user_id
+  select distinct app_user_id::text as app_user_id
     from public.linked_accounts
    where lower(source_username) in ('blinksunited','blackpinkshazam','alice9629',
          'demibandwout','alice2996','lovesickblink16','snetilw','prettysavageice')
@@ -181,7 +187,7 @@ select left(t.app_user_id::text, 8) as profile,
        sum(t.sawadika)  as sawadika,
        sum(t.rockstar)  as rockstar
   from public.user_daily_counts t
-  join owner o on o.app_user_id = t.app_user_id
+  join owner o on o.app_user_id = t.app_user_id::text
  where t.day_key >= '2026-06-30'
  group by 1
  order by 2 desc;
