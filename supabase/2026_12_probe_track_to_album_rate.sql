@@ -14,21 +14,19 @@
 set default_transaction_read_only = on;
 set statement_timeout = '180s';
 
--- Mirrors wrAlbumKey in api/wrapped.js: lowercase, strip accents/punctuation,
--- collapse whitespace. Deliberately NOT the loose key (which also cuts a
--- bracketed suffix) -- that one is used only as a fallback there.
-create or replace function pg_temp.akey(t text) returns text as $$
-  select regexp_replace(lower(trim(coalesce(t,''))), '[^a-z0-9]+', '', 'g');
-$$ language sql immutable;
+-- NO HELPER FUNCTION: `default_transaction_read_only = on` forbids CREATE
+-- FUNCTION even for a temporary one -- a temp object is still a write, the
+-- same trap the temp-view probe hit. The key is inlined instead, mirroring
+-- wrAlbumKey in api/wrapped.js: lowercase, strip all but letters and digits.
 
 \echo '=== 1. board-wide: track-row plays the catalogue can place on an album ==='
 with cat as (
-  select distinct pg_temp.akey(name) as song_key, album
+  select distinct regexp_replace(lower(trim(coalesce(name,''))), '[^a-z0-9]+', '', 'g') as song_key, album
     from public.artist_tracks
    where album is not null and album <> ''
 ), t as (
   select w.app_user_id, w.source, w.track, w.plays,
-         pg_temp.akey(w.track) as k
+         regexp_replace(lower(trim(coalesce(w.track,''))), '[^a-z0-9]+', '', 'g') as k
     from public.wrapped_scrobble_charts w
    where w.kind = 'track'
 )
@@ -43,10 +41,10 @@ select count(*)                                              as track_rows,
 \echo
 \echo '=== 2. the same, per source ==='
 with cat as (
-  select distinct pg_temp.akey(name) as song_key, album
+  select distinct regexp_replace(lower(trim(coalesce(name,''))), '[^a-z0-9]+', '', 'g') as song_key, album
     from public.artist_tracks where album is not null and album <> ''
 ), t as (
-  select w.source, w.plays, pg_temp.akey(w.track) as k
+  select w.source, w.plays, regexp_replace(lower(trim(coalesce(w.track,''))), '[^a-z0-9]+', '', 'g') as k
     from public.wrapped_scrobble_charts w where w.kind = 'track'
 )
 select t.source,
@@ -60,10 +58,10 @@ select t.source,
 \echo
 \echo '=== 3. the heaviest UNPLACED titles board-wide (what a derive would drop) ==='
 with cat as (
-  select distinct pg_temp.akey(name) as song_key, album
+  select distinct regexp_replace(lower(trim(coalesce(name,''))), '[^a-z0-9]+', '', 'g') as song_key, album
     from public.artist_tracks where album is not null and album <> ''
 ), t as (
-  select w.track, w.plays, pg_temp.akey(w.track) as k
+  select w.track, w.plays, regexp_replace(lower(trim(coalesce(w.track,''))), '[^a-z0-9]+', '', 'g') as k
     from public.wrapped_scrobble_charts w where w.kind = 'track'
 )
 select t.track, sum(t.plays) as plays
@@ -77,13 +75,13 @@ with owner as (
   select distinct app_user_id from public.linked_accounts
    where lower(source_username) in ('alice9629','demibandwout','alice2996','lovesickblink16')
 ), cat as (
-  select distinct pg_temp.akey(name) as song_key, album
+  select distinct regexp_replace(lower(trim(coalesce(name,''))), '[^a-z0-9]+', '', 'g') as song_key, album
     from public.artist_tracks where album is not null and album <> ''
 )
 select cat.album, sum(w.plays) as plays_derived
   from public.wrapped_scrobble_charts w
   join owner o on o.app_user_id = w.app_user_id
-  join cat on cat.song_key = pg_temp.akey(w.track)
+  join cat on cat.song_key = regexp_replace(lower(trim(coalesce(w.track,''))), '[^a-z0-9]+', '', 'g')
  where w.kind = 'track'
  group by 1 order by 2 desc limit 20;
 
