@@ -1,5 +1,10 @@
 export const config = { runtime: 'edge' };
 
+// THE PROJECT'S ONE ARTIST-CREDIT RULE, shared rather than re-written here.
+// See countNonCampaignArtists below for why this path must NOT reuse the
+// case-insensitive artistExact() compare that countTracks uses.
+import { wrCreditedTo } from './artist_credit.js';
+
 const SFM = 'https://api.stats.fm/api/v1';
 const SFM_H = {
   'Accept': 'application/json, text/plain, */*',
@@ -208,11 +213,19 @@ export function dayWindow(dayParam) {
 // seven days, to the one caller whose whole job is comparing it against other
 // sources' start times. Bumping the version makes every stale entry a miss
 // instead of a wrong answer.
+//
+// v5: `artistsToday`/`artistsWeek` are new, and a payload cached under v4
+// simply lacks them. That is the worse shape of the two: the cron reads a
+// missing field as "this fan played nothing by anyone outside the campaign",
+// which is a confident wrong answer rather than a gap, and it would then write
+// that zero into a store whose figures only ever rise. Twenty minutes of fresh
+// cache plus seven days of last-good fallback is long enough for that to be
+// the first thing anybody sees of the feature.
 export function sfmCacheKey({ username, win, weekTag, sinceTag, playsTag, playsEndTag }) {
   // `win.cacheDay`, NEVER `win.dayKey || 'today'`: the live day's dayKey is
   // null by contract, so that spelling pinned every live-day payload under one
   // key that does not change at midnight. See the note on cacheDay above.
-  return `sfmcache:v4:${String(username).toLowerCase()}:${win.cacheDay}`
+  return `sfmcache:v5:${String(username).toLowerCase()}:${win.cacheDay}`
     + `:w${weekTag}:s${sinceTag}:p${playsTag}:e${playsEndTag}`;
 }
 
@@ -355,6 +368,63 @@ export const sfmTrackIdOf = (rec) => {
   for (const t of TRACKS) if ((counted[t.id] || 0) > 0) return t.id;
   return null;
 };
+
+// ── EVERY OTHER BLACKPINK PLAY IN THE WINDOW, BY ARTIST ─────────────────────
+//
+// The daily to-do list asks "did this fan play a song by JISOO today", where
+// ANY song by her counts. countTracks above answers that for the 25 campaign
+// tracks; for everything else Stats.fm hands us the answer and this path used
+// to drop it on the floor. `top/tracks?after=&before=` returns the fan's WHOLE
+// ranking for the window -- Pink Venom, Typa Girl, the b-sides, the features --
+// and countTracks filtered it down to the tracked ids and let the rest fall out
+// of scope when the handler returned.
+//
+// DISJOINT FROM countTracks BY CONSTRUCTION, because the to-do list adds this
+// to the campaign figures it reads from user_daily_counts, which Stats.fm
+// already feeds. An item is counted here only where sfmTrackIdOf() returns
+// null -- the same matcher, asked the same question -- so a play cannot be in
+// both halves however the matcher changes.
+//
+// ── WHY wrCreditedTo AND NOT artistExact, WHICH IS RIGHT 60 LINES UP ────────
+//
+// countTracks folds case ('LiSA' onto 'LISA') and CLAUDE.md is explicit that
+// this is safe there *because a title prefix has already matched*: the
+// unrelated Japanese singer spelled LiSA would need a song titled like one of
+// ours before a single play could be miscounted.
+//
+// Here there is no title to anchor on. The artist name is the ONLY condition,
+// which is the exact situation where case is what separates two people -- and
+// her anime songs sit in plenty of BLINK libraries. Folding case here would
+// walk her whole catalogue into LISA's row, which is the merge this repo has
+// already shipped and reverted once on this very file's MEMBER_MAP. So this
+// uses the shared rule, which names 'LiSA' in WR_NOT_OURS and checks it
+// case-SENSITIVELY before anything else.
+//
+// Symmetry between the two would look like quality and cost accuracy. That
+// sentence is already in CLAUDE.md about the two levels of this file.
+//
+// PER ARTIST NAME, not per joined credit string: Stats.fm gives an array of
+// artist records, so each name is already one artist and wrCreditedTo's
+// separator splitting has nothing to do. A play credited to two of ours counts
+// for BOTH, which is right for a checklist -- it is not a total that could
+// double, it is five independent "did they touch this artist" questions.
+export function countNonCampaignArtists(list) {
+  const out = { BLACKPINK: 0, JISOO: 0, JENNIE: 0, 'ROSÉ': 0, LISA: 0 };
+  for (const i of list || []) {
+    const rec = i.track ?? i;
+    if (sfmTrackIdOf(rec)) continue;
+    // Same fallback chain countTracks reduces with, so the two halves weigh a
+    // play the same way.
+    const streams = i.streams ?? i.count ?? Math.round((i.playedMs ?? 0) / 180000);
+    if (!streams) continue;
+    const credited = new Set();
+    for (const a of rec.artists ?? []) {
+      for (const m of wrCreditedTo(a?.name || '')) credited.add(m);
+    }
+    for (const m of credited) if (m in out) out[m] += streams;
+  }
+  return out;
+}
 
 
 export default async function handler(request) {
@@ -543,7 +613,16 @@ export default async function handler(request) {
     const ad = await ar.json();
     // If the today-window call is throttled, fall back to an empty window (0 today)
     // rather than failing — all-time still updates.
-    const todayItems = ttr.ok ? ((await ttr.json()).items ?? []) : [];
+    //
+    // WHICH MAKES `todayItems` AMBIGUOUS, and one consumer cannot live with
+    // that. [] here means EITHER "throttled" OR "played nothing", and the
+    // per-track figures can tolerate the conflation because they are merged
+    // upward against the previously published value. `artistsToday` below is
+    // written into a store of its own, so it carries `todayRead` instead and
+    // reports null rather than a confident set of zeros -- the same contract
+    // `week` and `since` argue for three lines down.
+    const todayRead = !!(ttr && ttr.ok);
+    const todayItems = todayRead ? ((await ttr.json()).items ?? []) : [];
     // Same fallback as the day window: a throttled week call leaves the week
     // absent rather than failing the whole payload. Absent, not zero — the
     // caller must be able to tell "Stats.fm did not answer" from "no plays",
@@ -880,6 +959,30 @@ export default async function handler(request) {
       // null for today, the YYYY-MM-DD asked for otherwise. A backfill that
       // silently got today's numbers for every date would look like it worked.
       today: tracksToday,
+      // ── EVERY OTHER BLACKPINK PLAY IN THE WINDOW, BY ARTIST ───────────────
+      //
+      // For the daily to-do list, where "any song by that artist" counts. See
+      // countNonCampaignArtists above: disjoint from `today` by construction,
+      // and attributed with the shared credit rule rather than this file's
+      // case-insensitive one, because here the artist name is the only
+      // condition and case is what separates BLACKPINK's LISA from `LiSA`.
+      //
+      // null means NOT READ -- the window call was throttled -- never "played
+      // nothing by anyone". Its consumer writes these into a per-day store
+      // whose figures only ever rise, so a confident zero would be the one
+      // value it could not take back.
+      artistsToday: todayRead ? countNonCampaignArtists(todayItems) : null,
+      artistsWeek: weekItems ? countNonCampaignArtists(weekItems) : null,
+      // HOW WIDE THE WINDOW WAS, because `limit=100` caps it at 100 DISTINCT
+      // songs and a very broad listener's tail falls off the end. A count that
+      // cannot say it is short gets quoted as complete; CLAUDE.md records that
+      // costing a wrong finding more than once (the hour-concentration figure,
+      // the sampled visitor panel). `truncated` is what the store keeps so the
+      // shortfall is legible later rather than inferred from a round number.
+      artistsCoverage: {
+        songsSeen: todayRead ? todayItems.length : null,
+        truncated: todayRead && todayItems.length >= 100,
+      },
       day: win.dayKey,
       windowFrom: new Date(win.afterMs).toISOString(),
       windowTo:   new Date(win.beforeMs).toISOString(),

@@ -60,9 +60,15 @@ const src = readFileSync(ROOT + '/api/cron-scrobbles.js', 'utf8');
 // the harness CRASHED on load -- which reads as a broken test run, not as a
 // failing check, and so does not show up as a red assertion anywhere.
 const CFY_IMPORT = "import { fetchChartsfyPlays, chartsfyCountingEnabled } from './chartsfy-auth.js';";
+// A SECOND sibling module since 2027-01-01: the project's one artist-credit
+// rule, which the cron now uses for the non-campaign artist capture. Repointed
+// at the real file rather than stubbed, because a stub here would have THIS
+// harness -- whose whole subject is four matchers agreeing -- asserting against
+// a copy of the fifth rule.
+const AC_IMPORT = "import { wrCreditedTo, WR_MEMBERS } from './artist_credit.js';";
 for (const line of ["import { Redis } from '@upstash/redis';",
                     "import { createClient } from '@supabase/supabase-js';",
-                    CFY_IMPORT]) {
+                    CFY_IMPORT, AC_IMPORT]) {
   if (!src.includes(line)) {
     console.log(`  FAIL harness: expected import not found: ${line}`);
     process.exit(1);
@@ -71,13 +77,19 @@ for (const line of ["import { Redis } from '@upstash/redis';",
 let built = src
   .replace("import { Redis } from '@upstash/redis';", '')
   .replace("import { createClient } from '@supabase/supabase-js';", '')
-  .replace(CFY_IMPORT, '');
+  .replace(CFY_IMPORT, '')
+  .replace(AC_IMPORT, AC_IMPORT.replace("'./artist_credit.js'",
+           JSON.stringify(ROOT + '/api/artist_credit.js')));
 built = `const Redis = { fromEnv: () => ({}) };\nconst createClient = () => ({});\n`
       + `const fetchChartsfyPlays = async () => null;\n`
       // Stubbed OPEN: this file only exercises countByTrack, but a gate stubbed
       // closed is a gate that can silently become the reason a test is green.
       + `const chartsfyCountingEnabled = () => true;\n` + built
-      + `\nexport { countByTrack, TRACKS };\n`;
+// NOT RE-EXPORTED HERE: api/cron-scrobbles.js exports TRACKS itself, and listing
+// a name in both places is a DUPLICATE EXPORT -- a SyntaxError, so this harness
+// asserts nothing and prints NO FAIL LINE while doing it. Count what a harness
+// asserted, not what it failed.
+      + `\nexport { countByTrack };\n`;
 const dir = mkdtempSync(join(tmpdir(), 'bu-parity-'));
 const modPath = join(dir, 'cron.mjs');
 writeFileSync(modPath, built);
@@ -213,7 +225,7 @@ const TITLES = [
 // Built the same way as the cron one above: strip the imports, append an
 // export, import from a temp file. For Stats.fm only the RULE can be reached;
 // countTracks lives inside the handler.
-async function buildModule(relPath, dropImports, exportLine, name) {
+async function buildModule(relPath, dropImports, exportLine, name, rewrites = []) {
   const s = readFileSync(ROOT + relPath, 'utf8');
   let b = s;
   for (const line of dropImports) {
@@ -222,6 +234,17 @@ async function buildModule(relPath, dropImports, exportLine, name) {
       return null;
     }
     b = b.replace(line, '');
+  }
+  // REPOINTED, NOT DROPPED. A sibling module that carries a RULE this file is
+  // about must be the real one: stubbing the project's artist-credit rule here
+  // would leave this harness comparing matchers against a copy of it, which is
+  // the failure the whole file exists to prevent, one layer down.
+  for (const [line, to] of rewrites) {
+    if (!s.includes(line)) {
+      bad(`harness: expected import not found in ${relPath}`, line);
+      return null;
+    }
+    b = b.replace(line, to);
   }
   b = `const createClient = () => ({});\nconst Redis = { fromEnv: () => ({}) };\n` + b + `\n${exportLine}\n`;
   const p = join(mkdtempSync(join(tmpdir(), 'bu-parity-')), name);
@@ -245,8 +268,11 @@ const ingest = await buildModule('/api/ingest-scrobble.js',
   ["import { createClient } from '@supabase/supabase-js';",
    "import { Redis } from '@upstash/redis';"],
   'export { matchTrack, isDifferentRecording };', 'ingest.mjs');
+const AC_LINE = "import { wrCreditedTo } from './artist_credit.js';";
 const sfm = await buildModule('/api/statsfm.js', [],
-  'export { isDifferentRecording };', 'sfm.mjs');
+  'export { isDifferentRecording };', 'sfm.mjs',
+  [[AC_LINE, AC_LINE.replace("'./artist_credit.js'",
+     JSON.stringify(ROOT + '/api/artist_credit.js'))]]);
 check(typeof ingest?.matchTrack === 'function', 'harness built the extension matcher');
 check(typeof sfm?.isDifferentRecording === 'function', 'harness built the Stats.fm rule');
 

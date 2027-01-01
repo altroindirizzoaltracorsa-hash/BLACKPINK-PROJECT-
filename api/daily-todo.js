@@ -38,15 +38,32 @@
  * file's to make.
  *
  * WHAT THAT COSTS, STATED RATHER THAN HIDDEN: a fan whose only source is
- * Last.fm, Stats.fm, ListenBrainz or Musicat gets their CAMPAIGN plays counted
- * (user_daily_counts carries those) and none of their non-campaign ones,
- * because no per-play store exists for those sources. The response says so per
+ * Last.fm or Musicat gets their CAMPAIGN plays counted (user_daily_counts
+ * carries those) and none of their non-campaign ones. The response says so per
  * fan in `coverage`, so the page can tell them rather than showing a confident
  * empty box -- an unticked box otherwise asserts "you did not play ROSÉ" when
  * the truth is "we cannot see it".
+ *
+ * ── THIRD HALF, 2027-01-01: LISTENBRAINZ AND STATS.FM ─────────────────────
+ *
+ * Those two used to be in the paragraph above and are not any more. The reason
+ * they were there was never that the data is unavailable -- the cron fetches a
+ * ListenBrainz fan's WHOLE week of listens and a Stats.fm fan's WHOLE top-100
+ * ranking for the window, matches them against TRACKS and lets the rest fall
+ * out of scope on return. Every non-campaign play was in our hands for the
+ * duration of one function call.
+ *
+ * So the cron now buckets those by artist where they already sit in memory and
+ * writes five counts per fan per day into user_artist_days, which this reads
+ * below. Zero extra requests to either service.
+ *
+ * MUSICAT IS STILL OUT, and for a different reason that no store can fix:
+ * api/proxy-image.js queries it one POST per KNOWN track UUID, so a song we did
+ * not name is unknowable by construction -- and it holds UUIDs for 10 of the 25
+ * campaign tracks, so it cannot see three fifths of the campaign either.
  */
 import { createClient } from '@supabase/supabase-js';
-import { wrCreditedTo } from './artist_credit.js';
+import { wrCreditedTo, WR_MEMBERS } from './artist_credit.js';
 
 function supabase() {
   if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_KEY) return null;
@@ -55,7 +72,16 @@ function supabase() {
 
 // The five, in the order the list shows them: the group, then the members in
 // debut-position order, which is how every other surface on the site lists them.
-export const TODO_MEMBERS = ['BLACKPINK', 'JISOO', 'JENNIE', 'ROSÉ', 'LISA'];
+//
+// TAKEN FROM THE CREDIT MODULE rather than written out again. It used to be a
+// literal here, which meant the names this list renders and the names
+// wrCreditedTo can return were two lists to keep in step by hand -- and a
+// spelling that drifted would make a row render with a permanent zero, since
+// nothing it counts could ever key onto it. `ROSÉ` is precisely the one to get
+// wrong: it is the only name with an accent, and CLAUDE.md records a
+// hand-written accented key in this project being unreviewable for exactly that
+// reason.
+export const TODO_MEMBERS = WR_MEMBERS;
 
 // THE LADDER, measured rather than chosen. Over 1,500 active fan-days in
 // December 2026 the share of days clearing each rung was 44.7 / 31.0 / 24.5 /
@@ -219,6 +245,48 @@ export default async function handler(req, res) {
       }
     }
 
+    // ── the non-campaign half, sources with no raw-play table ────────────
+    //
+    // ListenBrainz and Stats.fm are read live by the cron and their plays are
+    // never stored, so there is no per-play table to group. What exists is
+    // user_artist_days: five counts per fan per day per source, written at the
+    // moment those lists were already in memory. See
+    // supabase/2027_01_user_artist_days.sql for why a count store and not a
+    // third raw-play table.
+    //
+    // DISJOINT FROM THE CAMPAIGN HALF by the writers, not by anything here:
+    // each counts only the plays its own campaign matcher refused. So these
+    // are added, exactly as the RPC's rows are.
+    //
+    // select('*') for the same reason the campaign half uses it, and BOUNDED
+    // rather than paged: one fan over at most 365 days across two sources is
+    // 730 rows, inside PostgREST's 1000-row cap. The cap is not a thing to
+    // hope about -- it has already made two diagnostics in this project report
+    // confident nonsense off an arbitrary slice -- so the bound is stated and
+    // `days` is clamped to 365 above to keep it true.
+    const ARTIST_COLUMN = { BLACKPINK: 'bp', JISOO: 'jisoo', JENNIE: 'jennie', 'ROSÉ': 'rose', LISA: 'lisa' };
+    let artistTruncated = false;
+    const ad = await sb.from('user_artist_days').select('*')
+      .eq('app_user_id', appUserId)
+      .gte('day_key', from).lte('day_key', today)
+      .order('day_key', { ascending: true })
+      .order('source', { ascending: true })
+      .limit(800);
+    if (!ad.error) {
+      for (const row of ad.data || []) {
+        const into = touch(row.day_key);
+        for (const m of TODO_MEMBERS) into[m] += Number(row[ARTIST_COLUMN[m]]) || 0;
+        // The SOURCE is reported whether or not it found anything, because the
+        // row's existence is the fact that matters to `coverage`: it means we
+        // looked. Only counting sources with a non-zero total would tell a fan
+        // whose ListenBrainz answered and held nothing that we cannot see their
+        // ListenBrainz at all -- which is the confident-wrong-label fault this
+        // endpoint's coverage block exists to avoid.
+        if (row.source && !nonCampaign.includes(row.source)) nonCampaign.push(row.source);
+        if (row.truncated) artistTruncated = true;
+      }
+    }
+
     // ── tiers, today, and the streak ─────────────────────────────────────
     const history = {}, completeByDay = {};
     for (const [day, counts] of Object.entries(perDay)) {
@@ -246,6 +314,14 @@ export default async function handler(req, res) {
         campaign: campaignOk,
         nonCampaign,
         partial: nonCampaign.length === 0,
+        // TRUE WHERE A SOURCE'S WINDOW WAS CUT SHORT, so these figures are a
+        // floor rather than a count. Stats.fm's top/tracks is capped at 100
+        // DISTINCT songs a window, so a very broad listener's tail is missing.
+        // Carried here rather than left in the table because a figure that
+        // cannot say it is short gets read as complete -- and on this list that
+        // means a fan is told they did not play ROSÉ when the truth is that she
+        // fell off the end of the window.
+        truncated: artistTruncated,
       },
     });
   } catch (e) {

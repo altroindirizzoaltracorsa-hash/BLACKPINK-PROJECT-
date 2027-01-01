@@ -14,9 +14,19 @@
  * Wrapped would credit `JENNIE, Grand Theft Auto VI` to JENNIE while the daily
  * list did not, and nothing anywhere would say so.
  *
- * It lives at the repo root rather than under api/ because every file in api/
- * is a Vercel route, and because importing api/wrapped.js for this one function
- * would drag Supabase and beta.js into the cron's bundle for nothing.
+ * IT LIVES UNDER api/ AND THAT IS NOT A DETAIL. It was first put at the repo
+ * root as lib/artist_credit.mjs, reasoning that every file in api/ becomes a
+ * Vercel route. True, and beside the point: VERCEL ONLY BUNDLES WHAT IS UNDER
+ * api/, so the next deploy could not resolve the import and /api/wrapped
+ * returned FUNCTION_INVOCATION_FAILED for ~4.5 hours on the Recap's launch day.
+ * api/beta.js was already the pattern -- a shared module inside api/, imported
+ * rather than routed. No local test can catch that: the harnesses resolve
+ * imports from disk, where the repo root is perfectly reachable, so all nine
+ * suites were green against a build that could not start.
+ *
+ * Importing api/wrapped.js for this one function would still drag Supabase and
+ * beta.js into the cron's bundle for nothing, which is why it is its own file
+ * rather than living there.
  *
  * NOT TO BE COPIED INTO index.html EITHER. The client already carries its own
  * title matcher (_scrobbleKey); a second artist rule there is the same trap one
@@ -35,6 +45,14 @@ export const WR_MEMBER_BY_NORM = new Map([
   ['rose', 'ROSÉ'],
   ['lisa', 'LISA'],
 ]);
+
+// THE FIVE, IN THE ORDER EVERY SURFACE LISTS THEM: the group, then the members
+// in debut-position order. DERIVED from the map above rather than written out
+// again, because a second copy of this list is a thing to keep in step by hand
+// and nothing would report it drifting -- the shape this whole file exists to
+// avoid. Two callers need the list as well as the rule: the daily to-do list
+// renders a row per artist, and the cron zeroes a counter per artist.
+export const WR_MEMBERS = [...new Set(WR_MEMBER_BY_NORM.values())];
 
 // LOOK-ALIKES, CHECKED CASE-SENSITIVELY AND BEFORE ANYTHING ELSE.
 //

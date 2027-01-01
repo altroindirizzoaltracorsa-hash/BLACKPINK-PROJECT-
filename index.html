@@ -19251,13 +19251,30 @@ function renderDailyTodo() {
     `<span class="todo-rung${min >= t ? ' got' : ''}${t === next ? ' next' : ''}">${t}</span>`).join('');
 
   // WHY A BOX MIGHT BE EMPTY WHEN THE FAN DID PLAY. For a fan whose only
-  // scrobbler is Last.fm, Stats.fm, ListenBrainz or Musicat we can see their
-  // campaign songs and not their other ones -- so an unticked box would be
-  // asserting something we never checked. The endpoint reports this per fan.
-  const note = d.coverage && d.coverage.partial
+  // scrobbler is Last.fm or Musicat we can see their campaign songs and not
+  // their other ones -- so an unticked box would be asserting something we
+  // never checked. The endpoint reports this per fan.
+  //
+  // IT USED TO NAME STATS.FM AND LISTENBRAINZ TOO, and as of 2027-01-01 it must
+  // not: the cron now captures their non-campaign plays by artist (they were
+  // always in the response and were being discarded), so those fans get full
+  // coverage and `partial` comes back false for them. Musicat is the one that
+  // genuinely cannot be fixed on our side -- it is queried one POST per KNOWN
+  // track UUID, so a song we did not name is unknowable, and it holds UUIDs for
+  // only 10 of the 25 campaign tracks.
+  const cov = d.coverage || {};
+  const note = cov.partial
     ? `<p class="todo-note">Counting your <strong>campaign songs</strong> only. Connect
        <a href="/badges" onclick="openScrobblerHelp('chartsfy');return false;">Chartsfy</a>
        or the <a href="/extension">BU extension</a> and every BLACKPINK song you play counts here.</p>`
+    // A FLOOR, AND IT SAYS SO. Stats.fm's window is capped at 100 distinct
+    // songs, so a fan who ranges widely has a tail we cannot see -- and a
+    // figure that cannot admit it is short reads as a count. Only ever shown
+    // when a source really reported the cut-off, because a caveat that is
+    // always there says nothing.
+    : cov.truncated
+    ? `<p class="todo-note">Your scrobbler caps us at <strong>100 songs a day</strong>, so
+       this is a floor &mdash; if you ranged wider than that today, some plays are not in it.</p>`
     : '';
 
   el.innerHTML = `

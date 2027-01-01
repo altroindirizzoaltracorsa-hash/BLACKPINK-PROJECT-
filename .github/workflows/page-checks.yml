@@ -566,6 +566,15 @@ jobs:
         if: always()
         run: node .github/scripts/test_daily_todo.mjs
 
+      # The capture that fills the list for ListenBrainz and Stats.fm. Two
+      # properties, failing in opposite directions and neither visible in a
+      # figure: a play counted in BOTH halves is counted twice on the card, and
+      # the Japanese singer `LiSA` credited to LISA is a stranger's catalogue in
+      # a fan's row. A double count and an enthusiastic fan look identical.
+      - name: The non-campaign artist capture
+        if: always()
+        run: node .github/scripts/test_todo_artist_capture.mjs
+
       # The story's wall. "Shown on a bare slide" and "faint on an art slide"
       # are checked together on purpose: a wall that is always on fixes the
       # empty slide and buries the albums slide, and either check alone passes

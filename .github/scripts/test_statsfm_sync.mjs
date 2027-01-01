@@ -60,8 +60,25 @@ const Redis = { fromEnv: () => ({ get: async () => null, set: async () => 'OK', 
 const createClient = () => { throw new Error('supabase must not be constructed in this test'); };
 `;
 let built = src;
+// The staged copy lives in /tmp, so './artist_credit.js' would resolve to
+// /tmp/artist_credit.js. Repointed at the real module rather than stubbed:
+// it is the project's one artist-credit rule and a stub would make this
+// harness assert against a copy of it.
+{
+  const __ac = "import { wrCreditedTo, WR_MEMBERS } from './artist_credit.js';";
+  if (!built.includes(__ac)) {
+    console.log('FAIL harness: api/cron-scrobbles.js no longer imports artist_credit.js that way.');
+    console.log('     Fix this staging rather than letting the file test a module it never built.');
+    process.exit(1);
+  }
+  built = built.replace(__ac, __ac.replace("'./artist_credit.js'", "\"/home/user/BLACKPINK-PROJECT-/api/artist_credit.js\""));
+}
 for (const line of IMPORTS) built = built.replace(line, '');
-built = prelude + built + `\nexport { refreshUser, TRACKS };\n`;
+// NOT RE-EXPORTED HERE: api/cron-scrobbles.js exports TRACKS itself, and listing
+// a name in both places is a DUPLICATE EXPORT -- a SyntaxError, so this harness
+// asserts nothing and prints NO FAIL LINE while doing it. Count what a harness
+// asserted, not what it failed.
+built = prelude + built + `\nexport { refreshUser };\n`;
 const dir = mkdtempSync(join(tmpdir(), 'bu-sfm-'));
 const modPath = join(dir, 'cron-scrobbles.mjs');
 writeFileSync(modPath, built);

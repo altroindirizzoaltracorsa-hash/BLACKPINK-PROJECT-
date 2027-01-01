@@ -76,17 +76,29 @@ const Redis = { fromEnv: () => ({
 const createClient = () => { throw new Error('supabase must not be constructed in this test'); };
 `;
 let built = src;
+// The staged copy lives in /tmp, so './artist_credit.js' would resolve to
+// /tmp/artist_credit.js. Repointed at the real module rather than stubbed:
+// it is the project's one artist-credit rule and a stub would make this
+// harness assert against a copy of it.
+{
+  const __ac = "import { wrCreditedTo, WR_MEMBERS } from './artist_credit.js';";
+  if (!built.includes(__ac)) {
+    console.log('FAIL harness: api/cron-scrobbles.js no longer imports artist_credit.js that way.');
+    console.log('     Fix this staging rather than letting the file test a module it never built.');
+    process.exit(1);
+  }
+  built = built.replace(__ac, __ac.replace("'./artist_credit.js'", "\"/home/user/BLACKPINK-PROJECT-/api/artist_credit.js\""));
+}
 for (const line of IMPORTS) built = built.replace(line, '');
 built = prelude + built;
 // refreshUser and the Last.fm helpers are module-private; the harness is
 // generating this file, so it can export them.
 built += `
-export { lfmFetch, fetchUserPlaycount, fetchTrackPlays, refreshUser, TRACKS, LFM_RATE_PER_SEC,
-         // Exported so this test reads the skip list under the key the module
-         // really uses. It used to hardcode 'bu_lfm_dead_v2', so the v3 bump
-         // aged a key nobody writes and the daily-retry check read 0 calls --
-         // a real failure, but against the test, not the code.
-         LFM_DEAD_KEY, acctKeyOf };
+// NOT RE-EXPORTED HERE: api/cron-scrobbles.js exports TRACKS itself, and listing
+// a name in both places is a DUPLICATE EXPORT -- a SyntaxError, so this harness
+// asserts nothing and prints NO FAIL LINE while doing it. Count what a harness
+// asserted, not what it failed.
+export { lfmFetch, fetchUserPlaycount, fetchTrackPlays, refreshUser, LFM_RATE_PER_SEC, // Exported so this test reads the skip list under the key the module          // really uses. It used to hardcode 'bu_lfm_dead_v2', so the v3 bump          // aged a key nobody writes and the daily-retry check read 0 calls --          // a real failure, but against the test, not the code.          LFM_DEAD_KEY, acctKeyOf };
 `;
 const dir = mkdtempSync(join(tmpdir(), 'bu-scrobble-'));
 const modPath = join(dir, 'cron-scrobbles.mjs');

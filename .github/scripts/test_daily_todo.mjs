@@ -162,35 +162,21 @@ await run('§4', () => {
 // ── §5 the two halves sum, and cannot double count ───────────────────────
 await run('§5', async () => {
   const today = todoDayKey();
-  const calls = { rpc: 0, tables: [] };
-  const fake = {
-    from(table) {
-      calls.tables.push(table);
-      const q = {
-        select() { return q; }, eq() { return q; }, gte() { return q; },
-        lte() { return q; }, order() { return q; },
-        limit() {
-          // ONE campaign play each, from user_daily_counts.
-          return Promise.resolve({ data: [{
-            day_key: today, jump: 1, click: 1, solo: 1, newtrick: 1, rockstar: 1,
-          }], error: null });
-        },
-      };
-      return q;
-    },
-    rpc(name, args) {
-      calls.rpc++; calls.rpcName = name; calls.rpcArgs = args;
-      return Promise.resolve({ data: [
-        // extension buckets -> members
-        { source: 'extension', day_key: today, label: 'solo_rose',  plays: 9 },
-        { source: 'extension', day_key: today, label: 'bp_group',   plays: 2 },
-        // chartsfy raw credits -> through the SHARED rule
-        { source: 'chartsfy',  day_key: today, label: 'JENNIE, Grand Theft Auto VI', plays: 4 },
-        { source: 'chartsfy',  day_key: today, label: 'LiSA',       plays: 99 },
-        { source: 'chartsfy',  day_key: today, label: 'Tame Impala', plays: 50 },
-      ], error: null });
-    },
-  };
+  const calls = {};
+  const fake = fakeSb({
+    calls,
+    // ONE campaign play each, from user_daily_counts.
+    daily: [{ day_key: today, jump: 1, click: 1, solo: 1, newtrick: 1, rockstar: 1 }],
+    rpc: [
+      // extension buckets -> members
+      { source: 'extension', day_key: today, label: 'solo_rose',  plays: 9 },
+      { source: 'extension', day_key: today, label: 'bp_group',   plays: 2 },
+      // chartsfy raw credits -> through the SHARED rule
+      { source: 'chartsfy',  day_key: today, label: 'JENNIE, Grand Theft Auto VI', plays: 4 },
+      { source: 'chartsfy',  day_key: today, label: 'LiSA',       plays: 99 },
+      { source: 'chartsfy',  day_key: today, label: 'Tame Impala', plays: 50 },
+    ],
+  });
   const out = await drive(fake);
   check(out.counts['BLACKPINK'] === 3, 'campaign + extension sum for BLACKPINK (1+2)',
         `${out.counts['BLACKPINK']}`);
@@ -214,14 +200,10 @@ await run('§6', async () => {
   // `solo` IS a campaign track id (JENNIE's SOLO). A prefix match on 'solo%'
   // in the SQL or here would pull it into the non-campaign half and count it
   // twice. The row below is what that bug would send.
-  const fake = {
-    from() { const q = { select:()=>q, eq:()=>q, gte:()=>q, lte:()=>q, order:()=>q,
-      limit: () => Promise.resolve({ data: [{ day_key: today, solo: 7 }], error: null }) }; return q; },
-    rpc: () => Promise.resolve({ data: [
-      { source: 'extension', day_key: today, label: 'solo', plays: 7 },
-    ], error: null }),
-  };
-  const out = await drive(fake);
+  const out = await drive(fakeSb({
+    daily: [{ day_key: today, solo: 7 }],
+    rpc: [{ source: 'extension', day_key: today, label: 'solo', plays: 7 }],
+  }));
   check(out.counts['JENNIE'] === 7,
         "a 'solo' row is not a bucket, so JENNIE counts 7 and not 14",
         `${out.counts['JENNIE']}`);
@@ -230,12 +212,7 @@ await run('§6', async () => {
 // ── §7 an empty box says WHY it is empty ─────────────────────────────────
 await run('§7', async () => {
   const today = todoDayKey();
-  const fake = {
-    from() { const q = { select:()=>q, eq:()=>q, gte:()=>q, lte:()=>q, order:()=>q,
-      limit: () => Promise.resolve({ data: [{ day_key: today, jump: 5 }], error: null }) }; return q; },
-    rpc: () => Promise.resolve({ data: [], error: null }),
-  };
-  const out = await drive(fake);
+  const out = await drive(fakeSb({ daily: [{ day_key: today, jump: 5 }] }));
   check(out.coverage.campaign === true && out.coverage.partial === true,
         'a fan with no raw-play source is reported as PARTIAL, not as inactive',
         JSON.stringify(out.coverage));
@@ -260,6 +237,125 @@ await run('§8', () => {
   check(/await import\('\.\/cron-scrobbles\.js'\)/.test(bare),
         'TRACKS is imported LAZILY -- a static import would carry the cron\'s unguarded Redis init');
 });
+
+// ── §9 ListenBrainz and Stats.fm count, and are NAMED ────────────────────
+//
+// The whole point of user_artist_days. Before 2027-01-01 a fan on either source
+// could only ever tick a box they had filled with a campaign track, because the
+// cron read their full play list, matched it against TRACKS and discarded the
+// rest.
+await run('§9', async () => {
+  const today = todoDayKey();
+  const calls = {};
+  const out = await drive(fakeSb({
+    calls,
+    daily: [{ day_key: today, jump: 1 }],          // one campaign play for BLACKPINK
+    rpc: [],                                       // no extension, no chartsfy
+    artistDays: [
+      { day_key: today, source: 'listenbrainz', bp: 2, jisoo: 3, jennie: 0, rose: 0, lisa: 0, truncated: false },
+      { day_key: today, source: 'statsfm',      bp: 0, jisoo: 0, jennie: 4, rose: 5, lisa: 6, truncated: false },
+    ],
+  }));
+  check(out.counts['BLACKPINK'] === 3, 'campaign + ListenBrainz sum for BLACKPINK (1+2)',
+        `${out.counts['BLACKPINK']}`);
+  check(out.counts['JISOO'] === 3, 'ListenBrainz alone carries JISOO', `${out.counts['JISOO']}`);
+  check(out.counts['LISA'] === 6, 'and Stats.fm alone carries LISA', `${out.counts['LISA']}`);
+  // SUMMED ACROSS SOURCES, since a fan may run both and they cover different
+  // listening; the store's key is (fan, day, source) precisely so one cannot
+  // overwrite the other.
+  check(out.counts['ROSÉ'] === 5, 'the two sources add rather than replace', `${out.counts['ROSÉ']}`);
+  check(out.coverage.partial === false,
+        'such a fan is NOT reported as campaign-only any more', JSON.stringify(out.coverage));
+  check(out.coverage.nonCampaign.includes('listenbrainz') && out.coverage.nonCampaign.includes('statsfm'),
+        'and both sources are named', `[${out.coverage.nonCampaign}]`);
+  check(calls.tables.includes('user_artist_days'),
+        'the store really is read', `[${calls.tables}]`);
+});
+
+// ── §10 a source that answered and found nothing still counts as COVERAGE ──
+await run('§10', async () => {
+  const today = todoDayKey();
+  const out = await drive(fakeSb({
+    daily: [{ day_key: today, jump: 1 }],
+    artistDays: [
+      { day_key: today, source: 'listenbrainz', bp: 0, jisoo: 0, jennie: 0, rose: 0, lisa: 0, truncated: false },
+    ],
+  }));
+  // THE ROW'S EXISTENCE IS THE FACT. A fan whose ListenBrainz answered and held
+  // nothing but campaign tracks must not be told we cannot see their
+  // ListenBrainz -- that is the confident-wrong-label fault `coverage` exists to
+  // avoid, and counting only non-zero sources would reintroduce it.
+  check(out.coverage.partial === false && out.coverage.nonCampaign.includes('listenbrainz'),
+        'an all-zero row still names its source', JSON.stringify(out.coverage));
+});
+
+// ── §11 a cut-short window says so ───────────────────────────────────────
+await run('§11', async () => {
+  const today = todoDayKey();
+  const out = await drive(fakeSb({
+    daily: [{ day_key: today, jump: 1 }],
+    artistDays: [
+      { day_key: today, source: 'statsfm', bp: 9, jisoo: 0, jennie: 0, rose: 0, lisa: 0, truncated: true },
+    ],
+  }));
+  // Stats.fm's top/tracks is capped at 100 DISTINCT songs a window. A figure
+  // that cannot admit it is short gets read as a count -- and on this list that
+  // means telling a fan they did not play ROSÉ when she fell off the end.
+  check(out.coverage.truncated === true, 'the cap is reported, not hidden',
+        JSON.stringify(out.coverage));
+
+  const clean = await drive(fakeSb({
+    daily: [{ day_key: today, jump: 1 }],
+    artistDays: [
+      { day_key: today, source: 'statsfm', bp: 9, jisoo: 0, jennie: 0, rose: 0, lisa: 0, truncated: false },
+    ],
+  }));
+  // ...and NOT reported otherwise. A caveat that is always there says nothing.
+  check(clean.coverage.truncated === false, 'and a complete window says nothing',
+        JSON.stringify(clean.coverage));
+});
+
+// ── A TABLE-AWARE SUPABASE STAND-IN ────────────────────────────────────────
+//
+// The first version of this fake answered EVERY `from(table)` with the same
+// rows, which is the shape CLAUDE.md warns about twice: "a stand-in more
+// forgiving than the service it stands in for cannot see the one failure the
+// code exists to survive". With two tables read in one request it is worse than
+// forgiving -- it is wrong in a way that passes: user_daily_counts rows handed
+// back for user_artist_days have no artist columns and no `source`, so they
+// contribute 0 and name nothing, and a read pointed at the wrong table entirely
+// would look exactly like a fan with no non-campaign plays.
+//
+// A TABLE NOT LISTED IS A FAILED CHECK, not an empty result, for the same
+// reason: a read of a table this file has never heard of is the next instance
+// of that bug, and returning [] for it hides it.
+function fakeSb({ daily = [], rpc = [], artistDays = [], calls = {} } = {}) {
+  calls.tables = calls.tables || [];
+  calls.rpc = calls.rpc || 0;
+  return {
+    from(table) {
+      calls.tables.push(table);
+      const rows = table === 'user_daily_counts' ? daily
+                 : table === 'user_artist_days'  ? artistDays
+                 : null;
+      const q = {
+        select: () => q, eq: () => q, gte: () => q, lte: () => q, order: () => q,
+        limit: () => {
+          if (rows === null) {
+            check(false, `harness: the endpoint read an unexpected table`, table);
+            return Promise.resolve({ data: [], error: { message: 'unexpected table' } });
+          }
+          return Promise.resolve({ data: rows, error: null });
+        },
+      };
+      return q;
+    },
+    rpc(name, args) {
+      calls.rpc++; calls.rpcName = name; calls.rpcArgs = args;
+      return Promise.resolve({ data: rpc, error: null });
+    },
+  };
+}
 
 // Drive the handler with a stubbed Supabase, returning the parsed body.
 async function drive(fakeSb) {

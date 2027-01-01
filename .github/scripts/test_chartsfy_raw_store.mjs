@@ -46,6 +46,19 @@ const IMPORTS = [
   `import { fetchChartsfyPlays, chartsfyCountingEnabled } from './chartsfy-auth.js';`,
 ];
 let built = src, stripped = 0;
+// The staged copy lives in /tmp, so './artist_credit.js' would resolve to
+// /tmp/artist_credit.js. Repointed at the real module rather than stubbed: it
+// is the project's one artist-credit rule and a stub would make this harness
+// assert against a copy of it.
+{
+  const __ac = "import { wrCreditedTo, WR_MEMBERS } from './artist_credit.js';";
+  if (!built.includes(__ac)) {
+    console.log('FAIL harness: api/cron-scrobbles.js no longer imports artist_credit.js that way.');
+    console.log('     Fix this staging rather than letting the file test a module it never built.');
+    process.exit(1);
+  }
+  built = built.replace(__ac, __ac.replace("'./artist_credit.js'", "\"/home/user/BLACKPINK-PROJECT-/api/artist_credit.js\""));
+}
 for (const line of IMPORTS) {
   if (built.includes(line)) { built = built.replace(line, ''); stripped++; }
 }

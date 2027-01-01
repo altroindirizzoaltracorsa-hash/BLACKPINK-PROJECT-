@@ -55,6 +55,11 @@ const STATES = {
   // can hold, next to the note a Last.fm-only fan sees.
   'd-partial':    { counts: { BLACKPINK: 1203, JISOO: 0, JENNIE: 7, 'ROSÉ': 2, LISA: 0 }, min: 0,
                     streak: { current: 0, best: 8 }, partial: true },
+  // A Stats.fm fan whose window hit the 100-distinct-song cap: full coverage,
+  // so NOT the partial note, but the figures are a floor and the card has to
+  // say so. Two different sentences that must never both appear.
+  'e-truncated':  { counts: { BLACKPINK: 46, JISOO: 12, JENNIE: 3, 'ROSÉ': 0, LISA: 5 }, min: 0,
+                    streak: { current: 4, best: 11 }, partial: false, truncated: true },
 };
 
 const page = `<!doctype html><html><head><meta charset="utf-8">
@@ -83,7 +88,8 @@ const STATES=${JSON.stringify(STATES)};
 const MEMBERS=['BLACKPINK','JISOO','JENNIE','ROSÉ','LISA'], TIERS=[1,5,10,20,40,60];
 for (const [k,v] of Object.entries(STATES)) {
   _todoData={members:MEMBERS,tiers:TIERS,counts:v.counts,min:v.min,streak:v.streak,
-             coverage:{campaign:true,nonCampaign:v.partial?[]:['extension'],partial:v.partial}};
+             coverage:{campaign:true,nonCampaign:v.partial?[]:['extension'],
+                       partial:v.partial,truncated:!!v.truncated}};
   const el=document.getElementById('daily-todo');
   // renderDailyTodo targets #daily-todo, so each state borrows that id in turn.
   const target=document.getElementById(k); target.id='daily-todo';

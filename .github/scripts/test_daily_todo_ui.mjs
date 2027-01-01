@@ -96,6 +96,28 @@ await run('§3', async () => {
   const t = await read('d-partial', '.todo-note');
   check(/campaign songs/i.test(t) && /chartsfy/i.test(t),
         'the note names the limit and the way out', (t || '').slice(0, 52) + '…');
+
+  // ── THE TWO NOTES ARE DIFFERENT SENTENCES AND ONLY ONE CAN BE TRUE ───────
+  //
+  // `partial` is "we can only see your campaign songs"; `truncated` is "we can
+  // see everything, but your scrobbler's window was capped so this is a floor".
+  // A fan reading the partial note when their coverage is full is being told to
+  // connect something they already have; a fan reading neither when their
+  // window was cut short is reading a floor as a count, which on THIS card
+  // means an unticked box asserting they did not play ROSÉ.
+  check(await count('e-truncated', '.todo-note') === 1,
+        'a capped window gets a note of its own');
+  const tr = await read('e-truncated', '.todo-note');
+  check(/floor/i.test(tr) && /100/.test(tr),
+        'and it says the figures are a FLOOR, naming the cap', (tr || '').slice(0, 52) + '…');
+  check(!/chartsfy|extension/i.test(tr),
+        'it does NOT tell a fully-covered fan to connect something they have',
+        (tr || '').slice(0, 52) + '…');
+  check(!/campaign songs/i.test(tr),
+        'and it does not claim only campaign songs are counted');
+  // The partial note, in turn, must not start claiming a cap nobody reported.
+  check(!/floor|100 songs/i.test(t),
+        'the partial note stays about coverage, not about a cap');
 });
 
 // ── §4 the streak label survives phone width ─────────────────────────────

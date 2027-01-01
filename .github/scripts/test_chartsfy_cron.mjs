@@ -31,6 +31,19 @@ const IMPORTS = [
   `import { fetchChartsfyPlays, chartsfyCountingEnabled } from './chartsfy-auth.js';`,
 ];
 let built = src;
+// The staged copy lives in /tmp, so './artist_credit.js' would resolve to
+// /tmp/artist_credit.js and crash the module on load -- printing NO FAIL LINE
+// while it does it. Repointed at the real module rather than stubbed: it is the
+// project's one artist-credit rule and a stub would assert against a copy.
+{
+  const __ac = "import { wrCreditedTo, WR_MEMBERS } from './artist_credit.js';";
+  if (!built.includes(__ac)) {
+    console.log('FAIL harness: api/cron-scrobbles.js no longer imports artist_credit.js that way.');
+    process.exit(1);
+  }
+  built = built.replace(__ac, __ac.replace("'./artist_credit.js'", "\"/home/user/BLACKPINK-PROJECT-/api/artist_credit.js\""));
+}
+
 let stripped = 0;
 for (const line of IMPORTS) {
   if (built.includes(line)) { built = built.replace(line, ''); stripped++; }
@@ -59,8 +72,11 @@ const Redis = { fromEnv: () => ({
 const createClient = () => { throw new Error('supabase must not be constructed in this test'); };
 `;
 built = prelude + built + `
-export { refreshUser, TRACKS, repairYesterdayChartsfy, storeChartsfyBaseline, CFY_REPAIR_WINDOW_S,
-         chartsfyWindowCounts, CFY_MAX_LOOKBACK_H, CFY_WINDOW_KEY };
+// NOT RE-EXPORTED HERE: api/cron-scrobbles.js exports TRACKS itself, and listing
+// a name in both places is a DUPLICATE EXPORT -- a SyntaxError, so this harness
+// asserts nothing and prints NO FAIL LINE while doing it. Count what a harness
+// asserted, not what it failed.
+export { refreshUser, repairYesterdayChartsfy, storeChartsfyBaseline, CFY_REPAIR_WINDOW_S, chartsfyWindowCounts, CFY_MAX_LOOKBACK_H, CFY_WINDOW_KEY };
 `;
 const dir = mkdtempSync(join(tmpdir(), 'bu-cfy-'));
 const modPath = join(dir, 'cron-scrobbles.mjs');

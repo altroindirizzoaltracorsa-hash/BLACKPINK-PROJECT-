@@ -2,6 +2,10 @@ import { Redis } from '@upstash/redis';
 // Chartsfy's hosts, scopes and rotating-token rules all live in one file --
 // a second copy of its authorize host is the drift this repo keeps paying for.
 import { fetchChartsfyPlays, chartsfyCountingEnabled } from './chartsfy-auth.js';
+// The project's ONE artist-credit rule. Used here only for the NON-CAMPAIGN
+// artist capture below (ListenBrainz and Stats.fm) -- campaign matching stays
+// with trackMatches, which decides a TITLE and is a different question.
+import { wrCreditedTo, WR_MEMBERS } from './artist_credit.js';
 import { createClient } from '@supabase/supabase-js';
 
 const redis = Redis.fromEnv();
@@ -787,6 +791,18 @@ let chartsfyWindowLog = [];
 // `ran: true` really does mean this fan had no twins.
 let lfmDedupLog = [];
 
+// ── THE NON-CAMPAIGN ARTIST CAPTURE, REPORTED ON THE SAME TERMS ─────────────
+//
+// Reported at all because NOTHING PUBLISHED READS THIS STORE YET except the
+// daily to-do list, and a to-do list with an unticked box is exactly what a
+// silent write failure looks like. The raw Chartsfy store shipped with the same
+// hazard and got `RAW STORE FAILED` for the same reason: a store nobody watches
+// fails quietly and surfaces a year later as an empty history.
+//
+// Only fans with something to say appear, so a board of 184 Last.fm-only fans
+// does not bury the handful this covers -- the "317 identical lines" fault.
+let todoArtistLog = [];
+
 // WHY THERE IS A RATE GATE HERE AT ALL — the scrobble outage of early November
 // 2026, reported as "no están contando mis reproducciones desde hace días".
 //
@@ -1248,6 +1264,106 @@ function countLbByTrack(listens) {
     }
   }
   return counts;
+}
+
+export const zeroArtistCounts = () => Object.fromEntries(WR_MEMBERS.map(m => [m, 0]));
+
+// The five display names above as this store's five column names. One place,
+// so the column order can never be read off the object's key order by accident.
+const TODO_ARTIST_COLUMN = {
+  BLACKPINK: 'bp', JISOO: 'jisoo', JENNIE: 'jennie', 'ROSÉ': 'rose', LISA: 'lisa',
+};
+
+// ── WRITE TODAY'S NON-CAMPAIGN ARTIST COUNTS ────────────────────────────────
+//
+// One row per (fan, day, source), merged upward by user_artist_day_merge() --
+// see supabase/2027_01_user_artist_days.sql for why greatest() and not replace.
+//
+// A SOURCE THAT DID NOT ANSWER IS SKIPPED, NOT WRITTEN AS ZERO. `read` is set
+// only by a branch that really got a list back; a throttled Stats.fm window and
+// a payload cached before this field existed both leave it false. Because the
+// store merges upward a zero would in fact be harmless to the figures -- but it
+// would stamp `updated_at` and `songs_seen` as though the day had been measured,
+// and the next person reading this table cannot tell a measured zero from an
+// unmeasured one.
+//
+// AN ALL-ZERO READ IS STILL WRITTEN, and that is the opposite case: a fan whose
+// ListenBrainz answered and held nothing but campaign tracks genuinely scored
+// nothing here, and the row is the evidence that we looked.
+//
+// NEVER THROWS. A diagnostic store must not be able to fail a refresh that has
+// already computed every published figure; the reason is pushed to the report
+// instead, because this is the one store with no other reader to notice.
+async function writeTodoArtistDays(sb, appUserId, day, byArtist, username) {
+  if (!sb || !appUserId || !day) return;
+  for (const [source, v] of Object.entries(byArtist)) {
+    if (!v || !v.read) continue;
+    const args = {
+      p_app_user_id: String(appUserId),
+      p_day_key: day,
+      p_source: source,
+      p_songs_seen: v.songsSeen || 0,
+      p_truncated: !!v.truncated,
+    };
+    for (const m of WR_MEMBERS) args['p_' + TODO_ARTIST_COLUMN[m]] = v.counts[m] || 0;
+    try {
+      const { error } = await sb.rpc('user_artist_day_merge', args);
+      if (error) throw new Error(error.message || String(error));
+      const total = WR_MEMBERS.reduce((s, m) => s + (v.counts[m] || 0), 0);
+      // Only when there is something to say: a source that answered and found
+      // no non-campaign plays is the common case and not worth a line.
+      if (total > 0 || v.truncated) {
+        todoArtistLog.push({
+          user: username, source, counts: { ...v.counts },
+          songsSeen: v.songsSeen || 0, truncated: !!v.truncated,
+        });
+      }
+    } catch (e) {
+      todoArtistLog.push({
+        user: username, source, failed: String(e && e.message || e),
+      });
+    }
+  }
+}
+
+// ── EVERY OTHER BLACKPINK LISTEN, BY ARTIST ─────────────────────────────────
+//
+// The companion to countLbByTrack above, for the daily to-do list, where any
+// song by one of the five counts and not only the 25 campaign tracks.
+//
+// DISJOINT FROM countLbByTrack BY CONSTRUCTION. It walks the same listens and
+// keeps only the ones that matcher refuses -- `trackMatches`, the same
+// function, asked the same question -- so a listen cannot land in both halves
+// however that matcher changes. That matters because the to-do list ADDS this
+// to the campaign figures it reads from user_daily_counts, which ListenBrainz
+// already feeds: anything counted twice here is counted twice on the list.
+//
+// THE CREDIT RULE IS wrCreditedTo AND THE TITLE RULE STAYS trackMatches.
+// They answer different questions and this is the one place both are needed at
+// once: "is this a tracked song" is a title question with an artist check
+// attached, while "whose song is this" has only the name to go on. The shared
+// rule is what keeps `JENNIE, Grand Theft Auto VI` credited to JENNIE on this
+// list and on the Wrapped both, and `LiSA` -- the Japanese singer, whose anime
+// songs sit in plenty of BLINK libraries -- credited to nobody on either.
+//
+// A listen credited to two of ours counts for BOTH. The list is five
+// independent "did they touch this artist" questions, not a total that could
+// double; `Lady Gaga, BLACKPINK` is a BLACKPINK play and nothing else, and a
+// member collaboration is a play for each of them.
+export function countNonCampaignLbArtists(listens) {
+  const out = zeroArtistCounts();
+  for (const l of listens || []) {
+    const name   = (l.track_metadata?.track_name  || '').toLowerCase().trim();
+    const artist = (l.track_metadata?.artist_name || '').toLowerCase();
+    if (TRACKS.some(t => trackMatches(name, artist, t))) continue;
+    // The RAW credit string, not the lowercased copy trackMatches wants: the
+    // look-alike guard is case-SENSITIVE, so handing it `lisa` would defeat the
+    // one thing standing between BLACKPINK's LISA and somebody else's row.
+    for (const m of wrCreditedTo(l.track_metadata?.artist_name || '')) {
+      if (m in out) out[m]++;
+    }
+  }
+  return out;
 }
 
 // Chartsfy returns the same plain { track, artist } shape ListenBrainz does,
@@ -3424,6 +3540,34 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
     if (r.maxOffsetMs > lfmDedupMaxOffsetMs) lfmDedupMaxOffsetMs = r.maxOffsetMs;
     return r.kept;
   };
+
+  // ── TODAY'S NON-CAMPAIGN PLAYS, BY ARTIST, FOR THE DAILY TO-DO LIST ───────
+  //
+  // The list asks "did this fan play a song by each of the five today", where
+  // ANY song counts. The extension and Chartsfy answer that from their own
+  // raw-play tables; ListenBrainz and Stats.fm had NO answer, because nothing
+  // stores a play for them -- the two branches below fetch a fan's whole week
+  // of listens and their whole top-100 ranking, match those against TRACKS for
+  // the campaign figures, and let the rest fall out of scope on return.
+  //
+  // So this bucket is filled where those lists are ALREADY IN MEMORY. It costs
+  // no extra request to either service, which is the only reason it can run on
+  // every fan of every run.
+  //
+  // ONE ENTRY PER SOURCE, keyed by source rather than by account, because the
+  // store's primary key is (fan, day, source): a fan with two ListenBrainz
+  // handles contributes to one row, summed, which is right -- the question is
+  // about the person, not the handle.
+  //
+  // `read` starts FALSE and is set only by a branch that really got an answer.
+  // Nothing is written for a source that did not answer, because the store
+  // merges upward (figures only ever rise) and an unanswered read looks
+  // identical to a quiet day. Writing a confident zero is the one value that
+  // store cannot take back.
+  const todoArtists = {
+    listenbrainz: { read: false, counts: zeroArtistCounts(), songsSeen: 0, truncated: false },
+    statsfm:      { read: false, counts: zeroArtistCounts(), songsSeen: 0, truncated: false },
+  };
   for (const acct of linkedAccounts) {
     const acctKey = acctKeyOf(acct.type, acct.username);
     if (!normHandle(acct.username) || seenAccounts.has(acctKey)) {
@@ -3884,6 +4028,29 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
         const todayListens = weekListens.filter(l => l.listened_at >= dayFrom && l.listened_at < dayTo);
         const lbTodayCounts = countLbByTrack(todayListens);
         for (const t of TRACKS) todayCounts[t.id] += lbTodayCounts[t.id] || 0;
+
+        // THE NON-CAMPAIGN HALF, off the listens already in hand. Every listen
+        // for the week was fetched above for the campaign counts; the ones no
+        // tracked song claims were being discarded, which is the whole reason a
+        // ListenBrainz fan's daily to-do list could only ever tick a box they
+        // had filled with a campaign track. Zero extra requests.
+        //
+        // SUMMED ACROSS HANDLES, not assigned: a fan may carry several
+        // ListenBrainz accounts and the store holds one row per source.
+        {
+          const lbArtists = countNonCampaignLbArtists(todayListens);
+          for (const m of WR_MEMBERS) todoArtists.listenbrainz.counts[m] += lbArtists[m] || 0;
+          todoArtists.listenbrainz.songsSeen += todayListens.length;
+          // Only inside this try: reaching here means the fetch returned. A
+          // throttled or failed read takes the catch below and must leave
+          // `read` false, or this run writes a confident zero into a store
+          // whose figures only ever rise.
+          todoArtists.listenbrainz.read = true;
+          // fetchLbRecentListens stops at 50 pages of 100. A fan past 5,000
+          // listens in a week is beyond anything observed, but a count that
+          // cannot say it was cut short gets quoted as complete.
+          if (weekListens.length >= 5000) todoArtists.listenbrainz.truncated = true;
+        }
         todayBySource[`ListenBrainz · ${u}`] = {
           jump: lbTodayCounts.jump || 0, shutdown: lbTodayCounts.shutdown || 0, ddududu: lbTodayCounts.ddududu || 0, ltal: lbTodayCounts.ltal || 0, go: lbTodayCounts.go || 0,
         };
@@ -4121,6 +4288,27 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
         const row = srcZero();
         for (const k of Object.keys(row)) row[k] = sfmDay[k] || 0;
         todayBySource[`Stats.fm · ${u}`] = row;
+
+        // THE NON-CAMPAIGN HALF. Computed inside /api/statsfm, which is the only
+        // place that holds the raw top/tracks items -- by the time the payload
+        // reaches here it carries nothing but TRACKS-filtered figures, so this
+        // could not be derived on this side at any price.
+        //
+        // null means THE WINDOW CALL WAS THROTTLED, never "played nothing by
+        // anyone": `artistsToday` carries its own `todayRead` flag for exactly
+        // this, because `today` itself conflates the two and can afford to.
+        // Absent entirely means the payload predates v5 of the cache key, which
+        // must read the same way -- a deploy-shaped absence and a throttled read
+        // are both "we do not know", and the store's figures only ever rise.
+        if (sfm.artistsToday) {
+          for (const m of WR_MEMBERS) todoArtists.statsfm.counts[m] += sfm.artistsToday[m] || 0;
+          todoArtists.statsfm.read = true;
+          const cov = sfm.artistsCoverage || {};
+          todoArtists.statsfm.songsSeen += Number(cov.songsSeen) || 0;
+          // top/tracks is capped at 100 DISTINCT songs, so a broad listener's
+          // tail is not in these figures. Sticky across the fan's accounts.
+          if (cov.truncated) todoArtists.statsfm.truncated = true;
+        }
       }
       // sfm === null means Stats.fm did not answer. Nothing is added, and this
       // handle is deliberately NOT marked done — so the providerScores block
@@ -4165,6 +4353,14 @@ async function refreshUser(entry, sb, linkedMap, nameInfo, lfmCache = null, host
       && !linkedAccounts.some(a => a.username && a.type !== 'lastfm' && a.type !== 'librefm')) {
     throw lastDeadError;
   }
+
+  // ── TODAY'S NON-CAMPAIGN ARTIST COUNTS, FOR THE DAILY TO-DO LIST ──────────
+  //
+  // AFTER the all-dead guard above on purpose: a fan that guard rethrows for is
+  // one whose every figure this run is a carried-forward cache value, and their
+  // row keeps its last-known numbers rather than being stamped with today. A
+  // store written for them would be claiming a measurement that did not happen.
+  await writeTodoArtistDays(sb, appUserId, dayWindowKey, todoArtists, entry.username);
 
   // REPORTED ONLY WHEN THERE IS SOMETHING TO SAY. Two cases, and the second is
   // the one that would otherwise be silent: twins were dropped, or the
@@ -5098,6 +5294,7 @@ export default async function handler(req, res) {
   lfmAcctSkipped = [];
   chartsfyWindowLog = [];
   lfmDedupLog = [];
+  todoArtistLog = [];
   // Reset EVERY run, so the key is re-probed once per run and recovery is
   // automatic. Do not move this, and do not persist it anywhere.
   lfmKeyRefused = false;
@@ -5929,6 +6126,11 @@ export default async function handler(req, res) {
     // which is different from a run where it was read and had nothing.
     chartsfyWindows: chartsfyWindowLog.length ? chartsfyWindowLog : null,
     lfmDedup: lfmDedupLog.length ? lfmDedupLog : null,
+    // Non-campaign artist days captured from ListenBrainz and Stats.fm, for the
+    // daily to-do list. Null when no fan on this run carried either source --
+    // which is DIFFERENT from a run where they were read and held nothing, and
+    // a `failed` entry is the one line worth acting on.
+    todoArtists: todoArtistLog.length ? todoArtistLog : null,
     // Titles Last.fm answered "Track not found" for. Expected and transient on
     // a release day; a title still listed here a day later is OUR spelling
     // being wrong, and its all-time figure is reading 0 for everybody.
