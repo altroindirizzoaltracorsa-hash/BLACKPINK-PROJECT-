@@ -98,7 +98,12 @@ built += `
 // a name in both places is a DUPLICATE EXPORT -- a SyntaxError, so this harness
 // asserts nothing and prints NO FAIL LINE while doing it. Count what a harness
 // asserted, not what it failed.
-export { lfmFetch, fetchUserPlaycount, fetchTrackPlays, refreshUser, LFM_RATE_PER_SEC, // Exported so this test reads the skip list under the key the module          // really uses. It used to hardcode 'bu_lfm_dead_v2', so the v3 bump          // aged a key nobody writes and the daily-retry check read 0 calls --          // a real failure, but against the test, not the code.          LFM_DEAD_KEY, acctKeyOf };
+export { lfmFetch, fetchUserPlaycount, fetchTrackPlays, refreshUser, LFM_RATE_PER_SEC,
+         // Exported so this test reads the skip list under the key the module
+         // really uses. It used to hardcode 'bu_lfm_dead_v2', so the v3 bump
+         // aged a key nobody writes and the daily-retry check read 0 calls --
+         // a real failure, but against the test, not the code.
+         LFM_DEAD_KEY, acctKeyOf };
 `;
 const dir = mkdtempSync(join(tmpdir(), 'bu-scrobble-'));
 const modPath = join(dir, 'cron-scrobbles.mjs');

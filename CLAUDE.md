@@ -5974,6 +5974,92 @@ the owner to **the two sharing cards generated on /soon**, not all eleven.
     second or two after load and `page.evaluate` throws mid-read. `.rs-title` is
     in the **static** markup and is a false signal for "the page rendered".
 
+## THE DAILY FIVE SAW CAMPAIGN SONGS ONLY FOR TWO SOURCES, AND THE DATA WAS IN OUR HANDS THE WHOLE TIME
+
+Asked 2027-01-01, against my own write-up of the limit: *"'Stats.fm,
+ListenBrainz or Musicat, we can see their campaign songs and nothing else' why
+can't we see the songs that's are outside the campaign?"* The sentence was
+accurate and it flattened three different situations into one. **For two of the
+three we could — the cron read them and threw them away.**
+
+- **THERE ARE EXACTLY TWO RAW-PLAY TABLES**, `extension_scrobbles` (written by
+  `api/ingest-scrobble.js`) and `chartsfy_scrobbles` (by `api/cron-scrobbles.js`).
+  Nothing writes one for Stats.fm, ListenBrainz or Musicat, so there was nothing
+  on disk to ask *"did this fan play Pink Venom today?"*
+- **BUT THE UPSTREAM LAYER DIFFERS PER SOURCE, and only the third is a real
+  limit.** `fetchLbRecentListens` returns **every listen for the week** with
+  `artist_name` and `track_name`; `top/tracks?after=&before=&limit=100` returns
+  the fan's **whole top-100 ranking** for the window. Both were filtered to
+  `TRACKS` and the rest fell out of scope on return. **Musicat is different in
+  kind**: `api/proxy-image.js` sends one POST per KNOWN track UUID
+  (`publicTrackId: TRACK_IDS[id]`), so a song we did not name is unknowable by
+  construction — and `MC_TRACKS` holds UUIDs for **10 of the 25** campaign
+  tracks, so it cannot see three fifths of the campaign either.
+- **FIXED 2027-01-01 for the two that were ours to fix**: the cron buckets the
+  unclaimed plays with `wrCreditedTo` where they already sit in memory and
+  writes five counts per fan per day to **`user_artist_days`**. `api/daily-todo.js`
+  reads it beside `todo_raw_artist_days`. **Zero extra requests to either
+  service.**
+  - **A COUNT STORE, NOT A THIRD RAW-PLAY TABLE, and the size is the reason.**
+    `extension_scrobbles` is ~246k rows and the raw Last.fm store is rolled back
+    with the database at 336–338 MB against its limit. This is ~42k small rows a
+    YEAR. **A store sized to the question rather than to the data stream.**
+    Cost, stated rather than hidden: no timestamps, so these rows can never feed
+    a cross-source dedup, and no titles, so never an album or song chart.
+  - **DISJOINT BY CONSTRUCTION, PER PLAY.** A listen is counted here only where
+    `trackMatches()` claims no track and a Stats.fm item only where
+    `sfmTrackIdOf()` returns null — each the same matcher that fills the campaign
+    half, which the list **adds** this to. Anything in both halves is counted
+    twice on the card, and **a double count looks exactly like an enthusiastic
+    fan**.
+  - **`wrCreditedTo`, NOT `countTracks`'s case-insensitive compare sixty lines
+    up in the same file.** That one folds `LiSA` onto `LISA` and is right THERE
+    because a title prefix has already matched. Here the artist name is the
+    **only** condition, so folding case walks the Japanese singer's catalogue
+    into LISA's row — the merge this repo shipped and reverted once on that
+    file's own `MEMBER_MAP`. **Symmetry between the two levels would look like
+    quality and cost accuracy**, which is already written at `MEMBER_MAP` and
+    had to be applied again one function over.
+  - **AN UNREAD WINDOW IS `null`, NEVER ZEROS.** `artistsToday` carries its own
+    `todayRead` flag off the HTTP response, because `todayItems` is `[]` both
+    when the call was throttled and when the fan played nothing — and the store
+    merges upward, so a confident zero is the one value it cannot take back.
+    **`sfmcache` went v4 → v5** for the same reason: a payload cached without
+    the field reads as *"played nothing by anyone"*.
+  - **THE 100-SONG CAP IS REPORTED, not inferred.** `top/tracks` holds 100
+    distinct songs a window, so a broad listener's tail is missing; `truncated`
+    is **sticky** per day and the card says the figures are a floor, rather than
+    letting an unticked box assert the fan did not play ROSÉ.
+  - **Live 2027-01-01**: `/api/statsfm?user=…&debug=3` → `artistsToday
+    {BLACKPINK: 21}` over 24 songs; the refresh reported the identical figure;
+    the table holds 16 rows across 16 fans, **15 of them measured zeros** — a
+    source that answered and found nothing, which is what makes `coverage` able
+    to say *we looked* instead of *we cannot see you*.
+  - The merge was proved against the real Postgres rather than read out of the
+    catalogue (`2027_01_probe_user_artist_days.sql`, writes then **rolls back**):
+    a LOWER re-read holds every figure, a mixed one raises per column,
+    `truncated` goes sticky, and two sources are two rows.
+
+- **AND IT EXPOSED A BREAKAGE ALREADY ON MAIN, FROM MY OWN EARLIER COMMIT.**
+  Making `TRACKS` an `export const` for the Daily Five meant the **14 harnesses
+  that stage `api/cron-scrobbles.js` into /tmp** were re-exporting a name the
+  module now exports itself: **duplicate export, SyntaxError, no `FAIL` line** —
+  they had been asserting nothing since that commit, and only five suites were
+  re-run at the time. **Re-run the harnesses that STAGE a module whenever that
+  module gains an export or a sibling import**, not only the ones whose subject
+  you changed.
+  - **My first fix was worse than the bug**: stripping every `export ` keyword
+    from the staged copy broke the harnesses that import the module's own
+    exports. The right fix is removing the duplicated names from each harness's
+    appended block.
+  - **And my second mangled one of them silently**: a regex that collapsed a
+    multi-line `export { … }` containing `//` comments onto one line commented
+    out its tail. `node --check` would not have caught it; running the harness
+    did.
+  - The sibling `artist_credit.js` import is **repointed at the real file** in
+    every harness rather than stubbed — it is the rule under test, and a stub
+    makes the harness assert against a copy.
+
 ## Auto-discovery of new releases
 
 `fetch_artist_streams.py` (the daily `fetch-catalog.yml` job) **auto-detects brand-new releases** so a fresh single/EP is counted from day one — no manual `FIXED_TRACKS` edit needed. This is what fixes the old failure mode where a drop (e.g. Jennie's *Fallen Angel* EP) went uncounted until someone noticed.

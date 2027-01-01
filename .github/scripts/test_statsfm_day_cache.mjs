@@ -123,11 +123,29 @@ check((noComments.match(/sfmcache:/g) || []).length === 1,
 check(!/dayKey\s*\|\|\s*'today'/.test(noComments),
   "the `dayKey || 'today'` spelling is gone");
 
-// ── §6 the version bump that goes with the timestamp change ─────────────────
-// playTimes changed meaning from a play END to a play START under an unchanged
-// field name, so every pre-existing cached payload had to become a miss.
-console.log('\n§6 the key version moved with the meaning of playTimes');
-check(before.startsWith('sfmcache:v4:'), 'the key is at v4', before.slice(0, 12));
+// ── §6 the key version and its written reason move together ────────────────
+//
+// THIS USED TO PIN THE LITERAL `sfmcache:v4:` and went red on the next bump --
+// a real failure against the test, not the code, which is the fault CLAUDE.md
+// records costing this very file's sibling a run ("it used to hardcode
+// 'bu_lfm_dead_v2', so the v3 bump aged a key nobody writes").
+//
+// What the key is FOR is that a payload whose shape changed cannot be served
+// from before the change. So the thing worth pinning is not a number but the
+// PAIRING: the version in the key must be the newest one the history block
+// above sfmCacheKey explains. A bump with no written reason fails, a reason
+// with no bump fails, and a legitimate bump needs no edit here.
+console.log('\n§6 the key version is the newest one the file documents');
+const documented = [...src.matchAll(/^\/\/ v(\d+):/gm)].map(m => Number(m[1]));
+check(documented.length >= 2,
+      'the file keeps a version history at all', `versions: [${documented}]`);
+const newest = Math.max(...documented);
+check(before.startsWith(`sfmcache:v${newest}:`),
+      `the key is at the newest documented version (v${newest})`,
+      before.slice(0, 14));
+// And it only ever goes forward: reverting the bump while leaving the note is
+// the shape that serves a stale payload under a new contract.
+check(newest >= 5, 'and no earlier than v5, where artistsToday landed', `v${newest}`);
 
 console.log(fails ? `\nFAILURES: ${fails}` : '\nAll correct.');
 process.exit(fails ? 1 : 0);
