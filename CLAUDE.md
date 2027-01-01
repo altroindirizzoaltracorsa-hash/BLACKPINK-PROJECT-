@@ -6059,6 +6059,202 @@ three we could — the cron read them and threw them away.**
   - The sibling `artist_credit.js` import is **repointed at the real file** in
     every harness rather than stubbed — it is the rule under test, and a stub
     makes the harness assert against a copy.
+  - **"EVERY HARNESS" MISSED ONE, AND A LAZY IMPORT IS WHY NOTHING SAID SO.**
+    `test_wrapped_charts.mjs` stages `cron-scrobbles.js` too, and its copy kept
+    the `./artist_credit.js` import — resolving to `/tmp/artist_credit.js`.
+    That module is loaded **lazily**, inside `campaignMatcher()`, whose
+    `.catch(() => null)` swallows the failure **by design**, so the campaign
+    side of §6 came back `null` — a real state the page renders as a dash with
+    its reason. Three checks read `(null)` rather than a load error, which is
+    the same *a run that asserts nothing looks like a run that passed* trap
+    one level down: the module DID load, and the thing it needed did not.
+    Fixed 2027-01-01 with the same guarded repoint the other harnesses carry.
+    **Where a harness stages a module that imports a sibling lazily, grep for
+    the sibling — the `catch` that protects production hides the staging bug.**
+
+## THE CARD GALLERY DREW EVERY CARD TWICE, AND THE CARDS BECAME A VIDEO
+
+Three things, 2027-01-01, all from the owner going through the Recap gallery
+on a phone.
+
+- **ONE OF THE FIRST AND THEN PAIRS OF EVERYTHING ELSE IS THE WHOLE
+  DIAGNOSIS.** Reported as *"The user side has double cards"*, with
+  screenshots: THE NUMBERS, TOP FIVE, TOP FIVE, SONG, SONG, ALBUMS, ALBUMS,
+  ARTISTS, ARTISTS, DAY BY DAY, DAY BY DAY, ME IN THE FANDOM, ME IN THE
+  FANDOM. **Thirteen thumbnails for seven cards.**
+  - `wrRenderCardStrip` clears the strip and appends **one thumbnail per
+    animation frame**, and its `_wrStripDone` guard was only set at the far
+    side of TWO awaits (`document.fonts.ready`, then `getBuLogo()`, a network
+    image on a cold load). A second caller inside that window passed the
+    guard too; its clear wiped the single thumbnail the first had appended by
+    then, it appended its own, and from there **both loops appended into the
+    same row, alternating**. A scatter, or a clean doubling from the first
+    card, would each mean something else — only two interleaved loops give
+    one of the first and pairs of the rest.
+  - **Why the YOU panel and not the fandom's:** `wrApplyScope('you')` reveals
+    the panel (the observer fires) AND calls `loadWrappedYou()`, whose render
+    re-observes when the fetch lands. The fandom panel is the default tab and
+    is built once.
+  - **Claimed synchronously now** (`_wrStripBusy`), before the first await,
+    and cleared in `finally` — an early return that left it set would make
+    the strip unbuildable for the rest of the session, which is worse than
+    the bug.
+  - **REPRODUCED AGAINST THE REAL PAGE BEFORE AND AFTER**, not reasoned: with
+    the guard removed, two concurrent renders give **9 thumbnails for 5
+    cards** in exactly the reported shape; with it, 5. `index.html` md5-
+    verified back afterwards.
+  - **`wrStripInvalidate()` also rebuilds rather than only clearing**, a
+    second defect found in the same function. `observe()` on an
+    already-observed element is a documented no-op, so it raises no new
+    intersection event — flipping the sort emptied the strip and **nothing
+    put it back** until the fan scrolled it out of view and in again. The
+    comment above `wrStripObserve()` relies on that no-op for safety; it is
+    the same property that strands the strip here.
+  - **My own test was wrong twice before the code was right once.**
+    `wrCards()` filters on `_wrCardData`, which is MODULE state owned by the
+    modal — outside a render it is usually null, so a bare `wrCards().length`
+    answered **0** for a payload full of figures and the precondition reported
+    an empty gallery. And a fresh `/recap` lands with `_wrScope` on `'you'`,
+    so `#wr-community` is `display:none`, the strip has no `offsetParent` and
+    the renderer correctly declines — a first draft assumed the fandom tab was
+    the default and spent a run reporting that as a failure of the fix.
+
+- **THE RECAP REEL — the cards as one ~17s video.** Asked for as *"i was
+  wondering if we could download the recaps as video as well"*, then *"yes
+  build the card reel, fix the android file type first"*.
+  - **THE CARDS AND NOT THE STORY.** The story is the better watch and it is
+    a PAGE — DOM nodes, CSS animations, the drifting wall — and
+    `canvas.captureStream()` cannot see a DOM. Recording it means rasterising
+    every slide per frame or rebuilding all twenty-two as canvas drawings.
+    The share cards are already canvas, drawn by functions this file has, at
+    exactly the size a story post wants.
+  - **THE ANDROID FILE TYPE IS WHY IT IS NOT JUST MediaRecorder.** Its
+    default on Chrome is `video/webm`, and **Instagram and TikTok reject that
+    container outright** — a fan gets a file that saves, plays in their
+    gallery and cannot be posted, with nothing saying why.
+  - **Encoded with WebCodecs into a real MP4 by `mp4-muxer` with `fastStart:
+    'in-memory'`** — the moov atom at the FRONT, which is Meta's published
+    requirement. Chrome's own MediaRecorder can emit MP4 now but emits a
+    **FRAGMENTED** one (moof/mdat, no index up front).
+  - **WHETHER THE INSTAGRAM APP IS AS STRICT AS META'S SERVER-SIDE FETCHER IS
+    NOT SETTLED, and could not be settled from here.** The documented
+    requirement is about the Graph API's fetcher; our path is the share
+    sheet, reading a local file. **The one test that settles it is a fan
+    posting one.** Writing a correct MP4 costs 74 KB of CDN and removes the
+    question rather than betting on the answer.
+  - **Four layers, each degrading rather than breaking:** WebCodecs+muxer
+    (also the fastest — it encodes as quickly as the hardware allows), then
+    MediaRecorder asking for `video/mp4;codecs=avc1` **before any webm**, then
+    webm (the button says *"Save .webm (won't post)"* rather than passing it
+    off as working), then the still card, which is what older iOS already
+    gets. `wrLoadMuxer()` resolves **null** and never rejects, so a blocked
+    CDN or an ad blocker falls through instead of taking the button down.
+  - **TWO BUFFERS, NOT ONE PER CARD.** Seven 1080×1920 canvases is ~58 MB of
+    pixels held at once, a real risk on the cheap Android phones much of this
+    fandom streams on. Only the outgoing and incoming cards are needed at the
+    same time, so the pair is swapped and each card is drawn exactly once.
+  - **The MediaRecorder path runs in REAL TIME** — `captureStream` samples the
+    wall clock, so a seventeen-second reel takes seventeen seconds to make.
+    Driving it faster records a reel that plays back in two.
+  - **`_cardShareBlob` is re-armed inside the tap.** `wrCardRedraw()`
+    overwrites it with a still of whichever card the fan flipped to, so a reel
+    built and then flipped past would silently share a JPEG under a button
+    that says video. Re-asserting in the click handler is synchronous and
+    inside the gesture, which is what iOS requires of `navigator.share`
+    anyway.
+  - **The CDN file was READ before it was written into the page**, through a
+    GitHub runner (the session proxy refuses jsdelivr): 73,921 bytes opening
+    `"use strict"; var Mp4Muxer = (() => {`, so the global is `Mp4Muxer` and
+    the version is pinned at `5.2.2`.
+  - **WHAT NO TEST HERE CAN CHECK, said plainly.** Playwright's Chromium ships
+    **without H.264**, so neither encoder can produce an MP4 in CI —
+    `VideoEncoder.isConfigSupported` refuses every avc1 config and
+    `MediaRecorder.isTypeSupported('video/mp4')` is false. A test that waited
+    for a file would pass by measuring the **webm fallback** and say nothing
+    about the thing that was asked for. What is pinned is the DECISION: the
+    ordering, that the chooser honours it, that it still falls back, that
+    every card really appears in the reel, and in source that `fastStart` and
+    an exact muxer version are asked for.
+  - **THE COMMENT-STRIPPER ATE `https://`, and the check failed against
+    correct code.** `//` inside a URL is what a line-comment regex matches, so
+    stripping comments deletes the rest of every URL in the file and the
+    version-pin check read `absent` for a constant plainly there. It reads the
+    RAW source now, anchored on the declaration so a URL in a comment cannot
+    satisfy it.
+
+- **AND THE STRIP WAS PUTTING `null` BACK OVER THE OPEN MODAL'S PAYLOAD.**
+  Found only because adding three cards made the window wide enough to hit
+  every run: the suite's overlap guard started reporting **11 ink bands where
+  it expects 9**, and four hypotheses in a row were wrong because the failure
+  message printed the band list and **not which card it had measured**.
+  - `wrRenderCardStrip` borrowed `_wrCardData`/`_wrCardIdx` — set them,
+    render, put them back in a `finally` — so that a fan opening the modal
+    mid-render would not find the picker pointing at whichever card the strip
+    had reached. **The restore was the worse half.** The strip appends one
+    thumbnail per animation frame, so its `finally` lands a second or more
+    later; `openWrappedCard()` runs inside that window, sets its own payload,
+    and the strip then writes the OLD value back over it — **`null`, on the
+    first build**, which every `ok` gate reads as *no cards at all*.
+  - **At five cards the window was narrow; at eight it is routine.** This is
+    the shape of bug that arrives as a side effect of an unrelated change and
+    looks like the unrelated change's fault.
+  - **The fix removes the borrow rather than guarding it.** `wrCardsFor(d)`
+    takes the payload and `drawWrappedCard(canvas, d, logo, card)` takes the
+    card, so the strip — and the reel, which borrowed the same way and builds
+    for *seconds* — touch no module state. `wrCards()` is now
+    `wrCardsFor(_wrCardData)`, one definition.
+  - **Isolated, the card rendered 9 bands with the fix in place**, which is
+    what sent me looking at the suite's history rather than at the card: the
+    difference was the page, not the drawing. **Run the check on its own
+    before theorising about what it drew.**
+  - **A GUARD THAT CANNOT NAME ITS SUBJECT COSTS MORE THAN IT SAVES.** The
+    band check now prints the card id, `d.stats` and the song count in its
+    failure detail — ruling out "it measured something else" is the first
+    move, and it was not possible from the old message.
+  - **Mutation-tested, and the first attempt at the central one FAILED TO
+    FAIL.** Restoring the borrow with a microtask restore (`Promise.resolve()
+    .then(...)`) lands before `openWrappedCard` and failed **nothing** — the
+    bug is in the restore being SECONDS late, so the mutation has to put it
+    back in the `finally` after the animation-frame loop. Faithfully, it fails
+    1 check reading `10 ink bands on "streamers"` — the picker left on the
+    strip's last index, which is the hazard the borrow existed to prevent,
+    arriving from the restore. **A mutation that approximates the timing of a
+    timing bug reproduces nothing.**
+
+- **BADGES, VOTES AND EVERYTHING — three cards that were missing from BOTH
+  tabs.** The owner's answer to what was absent: *a BADGES card + a VOTES
+  card* and *one card with everything on it*.
+  - **Nothing had to be added to the payload.** `badges` and `votes` were
+    reachable only through `fandom`, a YOU-only object that squeezes each into
+    one tile; the fandom's own figures have been in its STORY since the story
+    existed and on no card at all.
+  - **A STAMP IS NOT A PRE-SAVE BADGE** and the BADGES card is stamps only —
+    the story already says why: a daily stamp is collected again every day a
+    song is played, so it HAS a count; an Early Supporter badge is one per fan
+    per release, and counting those is counting releases. One "badges" figure
+    covering both is a number meaning two things. The test fails if a pre-save
+    string ever appears on it.
+  - **The gate wants the LIST, not only the headline.** `stamps` comes back
+    null with a `reason` for a fan whose scrobbler could not be read, and a
+    card whose only figure is a dash is not a card. With rows to show, the
+    dash is honest and the rows carry it.
+  - **EVERYTHING reuses `d.stats` rather than re-deriving it** — those three
+    tiles are already resolved per scope for THE NUMBERS, and a second copy of
+    that arithmetic is the lockstep-editing trap this file has paid for
+    repeatedly. Its other three are chosen NOT to repeat them, and "BOARD
+    WINS" is replaced by the OG count on the fandom side, where a fandom
+    cannot win against itself.
+  - **ONLY THE RENDER SHOWED THE LAYOUT FAULTS, again.** TOP FIVE and TOP
+    STREAMERS pin their label at a fixed y and CENTRE the rows below, which is
+    right when the band is full and **strands the label two hundred pixels
+    above the first row when it is not** — rendered with three awards it read
+    as a heading for nothing. The label travels with the block now. And the
+    first EVERYTHING card carried `CAMPAIGN SONGS · EVERY BLACKPINK SONG WE
+    SCROBBLED`: **two contradictory scopes on one line, saying neither.** The
+    caveat now qualifies the two lines it is about and nothing else.
+  - **The shared fixture had to grow a third `byTrack` row.** With two, the
+    BADGES gate correctly refused and §18 measured nothing — caught by its own
+    precondition, which is what that precondition is for.
 
 ## Auto-discovery of new releases
 

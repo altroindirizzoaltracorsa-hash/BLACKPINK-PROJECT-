@@ -31079,6 +31079,16 @@ const WR_CARDS = [
   // the teaser payload has no numbers in it at all, and a card whose answer
   // is always yes would draw a frame of dashes on /soon.
   { id: 'numbers', label: 'THE NUMBERS',       ok: d => !d.teaserOnly,                  draw: drawWrCardNumbers },
+  // EVERYTHING ON ONE IMAGE, asked for 2027-01-01 ("the card with all the
+  // data is missing"). Second, not last: a fan posting one card posts this
+  // one, and the gallery is read left to right.
+  //
+  // IT IS NOT A BIGGER `numbers`. THE NUMBERS leads with the headline figure
+  // and five songs; this one is the whole year at a glance -- six tiles, the
+  // top three songs, and the artist and album that won -- and is deliberately
+  // denser than anything else here, because that is what was asked for.
+  { id: 'all',     label: 'EVERYTHING',
+    ok: d => !d.teaserOnly && d.total != null && d.songs.length >= 3, draw: drawWrCardAll },
   { id: 'top5',    label: 'TOP FIVE',          ok: d => d.songs.length >= 3,            draw: drawWrCardTop5 },
   { id: 'song',    label: 'SONG OF THE YEAR',  ok: d => d.songs.length >= 1,            draw: drawWrCardSong },
   // THE TWO THE PAYLOAD HAS CARRIED SINCE THE CHARTS LANDED. The note below
@@ -31098,6 +31108,27 @@ const WR_CARDS = [
   { id: 'albums',  label: 'TOP ALBUMS',        ok: d => (d.albums || []).length >= 3,   draw: drawWrCardAlbums },
   { id: 'artists', label: 'TOP ARTISTS',       ok: d => (d.artists || []).length >= 3,  draw: drawWrCardArtists },
   { id: 'chart',   label: 'DAY BY DAY',        ok: d => (d.daily || []).length >= 7,    draw: drawWrCardChart },
+  // BADGES AND VOTES, added 2027-01-01 because the owner went through the
+  // gallery and found them absent from BOTH tabs. Both have been in the
+  // payload and in the story from the start; only the fan's own figures had
+  // a card, and only as one corner of ME IN THE FANDOM.
+  //
+  // A STAMP IS NOT A PRE-SAVE BADGE and this card is about stamps only. The
+  // story says it in as many words: a daily stamp is collected again every
+  // day a song is played, so it HAS a count; an Early Supporter badge is one
+  // per fan per release, and counting those is counting releases. One
+  // "badges" figure covering both is a number meaning two things.
+  //
+  // THE GATE WANTS THE LIST, not only the headline. `stamps` can come back
+  // null with a `reason` -- a fan whose scrobbler we could not read -- and a
+  // card whose only figure is a dash is not a card. With rows to show, the
+  // dash is honest and the rows carry it.
+  { id: 'badges',  label: 'BADGES',
+    ok: d => !!d.badges && ((d.badges.stamps > 0)
+             || (d.badges.byTrack || []).filter(r => (r.times || 0) > 0).length >= 3),
+    draw: drawWrCardBadges },
+  { id: 'votes',   label: 'VOTES',
+    ok: d => (d.votes?.total || 0) > 0, draw: drawWrCardVotes },
   { id: 'fandom',  label: 'ME IN THE FANDOM',  ok: d => d.scope === 'you' && !!d.fandom, draw: drawWrCardFandom },
   // COMMUNITY ONLY, and the mirror of the fandom card above: that one is a
   // fan's place inside the fandom, this one is the fandom's own roll of
@@ -31250,7 +31281,20 @@ function recapLanding(now = Date.now()) {
   return null;
 }
 
-function wrCards()    { return WR_CARDS.filter(c => _wrCardData && c.ok(_wrCardData)); }
+// WHICH CARDS A GIVEN PAYLOAD OFFERS, ASKED WITHOUT MODULE STATE.
+//
+// `wrCards()` reads `_wrCardData`, which belongs to the MODAL, and the card
+// strip used to borrow it -- set it, render, put it back in a `finally`. That
+// restore is a stomp: `openWrappedCard()` can land while the strip is still
+// building (it appends one thumbnail per animation frame) and set its own
+// payload, and the strip then puts the OLD value back over it. With five
+// cards the window was narrow; at eight it is routine, and `_wrCardData` came
+// back NULL -- which every `ok` gate reads as "no cards at all".
+//
+// So the strip asks this instead and touches nothing. Same filter, one
+// definition, no borrow to get wrong.
+function wrCardsFor(d) { return WR_CARDS.filter(c => d && c.ok(d)); }
+function wrCards()    { return wrCardsFor(_wrCardData); }
 function wrCardCur()  { return wrCards()[_wrCardIdx] || WR_CARDS[0]; }
 
 function wrCardStep(n) {
@@ -31384,17 +31428,20 @@ async function wrRenderCardStrip(scope) {
   const gen = _wrStripGen;
   const stale = () => gen !== _wrStripGen;
 
-  // The picker reads module state, so the strip has to borrow it and put it
-  // back: a fan who opens the modal mid-render must not find it pointing at
-  // whichever card the strip happened to reach.
-  const keepData = _wrCardData, keepIdx = _wrCardIdx;
-  _wrCardData = data;
+  // NOTHING IS BORROWED. This used to set `_wrCardData`/`_wrCardIdx` and put
+  // them back in a `finally`, so that a fan opening the modal mid-render did
+  // not find the picker pointing at whichever card the strip had reached.
+  // The restore was the worse half: openWrappedCard() lands inside the render
+  // (one thumbnail per animation frame, so the window is the whole build) and
+  // sets its OWN payload, and the finally then wrote the old one back over
+  // it -- null, in the common case of the first build. wrCardsFor(data) and
+  // drawWrappedCard(..., card) take what they need as arguments instead.
   try {
     await document.fonts.ready;
     if (stale()) return;
     _cardLogo = await getBuLogo();
     if (stale()) return;
-    const list = wrCards();
+    const list = wrCardsFor(data);
     if (!list.length) return;
     _wrStripDone[scope] = true;
     el.innerHTML = '';
@@ -31405,8 +31452,7 @@ async function wrRenderCardStrip(scope) {
     const thumbs = [];
 
     const paint = (i, cv) => {
-      _wrCardIdx = i;
-      drawWrappedCard(off, data, _cardLogo);
+      drawWrappedCard(off, data, _cardLogo, list[i]);
       const c2 = cv.getContext('2d');
       c2.imageSmoothingQuality = 'high';
       c2.clearRect(0, 0, cv.width, cv.height);
@@ -31455,8 +31501,6 @@ async function wrRenderCardStrip(scope) {
     // rest of the session -- the failure this guard would then be causing is
     // worse than the one it prevents.
     _wrStripBusy[scope] = false;
-    _wrCardData = keepData;
-    _wrCardIdx = keepIdx;
   }
 }
 
@@ -31650,11 +31694,7 @@ async function openWrappedCard(scope, cardId) {
   // (the teaser after launch, a scope with no figures) that fallback throws
   // mid-draw and leaves an empty modal open over the page. A caller with no
   // card to open opens nothing.
-  const _keepIdx = _wrCardIdx, _keepData = _wrCardData;
-  _wrCardData = data;
-  const _offered = wrCards().length;
-  _wrCardData = _keepData; _wrCardIdx = _keepIdx;
-  if (!_offered) return;
+  if (!wrCardsFor(data).length) return;
   const overlay = document.getElementById('card-overlay');
   const label   = document.getElementById('card-box-label');
   overlay.style.display = 'flex';
@@ -31786,11 +31826,10 @@ function wrReelPainter(data, list) {
   const ctx = out.getContext('2d');
   let prev = mk(), cur = mk(), curSeg = -1;
 
-  const drawCard = (cv, i) => {
-    const keep = _wrCardIdx;
-    _wrCardIdx = i;
-    try { drawWrappedCard(cv, data, _cardLogo); } finally { _wrCardIdx = keep; }
-  };
+  // The card is an ARGUMENT, never `_wrCardIdx`. The reel takes seconds to
+  // build and the fan can flip cards underneath it; moving the picker's index
+  // to paint a frame is the same stomp the strip had.
+  const drawCard = (cv, i) => drawWrappedCard(cv, data, _cardLogo, list[i]);
 
   return { total, canvas: out, paint(f) {
     const seg  = Math.min(list.length - 1, Math.floor(f / holdF));
@@ -31939,11 +31978,9 @@ async function wrMakeReel(scope) {
   const data  = wrBuildCardData(scope);
   if (!data) return;
 
-  // The picker's module state, borrowed exactly as the strip borrows it.
-  const keepData = _wrCardData, keepIdx = _wrCardIdx;
-  _wrCardData = data;
-  const list = wrCards();
-  if (!list.length) { _wrCardData = keepData; _wrCardIdx = keepIdx; return; }
+  // ASKED OF THE PAYLOAD, not borrowed from the picker -- see wrCardsFor().
+  const list = wrCardsFor(data);
+  if (!list.length) return;
 
   _wrReelBusy = true;
   if (btn) { btn.disabled = true; }
@@ -31992,8 +32029,6 @@ async function wrMakeReel(scope) {
     if (btn) { btn.disabled = false; btn.textContent = '⬡ Make a video'; }
   } finally {
     _wrReelBusy = false;
-    _wrCardData = keepData;
-    _wrCardIdx = keepIdx;
   }
 }
 
@@ -32030,18 +32065,23 @@ const WR_HEAD   = '"Bebas Neue", sans-serif';
 // section (the redraw on format change, the story's share button, the modal's
 // own re-render) call drawWrappedCard(canvas, data, logo) and know nothing
 // about which card is showing.
-function drawWrappedCard(canvas, d, logo) {
+// `card` is optional and defaults to whatever the modal is on. The strip
+// passes its own, so it can draw a card without moving `_wrCardIdx` under a
+// modal that may have opened since — the other half of the stomp described at
+// wrCardsFor().
+function drawWrappedCard(canvas, d, logo, card) {
   const ctx = canvas.getContext('2d');
   const W = canvas.width, H = canvas.height;
+  const cur = card || wrCardCur();
   wrCardGround(ctx, W, H);
   // The window is on EVERY card but one. A Recap that does not say which days
   // it covers is the thing this feature must not ship as -- but the teaser is
   // not reporting a window, it is announcing a date, and two dates at the top
   // of one poster is the reader working out which is which. It carries the
   // window lower down instead, in its own words.
-  if (!wrCardCur().noEyebrow) wrCardEyebrow(ctx, W, d);
+  if (!cur.noEyebrow) wrCardEyebrow(ctx, W, d);
   wrCardWatermark(ctx, W, H, d);
-  (wrCardCur().draw || drawWrCardNumbers)(ctx, W, H, d, logo);
+  (cur.draw || drawWrCardNumbers)(ctx, W, H, d, logo);
   wrCardFooter(ctx, W, H, logo);
 }
 
@@ -33269,6 +33309,191 @@ function drawWrCardFandom(ctx, W, H, d, logo) {
     wrCardStatTile(ctx, 72 + (TW + 36) * (i % 2), 830 + Math.floor(i / 2) * (TH + 40),
                    TW, TH, k, v, sub);
   });
+}
+
+// ── 8. BADGES ─────────────────────────────────────────────────────────────
+// Asked for 2027-01-01. DAILY STAMPS ONLY — see the gate above for why that
+// is a decision and not a shortcut.
+//
+// NO SLEEVES ON THE ROWS, and this is borrowed rather than rediscovered: the
+// story's badge list showed album covers once and read as a second song list
+// carrying different numbers, reported twice. The rows say the song and how
+// the stamp was earned, and nothing that looks like the TOP FIVE card.
+function drawWrCardBadges(ctx, W, H, d, logo) {
+  const b = d.badges || {};
+  const you = d.scope === 'you';
+  wrCardTitle(ctx, W, you ? 'MY BADGES' : 'THE BADGES WE EARNED', 230, 112);
+
+  ctx.textAlign = 'center';
+  wrCardLabel(ctx, you ? 'DAILY STAMPS I COLLECTED' : 'DAILY STAMPS THE FANDOM COLLECTED',
+              W / 2, 330, 25, 0.5, 4);
+  // A DASH, NEVER A ZERO. `stamps` is null when the fan's scrobbler could not
+  // be read, and "0 stamps" is a claim about them that the data never made.
+  // Same rule as the fandom card's tiles.
+  ctx.fillStyle = '#FF0066';
+  ctx.letterSpacing = '2px';
+  fillTextFit(ctx, b.stamps == null ? '—' : _wrFmt(b.stamps), W / 2, 520, 200, W - 160, WR_HEAD);
+  ctx.letterSpacing = '0px';
+  if (b.stamps == null && b.reason) {
+    wrCardLabel(ctx, String(b.reason).toUpperCase(), W / 2, 590, 21, 0.4, 3);
+  }
+
+  const rows = (b.byTrack || [])
+    .filter(r => (r.times || 0) > 0)
+    .slice().sort((x, y2) => (y2.times || 0) - (x.times || 0))
+    .slice(0, 5);
+  if (!rows.length) return;
+
+  // THE LABEL RIDES WITH THE LIST, which is not how the older cards do it and
+  // is a correction rather than a variation. TOP FIVE and TOP STREAMERS pin
+  // their label at a fixed y and then CENTRE the rows in the band below, which
+  // is right when the band is full and leaves the label stranded a couple of
+  // hundred pixels above the first row when it is not -- rendered with three
+  // rows, it reads as a heading for nothing. Here the label sits a fixed
+  // distance above the FIRST ROW wherever that lands.
+  const TOP = 760, BOT = 1700;
+  const step = Math.min(215, (BOT - TOP) / Math.max(1, rows.length));
+  // Capped: these rows carry a sub-line, so the title cannot take the whole
+  // step the way the votes card's can.
+  const size = Math.min(122, Math.round(step * 0.58));
+  // The block is centred in the band AND the label travels with it, so a
+  // short list floats as one group rather than either hugging the top with a
+  // gap under it or leaving its own heading stranded above it.
+  const y0   = TOP + Math.max(0, (BOT - TOP) - step * rows.length) / 2;
+  ctx.textAlign = 'left';
+  wrCardLabel(ctx, you ? 'EARNED MOST' : 'EARNED MOST, BETWEEN ALL OF US',
+              72, y0 - 58, 24, 0.5, 4);
+  wrCardRankList(ctx, W, rows.map(r => {
+    const mult = Math.max(1, r.bestMult || 1);
+    return {
+      title: _wrTrackMeta(r.id).title,
+      // SAYS WHAT A TIER IS, never the word "tier". A stamp is one day the
+      // song's daily play goal was hit; a multiple is that goal reached that
+      // many times over inside one UTC day. "Best tier x3" was asked about
+      // directly once and answered nothing: tier of what?
+      sub:   mult > 1 ? `BEST DAY ${mult}× THE GOAL` : 'HIT THE DAILY GOAL',
+      value: _wrFmt(r.times),
+    };
+  }), y0, step, size, { art: false });
+
+  ctx.textAlign = 'center';
+  wrCardLabel(ctx, 'ONE STAMP FOR EACH DAY A SONG\u2019S DAILY GOAL WAS HIT',
+              W / 2, 1756, 21, 0.38, 3);
+}
+
+// ── 9. VOTES ──────────────────────────────────────────────────────────────
+function drawWrCardVotes(ctx, W, H, d, logo) {
+  const v = d.votes || {};
+  const you = d.scope === 'you';
+  // "OUR VOTES", not the story's "And we voted". A kicker leans on the slide
+  // before it; a card is posted on its own with nothing in front of it.
+  wrCardTitle(ctx, W, you ? 'MY VOTES' : 'OUR VOTES', 230, 112);
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#FF0066';
+  ctx.letterSpacing = '2px';
+  fillTextFit(ctx, _wrFmt(v.total || 0), W / 2, 560, 210, W - 160, WR_HEAD);
+  ctx.letterSpacing = '0px';
+  wrCardLabel(ctx, you ? 'VOTES I CAST THIS YEAR' : 'VOTES THE FANDOM CAST THIS YEAR',
+              W / 2, 640, 26, 0.5, 4);
+
+  const awards = (v.byAward || []).filter(a => a && a.award && a.votes > 0)
+    .slice().sort((x, y2) => (y2.votes || 0) - (x.votes || 0)).slice(0, 5);
+  if (awards.length) {
+    // Same correction as the badges card: the label travels with the block.
+    // Three awards is the common case here, not an edge one.
+    // THE ROWS SPREAD TO FILL, the size does not. Three awards over a
+    // 940px band is an airy list; three awards huddled in the middle of it
+    // with voids above and below is a card that looks unfinished. So the
+    // STEP grows and the type is capped where it is legible.
+    const TOP = 760, BOT = 1700;
+    const step = Math.min(250, (BOT - TOP) / Math.max(1, awards.length));
+    const size = Math.min(132, Math.round(step * 0.62));
+    const y0   = TOP + Math.max(0, (BOT - TOP) - step * awards.length) / 2;
+    ctx.textAlign = 'left';
+    wrCardLabel(ctx, 'WHERE THEY WENT', 72, y0 - 58, 24, 0.5, 4);
+    wrCardRankList(ctx, W, awards.map(a => ({
+      title: String(a.award), value: _wrFmt(a.votes),
+    })), y0, step, size, { art: false });
+  }
+
+  // THE DAYS ARE A SECOND FACT AND GO AT THE FOOT, not beside the headline.
+  // Two numbers at the top of a card whose whole job is the first one is the
+  // fault the story's stamps slide had its caption removed for.
+  if (v.mamaDays > 0) {
+    ctx.textAlign = 'center';
+    wrCardLabel(ctx, `ACROSS ${_wrFmt(v.mamaDays)} DAYS OF MAMA VOTING`, W / 2, 1752, 22, 0.4, 3);
+  }
+}
+
+// ── 10. EVERYTHING ────────────────────────────────────────────────────────
+// The whole year on one image, asked for 2027-01-01. Denser than any other
+// card here on purpose; every other one is a single idea.
+//
+// IT REUSES `d.stats` RATHER THAN RE-DERIVING IT. Those three tiles are
+// already resolved per scope for THE NUMBERS card, and a second copy of that
+// arithmetic is the lockstep-editing trap this file has paid for repeatedly
+// -- the first time one drifted, two cards would disagree about the same fan.
+function drawWrCardAll(ctx, W, H, d, logo) {
+  const you = d.scope === 'you';
+  wrCardTitle(ctx, W, you ? 'MY YEAR, ALL OF IT' : 'OUR YEAR, ALL OF IT', 224, 108);
+
+  ctx.textAlign = 'center';
+  wrCardLabel(ctx, you ? 'STREAMS I LOGGED' : 'STREAMS LOGGED BY THE FANDOM',
+              W / 2, 318, 25, 0.5, 5);
+  ctx.fillStyle = '#FF0066';
+  ctx.letterSpacing = '2px';
+  fillTextFit(ctx, _wrFmt(d.total), W / 2, 470, 168, W - 160, WR_HEAD);
+  ctx.letterSpacing = '0px';
+
+  // SIX TILES, 3x2. The top row is the card's own three; the bottom row is
+  // the three nothing else on this card shows.
+  const tiles = [...(d.stats || []).map(([k, v]) => [k, v, '']), ...(d.extra || [])];
+  const TW = (W - 144 - 48) / 3, TH = 180;
+  tiles.slice(0, 6).forEach(([k, v, sub], i) => {
+    wrCardStatTile(ctx, 72 + (TW + 24) * (i % 3), 540 + Math.floor(i / 3) * (TH + 22),
+                   TW, TH, k, v, sub);
+  });
+
+  ctx.textAlign = 'left';
+  wrCardLabel(ctx, d.unit === 'perday' ? 'MOST PLAYED · A DAY' : 'MOST PLAYED · TOTAL',
+              72, 1016, 24, 0.5, 4);
+  const songs = d.songs.slice(0, 3);
+  wrCardRankList(ctx, W, songs.map(s => ({
+    art: _wrCardArt[s.id], title: _wrTrackMeta(s.id).title, value: _wrSongVal(d, s),
+  })), 1058, 152, 118);
+
+  // THE ARTIST AND THE ALBUM THAT WON, one line each, and ONLY when the
+  // charts are there. They come from the scrobble charts, which a fan with no
+  // captured history does not have -- a line reading "TOP ALBUM —" is worse
+  // than no line, so the band is simply left out.
+  const top = [];
+  const a0 = (d.artists || [])[0], b0 = (d.albums || [])[0];
+  if (a0?.name)  top.push(['TOP ARTIST', a0.name]);
+  if (b0?.album) top.push(['TOP ALBUM',  b0.album]);
+  top.forEach(([k, v], i) => {
+    const y = 1576 + i * 92;
+    ctx.textAlign = 'left';
+    wrCardLabel(ctx, k, 72, y, 22, 0.42, 4);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = 'rgba(255,255,255,0.94)';
+    // FIT, NOT CLIP. `Ruby (The Complete Collection)` is a real album name on
+    // this chart and it is 30 characters.
+    fillTextFit(ctx, String(v).toUpperCase(), W - 72, y, 40, W - 420, WR_HEAD);
+  });
+
+  // THE CAVEAT QUALIFIES THE TWO LINES ABOVE IT AND NOTHING ELSE, which the
+  // first version got wrong: it read "CAMPAIGN SONGS · EVERY BLACKPINK SONG WE
+  // SCROBBLED", two contradictory scopes on one line, and said neither. MOST
+  // PLAYED is the campaign list every card here shows and needs no caption;
+  // the artist and the album are the wider count, and the sentence is the one
+  // TOP ALBUMS and TOP ARTISTS already carry, word for word.
+  if (top.length) {
+    ctx.textAlign = 'center';
+    wrCardLabel(ctx, you ? 'TOP ARTIST & ALBUM: EVERY BLACKPINK SONG I SCROBBLED'
+                         : 'TOP ARTIST & ALBUM: EVERY BLACKPINK SONG WE SCROBBLED',
+                W / 2, 1768, 20, 0.34, 3);
+  }
 }
 // ── SHARE TO SOCIAL ──────────────────────────────────────────────────────────
 async function shareCard() {

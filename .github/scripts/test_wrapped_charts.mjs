@@ -99,8 +99,27 @@ const OG_CUTOFF = '2026-07-01';
 const fetchChartsfyPlays = async () => null;
 const chartsfyCountingEnabled = () => false;
 `;
+// THE SIBLING IMPORT, REPOINTED AT THE REAL FILE. The staged copy lives in
+// /tmp, so './artist_credit.js' resolves to /tmp/artist_credit.js and the
+// module throws on load -- and this one is loaded LAZILY, inside
+// campaignMatcher(), whose `.catch(() => null)` swallows it by design. So the
+// whole campaign side of §6 came back `null`, which is a real state the page
+// renders as a dash, and nothing anywhere said the harness had not loaded the
+// matcher it exists to test. Repointed rather than stubbed: it is the
+// project's one artist-credit rule, and a stub makes this assert against a
+// copy of it. (The guard is the point -- if cron-scrobbles.js ever spells
+// this import differently, the harness must stop rather than go quiet.)
+function repointArtistCredit(body) {
+  const line = "import { wrCreditedTo, WR_MEMBERS } from './artist_credit.js';";
+  if (!body.includes(line)) {
+    console.error('api/cron-scrobbles.js no longer imports artist_credit.js that way; fix this staging.');
+    process.exit(1);
+  }
+  return body.replace(line, line.replace("'./artist_credit.js'", JSON.stringify(root + 'api/artist_credit.js')));
+}
+
 writeFileSync(join(dir, 'cron-scrobbles.js'),
-  stubs + strip(cronSrc, CRON_IMPORTS, 'api/cron-scrobbles.js'));
+  stubs + repointArtistCredit(strip(cronSrc, CRON_IMPORTS, 'api/cron-scrobbles.js')));
 // The reset is written HERE rather than in api/wrapped.js because appended
 // code shares the module's scope and can assign to its `let`s. The two memos
 // exist so the personal panel does not re-read an unchanging table once per

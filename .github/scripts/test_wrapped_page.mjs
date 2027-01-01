@@ -82,8 +82,13 @@ const MOCK_COMMUNITY = {
   votes: { total: 2465927, byAward: [{ award: 'VMAs', votes: 2224890 }], mamaDays: 12 },
   // Deliberately null: a fan with no Last.fm handle has no badge row at all,
   // and the whole point is that this must not render as 0.
+  // THREE ROWS, because that is the BADGES card's floor: with `stamps` null
+  // its only other figure is the list, and a card whose single number is a
+  // dash is not a card. Two rows here meant that card was silently not
+  // offered and §18 measured nothing -- caught by its own precondition.
   badges: { stamps: null, days: null, reason: 'no Last.fm account linked',
             byTrack: [{ id: 'jump', times: 47, bestMult: 3 },
+                      { id: 'go', times: 12, bestMult: 2 },
                       { id: 'ccety', times: 1, bestMult: 1 }] },
   leaderboard: { daily: 0, weekly: 0, periods: 188, byBoard: [] },
   // Early Supporter badges: not in user_stamps, counted off the auth records.
@@ -598,7 +603,9 @@ const BANDS = await page.evaluate(() => {
   }
   if (cur) { cur.to = 1760; bands.push(cur); }
   // Drop 1-2px antialiasing fragments shed by the larger glyphs.
-  return bands.filter(b => b.to - b.from >= 3).map(b => `${b.from}-${b.to}`);
+  return { card: wrCardCur().id, stats: JSON.stringify(_wrCardData.stats),
+           songs: (_wrCardData.songs || []).length,
+           bands: bands.filter(b => b.to - b.from >= 3).map(b => `${b.from}-${b.to}`) };
   } finally {
     window.wrCardPanel = panel;
     window.drawNoise = noise;
@@ -611,9 +618,14 @@ const BANDS = await page.evaluate(() => {
 // becomes wrong the moment the fixture gains a song, and then gets "fixed" by
 // bumping the number, which retires the check.
 const EXPECT_BANDS = 5 + Math.min(5, MOCK_COMMUNITY.songs.filter(s => s.plays > 0).length);
-check(BANDS.length === EXPECT_BANDS,
+// THE MESSAGE NAMES WHICH CARD IT MEASURED. It used to print only the band
+// list, so when this failed there was no way to tell a real overlap from the
+// guard having been pointed at a different card -- which is the first thing to
+// rule out, and cost four wrong hypotheses on 2027-01-01.
+check(BANDS.bands.length === EXPECT_BANDS,
       'every block on the card is separated from its neighbours',
-      `${BANDS.length} ink bands (expected ${EXPECT_BANDS}): ${BANDS.join(' ')}`);
+      `${BANDS.bands.length} ink bands (expected ${EXPECT_BANDS}) on "${BANDS.card}" ` +
+      `stats=${BANDS.stats} songs=${BANDS.songs}: ${BANDS.bands.join(' ')}`);
 
 check(C.fmtToggleHidden, 'the square/landscape toggle is hidden for a portrait card');
 check(C.lit > 200, 'the footer band is drawn, so nothing fell off the bottom', `${C.lit} lit pixels`);
@@ -676,13 +688,16 @@ const CARDS = await page.evaluate(async () => {
 // to be seven before the launch and five after it, off a date gate -- the gate
 // that left /soon with no share cards at all.
 //
-// NOT NINE: TOP ALBUMS and TOP ARTISTS are in the picker now, and this
-// fixture's `artists`/`albums` carry the Spotify CATALOGUE shape on purpose
-// (see the comment on them), which both cards refuse. That is a property
-// worth having here rather than a gap -- the positive case is §15, and this
-// count going to seven would mean a catalogue-shaped payload had reached a
-// share image.
-const wantCards = 5;
+// NOT TEN: TOP ALBUMS and TOP ARTISTS are in the picker, and this fixture's
+// `artists`/`albums` carry the Spotify CATALOGUE shape on purpose (see the
+// comment on them), which both cards refuse. That is a property worth having
+// here rather than a gap -- the positive case is §15, and this count going to
+// ten would mean a catalogue-shaped payload had reached a share image.
+//
+// EIGHT SINCE 2027-01-01: numbers, all, top5, song, chart, badges, votes,
+// streamers. EVERYTHING, BADGES and VOTES were added when the owner went
+// through the gallery and found all three missing from both tabs.
+const wantCards = 8;
 check(CARDS.length === wantCards,
       `the community scope offers ${wantCards} cards`, CARDS.map(c => c.id).join(','));
 
@@ -1521,6 +1536,24 @@ console.log('\n--- 7g. the story shows the badges themselves');
   // loader stalled for ever, so a thumbnail that appears is one that did not
   // wait for it. (_wrLoadCardArt is a top-level function declaration, so it
   // genuinely is window._wrLoadCardArt and can be stubbed.)
+  // HOW MANY THE PERSONAL PAYLOAD OFFERS, ASKED OF THE PAGE. It used to be
+  // `wantCards`, the fandom's count, which was the same number right up until
+  // it was not: on 2027-01-01 the fandom went to eight while a fan's list is
+  // its own length, and the wait loops below stop at `want` and then COUNT
+  // what is there -- so a low number does not fail, it samples a half-built
+  // gallery and reports the sample. The comment inside NOART already records
+  // that happening once when the second teaser was added; a literal is what
+  // let it happen again.
+  const wantYouCards = await mine.evaluate(() => {
+    const keep = _wrCardData;
+    _wrCardData = wrBuildCardData('you');
+    const n = wrCards().length;
+    _wrCardData = keep;
+    return n;
+  });
+  check(wantYouCards >= 5, 'the personal payload offers a gallery to build',
+        `${wantYouCards} cards`);
+
   const NOART = await mine.evaluate(async (want) => {
     const real = window._wrLoadCardArt;
     window._wrLoadCardArt = () => new Promise(() => {});   // never resolves
@@ -1547,8 +1580,8 @@ console.log('\n--- 7g. the story shows the badges themselves');
         }),
       };
     } finally { window._wrLoadCardArt = real; }
-  }, wantCards);
-  check(NOART.count === wantCards, 'the gallery appears before the artwork does',
+  }, wantYouCards);
+  check(NOART.count === wantYouCards, 'the gallery appears before the artwork does',
         `${NOART.count} thumbnails with art still loading`);
   check(NOART.ink.every(n => n > 400), 'and those thumbnails are drawn, with placeholder sleeves',
         NOART.ink.join(', '));
@@ -1640,8 +1673,8 @@ console.log('\n--- 7g. the story shows the badges themselves');
       labels: btns.map(b => b.querySelector('span')?.textContent),
       ink: btns.map(b => inkOf(b.querySelector('canvas'))),
     };
-  }, wantCards);
-  check(STRIP.count === wantCards, 'every card is offered on the page, not only in the story',
+  }, wantYouCards);
+  check(STRIP.count === wantYouCards, 'every card is offered on the page, not only in the story',
         `${STRIP.count} thumbnails: ${STRIP.labels.join(', ')}`);
   // A THUMBNAIL THAT DREW NOTHING IS THE FAILURE THAT LOOKS LIKE SUCCESS: the
   // button is there, it is the right size, it opens the right card, and it is
@@ -1669,24 +1702,33 @@ console.log('\n--- 7g. the story shows the badges themselves');
         `display:${EMPTY.display} height:${EMPTY.h}`);
 
   // A thumbnail opens ITS OWN card, not card 1 -- which is the whole point of
-  // showing five of them.
+  // showing them all.
+  //
+  // FOUND BY LABEL, NOT BY POSITION. This tapped `btns[2]` and demanded
+  // `song`, which was true of the list as it stood and of nothing else: the
+  // card added at index 1 on 2027-01-01 shifted every later card along and
+  // this failed against correct code. CLAUDE.md records the same shape three
+  // times on the share cards -- a check whose expectation is a property of
+  // today's arrangement. The claim is "the thumbnail you tap is the card you
+  // get", so the test asks which thumbnail SONG OF THE YEAR is.
   const TAP = await mine.evaluate(async () => {
     const btns = [...document.querySelectorAll('#wr-y-cards .wr-card-thumb')];
-    if (btns.length < 3) return { skip: true };
-    btns[2].click();
+    const want = btns.findIndex(b => /SONG OF THE YEAR/i.test(b.querySelector('span')?.textContent || ''));
+    if (btns.length < 3 || want < 1) return { skip: true, labels: btns.length };
+    btns[want].click();
     for (let i = 0; i < 40; i++) {
       await new Promise(r => setTimeout(r, 100));
       if (document.getElementById('card-overlay').style.display === 'flex'
-          && _wrCardData && _wrCardIdx === 2) break;
+          && _wrCardData && _wrCardIdx === want) break;
     }
-    const r = { skip: false, idx: _wrCardIdx, id: wrCardCur().id,
+    const r = { skip: false, want, idx: _wrCardIdx, id: wrCardCur().id,
                 nav: document.getElementById('wr-card-nav-label').textContent };
     window.closeCard();
     return r;
   });
-  check(!TAP.skip && TAP.idx === 2 && TAP.id === 'song',
+  check(!TAP.skip && TAP.idx === TAP.want && TAP.id === 'song',
         'and tapping one opens the modal on that card, not on the first',
-        `${TAP.id} @ ${TAP.idx} (${TAP.nav})`);
+        `${TAP.id} @ ${TAP.idx} (wanted ${TAP.want}) (${TAP.nav})`);
 
   const NAME = await mine.evaluate(async () => {
     await window.openWrappedCard('you');
@@ -4879,6 +4921,177 @@ console.log('\n--- 17. the Recap reel');
   }
 
   await reel.close();
+}
+
+// ── §18 · BADGES, VOTES AND EVERYTHING ────────────────────────────────
+//
+// Added 2027-01-01 after the owner went through the gallery card by card and
+// found all three absent from BOTH tabs. The figures had been in the payload
+// and in the story the whole time; only the fan's own badge and vote counts
+// had a card, and only as two tiles on ME IN THE FANDOM.
+//
+// WHAT MAKES THIS MORE THAN "IS THE CARD THERE". Each one can be offered,
+// draw, and be wrong in a way a presence check sails past: BADGES must show
+// DAILY STAMPS and never fold in the pre-save badges, which are one per fan
+// per release and a different thing entirely; EVERYTHING must carry figures
+// that appear on no other card, or it is a second THE NUMBERS; and a figure
+// nobody could read has to come out as a dash, because "0 stamps" is a claim
+// about the fan the data never made.
+console.log('\n--- 18. badges, votes and everything');
+{
+  const cards = await browser.newPage({
+    viewport: { width: 430, height: 950 }, timezoneId: 'America/Sao_Paulo',
+  });
+  await cards.addInitScript(() => {
+    try {
+      localStorage.setItem('bu_tutorial_seen', '1');
+      localStorage.setItem('bu_vma_guide_seen', '1');
+      localStorage.setItem('ltal_reminder_dismissed_v1', '1');
+    } catch (e) {}
+  });
+  await cards.goto(base + '/recap', { waitUntil: 'domcontentloaded' });
+  await cards.waitForTimeout(3500);
+  await dismissAutoStory(cards, 'the new-cards page');
+
+  const C = await cards.evaluate(async () => {
+    // EVERY STRING THE CARD DRAWS, through both routes. wrCardTitle and the
+    // rank list go to ctx.fillText; the headline figures and the labels go
+    // through fillTextFit and wrCardLabel, so intercepting one of the three
+    // reads half a card and reports on the other half by omission.
+    const cap = async (cardId) => {
+      const said = [];
+      const cv = document.getElementById('card-canvas');
+      const ctx = cv.getContext('2d');
+      const rf = ctx.fillText.bind(ctx);
+      const rFit = window.fillTextFit, rLab = window.wrCardLabel;
+      ctx.fillText = (t, x, y) => { said.push(String(t)); return rf(t, x, y); };
+      window.fillTextFit = (c, t, x, y, s, w, f) => { said.push(String(t)); return rFit(c, t, x, y, s, w, f); };
+      window.wrCardLabel = (c, t, x, y, s, a, k) => { said.push(String(t)); return rLab(c, t, x, y, s, a, k); };
+      try {
+        await openWrappedCard('community', cardId);
+        await new Promise(r => setTimeout(r, 900));
+        return { drew: wrCardCur().id, said };
+      } finally {
+        ctx.fillText = rf; window.fillTextFit = rFit; window.wrCardLabel = rLab;
+        closeCard();
+      }
+    };
+
+    const keep = _wrCardData;
+    _wrCardData = wrBuildCardData('community');
+    const offered = wrCards().map(c => c.id);
+    // THE GATES, driven rather than read. A card whose `ok` never refuses is
+    // a card that draws a frame of dashes for a fan who has none of it.
+    const gate = (id, data) => {
+      const k2 = _wrCardData; _wrCardData = data;
+      const on = wrCards().some(c => c.id === id);
+      _wrCardData = k2; return on;
+    };
+    // DRAWN STRAIGHT, against a payload this fixture cannot produce.
+    // MOCK_COMMUNITY's `artists`/`albums` carry the Spotify CATALOGUE shape on
+    // purpose, which both chart cards refuse -- so the EVERYTHING card
+    // correctly leaves its artist and album lines out here, and checking for
+    // them through openWrappedCard asserts something the fixture forbids.
+    // §15 is the other half of this: there the catalogue shape must take the
+    // cards OFF the picker.
+    const capDraw = (cardId, data) => {
+      const said = [];
+      const cv = document.createElement('canvas');
+      cv.width = WR_CARD_W; cv.height = WR_CARD_H;
+      const ctx = cv.getContext('2d');
+      const rf = ctx.fillText.bind(ctx);
+      const rFit = window.fillTextFit, rLab = window.wrCardLabel;
+      ctx.fillText = (t, x, y) => { said.push(String(t)); return rf(t, x, y); };
+      window.fillTextFit = (c, t, x, y, s, w, f) => { said.push(String(t)); return rFit(c, t, x, y, s, w, f); };
+      window.wrCardLabel = (c, t, x, y, s, a, k) => { said.push(String(t)); return rLab(c, t, x, y, s, a, k); };
+      const k2 = _wrCardData, ki = _wrCardIdx;
+      try {
+        _wrCardData = data;
+        _wrCardIdx = wrCards().findIndex(c => c.id === cardId);
+        drawWrappedCard(cv, data, _cardLogo);
+        return { drew: wrCardCur().id, said };
+      } finally {
+        ctx.fillText = rf; window.fillTextFit = rFit; window.wrCardLabel = rLab;
+        _wrCardData = k2; _wrCardIdx = ki;
+      }
+    };
+
+    const base0 = _wrCardData;
+    const noBadges = gate('badges', { ...base0, badges: null });
+    const noVotes  = gate('votes',  { ...base0, votes: { total: 0, byAward: [] } });
+    // `stamps` null with rows is the real shape for a fan whose scrobbler we
+    // could not read -- it must still be offered, and must draw a dash.
+    const dashBadges = gate('badges', { ...base0,
+      badges: { stamps: null, reason: 'no account linked',
+                byTrack: [{ id: 'jump', times: 9, bestMult: 2 }, { id: 'go', times: 4, bestMult: 1 },
+                          { id: 'shutdown', times: 2, bestMult: 1 }] } });
+
+    // The chart rows a real fan has: `album`/`name` with streams, which is the
+    // scrobble shape the catalogue one is deliberately not.
+    const withCharts = capDraw('all', { ...base0,
+      albums:  [{ album: 'BORN PINK', artist: 'BLACKPINK', streams: 9000 }],
+      artists: [{ name: 'BLACKPINK', streams: 9000 }] });
+
+    return { offered, noBadges, noVotes, dashBadges, withCharts,
+             all: await cap('all'), badges: await cap('badges'), votes: await cap('votes') };
+  });
+
+  const has = (o, re) => o.said.some(s => re.test(s));
+
+  check(['all', 'badges', 'votes'].every(id => C.offered.includes(id)),
+        'all three are offered on the fandom tab',
+        C.offered.join(', '));
+
+  // EVERYTHING
+  check(C.all.drew === 'all', 'the EVERYTHING card opens on itself', C.all.drew);
+  check(has(C.all, /ALL OF IT/), 'and says what it is', C.all.said.slice(0, 3).join(' · '));
+  // THE POINT OF THE CARD: three figures that are on no other card in the
+  // gallery. Without these it is THE NUMBERS with a different title.
+  check(has(C.all, /^STAMPS$/) && has(C.all, /^VOTES$/),
+        'and carries stamps and votes, which no other card here shows');
+  check(has(C.all, /OG BLINKS/),
+        'with the fandom\'s own third tile, not a fan\'s board wins');
+  check(C.withCharts.drew === 'all' && has(C.withCharts, /TOP ARTIST/) && has(C.withCharts, /TOP ALBUM/),
+        'and names the artist and the album that won, when the charts are there',
+        C.withCharts.said.filter(t => /^TOP /.test(t)).join(' · ') || 'neither line drawn');
+  // AND LEAVES THEM OUT WHEN THEY ARE NOT. A line reading "TOP ALBUM —" for a
+  // fan with no captured history is worse than no line, so the band goes.
+  check(!has(C.all, /TOP ALBUM/),
+        'and leaves both out entirely for a payload with no charts');
+  // THE CAVEAT QUALIFIES THOSE TWO LINES AND NOTHING ELSE. Its first version
+  // read "CAMPAIGN SONGS · EVERY BLACKPINK SONG WE SCROBBLED" -- two
+  // contradictory scopes on one line, saying neither.
+  check(has(C.withCharts, /TOP ARTIST & ALBUM: EVERY BLACKPINK SONG/),
+        'and scopes them to everything scrobbled, not to the campaign list');
+  check(!has(C.withCharts, /^CAMPAIGN SONGS · EVERY/),
+        'and does not claim both scopes in one line');
+
+  // BADGES
+  check(C.badges.drew === 'badges', 'the BADGES card opens on itself', C.badges.drew);
+  check(has(C.badges, /DAILY STAMPS/),
+        'and names them DAILY STAMPS, never just "badges"');
+  // A stamp is collected again every day a song is played; a pre-save badge
+  // is one per fan per release. One figure covering both means two things.
+  check(!has(C.badges, /PRE-?SAVE/i),
+        'and keeps the pre-save badges off it entirely');
+  check(has(C.badges, /THE GOAL|DAILY GOAL/),
+        'and says what earned one, rather than the word "tier"');
+
+  // VOTES
+  check(C.votes.drew === 'votes', 'the VOTES card opens on itself', C.votes.drew);
+  check(has(C.votes, /OUR VOTES/),
+        'titled as a card, not with the story\'s kicker',
+        C.votes.said.slice(0, 3).join(' · '));
+  check(has(C.votes, /WHERE THEY WENT/),
+        'and breaks them down by award');
+
+  // THE GATES
+  check(C.noBadges === false, 'no badge data means no badge card');
+  check(C.noVotes === false,  'and no votes means no votes card');
+  check(C.dashBadges === true,
+        'but an unreadable stamp count with rows to show is still offered');
+
+  await cards.close();
 }
 
 console.log('\n--- console errors');
