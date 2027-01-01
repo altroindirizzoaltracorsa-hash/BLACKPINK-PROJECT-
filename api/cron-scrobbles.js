@@ -128,7 +128,13 @@ function supabase() {
   return createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY);
 }
 
-const TRACKS = [
+// EXPORTED (2027-01-01) so the daily to-do list reads the SAME list rather than
+// a second copy of which songs belong to which member. Every entry already
+// carries an `artist`, so the campaign half of that list is a grouping of this
+// array and cannot disagree with what the board counts. Importers must do it
+// LAZILY -- this module opens with an unguarded Redis.fromEnv() and a static
+// import would take the importer down wherever Upstash is unset.
+export const TRACKS = [
   { id: 'jump',     artist: 'BLACKPINK', track: 'JUMP' },
   { id: 'shutdown', artist: 'BLACKPINK', track: 'Shut Down' },
   // Same song, five more spellings Last.fm files separately — 83,302 plays,
