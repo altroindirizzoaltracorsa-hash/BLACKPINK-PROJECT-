@@ -1,0 +1,176 @@
+/*
+ * TEST: the Daily Five card and nav pill in index.html.
+ *
+ *   node .github/scripts/test_daily_todo_ui.mjs
+ *
+ * WHAT IS WORTH TESTING HERE is what renders plausibly while being wrong: a
+ * tick that appears on a zero, a ladder that marks a rung nobody reached, a
+ * coverage note shown to a fan it does not apply to, a pill that keeps the
+ * last fan's score after they sign out, and load-bearing copy set too small to
+ * read -- which this site has buried twice.
+ *
+ * It drives the REAL renderers and the REAL stylesheet, lifted out of
+ * index.html by render_daily_todo.mjs, so the thing under test is the thing
+ * that ships. A rule restated here would agree with itself for ever.
+ */
+import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { chromium } from './_playwright.mjs';
+import { HARNESS_HTML } from './render_daily_todo.mjs';
+
+let fails = 0, checks = 0;
+const check = (cond, label, detail = '') => {
+  checks++;
+  console.log(`${cond ? 'ok  ' : 'FAIL'} ${label}${detail ? ` (${detail})` : ''}`);
+  if (!cond) fails++;
+};
+const run = async (label, fn) => {
+  try { await fn(); }
+  catch (e) { checks++; fails++; console.log(`FAIL ${label} threw: ${e.message}`); }
+};
+
+const src = readFileSync('index.html', 'utf8');
+const dir = mkdtempSync(join(tmpdir(), 'bu-todoui-'));
+const file = join(dir, 'h.html');
+writeFileSync(file, HARNESS_HTML);
+
+const browser = await chromium.launch();
+const ctx = await browser.newContext({ viewport: { width: 430, height: 1200 } });
+const page = await ctx.newPage();
+await page.goto(`file://${file}`);
+await page.waitForFunction(() => typeof renderDailyTodo === 'function', { timeout: 8000 });
+
+// PRECONDITION. Every check below reads this card; if the harness stopped
+// rendering, they would all pass against an empty page for a reason that is
+// the harness's and not the code's.
+const filled = await page.evaluate(() => document.getElementById('c-all-five')?.innerHTML.length || 0);
+check(filled > 200, 'precondition: the real renderer produced a card', `${filled} bytes`);
+
+const read = (id, sel, prop) => page.evaluate(([id, sel, prop]) => {
+  const el = document.querySelector(`#${id} ${sel}`);
+  return el ? (prop ? getComputedStyle(el)[prop] : el.textContent.trim()) : null;
+}, [id, sel, prop]);
+const count = (id, sel) => page.evaluate(([id, sel]) =>
+  document.querySelectorAll(`#${id} ${sel}`).length, [id, sel]);
+
+// ── §1 a tick means a play, and only a play ──────────────────────────────
+await run('§1', async () => {
+  // d-partial: BLACKPINK 1203, JISOO 0, JENNIE 7, ROSÉ 2, LISA 0 -> 3 done.
+  check(await count('d-partial', '.todo-row.done') === 3,
+        'exactly the artists with a play are marked done',
+        `${await count('d-partial', '.todo-row.done')} of 5`);
+  check(await read('d-partial', '.todo-title') === '3 OF 5 DONE',
+        'and the headline agrees with the rows', await read('d-partial', '.todo-title'));
+  // A FRESH DAY IS THE ONE THAT MUST NOT TICK. A renderer testing `n >= 0`
+  // instead of `n >= 1` ticks all five on a day nobody has played.
+  check(await count('a-fresh-day', '.todo-row.done') === 0,
+        'a day with no plays ticks nothing',
+        `${await count('a-fresh-day', '.todo-row.done')} ticked`);
+  check(await read('a-fresh-day', '.todo-title') === '0 OF 5 DONE',
+        'and says so');
+});
+
+// ── §2 the ladder marks what was reached, and what is next ───────────────
+await run('§2', async () => {
+  // c-all-five: min 22 -> rungs 1,5,10,20 reached; 40 is next; 60 neither.
+  check(await count('c-all-five', '.todo-rung.got') === 4,
+        'the rungs at or below the weakest artist are marked reached',
+        `${await count('c-all-five', '.todo-rung.got')} of 6`);
+  check(await read('c-all-five', '.todo-rung.next') === '40',
+        'the next rung is the first one NOT reached',
+        await read('c-all-five', '.todo-rung.next'));
+  check(await count('a-fresh-day', '.todo-rung.got') === 0,
+        'and a fresh day has reached none of them');
+});
+
+// ── §3 the coverage note appears only where it applies ───────────────────
+await run('§3', async () => {
+  // THE NOTE IS AN EXPLANATION, NOT DECORATION. For a fan we can fully see it
+  // would be false -- it would tell them their non-campaign plays are not
+  // counted when they are.
+  check(await count('d-partial', '.todo-note') === 1,
+        'a partly-visible fan is told which songs are being counted');
+  check(await count('c-all-five', '.todo-note') === 0,
+        'and a fully-visible fan is NOT told something untrue about their day');
+  const t = await read('d-partial', '.todo-note');
+  check(/campaign songs/i.test(t) && /chartsfy/i.test(t),
+        'the note names the limit and the way out', (t || '').slice(0, 52) + '…');
+});
+
+// ── §4 the streak label survives phone width ─────────────────────────────
+await run('§4', async () => {
+  // THE FAULT THIS PINS was shipped and caught by rendering it: at <=520px the
+  // label was hidden, leaving a bare pink "12" that says nothing about what 12
+  // counts -- and on a fresh day a bare grey "0", which reads as broken.
+  const disp = await read('a-fresh-day', '.todo-streak-l', 'display');
+  check(disp !== 'none', 'the streak keeps its label at phone width', `display: ${disp}`);
+  const txt = await read('a-fresh-day', '.todo-streak-l');
+  check(/in a row/i.test(txt || ''), 'and the label says what the number counts',
+        JSON.stringify(txt));
+  check(await read('a-fresh-day', '.todo-streak-n') === '12',
+        'the streak figure is the one the data carried');
+});
+
+// ── §5 the prose is legible, and is not monospace ────────────────────────
+await run('§5', async () => {
+  // `body` is --mono on this site, so a paragraph inherits monospace unless it
+  // says otherwise. And .settings-hint -- 0.56rem at 20% alpha -- has buried
+  // load-bearing copy here twice; these lines say what the next rung needs and
+  // when the day resets.
+  const fam = await read('d-partial', '.todo-next', 'fontFamily');
+  check(/plex|sans|system-ui/i.test(fam) && !/mono/i.test(fam),
+        'the explanatory lines are set in the sans face', fam);
+  const size = parseFloat(await read('d-partial', '.todo-next', 'fontSize'));
+  check(size >= 11, 'at a readable size', `${size}px`);
+  const col = await read('d-partial', '.todo-next', 'color');
+  const alpha = parseFloat((col || '').match(/[\d.]+\)$/)?.[0]) || 1;
+  check(alpha >= 0.6, 'and at a readable contrast', `alpha ${alpha}`);
+});
+
+// ── §6 the nav pill ──────────────────────────────────────────────────────
+await run('§6', async () => {
+  const shown = await page.evaluate(() => getComputedStyle(document.getElementById('todo-dots')).display);
+  check(shown !== 'none', 'the pill shows once a signed-in fan has counts', shown);
+  check(await page.evaluate(() => document.getElementById('todo-dots-n').textContent) === '5/5',
+        'and reports how many of the five are done');
+  check(await page.evaluate(() => document.querySelectorAll('#todo-dots-row i.on').length) === 5,
+        'with one lit dot per artist played');
+  // A PILL WITH NO DATA MUST HIDE, NOT SHOW FIVE DEAD DOTS, which a fan reads
+  // as a score of zero rather than as "not loaded".
+  const hid = await page.evaluate(() => {
+    _todoData = null; renderTodoDots();
+    return getComputedStyle(document.getElementById('todo-dots')).display;
+  });
+  check(hid === 'none', 'and hides itself when there is no data at all', hid);
+});
+
+// ── §7 wiring: signed-in only, and sign-out clears it ────────────────────
+await run('§7', () => {
+  const bare = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  // Source checks, because the wiring lives in the page's auth callback, which
+  // a file:// harness has no session to drive.
+  check(/if \(session\?\.user\) \{ refreshDailyTodo\(\); \}/.test(bare),
+        'the pill refreshes only for a signed-in fan');
+  check(/else \{ _todoData = null; _todoAt = 0; renderTodoDots\(\); renderDailyTodo\(\); \}/.test(bare),
+        'and signing out clears it, rather than leaving the last fan\'s score up');
+  check((bare.match(/refreshDailyTodo\(/g) || []).length >= 3,
+        'both surfaces call one refresh', `${(bare.match(/refreshDailyTodo\(/g) || []).length} references`);
+  check(/cache: 'no-store'/.test(bare.slice(bare.indexOf('function loadDailyTodo'), bare.indexOf('function renderTodoDots'))),
+        'the fetch is no-store -- a fan ticks a box by playing a song and reloads');
+  check(/localResetLabel\(nextDailyResetAt\(\)/.test(bare),
+        'the reset is shown in the READER\'s own clock, never a named timezone');
+  // COMMENTS STRIPPED FIRST. The stylesheet's own comment explains that these
+  // lines are deliberately NOT .settings-hint, so a bare search matches the
+  // sentence that documents the fix and reports the fix as the bug -- the trap
+  // this repo has hit on a probe, a test anchor and a forbid-list before.
+  const css = (src.match(/<style id="todo-css">([\s\S]*?)<\/style>/)?.[1] || '')
+    .replace(/\/\*[\s\S]*?\*\//g, '');
+  check(!/Europe\/|America\/|Asia\//.test(css) && !/settings-hint/.test(css),
+        'and the card does not reach for the 0.56rem hint class');
+});
+
+await browser.close();
+console.log(`\nchecks: ${checks}`);
+console.log(`FAILURES: ${fails}`);
+process.exit(fails ? 1 : 0);

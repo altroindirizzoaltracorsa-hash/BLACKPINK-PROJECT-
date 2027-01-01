@@ -551,6 +551,21 @@ jobs:
         if: always()
         run: node .github/scripts/test_wrapped_page.mjs
 
+      # The Daily Five. Two of these could only ever be caught by rendering it:
+      # the streak label hidden at phone width (leaving a bare pink number that
+      # says nothing about what it counts) and the explanatory lines inheriting
+      # the site's monospace body face. The rest are the quiet ones -- a tick on
+      # a zero, a ladder marking a rung nobody reached, the coverage note shown
+      # to a fan it is untrue for, and a pill that keeps the last fan's score
+      # after they sign out.
+      - name: The Daily Five card and nav pill
+        if: always()
+        run: node .github/scripts/test_daily_todo_ui.mjs
+
+      - name: The Daily Five counting rules
+        if: always()
+        run: node .github/scripts/test_daily_todo.mjs
+
       # The story's wall. "Shown on a bare slide" and "faint on an art slide"
       # are checked together on purpose: a wall that is always on fixes the
       # empty slide and buries the albums slide, and either check alone passes
