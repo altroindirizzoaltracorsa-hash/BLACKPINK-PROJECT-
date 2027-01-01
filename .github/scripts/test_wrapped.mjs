@@ -26,7 +26,7 @@
 // harness shape as test_source_overlap and test_dead_account_isolation.
 
 import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 
 const SRC = '.github/../api/wrapped.js';
@@ -44,6 +44,22 @@ const IMPORTS = [
   `import { createClient } from '@supabase/supabase-js';`,
 ];
 let built = src;
+// THE STAGED MODULE IS WRITTEN INTO /tmp, so its '../lib/' import would resolve
+// to /tmp/lib and this harness would die on LOAD -- printing a stack and no
+// FAILURES line, which anything counting failures reads as a pass. That is the
+// exact shape CLAUDE.md records costing five harnesses a day of silence when
+// api/cron-scrobbles.js gained a sibling import. Repointed at the real module
+// rather than stubbed, so the attribution rule under test is the shipped one.
+{
+  const before = built;
+  built = built.replace("'../lib/artist_credit.mjs'",
+                        JSON.stringify(resolve(SRC, '../../lib/artist_credit.mjs')));
+  if (built === before) {
+    console.log('FAIL harness: api/wrapped.js no longer imports lib/artist_credit.mjs.');
+    console.log('     If the attribution rule moved again, repoint this rather than deleting it.');
+    process.exit(1);
+  }
+}
 let stripped = 0;
 for (const line of IMPORTS) {
   if (built.includes(line)) { built = built.replace(line, ''); stripped++; }

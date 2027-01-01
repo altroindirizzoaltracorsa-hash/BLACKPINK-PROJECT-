@@ -53,7 +53,21 @@ for (const ev of ['uncaughtException', 'unhandledRejection']) {
 }
 
 // ── stage api/wrapped.js ───────────────────────────────────────────────────
-const wrappedSrc = readFileSync(root + 'api/wrapped.js', 'utf8');
+let wrappedSrc = readFileSync(root + 'api/wrapped.js', 'utf8');
+// THE STAGED COPY LIVES IN /tmp, so its '../lib/' import would resolve to
+// /tmp/lib and the harness would die on load -- which is exactly how five
+// harnesses went quiet for a day when api/cron-scrobbles.js gained a sibling
+// import (CLAUDE.md). Point it at the REAL module instead of stubbing it: the
+// attribution rule is the thing under test in several sections here, and a
+// stub would have them asserting against a copy.
+wrappedSrc = wrappedSrc.replace(
+  "'../lib/artist_credit.mjs'", JSON.stringify(root + 'lib/artist_credit.mjs'));
+if (!wrappedSrc.includes('lib/artist_credit.mjs')) {
+  console.log('FAIL harness: api/wrapped.js no longer imports lib/artist_credit.mjs.');
+  console.log('     If the rule moved again, repoint this rewrite rather than deleting it.');
+  process.exit(1);
+}
+
 const cronSrc    = readFileSync(root + 'api/cron-scrobbles.js', 'utf8');
 const WRAPPED_IMPORTS = [
   `import { Redis } from '@upstash/redis';`,

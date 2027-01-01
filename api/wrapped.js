@@ -934,78 +934,15 @@ async function topVoters(sb, from, limit = 10, to = WINDOW_TO) {
 // lifetime; this page reports what THIS fandom scrobbled. The two differ by
 // three orders of magnitude and every attempt to caption that difference lost.
 
-// LAST.FM CREDITS BY STRING, so attribution is a rule over strings and not a
-// lookup. The strings really in use, read off a live response rather than
-// imagined: "BLACKPINK", "JISOO", "Jennie", "Lisa", "Rosé", "Lady Gaga,
-// BLACKPINK", "Dua Lipa, BLACKPINK", "LISA, Anitta, Rema, FIFA Sound",
-// "JENNIE, Grand Theft Auto VI".
-const WR_MEMBER_BY_NORM = new Map([
-  ['blackpink', 'BLACKPINK'],
-  ['jisoo', 'JISOO'],
-  ['jennie', 'JENNIE'],
-  ['rose', 'ROSÉ'],
-  ['lisa', 'LISA'],
-]);
-
-// LOOK-ALIKES, CHECKED CASE-SENSITIVELY AND BEFORE ANYTHING ELSE.
-//
-// Matching is case-insensitive because Last.fm's own canonical casing varies
-// between "JISOO" and "Jennie" and "Lisa", so a case-sensitive rule would
-// simply miss members. But case-folding alone merges BLACKPINK's LISA with
-// `LiSA`, the Japanese singer, whose anime songs are perfectly likely to sit
-// in a BLINK's library -- and her plays would land silently in LISA's row.
-// This repo has already shipped and reverted exactly that merge on the
-// Stats.fm side, where the fix was to let an id decide; Last.fm gives us no
-// id we trust on every row, so the look-alike is named instead.
-//
-// THE RESIDUAL IS REAL AND IS NOT PAPERED OVER: another artist whose name
-// case-folds onto one of ours and is not on this list would be counted. The
-// list is the whole of the defence, so a name added here needs a reason.
-const WR_NOT_OURS = new Set(['LiSA']);
-
-// Accent-folded as well as case-folded, because ROSÉ scrobbles as "Rosé" and
-// as "Rose" -- the same person under two spellings, which is the one thing
-// folding is unambiguously right for. Folding CASE can merge two people;
-// folding an accent cannot.
-const wrNorm = (v) => String(v || '')
-  .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-  .toLowerCase().trim();
-
-// Which of the five a credit string names, as a Set. Empty means none of them,
-// which is correct and common: Tame Impala's own Dracula counts for nobody,
-// while "Tame Impala, JENNIE" counts for JENNIE. That is the credited-at-all
-// rule, applied per RELEASE rather than per title.
-export function wrCreditedTo(credit) {
-  const out = new Set();
-  // Split on the separators a credit really uses. A segment is matched WHOLE,
-  // never as a substring: a substring rule would catch "Rosewood" for ROSÉ and
-  // there would be nothing in any log to say so.
-  // THE SEPARATOR SET IS EVIDENCE, NOT GUESSWORK. Each of these was read off
-  // `chartCoverage.unparsedTop` on live data -- the counter named the credits
-  // it was missing and these are what it named:
-  //
-  //   BLACKPINK • Recommended for you   284 plays   a Spotify UI artefact that
-  //   LISA • Recommended for you        200 plays   fans scrobble as the ARTIST
-  //   JISOO X ZAYN                      160 plays   an " X " separator
-  //   지수(JISOO)                        152 plays   Korean name, latin in parens
-  //
-  // The bullet form is already on the record here: CLAUDE.md lists
-  // 'ROSÉ • Recommended for you' as an `also:` entry on the Last.fm side, so
-  // it is a known shape rather than one account's oddity.
-  //
-  // Parentheses are split rather than stripped, so BOTH halves get a chance to
-  // match -- 지수(JISOO) yields 지수 and JISOO, and the latin half is the one we
-  // know. Safe here because this runs on ARTIST credits only; a track title's
-  // release suffix never reaches it.
-  for (const seg of String(credit || '')
-      .split(/\s*(?:[,&\u2022\u00b7\u00d7()\[\]\/|]|\bx\b|\bfeat\.?\b|\bfeaturing\b|\bwith\b|\bvs\.?\b)\s*/i)) {
-    const t = seg.trim();
-    if (!t || WR_NOT_OURS.has(t)) continue;
-    const m = WR_MEMBER_BY_NORM.get(wrNorm(t));
-    if (m) out.add(m);
-  }
-  return out;
-}
+// THE ATTRIBUTION RULE MOVED OUT on 2027-01-01, unchanged, to
+// lib/artist_credit.mjs -- the daily to-do list needs the same question asked
+// of the cron's play lists ("did this fan play a song by JISOO today"), and
+// CLAUDE.md records four TITLE matchers drifting apart for a month so that one
+// play counted for a Last.fm fan and not for one on the extension. A credit
+// rule has exactly that shape, so there is one of it. The names below are
+// re-exported unchanged: nothing else in this file needed editing.
+import { WR_MEMBER_BY_NORM, WR_NOT_OURS, wrNorm, wrCreditedTo } from '../lib/artist_credit.mjs';
+export { wrCreditedTo };
 
 const WR_ALBUM_LIMIT = 12;
 const WR_TRACK_LIMIT = 20;
