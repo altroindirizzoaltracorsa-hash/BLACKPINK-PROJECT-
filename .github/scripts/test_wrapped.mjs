@@ -52,10 +52,10 @@ let built = src;
 // rather than stubbed, so the attribution rule under test is the shipped one.
 {
   const before = built;
-  built = built.replace("'../lib/artist_credit.mjs'",
-                        JSON.stringify(resolve(SRC, '../../lib/artist_credit.mjs')));
+  built = built.replace("'./artist_credit.js'",
+                        JSON.stringify(resolve(SRC, '../artist_credit.js')));
   if (built === before) {
-    console.log('FAIL harness: api/wrapped.js no longer imports lib/artist_credit.mjs.');
+    console.log('FAIL harness: api/wrapped.js no longer imports api/artist_credit.js.');
     console.log('     If the attribution rule moved again, repoint this rather than deleting it.');
     process.exit(1);
   }

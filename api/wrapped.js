@@ -935,13 +935,13 @@ async function topVoters(sb, from, limit = 10, to = WINDOW_TO) {
 // three orders of magnitude and every attempt to caption that difference lost.
 
 // THE ATTRIBUTION RULE MOVED OUT on 2027-01-01, unchanged, to
-// lib/artist_credit.mjs -- the daily to-do list needs the same question asked
+// api/artist_credit.js -- the daily to-do list needs the same question asked
 // of the cron's play lists ("did this fan play a song by JISOO today"), and
 // CLAUDE.md records four TITLE matchers drifting apart for a month so that one
 // play counted for a Last.fm fan and not for one on the extension. A credit
 // rule has exactly that shape, so there is one of it. The names below are
 // re-exported unchanged: nothing else in this file needed editing.
-import { WR_MEMBER_BY_NORM, WR_NOT_OURS, wrNorm, wrCreditedTo } from '../lib/artist_credit.mjs';
+import { WR_MEMBER_BY_NORM, WR_NOT_OURS, wrNorm, wrCreditedTo } from './artist_credit.js';
 export { wrCreditedTo };
 
 const WR_ALBUM_LIMIT = 12;

@@ -46,7 +46,7 @@
  * the truth is "we cannot see it".
  */
 import { createClient } from '@supabase/supabase-js';
-import { wrCreditedTo } from '../lib/artist_credit.mjs';
+import { wrCreditedTo } from './artist_credit.js';
 
 function supabase() {
   if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_KEY) return null;
@@ -205,7 +205,7 @@ export default async function handler(req, res) {
           const m = EXT_BUCKET[row.label];
           if (m) { into[m] += Number(row.plays) || 0; if (!nonCampaign.includes('extension')) nonCampaign.push('extension'); }
         } else {
-          // ONE RULE, SHARED. wrCreditedTo lives in lib/artist_credit.mjs and
+          // ONE RULE, SHARED. wrCreditedTo lives in api/artist_credit.js and
           // is the same function the Wrapped uses -- so "JENNIE, Grand Theft
           // Auto VI" credits JENNIE on both surfaces, `LiSA` credits nobody on
           // both, and neither can drift from the other.

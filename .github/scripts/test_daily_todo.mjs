@@ -40,7 +40,7 @@ const dir = mkdtempSync(join(tmpdir(), 'bu-todo-'));
 let built = src;
 for (const [needle, replacement] of [
   [`import { createClient } from '@supabase/supabase-js';`, ''],
-  [`'../lib/artist_credit.mjs'`, JSON.stringify(resolve(HERE, '../../lib/artist_credit.mjs'))],
+  [`'./artist_credit.js'`, JSON.stringify(resolve(HERE, '../../api/artist_credit.js'))],
   [`'./cron-scrobbles.js'`,      JSON.stringify(resolve(HERE, '../../api/cron-scrobbles.js'))],
 ]) {
   if (!built.includes(needle)) {
@@ -252,7 +252,7 @@ await run('§8', () => {
   // match its own explanation.
   check(!/lastfm|last\.fm|audioscrobbler/i.test(bare),
         'the endpoint makes no Last.fm call of its own');
-  check(/from '\.\.\/lib\/artist_credit\.mjs'/.test(bare),
+  check(/from '\.\/artist_credit\.js'/.test(bare),
         'the credit rule is IMPORTED from the shared module, never re-written here');
   const copies = (bare.match(/wrCreditedTo/g) || []).length;
   check(copies >= 2 && !/function wrCreditedTo/.test(bare),
