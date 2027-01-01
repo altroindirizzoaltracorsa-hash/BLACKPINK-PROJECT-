@@ -9663,6 +9663,11 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
     <canvas id="card-canvas" width="1200" height="675"></canvas>
     <div class="card-box-actions">
       <button class="card-dl-btn" onclick="shareCard()">↑ Share</button>
+      <!-- The Recap reel. Shown only by openWrappedCard and hidden again by
+           closeCard, for the same reason the picker above is: the overlay is
+           modal, so a control left visible by one card type turns up on every
+           other one, offering a video of cards that are no longer on screen. -->
+      <button class="card-dl-btn" id="wr-reel-btn" style="display:none;background:var(--off-black);color:var(--white);border:1px solid var(--border);">⬡ Make a video</button>
       <button class="card-dl-btn" style="background:var(--off-black);color:var(--white);border:1px solid var(--border);" onclick="copyCard(this)">📋 Copy Image</button>
       <button class="card-dl-btn" style="background:transparent;color:var(--muted);border:1px solid var(--border);" onclick="downloadCard()">↓ Download</button>
       <button class="card-cl-btn" onclick="closeCard()">✕</button>
@@ -26982,6 +26987,12 @@ function closeCard() {
   // through cards that are no longer on screen.
   const wn = document.getElementById('wr-card-nav');
   if (wn) wn.style.display = 'none';
+  // And the reel button, same argument again. The blob goes with it: holding
+  // a finished video for a card type that is no longer open is how "↑ Share"
+  // on some other card ends up handing over last week's Recap.
+  const rb = document.getElementById('wr-reel-btn');
+  if (rb) { rb.style.display = 'none'; rb.disabled = false; rb.onclick = null; }
+  _wrReelBlob = null;
 }
 
 async function downloadCard() {
@@ -31323,10 +31334,41 @@ function wrCardRedraw() {
 // would advertise a card that does not exist.
 const WR_THUMB_W = 150;
 let _wrStripDone = { you: false, community: false };
+// CLAIMED SYNCHRONOUSLY, WHICH `_wrStripDone` IS NOT AND CANNOT BE.
+//
+// Reported 2027-01-01 against the YOU panel: every card drawn TWICE except
+// the first -- NUMBERS, TOP FIVE, TOP FIVE, SONG, SONG, ALBUMS, ALBUMS, ...
+// Thirteen thumbnails where there are seven cards.
+//
+// That shape is the diagnosis and it names the bug exactly. `_wrStripDone`
+// was only set at the far side of TWO awaits (`document.fonts.ready`, then
+// `getBuLogo()`, a network image on a cold load), so a second caller arriving
+// inside that window passed the guard as well. The loop below then clears the
+// strip and appends ONE thumbnail PER ANIMATION FRAME, so the two runs
+// interleave: B's clear wipes the single thumbnail A had appended by then, B
+// appends its own, and from that point both loops append into the same row,
+// alternating. One of the first card, two of every other. A scatter would
+// have meant something else; a prefix of one and then pairs can only be two
+// interleaved loops.
+//
+// Why the YOU panel and not the fandom's: `wrApplyScope('you')` reveals the
+// panel (so the observer fires) AND calls `loadWrappedYou()`, whose render
+// re-observes when the fetch lands. The fandom panel is the default tab and
+// is built once.
+//
+// A BUSY FLAG AND NOT A QUEUE: the second caller would draw the same cards
+// from the same data, so dropping it loses nothing. `_wrStripDone` is what
+// makes that true, and `wrStripInvalidate()` is what handles the one case
+// where the data really did change underneath.
+let _wrStripBusy = { you: false, community: false };
+// Bumped by wrStripInvalidate(). An in-flight render checks it after every
+// await and abandons rather than painting the figures it started with into a
+// strip that has since been cleared for showing the wrong ones.
+let _wrStripGen = 0;
 
 async function wrRenderCardStrip(scope) {
   const el = document.getElementById(scope === 'you' ? 'wr-y-cards' : 'wr-c-cards');
-  if (!el || _wrStripDone[scope]) return;
+  if (!el || _wrStripDone[scope] || _wrStripBusy[scope]) return;
   // ON SCREEN, not "the scope variable says so". offsetParent is the question
   // actually being asked -- is this panel visible -- and unlike _wrScope it
   // cannot be read before whoever sets it has run.
@@ -31337,6 +31379,11 @@ async function wrRenderCardStrip(scope) {
   const data = wrBuildCardData(scope);
   if (!data) return;
 
+  // BEFORE THE FIRST await, or this guard is the one it replaces.
+  _wrStripBusy[scope] = true;
+  const gen = _wrStripGen;
+  const stale = () => gen !== _wrStripGen;
+
   // The picker reads module state, so the strip has to borrow it and put it
   // back: a fan who opens the modal mid-render must not find it pointing at
   // whichever card the strip happened to reach.
@@ -31344,7 +31391,9 @@ async function wrRenderCardStrip(scope) {
   _wrCardData = data;
   try {
     await document.fonts.ready;
+    if (stale()) return;
     _cardLogo = await getBuLogo();
+    if (stale()) return;
     const list = wrCards();
     if (!list.length) return;
     _wrStripDone[scope] = true;
@@ -31385,6 +31434,7 @@ async function wrRenderCardStrip(scope) {
       // visible freeze on a phone, and this is decoration on a page the fan
       // is already reading.
       await new Promise(r => requestAnimationFrame(r));
+      if (stale()) return;
     }
 
     // THE SLEEVES ARE AWAITED AFTER THE STRIP EXISTS, NOT BEFORE IT.
@@ -31398,8 +31448,13 @@ async function wrRenderCardStrip(scope) {
     // broken one, and the second pass fills them in.
     await Promise.all([_wrLoadCardArt(data.songs.map(s => s.id)),
                        _wrLoadUrlArt(_wrCardArtUrls(data))]);
+    if (stale()) return;
     for (let i = 0; i < thumbs.length; i++) paint(i, thumbs[i]);
   } finally {
+    // IN `finally`, or one early return leaves the strip unbuildable for the
+    // rest of the session -- the failure this guard would then be causing is
+    // worse than the one it prevents.
+    _wrStripBusy[scope] = false;
     _wrCardData = keepData;
     _wrCardIdx = keepIdx;
   }
@@ -31449,11 +31504,23 @@ function wrStripObserve() {
 }
 
 function wrStripInvalidate() {
+  // ABANDON ANY RENDER ALREADY RUNNING. It is holding the figures we have
+  // just decided are wrong, and it would paint them back in after this clear.
+  _wrStripGen++;
   _wrStripDone = { you: false, community: false };
   for (const id of ['wr-y-cards', 'wr-c-cards']) {
     const el = document.getElementById(id);
     if (el) el.innerHTML = '';
   }
+  // AND REBUILD THE ONE ON SCREEN, which the observer will not do.
+  // `observe()` on an already-observed element is a documented no-op, so it
+  // raises no new intersection event -- the very property the comment above
+  // wrStripObserve() relies on for safety is what leaves the strip blank here
+  // until the fan happens to scroll it out of view and back. The renderer
+  // checks offsetParent itself, so calling it for both scopes costs nothing
+  // for the hidden one.
+  wrRenderCardStrip('you');
+  wrRenderCardStrip('community');
 }
 
 function wrCardSyncNav() {
@@ -31522,6 +31589,35 @@ function wrBuildCardData(scope) {
     // person and must not take a rank off someone who is one.
     streamers: scope === 'you' ? []
       : (src.topStreamers || []).filter(r => r?.name && r.streams > 0).slice(0, 10),
+    // BADGES AND VOTES, FOR BOTH SCOPES — added 2027-01-01 when the owner
+    // reported them missing from the gallery. They were reachable only
+    // through `fandom`, which is a YOU-only object and which squeezes each of
+    // them into one corner of one tile. The fandom's own badge and vote
+    // figures have been in its STORY since the story existed and on no card
+    // at all, so there was nothing to take off the payload -- only something
+    // to stop hiding.
+    badges: src.badges || null,
+    votes:  src.votes  || null,
+    // The three extra tiles the EVERYTHING card adds to `stats`. Resolved per
+    // scope HERE rather than inside the drawing, so that card stays layout
+    // only -- and chosen NOT to repeat `stats`, which already carries BLINKS
+    // / DAYS / GOAL DAYS for the fandom and DAYS / STREAK / BEST DAY for a
+    // fan. "BOARD WINS" is meaningless for the fandom (it cannot win against
+    // itself), so that slot is the OG count instead.
+    extra: (() => {
+      const n = v => v == null ? '—' : _wrFmt(v);
+      const stamps = src.badges?.stamps ?? null;
+      const votes  = src.votes?.total ?? null;
+      const wins   = src.leaderboard
+        ? (src.leaderboard.daily ?? 0) + (src.leaderboard.weekly ?? 0) : null;
+      return [
+        ['STAMPS', n(stamps), 'DAILY BADGES'],
+        ['VOTES',  n(votes),  'CAST THIS YEAR'],
+        scope === 'you'
+          ? ['BOARD WINS', n(wins), 'DAILY + WEEKLY']
+          : ['OG BLINKS',  n(src.og?.members ?? null), 'HERE FROM THE START'],
+      ];
+    })(),
     bestDay: scope === 'you' ? y.bestDay : src.busiestDay,
     stats: scope === 'you'
       ? [['DAYS', _wrFmt(y.daysActive)], ['STREAK', y.longestStreak ? y.longestStreak + 'd' : '—'],
@@ -31596,6 +31692,309 @@ async function openWrappedCard(scope, cardId) {
   _markCardReady(canvas);
   wrCardSyncNav();
   label.textContent = scope === 'you' ? 'YOUR RECAP' : 'BLINKS UNITED RECAP';
+  wrReelReset(scope);
+}
+
+// ══════════════════════════════════════════════════════════════════════════
+// THE RECAP REEL — every card, as one video
+//
+// Asked for 2027-01-01: "i was wondering if we could download the recaps as
+// video as well", then "yes build the card reel, fix the android file type
+// first".
+//
+// WHY THE CARDS AND NOT THE STORY. The story is the better watch and it is
+// built as a PAGE -- DOM nodes, CSS animations, the drifting wall -- and
+// canvas.captureStream() cannot see a DOM. Recording it means rasterising
+// every slide per frame or rebuilding all twenty-two of them as canvas
+// drawings. The share cards are ALREADY canvas, drawn by functions this file
+// has, at exactly the size a story post wants. So the reel is the existing
+// drawings in sequence, and it is a plumbing job rather than a second design.
+//
+// ── THE ANDROID FILE TYPE, WHICH IS THE PART THAT WAS ASKED FOR FIRST ──
+//
+// MediaRecorder's default on Chrome is `video/webm`, and INSTAGRAM AND TIKTOK
+// REJECT THAT CONTAINER OUTRIGHT. A fan would get a file that saves, plays in
+// their gallery, and cannot be posted -- with nothing anywhere saying why, on
+// the one platform most of this fandom is on. Half the audience handed an
+// unpostable file is not a video feature.
+//
+// So the reel is encoded with WebCodecs into a REAL MP4 by mp4-muxer, with
+// `fastStart: 'in-memory'` -- the moov atom written at the FRONT of the file.
+// Chrome's own MediaRecorder can emit MP4 now, but it emits a FRAGMENTED one
+// (moof/mdat, no index up front), and Meta's published requirement is the
+// index at the front with no edit lists. Whether the Instagram APP, reading a
+// local file off the share sheet, is as strict as Meta's server-side fetcher
+// is NOT SETTLED -- it could not be settled from here, and the one test that
+// settles it is a fan posting one. Writing a correct MP4 costs 74KB of CDN
+// and removes the question instead of betting on the answer.
+//
+// EVERY LAYER DEGRADES RATHER THAN BREAKING, in this order:
+//   1. WebCodecs + mp4-muxer  -> a standard MP4. Also the FASTEST: it encodes
+//      as quickly as the hardware allows.
+//   2. MediaRecorder, asking for `video/mp4;codecs=avc1` BEFORE any webm.
+//      This runs in REAL TIME -- captureStream records the wall clock -- so a
+//      seventeen-second reel takes seventeen seconds to make.
+//   3. webm, which is better than nothing for saving and is the one case
+//      where the fan is told the file may not post.
+//   4. No recorder at all (older iOS Safari): the still card, which is what
+//      that device already gets today.
+// ══════════════════════════════════════════════════════════════════════════
+const WR_REEL_FPS       = 30;
+const WR_REEL_HOLD_MS   = 2400;   // each card's turn on screen, fade included
+const WR_REEL_FADE_MS   = 450;
+const WR_REEL_BITRATE   = 6_000_000;
+// PINNED TO AN EXACT VERSION, never a range or a tag. The file was read from
+// this exact URL before it was written here: 73,921 bytes, opening
+// `"use strict"; var Mp4Muxer = (() => {`, so the global is `Mp4Muxer`.
+const WR_MUXER_SRC = 'https://cdn.jsdelivr.net/npm/mp4-muxer@5.2.2/build/mp4-muxer.js';
+
+let _wrReelBusy = false;
+let _wrReelBlob = null;
+let _wrMuxerLoad = null;
+
+// NEVER THROWS AND NEVER REJECTS. A blocked CDN, an ad blocker or an offline
+// fan has to fall through to MediaRecorder, not take the button down with it.
+function wrLoadMuxer() {
+  if (typeof Mp4Muxer !== 'undefined') return Promise.resolve(Mp4Muxer);
+  if (_wrMuxerLoad) return _wrMuxerLoad;
+  _wrMuxerLoad = new Promise(res => {
+    const s = document.createElement('script');
+    s.src = WR_MUXER_SRC;
+    s.async = true;
+    s.onload  = () => res(typeof Mp4Muxer !== 'undefined' ? Mp4Muxer : null);
+    s.onerror = () => res(null);
+    document.head.appendChild(s);
+  });
+  return _wrMuxerLoad;
+}
+
+// The frame painter. Returns a function f -> canvas, plus the frame count.
+//
+// TWO BUFFERS, NOT ONE PER CARD. Seven 1080x1920 canvases is ~58 MB of pixels
+// held at once, which is a real risk on the cheap Android phones a lot of this
+// fandom streams on. Only the outgoing and incoming cards are ever needed at
+// the same time, so the pair is swapped as the reel advances and each card is
+// drawn exactly once.
+function wrReelPainter(data, list) {
+  const W = WR_CARD_W, H = WR_CARD_H;
+  const holdF = Math.max(1, Math.round(WR_REEL_HOLD_MS / 1000 * WR_REEL_FPS));
+  const fadeF = Math.max(1, Math.round(WR_REEL_FADE_MS / 1000 * WR_REEL_FPS));
+  const total = holdF * list.length;
+
+  const mk = () => { const c = document.createElement('canvas'); c.width = W; c.height = H; return c; };
+  const out = mk();
+  const ctx = out.getContext('2d');
+  let prev = mk(), cur = mk(), curSeg = -1;
+
+  const drawCard = (cv, i) => {
+    const keep = _wrCardIdx;
+    _wrCardIdx = i;
+    try { drawWrappedCard(cv, data, _cardLogo); } finally { _wrCardIdx = keep; }
+  };
+
+  return { total, canvas: out, paint(f) {
+    const seg  = Math.min(list.length - 1, Math.floor(f / holdF));
+    const into = f - seg * holdF;
+    if (seg !== curSeg) {
+      // The card we were showing becomes the one we fade FROM.
+      const t = prev; prev = cur; cur = t;
+      drawCard(cur, seg);
+      curSeg = seg;
+    }
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, W, H);
+    // A SLOW PUSH IN, 1.5% across the card's whole turn. Seventeen seconds of
+    // perfectly still images reads as a slideshow of screenshots; this reads
+    // as a video, and at 1.5% nothing is cropped enough to lose a figure.
+    const zoom = (cv, k) => {
+      const s = 1 + 0.015 * k, w = W * s, h = H * s;
+      ctx.drawImage(cv, (W - w) / 2, (H - h) / 2, w, h);
+    };
+    if (seg > 0 && into < fadeF) {
+      zoom(prev, 1);
+      ctx.globalAlpha = into / fadeF;
+      zoom(cur, into / holdF);
+      ctx.globalAlpha = 1;
+    } else {
+      zoom(cur, into / holdF);
+    }
+    return out;
+  } };
+}
+
+// ── 1. WEBCODECS ──────────────────────────────────────────────────────────
+async function wrEncodeReelMp4(painter, onProgress) {
+  const M = await wrLoadMuxer();
+  if (!M || typeof VideoEncoder !== 'function' || typeof VideoFrame !== 'function') return null;
+  const W = WR_CARD_W, H = WR_CARD_H;
+  // High, then Main, then Baseline, all at level 4.0 -- 1080x1920 at 30fps is
+  // past what level 3.x carries, and a config the device cannot encode comes
+  // back unsupported rather than failing later with a half-written file.
+  let codec = null;
+  for (const c of ['avc1.640028', 'avc1.4D4028', 'avc1.42E028']) {
+    try {
+      const r = await VideoEncoder.isConfigSupported({
+        codec: c, width: W, height: H, bitrate: WR_REEL_BITRATE, framerate: WR_REEL_FPS });
+      if (r && r.supported) { codec = c; break; }
+    } catch (e) {}
+  }
+  if (!codec) return null;
+
+  let failed = null;
+  const muxer = new M.Muxer({
+    target: new M.ArrayBufferTarget(),
+    video: { codec: 'avc', width: W, height: H },
+    // THE WHOLE REASON THIS PATH EXISTS. Without it the index lands at the end
+    // of the file, which is the one documented thing Meta refuses.
+    fastStart: 'in-memory',
+  });
+  const enc = new VideoEncoder({
+    output: (chunk, meta) => { try { muxer.addVideoChunk(chunk, meta); } catch (e) { failed = e; } },
+    error:  (e) => { failed = e; },
+  });
+  try {
+    enc.configure({ codec, width: W, height: H, bitrate: WR_REEL_BITRATE, framerate: WR_REEL_FPS });
+    const us = 1e6 / WR_REEL_FPS;
+    for (let f = 0; f < painter.total; f++) {
+      if (failed) return null;
+      const cv = painter.paint(f);
+      const frame = new VideoFrame(cv, { timestamp: Math.round(f * us), duration: Math.round(us) });
+      enc.encode(frame, { keyFrame: f % (WR_REEL_FPS * 2) === 0 });
+      frame.close();
+      // BACKPRESSURE. Handing an unbounded queue to the encoder is how a phone
+      // runs out of memory halfway through a file it will then never finish.
+      while (enc.encodeQueueSize > 6 && !failed) await new Promise(r => setTimeout(r, 4));
+      if (f % 6 === 0) {
+        onProgress(f / painter.total);
+        await new Promise(r => requestAnimationFrame(r));   // keep the page alive
+      }
+    }
+    if (failed) return null;
+    await enc.flush();
+    muxer.finalize();
+    if (failed) return null;
+    return new Blob([muxer.target.buffer], { type: 'video/mp4' });
+  } catch (e) {
+    return null;
+  } finally {
+    try { if (enc.state !== 'closed') enc.close(); } catch (e) {}
+  }
+}
+
+// ── 2. MEDIARECORDER ──────────────────────────────────────────────────────
+// MP4 BEFORE ANY WEBM, which is the Android fix on this path. Chrome shipped
+// MP4 for MediaRecorder; where it is there, the fan gets a postable file, and
+// where it is not the list falls through exactly as it did before.
+const WR_REEL_MIMES = [
+  'video/mp4;codecs=avc1.640028', 'video/mp4;codecs=avc1.42E01E',
+  'video/mp4;codecs=avc1', 'video/mp4',
+  'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm',
+];
+function wrReelMime() {
+  if (typeof MediaRecorder !== 'function') return null;
+  return WR_REEL_MIMES.find(t => { try { return MediaRecorder.isTypeSupported(t); } catch (e) { return false; } }) || null;
+}
+async function wrRecordReel(painter, onProgress) {
+  const mime = wrReelMime();
+  if (!mime || typeof painter.canvas.captureStream !== 'function') return null;
+  const stream = painter.canvas.captureStream(WR_REEL_FPS);
+  const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: WR_REEL_BITRATE });
+  const chunks = [];
+  rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+  const done = new Promise(res => { rec.onstop = res; });
+  rec.start();
+  // REAL TIME, because captureStream samples the wall clock. Driving this
+  // faster than 1x would record a reel that plays back in two seconds.
+  const t0 = performance.now();
+  const perFrame = 1000 / WR_REEL_FPS;
+  for (let f = 0; f < painter.total; f++) {
+    painter.paint(f);
+    if (f % 6 === 0) onProgress(f / painter.total);
+    const due = t0 + (f + 1) * perFrame;
+    await new Promise(r => setTimeout(r, Math.max(0, due - performance.now())));
+  }
+  await new Promise(r => setTimeout(r, 250));   // hold the last frame
+  rec.stop();
+  await done;
+  try { stream.getTracks().forEach(t => t.stop()); } catch (e) {}
+  if (!chunks.length) return null;
+  return new Blob(chunks, { type: mime });
+}
+
+function wrReelReset(scope) {
+  _wrReelBlob = null;
+  const btn = document.getElementById('wr-reel-btn');
+  if (!btn) return;
+  btn.style.display = '';
+  btn.disabled = false;
+  btn.textContent = '⬡ Make a video';
+  btn.onclick = () => wrMakeReel(scope);
+}
+
+async function wrMakeReel(scope) {
+  if (_wrReelBusy) return;
+  const btn   = document.getElementById('wr-reel-btn');
+  const label = document.getElementById('card-box-label');
+  const data  = wrBuildCardData(scope);
+  if (!data) return;
+
+  // The picker's module state, borrowed exactly as the strip borrows it.
+  const keepData = _wrCardData, keepIdx = _wrCardIdx;
+  _wrCardData = data;
+  const list = wrCards();
+  if (!list.length) { _wrCardData = keepData; _wrCardIdx = keepIdx; return; }
+
+  _wrReelBusy = true;
+  if (btn) { btn.disabled = true; }
+  const was = label ? label.textContent : '';
+  const onProgress = p => {
+    if (btn) btn.textContent = `⬡ ${Math.round(p * 100)}%`;
+  };
+  try {
+    await document.fonts.ready;
+    _cardLogo = await getBuLogo();
+    await Promise.all([_wrLoadCardArt(data.songs.map(s => s.id)),
+                       _wrLoadUrlArt(_wrCardArtUrls(data))]);
+    const painter = wrReelPainter(data, list);
+    if (label) label.textContent = 'BUILDING YOUR VIDEO…';
+    let blob = await wrEncodeReelMp4(painter, onProgress);
+    if (!blob) blob = await wrRecordReel(painter, onProgress);
+    if (!blob) {
+      if (label) label.textContent = was;
+      if (btn) { btn.textContent = '⬡ Video not supported here'; btn.disabled = true; }
+      return;
+    }
+    _wrReelBlob = blob;
+    // The modal's own Share and Download already hand over a video blob when
+    // `_cardShareBlob` holds one, so the reel rides those rather than growing
+    // a second share path that could drift from them.
+    _cardShareBlob = blob;
+    const mp4 = blob.type.includes('mp4');
+    if (label) label.textContent = mp4 ? 'VIDEO READY' : 'VIDEO READY (.WEBM)';
+    if (btn) {
+      btn.disabled = false;
+      // NAMED HONESTLY. A .webm saves and plays and will not post, and a fan
+      // who is not told that concludes the site made them a broken file.
+      btn.textContent = mp4 ? '↑ Share video' : '↓ Save .webm (won\'t post)';
+      // RE-ARMED INSIDE THE TAP. wrCardRedraw() overwrites `_cardShareBlob`
+      // with a still of whichever card the fan flipped to, so a reel built and
+      // then flipped past would silently share a JPEG under a button that says
+      // video. Re-asserting here is synchronous and inside the gesture, which
+      // is what iOS requires of navigator.share anyway.
+      btn.onclick = () => {
+        _cardShareBlob = _wrReelBlob;
+        return (mp4 && typeof navigator.share === 'function') ? shareCard() : downloadCard();
+      };
+    }
+  } catch (e) {
+    if (label) label.textContent = was;
+    if (btn) { btn.disabled = false; btn.textContent = '⬡ Make a video'; }
+  } finally {
+    _wrReelBusy = false;
+    _wrCardData = keepData;
+    _wrCardIdx = keepIdx;
+  }
 }
 
 // ══════════════════════════════════════════════════════════════════════════
@@ -33066,7 +33465,12 @@ async function shareCard() {
     const doShare = blob => {
       const isVideo = blob.type.startsWith('video/');
       const ext = blob.type.includes('mp4') ? 'mp4' : 'webm';
-      const filename = isVideo ? `blinks-united-goal.${ext}` : 'blinks-united-card.jpg';
+      // NAMED FOR THE CARD IT IS. Every video used to be `blinks-united-goal`
+      // because the goal-hit card was the only one that made one; the Recap
+      // reel arriving in a fan's camera roll under that name is a file they
+      // cannot find again.
+      const stem = _cardType === 'wrapped' ? 'blinks-united-recap' : 'blinks-united-goal';
+      const filename = isVideo ? `${stem}.${ext}` : 'blinks-united-card.jpg';
       const file = new File([blob], filename, { type: blob.type });
       navigator.clipboard?.writeText(text).catch(() => {});
       _showShareToast('Caption copied — paste it into X ✓');

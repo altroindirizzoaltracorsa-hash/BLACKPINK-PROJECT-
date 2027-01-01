@@ -4586,6 +4586,301 @@ console.log('\n--- 15. the album and artist share cards');
         R.alb.marks.join(','));
 }
 
+// ── §15 · THE GALLERY DRAWS EACH CARD EXACTLY ONCE ────────────────────
+//
+// Reported 2027-01-01 with screenshots of the YOU panel: THE NUMBERS, TOP
+// FIVE, TOP FIVE, SONG OF THE YEAR, SONG OF THE YEAR, TOP ALBUMS, TOP
+// ALBUMS ... thirteen thumbnails for seven cards.
+//
+// ONE OF THE FIRST AND THEN PAIRS IS THE WHOLE DIAGNOSIS. wrRenderCardStrip
+// clears the strip and appends one thumbnail per animation frame, and its
+// `_wrStripDone` guard was only set after two awaits -- so a second caller
+// passed the guard, its clear wiped the single thumbnail the first had
+// appended by then, and from there both loops appended into the same row.
+// Two entrants interleaving is the only thing that produces that shape; a
+// scatter, or a clean doubling from the first card, would each mean something
+// else.
+//
+// SO THE TEST DRIVES TWO CONCURRENT RENDERS. Nothing about the shipped page
+// makes the race reliable -- it needs the scope switch and the personal fetch
+// to land inside the same few hundred milliseconds -- so waiting for it to
+// happen on its own would be a test that passes by not reproducing the bug.
+// Calling the renderer twice without awaiting the first IS the condition, and
+// it is exactly what two observer callbacks do.
+console.log('\n--- 16. the card gallery draws each card exactly once');
+{
+  const gal = await browser.newPage({
+    viewport: { width: 430, height: 950 }, timezoneId: 'America/Sao_Paulo',
+  });
+  await gal.addInitScript(() => {
+    try {
+      localStorage.setItem('bu_tutorial_seen', '1');
+      localStorage.setItem('bu_vma_guide_seen', '1');
+      localStorage.setItem('ltal_reminder_dismissed_v1', '1');
+    } catch (e) {}
+  });
+  await gal.goto(base + '/recap', { waitUntil: 'domcontentloaded' });
+  await gal.waitForTimeout(3500);
+  await dismissAutoStory(gal, 'the gallery page');
+
+  // EVERY READ RETRIES. The service worker reloads the document a second or
+  // two after load on a fresh build, which destroys the evaluation context
+  // mid-call -- page.evaluate throws "Execution context was destroyed", the
+  // harness dies with a Node stack and NO `FAIL` line, and anything counting
+  // failures reads the crash as a pass.
+  const tryEval = async (fn, arg) => {
+    for (let i = 0; i < 6; i++) {
+      try { return await gal.evaluate(fn, arg); }
+      catch (e) {
+        if (!/context was destroyed|Execution context/i.test(e.message)) throw e;
+        await gal.waitForTimeout(600);
+      }
+    }
+    throw new Error('context kept being destroyed');
+  };
+
+  // THE FANDOM PANEL HAS TO BE ASKED FOR. A fresh /recap lands with `_wrScope`
+  // on 'you', so `#wr-community` is display:none, the strip has no
+  // offsetParent and the renderer correctly declines -- measured, after a
+  // first draft of this section assumed the fandom tab was the default and
+  // spent a run reporting an empty strip as a failure of the fix.
+  await tryEval(() => wrApplyScope('community'));
+  await gal.waitForTimeout(2500);
+
+  const race = await tryEval(async () => {
+    // READ BY ID AT EVERY USE, never through a held reference.
+    const strip = () => document.getElementById('wr-c-cards');
+    const caps  = () => [...strip().querySelectorAll('.wr-card-thumb span')]
+                          .map(s => s.textContent);
+
+    // HOW MANY CARDS THIS PAYLOAD OFFERS, asked the way openWrappedCard asks
+    // it. wrCards() filters on `_wrCardData`, which is MODULE state owned by
+    // the modal -- outside a render it is whatever was last restored, very
+    // often null, and then wrCards() answers 0 for a payload full of figures.
+    // Borrowing it the way the real callers do is the only reading that means
+    // anything.
+    const offered = (() => {
+      const keep = _wrCardData;
+      _wrCardData = wrBuildCardData('community');
+      const n = wrCards().length;
+      _wrCardData = keep;
+      return n;
+    })();
+
+    // Let the page's own first build settle, so the reset below starts from a
+    // finished strip rather than racing the one the observer already started.
+    for (let i = 0; i < 40 && caps().length < offered; i++) {
+      await new Promise(r => setTimeout(r, 250));
+    }
+    const first = caps();
+
+    // Back to the state a fresh visit leaves, WITHOUT wrStripInvalidate(),
+    // which now re-kicks the renderer itself and would be a third entrant.
+    _wrStripDone.community = false;
+    strip().innerHTML = '';
+    // The two callers, neither awaited -- the shape the observer produces.
+    const a = wrRenderCardStrip('community');
+    const b = wrRenderCardStrip('community');
+    await Promise.all([a, b]);
+    await new Promise(r => setTimeout(r, 1500));   // the artwork repaint pass
+    return { first, labels: caps(), thumbs: strip().querySelectorAll('.wr-card-thumb').length, cards: offered };
+  });
+
+  // THE PRECONDITION, or every check below passes on an empty strip.
+  check(race.cards >= 5,
+        'the fandom payload offers a gallery to build',
+        `${race.cards} cards`);
+  check(race.first.length === race.cards,
+        'and the page builds it once on its own before anything is forced',
+        race.first.join(' · ') || 'nothing drawn');
+  check(race.thumbs === race.cards,
+        'two concurrent renders still leave one thumbnail per card',
+        `${race.thumbs} thumbnails for ${race.cards} cards`);
+  // THE DUPLICATE CHECK IS NOT THE COUNT CHECK. A render that appended seven
+  // thumbnails of the SAME card would satisfy the count and be just as wrong,
+  // and a future fix that truncates the row rather than preventing the second
+  // run would pass the count and lose cards.
+  check(new Set(race.labels).size === race.labels.length,
+        'and no card is drawn twice',
+        race.labels.join(' · ') || 'nothing drawn');
+
+  // AND AN INVALIDATE REBUILDS IT. `observe()` on an already-observed element
+  // is a documented no-op, so it raises no new intersection event: before
+  // this, flipping the sort cleared the strip and nothing put it back until
+  // the fan happened to scroll it out of view and in again.
+  const after = await tryEval(async () => {
+    const strip = () => document.getElementById('wr-c-cards');
+    wrStripInvalidate();
+    await new Promise(r => setTimeout(r, 2500));
+    return {
+      thumbs: strip().querySelectorAll('.wr-card-thumb').length,
+      labels: [...strip().querySelectorAll('.wr-card-thumb span')].map(s => s.textContent),
+    };
+  });
+  check(after.thumbs === race.cards,
+        'and wrStripInvalidate() rebuilds the strip rather than emptying it',
+        `${after.thumbs} thumbnails`);
+  check(new Set(after.labels).size === after.labels.length,
+        'still with no card drawn twice',
+        after.labels.join(' · ') || 'nothing drawn');
+
+  await gal.close();
+}
+
+// ── §17 · THE RECAP REEL ──────────────────────────────────────────────
+//
+// Asked for 2027-01-01: "yes build the card reel, fix the android file type
+// first".
+//
+// WHAT THIS CAN AND CANNOT CHECK, said plainly because the gap is the whole
+// risk. Playwright's Chromium ships WITHOUT H.264, so neither encoder can
+// actually produce an MP4 here -- `VideoEncoder.isConfigSupported` refuses
+// every avc1 config and `MediaRecorder.isTypeSupported('video/mp4')` is
+// false. A test that waited for a file would therefore pass by measuring the
+// webm fallback and say nothing at all about the thing that was asked for.
+//
+// So what is pinned is the DECISION rather than the output: that every mp4
+// type is preferred to every webm one, that the chooser really returns an mp4
+// when the browser offers one, that it still falls back when it does not, and
+// that a webm result is labelled as unpostable instead of passed off as a
+// video that works. The one thing no machine here can settle is whether
+// Instagram accepts the file, and that is in CLAUDE.md as a fan's test.
+console.log('\n--- 17. the Recap reel');
+{
+  const reel = await browser.newPage({
+    viewport: { width: 430, height: 950 }, timezoneId: 'America/Sao_Paulo',
+  });
+  await reel.addInitScript(() => {
+    try {
+      localStorage.setItem('bu_tutorial_seen', '1');
+      localStorage.setItem('bu_vma_guide_seen', '1');
+      localStorage.setItem('ltal_reminder_dismissed_v1', '1');
+    } catch (e) {}
+  });
+  await reel.goto(base + '/recap', { waitUntil: 'domcontentloaded' });
+  await reel.waitForTimeout(3500);
+  await dismissAutoStory(reel, 'the reel page');
+
+  const R = await reel.evaluate(async () => {
+    await openWrappedCard('community');
+    await new Promise(r => setTimeout(r, 1500));
+    const btn = document.getElementById('wr-reel-btn');
+    const shown = !!btn && getComputedStyle(btn).display !== 'none';
+    const firstLabel = btn ? btn.textContent : '';
+
+    // THE ORDERING, which is the Android fix on the MediaRecorder path.
+    const mimes = WR_REEL_MIMES.slice();
+    const lastMp4   = mimes.map((m, i) => m.startsWith('video/mp4')  ? i : -1).reduce((a, b) => Math.max(a, b), -1);
+    const firstWebm = mimes.findIndex(m => m.startsWith('video/webm'));
+
+    // AND THAT THE CHOOSER HONOURS IT. A list in the right order is not the
+    // same claim as a function that reads it: `find` over a list nothing
+    // consults would pass the check above and ship webm.
+    const realSupported = MediaRecorder.isTypeSupported;
+    MediaRecorder.isTypeSupported = () => true;
+    const pickedAll = wrReelMime();
+    MediaRecorder.isTypeSupported = (t) => !String(t).startsWith('video/mp4');
+    const pickedNoMp4 = wrReelMime();
+    MediaRecorder.isTypeSupported = realSupported;
+
+    // THE PAINTER. Sampled at the middle of each card's turn, shrunk to a
+    // thumbnail first -- seven full-size data URLs is most of a megabyte
+    // crossing into Node for a comparison that only needs them to differ.
+    const keep = _wrCardData, keepIdx = _wrCardIdx;
+    _wrCardData = wrBuildCardData('community');
+    const list = wrCards();
+    const p = wrReelPainter(_wrCardData, list);
+    const holdF = Math.round(WR_REEL_HOLD_MS / 1000 * WR_REEL_FPS);
+    const tiny = document.createElement('canvas');
+    tiny.width = 36; tiny.height = 64;
+    const tctx = tiny.getContext('2d');
+    const sample = (f) => {
+      const cv = p.paint(f);
+      tctx.clearRect(0, 0, 36, 64);
+      tctx.drawImage(cv, 0, 0, 36, 64);
+      return tiny.toDataURL('image/png');
+    };
+    const perCard = list.map((_, i) => sample(i * holdF + Math.floor(holdF / 2)));
+    const w = p.canvas.width, h = p.canvas.height;
+    const total = p.total;
+    const idxAfter = _wrCardIdx;
+    _wrCardData = keep; _wrCardIdx = keepIdx;
+
+    closeCard();
+    const hiddenAfter = getComputedStyle(document.getElementById('wr-reel-btn')).display === 'none';
+    return { shown, firstLabel, mimes, lastMp4, firstWebm, pickedAll, pickedNoMp4,
+             cards: list.length, total, holdF, w, h,
+             distinct: new Set(perCard).size, idxAfter, keptIdx: keepIdx, hiddenAfter };
+  });
+
+  check(R.shown && /video/i.test(R.firstLabel),
+        'the Recap card modal offers a video',
+        R.firstLabel || 'no button');
+  check(R.cards >= 3 && R.total === R.cards * R.holdF,
+        'the reel is every card, each with its own turn',
+        `${R.cards} cards x ${R.holdF} frames = ${R.total}`);
+  // THE CHECK THAT CATCHES A PAINTER THAT NEVER ADVANCES. A reel stuck on
+  // card one encodes cleanly, plays, and is wrong -- and every duration and
+  // frame-count check in this section passes on it.
+  check(R.distinct === R.cards,
+        'and every card really appears in it, not just the first',
+        `${R.distinct} distinct frames across ${R.cards} segments`);
+  check(R.w === 1080 && R.h === 1920,
+        'at the story frame the cards are drawn for',
+        `${R.w}x${R.h}`);
+  // MP4 BEFORE WEBM, the whole of "fix the android file type first". Chrome
+  // on Android defaults to webm, and Instagram and TikTok refuse that
+  // container outright -- a fan would get a file that saves, plays and
+  // cannot be posted, with nothing saying why.
+  check(R.firstWebm > R.lastMp4 && R.lastMp4 >= 0,
+        'every mp4 type is preferred to every webm one',
+        R.mimes.join(' · '));
+  check(String(R.pickedAll).startsWith('video/mp4'),
+        'and a browser that offers mp4 is given mp4',
+        String(R.pickedAll));
+  check(String(R.pickedNoMp4).startsWith('video/webm'),
+        'while one that does not still gets a file rather than nothing',
+        String(R.pickedNoMp4));
+  check(R.idxAfter === R.keptIdx,
+        'the painter puts the card picker back where it found it',
+        `${R.idxAfter} vs ${R.keptIdx}`);
+  check(R.hiddenAfter,
+        'and closing the card takes the button away again',
+        String(R.hiddenAfter));
+
+  // SOURCE, for the two properties no headless browser here can observe.
+  {
+    const html = await readFile(ROOT + '/index.html', 'utf8');
+    const src = html.replace(/\/\/[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
+    // fastStart is the entire reason the WebCodecs path exists rather than
+    // MediaRecorder's own mp4: it writes the moov atom at the FRONT, which is
+    // Meta's published requirement and what a fragmented mp4 does not do.
+    check(/fastStart:\s*'in-memory'/.test(src),
+          'the muxer is asked for a moov-at-the-front mp4, not a fragmented one',
+          (src.match(/fastStart:\s*'[^']*'/) || ['absent'])[0]);
+    // A blocked CDN, an ad blocker or an offline fan must fall through to
+    // MediaRecorder. A loader that rejects would take the button down with it.
+    check(/s\.onerror\s*=\s*\(\)\s*=>\s*res\(null\)/.test(src),
+          'and a CDN that never answers resolves to null rather than throwing',
+          /s\.onerror/.test(src) ? '' : 'no onerror handler at all');
+    // PINNED TO AN EXACT VERSION. A range or a tag would let a future
+    // publish change what this page loads without a commit here.
+    //
+    // ASKED OF THE RAW SOURCE, NOT THE COMMENT-STRIPPED COPY, and this failed
+    // against correct code before it was: `//` inside `https://` is what the
+    // line-comment regex matches, so stripping comments deletes the rest of
+    // every URL in the file and this read `absent` for a constant that is
+    // plainly there. Anchoring on the declaration is what keeps the raw read
+    // honest -- a URL sitting in a comment cannot satisfy it.
+    const pin = /const WR_MUXER_SRC\s*=\s*'https:\/\/[^']*mp4-muxer@\d+\.\d+\.\d+\/[^']*'/;
+    check(pin.test(html),
+          'and the muxer URL names an exact version',
+          (html.match(/mp4-muxer@[^/'"]*/) || ['absent'])[0]);
+  }
+
+  await reel.close();
+}
+
 console.log('\n--- console errors');
 // A page that throws during render can still look populated, because the
 // earlier writes already landed.
