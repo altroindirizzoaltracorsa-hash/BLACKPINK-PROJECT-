@@ -5876,6 +5876,28 @@ history.replaceState(null,'',u.pathname+u.search+u.hash);}}catch(e){}</script>
 .todo-n { font-size: 0.72rem; color: var(--white); font-variant-numeric: tabular-nums; }
 .todo-tick { font-size: 0.85rem; color: rgba(245,240,240,0.22); text-align: center; }
 .todo-row.done .todo-tick { color: var(--pink); }
+/* A ROW OPENS TO ITS OWN STREAK, so each is a control and says so. The wrap
+   is what lets the detail sit UNDER its row: .todo-row is a four-column grid
+   and a fifth child would land in the grid, not beneath it. */
+.todo-rowwrap { display: flex; flex-direction: column; gap: 0.3rem; }
+.todo-row[role="button"] { cursor: pointer; }
+.todo-row:focus-visible { outline: 2px solid var(--pink); outline-offset: 3px; border-radius: 4px; }
+.todo-row.open .todo-name { color: var(--pink); }
+/* SANS AND LEGIBLE. This is the answer to the tap, so it is the last place to
+   reach for the whisper treatment -- CLAUDE.md records load-bearing copy on
+   this site buried twice at 0.56rem and 20% opacity, once in a panel and once
+   on a card. */
+.todo-rowstreak {
+  font-family: var(--sans); font-size: 0.76rem; line-height: 1.45;
+  color: rgba(245,240,240,0.72); margin: 0 0 0.2rem;
+}
+.todo-rowstreak strong { color: var(--white); font-weight: 600; }
+/* The only thing that makes the rows discoverable as controls; it retires
+   itself once a row has been opened. */
+.todo-tap {
+  font-family: var(--sans); font-size: 0.72rem; color: rgba(245,240,240,0.55);
+  margin: 0.55rem 0 0;
+}
 .todo-foot { border-top: 1px solid var(--border); padding-top: 0.8rem; }
 .todo-ladder { display: flex; gap: 0.4rem; flex-wrap: wrap; margin-bottom: 0.6rem; }
 .todo-rung {
@@ -19222,6 +19244,65 @@ function renderTodoDots() {
   el.style.display = 'inline-flex';
 }
 
+/*
+ * PER-ARTIST STREAKS, REVEALED BY TAPPING A ROW.
+ *
+ * Asked for 2027-01-01. The headline streak is the five-of-five run -- one
+ * artist missed and it is over -- and each artist also has a run of its own,
+ * which is what a fan wants when the list breaks on a member they rarely play.
+ *
+ * WHICH ROWS ARE OPEN LIVES OUT HERE, because renderDailyTodo rebuilds its
+ * whole innerHTML and runs again on every page show and every 60s refresh. A
+ * flag kept inside the markup would close every row the fan had opened, at a
+ * moment nothing on screen explains. The Recap's ranking board learned this
+ * the same way.
+ */
+const _todoOpen = new Set();
+
+function todoToggleRow(i) {
+  const m = _todoData?.members?.[i];
+  if (!m) return;
+  if (!_todoOpen.delete(m)) _todoOpen.add(m);
+  renderDailyTodo();
+}
+
+/*
+ * A STREAK THAT REACHED THE EDGE OF WHAT WE LOOKED AT SAYS SO, with a `+`.
+ *
+ * The endpoint walks a bounded window and a fan's data starts when it starts;
+ * either way a run that reaches the oldest day we hold is a FLOOR. Printing it
+ * as a plain number asserts that the day before was a miss, which nobody
+ * checked -- and on a row like BLACKPINK, which most fans play daily, it is
+ * the usual case rather than an edge one.
+ */
+function todoStreakFig(n, atEdge) {
+  return `${Number(n || 0).toLocaleString()}${atEdge ? '+' : ''}`;
+}
+
+function todoStreakLine(d, m) {
+  const st = d.streaks?.[m];
+  // ABSENT IS NOT ZERO. A deploy that predates this field, or an endpoint that
+  // fell back, has no streaks at all -- and "no run yet" is a claim about the
+  // fan rather than about us.
+  //
+  // BELT AND BRACES, and it is meant to read that way: `tappable` above means
+  // a row with no streaks is not a control at all, so nothing should reach
+  // here. It stays because this function is reachable from any caller and the
+  // sentence it would otherwise emit is a false statement about a fan, not a
+  // cosmetic slip.
+  if (!st) return 'Per-artist streaks are not in this response.';
+  if (!st.current) {
+    return st.best
+      ? `No run going. Best: <strong>${todoStreakFig(st.best, st.bestAtEdge)} days</strong>.`
+      : `No ${escapeHtml(m)} run yet — play one song to start it.`;
+  }
+  const best = st.best > st.current
+    ? ` Best: <strong>${todoStreakFig(st.best, st.bestAtEdge)} days</strong>.`
+    : '';
+  return `<strong>${todoStreakFig(st.current, st.atEdge)} day${st.current === 1 ? '' : 's'} in a row</strong>`
+       + ` with at least one ${escapeHtml(m)} song.${best}`;
+}
+
 /* The card on /badges. */
 function renderDailyTodo() {
   const el = document.getElementById('daily-todo');
@@ -19240,15 +19321,34 @@ function renderDailyTodo() {
   // 3 of 5 needs to see how far 5 is, not how far they are behind themselves.
   const scale = next || tiers[tiers.length - 1];
 
-  const rows = d.members.map(m => {
+  // ONE CONDITION DRIVES THE HINT, THE ROW'S ROLE AND ITS HANDLER. Without
+  // `streaks` there is no answer to a tap, so the row is not a control: a
+  // deploy that predates the field leaves the card exactly as it was rather
+  // than offering a tap that reports "we have nothing". Three separate
+  // conditions for one fact is how two of them end up disagreeing.
+  const tappable = !!d.streaks;
+
+  const rows = d.members.map((m, i) => {
     const n  = counts[m] || 0;
     const ok = n >= 1;
     const pc = Math.min(100, Math.round((n / scale) * 100));
-    return `<div class="todo-row${ok ? ' done' : ''}">
-      <span class="todo-name">${escapeHtml(m)}</span>
-      <span class="todo-bar"><i style="width:${pc}%"></i></span>
-      <span class="todo-n">${n.toLocaleString()}</span>
-      <span class="todo-tick">${ok ? '✓' : '·'}</span>
+    const open = tappable && _todoOpen.has(m);
+    // THE INDEX, NEVER THE NAME, in the handler. escapeHtml writes an
+    // apostrophe as &#39;, the HTML parser turns it back into ' BEFORE the
+    // attribute's JS is parsed, and the call is cut in half. No member is
+    // spelled with one today; the Recap's ordering games carry the same rule
+    // for the same reason, and a name is not ours to promise about.
+    return `<div class="todo-rowwrap">
+      <div class="todo-row${ok ? ' done' : ''}${open ? ' open' : ''}"${tappable ? `
+           role="button" tabindex="0" aria-expanded="${open}"
+           onclick="todoToggleRow(${i})"
+           onkeydown="if(event.key===' '||event.key==='Enter'){event.preventDefault();todoToggleRow(${i});}"` : ''}>
+        <span class="todo-name">${escapeHtml(m)}</span>
+        <span class="todo-bar"><i style="width:${pc}%"></i></span>
+        <span class="todo-n">${n.toLocaleString()}</span>
+        <span class="todo-tick">${ok ? '✓' : '·'}</span>
+      </div>
+      ${open ? `<p class="todo-rowstreak">${todoStreakLine(d, m)}</p>` : ''}
     </div>`;
   }).join('');
 
@@ -19294,6 +19394,8 @@ function renderDailyTodo() {
       </div>
     </div>
     <div class="todo-rows">${rows}</div>
+    ${tappable && !_todoOpen.size
+      ? `<p class="todo-tap">Tap a row for that artist's own streak.</p>` : ''}
     <div class="todo-foot">
       <div class="todo-ladder">${ladder}</div>
       <p class="todo-next">${

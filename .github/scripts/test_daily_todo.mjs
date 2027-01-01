@@ -370,6 +370,85 @@ async function drive(fakeSb) {
   return body;
 }
 
+// ── §12 per-artist streaks ───────────────────────────────────────────────
+//
+// Asked for 2027-01-01: "by tapping on each row you can see them". What fails
+// QUIETLY here is a per-artist run computed from the wrong thing -- the five of
+// five rule, a different rung, or the day's total -- because each of those
+// produces five perfectly plausible numbers.
+await run('§12', async () => {
+  const today = todoDayKey();
+  const d = (n) => new Date(Date.parse(today + 'T00:00:00Z') - n * 86400000)
+    .toISOString().slice(0, 10);
+  // Four days. JISOO is missed on the middle one and nobody else is, so the
+  // five-of-five run is 2 while four of the five have run 4.
+  const daily = [
+    { day_key: d(3), jump: 1, flower: 1, solo: 1, ttte: 1, rockstar: 1 },
+    { day_key: d(2), jump: 1, flower: 0, solo: 1, ttte: 1, rockstar: 1 },
+    { day_key: d(1), jump: 1, flower: 1, solo: 1, ttte: 1, rockstar: 1 },
+    { day_key: d(0), jump: 1, flower: 1, solo: 1, ttte: 1, rockstar: 1 },
+  ];
+  const out = await drive(fakeSb({ daily }));
+
+  check(out.streak.current === 2,
+        'one artist missed ends the FIVE-OF-FIVE run there', `current ${out.streak.current}`);
+  check(out.streaks?.['JISOO']?.current === 2,
+        "and that artist's own run is the same length", `${out.streaks?.['JISOO']?.current}`);
+  // THE POINT OF THE FEATURE. The other four kept playing through the gap, and
+  // a per-artist run that copied the list's answer would read 2 for all five --
+  // five plausible numbers, every one of them the headline figure restated.
+  check(out.streaks?.['BLACKPINK']?.current === 4,
+        'while the four who did not miss keep a run of their own (4)',
+        `${out.streaks?.['BLACKPINK']?.current}`);
+  check(['JENNIE', 'ROSÉ', 'LISA'].every(m => out.streaks?.[m]?.current === 4),
+        'for every one of them, not just the first');
+
+  // A TICK AND A STREAK CANNOT DISAGREE. Both come off the same perDay, so a
+  // row reading "45 plays ✓" above "no run yet" is not a state the endpoint can
+  // reach -- and a fixture that produced one is how this check was found.
+  check(TODO_MEMBERS.every(m =>
+          ((out.counts[m] || 0) >= 1) === (out.streaks[m].current >= 1)),
+        "today's tick and today's streak agree for all five",
+        TODO_MEMBERS.map(m => `${m}:${out.counts[m]}/${out.streaks[m].current}`).join(' '));
+});
+
+// ── §13 a run that reaches the edge of what we looked at is a FLOOR ──────
+await run('§13', () => {
+  // The window is bounded (90 days by default) and a fan's data starts when it
+  // starts; either way the walk-back stops for want of evidence rather than at
+  // a miss. Reporting 90 there asserts day 91 was missed, which nobody checked
+  // -- and on the artist a fan plays daily it is the usual case, not an edge.
+  const run4 = { '2027-01-01': true, '2026-12-31': true, '2026-12-30': true, '2026-12-29': true };
+  const edge = todoStreak(run4, '2027-01-01');
+  check(edge.current === 4 && edge.atEdge === true,
+        'a run reaching the oldest day we hold is flagged as a floor',
+        `current ${edge.current} atEdge ${edge.atEdge}`);
+  check(edge.bestAtEdge === true, 'and so is a best run that starts there');
+
+  const stopped = todoStreak({ ...run4, '2026-12-28': false }, '2027-01-01');
+  check(stopped.current === 4 && stopped.atEdge === false,
+        'a run that stops at a REAL miss is exact, not a floor',
+        `current ${stopped.current} atEdge ${stopped.atEdge}`);
+  check(stopped.bestAtEdge === false, 'and its best is exact too');
+
+  // A FAN WITH NO RUN IS NOT AT ANY EDGE. atEdge on a zero would put a "+" on
+  // nothing, which reads as a run we could not measure rather than none.
+  const none = todoStreak({ '2027-01-01': false }, '2027-01-01');
+  check(none.current === 0 && none.atEdge === false,
+        'no run is never reported as a floor', `atEdge ${none.atEdge}`);
+
+  // The best run is flagged SEPARATELY: a current run that stops at a real miss
+  // sits beside a best that began at the edge, and one flag for both would put
+  // a "+" on the exact figure.
+  const mixed = todoStreak({
+    '2026-12-20': true, '2026-12-21': true, '2026-12-22': true, '2026-12-23': true,
+    '2026-12-24': false,
+    '2026-12-25': true, '2027-01-01': false,
+  }, '2027-01-01');
+  check(mixed.bestAtEdge === true && mixed.atEdge === false,
+        'the two flags are independent', `atEdge ${mixed.atEdge} bestAtEdge ${mixed.bestAtEdge}`);
+});
+
 console.log(`\nchecks: ${checks}`);
 console.log(`FAILURES: ${fails}`);
 process.exit(fails ? 1 : 0);

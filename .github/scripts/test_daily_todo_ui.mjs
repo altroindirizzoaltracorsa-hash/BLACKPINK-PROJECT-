@@ -192,6 +192,159 @@ await run('§7', () => {
         'and the card does not reach for the 0.56rem hint class');
 });
 
+// ── §8 tapping a row opens that artist's own streak ──────────────────────
+//
+// Asked for 2027-01-01. Driven in the BROWSER rather than read out of the
+// source, because every way this fails looks right in the file: a handler that
+// is wired but whose state is rebuilt away on the next render, a line that is
+// present and unreadable, a "+" that never appears on a figure that is a floor.
+await run('§8', async () => {
+  // A REAL CLICK, then the harness re-shows that state. The page re-renders
+  // itself; here the state's id is borrowed back before the handler's own
+  // renderDailyTodo() runs, so the toggle lands in _todoOpen and nothing is
+  // drawn until showState puts the id back. What is under test is the wiring
+  // and the state, not the harness's id borrowing.
+  const tap = (id, i) => page.evaluate(([id, i]) => {
+    // showState FIRST, because §6 leaves _todoData null to prove the pill hides
+    // itself -- and todoToggleRow maps its index through _todoData.members, so
+    // a click with no data correctly does nothing. On the real page the data is
+    // always loaded when a row is on screen; here the state has to be put back.
+    showState(id);
+    const el = document.querySelectorAll(`#${id} .todo-row`)[i];
+    if (!el) return false;
+    el.click();
+    showState(id);
+    return true;
+  }, [id, i]);
+
+  // THE GUARD ITSELF, since the line above depends on it: a tap before the
+  // fetch lands must do nothing rather than throw into the click handler.
+  check(await page.evaluate(() => {
+    const keep = _todoData; _todoData = null;
+    let threw = false;
+    try { todoToggleRow(2); } catch { threw = true; }
+    _todoData = keep;
+    return !threw;
+  }), 'a tap before the data has loaded does nothing, rather than throwing');
+
+  check(await count('f-rows-open', '.todo-rowstreak') === 2,
+        'the rows the fixture opened carry a streak line, the shut ones do not',
+        `${await count('f-rows-open', '.todo-rowstreak')} of 5`);
+
+  const first = await read('f-rows-open', '.todo-rowstreak');
+  // THE FLOOR MARK. BLACKPINK's run reached the oldest day we looked at, so a
+  // bare "90 days" would assert that day 91 was a miss. This is the row a fan
+  // plays daily, so it is the usual case rather than an edge one.
+  check(/90\+ days in a row/.test(first || ''),
+        'a run at the edge of the window is marked as a floor, not a count', first);
+  check(/BLACKPINK/.test(first || ''),
+        'and the line names the artist whose row it is', first);
+
+  const lines = await page.evaluate(() =>
+    [...document.querySelectorAll('#f-rows-open .todo-rowstreak')].map(e => e.textContent.trim()));
+  check(/Best: 52 days/.test(lines[1] || '') && !/52\+/.test(lines[1] || ''),
+        'a best run that did NOT start at the edge stays exact', lines[1]);
+
+  // THE TWO IDLE-ROW SENTENCES, which are different facts: a run that ended,
+  // and one that never started. Both on rows with NO play today, because the
+  // endpoint computes the tick and the streak from one perDay -- "45 ✓" over
+  // "no run yet" is a card it cannot produce, and the first fixture here said
+  // exactly that until the render showed it.
+  const idle = await page.evaluate(() =>
+    [...document.querySelectorAll('#d-partial .todo-rowstreak')].map(e => e.textContent.trim()));
+  check(/No run going\. Best: 9 days/.test(idle[0] || ''),
+        'an idle row with a past best reports the best, not a zero', idle[0]);
+  check(/No LISA run yet/.test(idle[1] || ''),
+        'and one that never had a run is told how to start it', idle[1]);
+  check(!/Best/.test(idle[1] || ''),
+        'without a "best: 0" nobody can read', idle[1]);
+  // The coverage note and an open row are different sentences about different
+  // things and must both survive on one card.
+  check(await count('d-partial', '.todo-note') === 1,
+        'and the coverage note still shows beneath them');
+
+  // LEGIBILITY. This is the ANSWER to the tap, so it is the last place for the
+  // whisper treatment -- this site has buried load-bearing copy twice, at
+  // 0.56rem and 20% opacity.
+  const size  = parseFloat(await read('f-rows-open', '.todo-rowstreak', 'fontSize'));
+  const alpha = parseFloat((await read('f-rows-open', '.todo-rowstreak', 'color'))
+    .match(/rgba?\([^)]*?([\d.]+)\)/)?.[1] ?? '1');
+  const fam   = await read('f-rows-open', '.todo-rowstreak', 'fontFamily');
+  check(size >= 11, 'the streak line is legible at phone width', `${size}px`);
+  check(alpha >= 0.6, 'and is not dimmed below the prose around it', `alpha ${alpha}`);
+  check(!/mono/i.test(fam), 'and is not monospace', fam);
+
+  // A ROW IS A CONTROL AND SAYS SO -- otherwise nobody discovers the tap.
+  check(await read('f-rows-open', '.todo-row', 'cursor') === 'pointer',
+        'a row looks tappable');
+  check(await page.evaluate(() =>
+          document.querySelector('#c-all-five .todo-row')?.getAttribute('role') === 'button'),
+        'and is reachable as a button, not only by mouse');
+
+  // TOGGLING, AND SURVIVING THE RE-RENDER. renderDailyTodo rebuilds its whole
+  // innerHTML and runs again on every page show and every 60s refresh, so open
+  // state kept inside the markup would close every row the fan had opened at a
+  // moment nothing on screen explains.
+  // _todoOpen is one set for the whole page, so this state starts with whatever
+  // the last fixture left open (BLACKPINK and JENNIE). Tapping JISOO adds a
+  // third -- which is the check that the handler maps ITS OWN index to the
+  // right member, rather than opening whichever row happens to be first.
+  await page.evaluate(() => { _todoOpen.clear(); _todoOpen.add('BLACKPINK'); });
+  await tap('c-all-five', 1);
+  check(await count('c-all-five', '.todo-rowstreak') === 2,
+        'tapping a shut row opens it',
+        `${await count('c-all-five', '.todo-rowstreak')}`);
+  const opened = await page.evaluate(() =>
+    [...document.querySelectorAll('#c-all-five .todo-rowstreak')].map(e => e.textContent.trim()));
+  check(/JISOO/.test(opened[1] || ''),
+        'and it is the row that was tapped, not the first one', opened[1]);
+  await page.evaluate(() => showState('c-all-five'));
+  check(await count('c-all-five', '.todo-rowstreak') === 2,
+        'and a re-render does not shut it again',
+        `${await count('c-all-five', '.todo-rowstreak')}`);
+  await tap('c-all-five', 1);
+  check(await count('c-all-five', '.todo-rowstreak') === 1,
+        'tapping again closes that row, and only that row',
+        `${await count('c-all-five', '.todo-rowstreak')}`);
+
+  // THE HINT is the only thing that makes the rows discoverable, and it must
+  // not be shown by a deploy that predates `streaks` -- that would advertise a
+  // tap whose answer is "not in this response".
+  check(await count('b-part-way', '.todo-tap') === 1,
+        'a shut card tells the fan the rows are tappable');
+  check(await count('a-fresh-day', '.todo-tap') === 0,
+        'a payload with no per-artist streaks does NOT advertise the tap');
+  // AND ITS ROWS ARE NOT CONTROLS EITHER. Hiding only the hint leaves the rows
+  // tappable, and the answer to that tap is a sentence about the fan ("no run
+  // yet") for a fact that is about us. One condition drives all three.
+  check(await count('a-fresh-day', '.todo-row[role="button"]') === 0,
+        'and its rows are not tappable at all',
+        `${await count('a-fresh-day', '.todo-row[role="button"]')} of 5`);
+  check(await read('a-fresh-day', '.todo-row', 'cursor') !== 'pointer',
+        'nor do they look it', await read('a-fresh-day', '.todo-row', 'cursor'));
+  check(await count('c-all-five', '.todo-row[role="button"]') === 5,
+        'while a card that CAN answer makes every row a control');
+  check(await count('f-rows-open', '.todo-tap') === 0,
+        'and the hint retires once a row has been opened');
+
+  // EVERY OPEN ROW AGREES WITH ITS OWN TICK, on every state at once. This is
+  // the invariant the endpoint guarantees (one perDay behind both), and the
+  // cheapest place to catch a fixture -- or a renderer -- that breaks it.
+  const disagree = await page.evaluate(() => {
+    const bad = [];
+    for (const w of document.querySelectorAll('.todo-rowwrap')) {
+      const line = w.querySelector('.todo-rowstreak');
+      if (!line) continue;
+      const ticked = w.querySelector('.todo-row').classList.contains('done');
+      const hasRun = /\d[\d,]*\+? days? in a row/.test(line.textContent);
+      if (ticked !== hasRun) bad.push(w.querySelector('.todo-name').textContent.trim());
+    }
+    return bad;
+  });
+  check(disagree.length === 0,
+        'no open row states a streak its own tick contradicts', disagree.join(','));
+});
+
 await browser.close();
 console.log(`\nchecks: ${checks}`);
 console.log(`FAILURES: ${fails}`);

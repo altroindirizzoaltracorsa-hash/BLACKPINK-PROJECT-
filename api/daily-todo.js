@@ -126,19 +126,45 @@ export function todoTierOf(counts) {
  * every fan's streak would read 0 every morning until they played again.
  */
 export function todoStreak(completeByDay, today) {
+  const days = Object.keys(completeByDay).sort();
+  // The oldest day we hold anything for. It is at or after the window start,
+  // so one comparison covers both ways of running out of evidence.
+  const minDay = days[0] || today;
+
   let current = 0;
   let cursor = completeByDay[today] ? today : shiftDay(today, -1);
   // An unfinished today is not a break; an unfinished yesterday is.
   while (completeByDay[cursor]) { current++; cursor = shiftDay(cursor, -1); }
 
-  let best = 0, run = 0, prev = null;
-  for (const day of Object.keys(completeByDay).sort()) {
+  /*
+   * A RUN THAT REACHES THE OLDEST DAY WE HOLD IS A FLOOR, NOT A COUNT, and
+   * saying "90 days" there asserts that day 91 was a miss when nobody looked.
+   *
+   * It is reachable two ways and they are the same fact: the request asks for
+   * a bounded window (90 days by default), and a fan's own data starts when it
+   * starts. Either way the walk-back stopped because the evidence stopped.
+   * Without this the card reads as a measurement of the fan where it is a
+   * measurement of the window -- the failure CLAUDE.md records eleven times.
+   *
+   * It matters far more per artist than for the all-five list: a fan plays
+   * BLACKPINK most days, so that row hits the edge where the five-of-five run
+   * rarely does.
+   */
+  const atEdge = current > 0 && cursor < minDay;
+
+  let best = 0, run = 0, prev = null, runStart = null, bestStart = null;
+  for (const day of days) {
     if (!completeByDay[day]) { run = 0; prev = day; continue; }
-    run = (prev && shiftDay(prev, 1) === day && completeByDay[prev]) ? run + 1 : 1;
-    if (run > best) best = run;
+    if (prev && shiftDay(prev, 1) === day && completeByDay[prev]) run++;
+    else { run = 1; runStart = day; }
+    if (run > best) { best = run; bestStart = runStart; }
     prev = day;
   }
-  return { current, best };
+  // The best run is clipped by the same edge when it begins on the oldest day
+  // we hold. Flagged separately because the card shows the two figures apart,
+  // and a "90+" beside an exact "best 47" is a different sentence from both
+  // being floors.
+  return { current, best, atEdge, bestAtEdge: best > 0 && bestStart === minDay };
 }
 
 export default async function handler(req, res) {
@@ -168,7 +194,13 @@ export default async function handler(req, res) {
   const blank = () => ({
     today, tiers: TODO_TIERS, members: TODO_MEMBERS,
     counts: Object.fromEntries(TODO_MEMBERS.map(m => [m, 0])),
-    tier: 0, min: 0, streak: { current: 0, best: 0 }, history: {},
+    tier: 0, min: 0, history: {},
+    // THE SAME SHAPE AS A REAL ANSWER. A fallback that omits `streaks` makes
+    // every row's detail line read "0 days" where the truth is "we could not
+    // look", and the card cannot tell the two apart from an absent key.
+    streak: { current: 0, best: 0, atEdge: false, bestAtEdge: false },
+    streaks: Object.fromEntries(TODO_MEMBERS.map(m =>
+      [m, { current: 0, best: 0, atEdge: false, bestAtEdge: false }])),
     coverage: { campaign: false, nonCampaign: [], partial: true },
   });
   if (!sb) return res.status(200).json(blank());
@@ -294,6 +326,26 @@ export default async function handler(req, res) {
       history[day] = { counts, min, tier };
       completeByDay[day] = min >= TODO_TIERS[0];
     }
+
+    /*
+     * PER-ARTIST STREAKS, through the SAME todoStreak as the five-of-five one.
+     *
+     * Asked for 2027-01-01: "by tapping on each row you can see them". The
+     * figures were already derivable on the page -- `history` carries the five
+     * counts for every day -- so this adds no query and no store. It is here
+     * rather than in the browser so that both numbers come out of one
+     * definition of a streak: two implementations agree until the day one of
+     * them is edited, and this file already records four title matchers that
+     * drifted exactly that way.
+     *
+     * Same rung as the list itself (TODO_TIERS[0]), so a row's own streak and
+     * its tick can never disagree about what counts as a day.
+     */
+    const streaks = Object.fromEntries(TODO_MEMBERS.map(m => [m, todoStreak(
+      Object.fromEntries(Object.entries(perDay).map(
+        ([day, c]) => [day, (c[m] || 0) >= TODO_TIERS[0]])),
+      today,
+    )]));
     const todayCounts = perDay[today] || Object.fromEntries(TODO_MEMBERS.map(m => [m, 0]));
     const { min, tier } = todoTierOf(todayCounts);
 
@@ -304,6 +356,7 @@ export default async function handler(req, res) {
       counts: todayCounts,
       min, tier,
       streak: todoStreak(completeByDay, today),
+      streaks,
       history,
       // SO THE PAGE CAN SAY WHY A BOX IS EMPTY. An unticked box with no
       // explanation asserts "you did not play ROSÉ"; for a fan whose only

@@ -6256,6 +6256,102 @@ on a phone.
     BADGES gate correctly refused and §18 measured nothing — caught by its own
     precondition, which is what that precondition is for.
 
+## THE DAILY FIVE'S PER-ARTIST STREAKS — AND A FLOOR THE SHIPPED STREAK WAS ALREADY REPORTING AS A COUNT
+
+Asked for 2027-01-01, with the owner's own reading of the headline figure
+attached: *"the streak is because for 38 days we streamed all 5 artists …
+there can be individual streaks as well: by tapping on each row you can see
+them. Can we do it? … Meaning that 39 days ago i didn't stream AT least one of
+the 5 artists, right?"*
+
+- **THE READING IS RIGHT, AND THE DATE IS 24 NOVEMBER 2026.** `todoStreak`
+  counts back from today (or yesterday, if today is not finished yet), so a
+  38-day run ending 2027-01-01 covers **2026-11-25 → 2027-01-01** and the day
+  that broke it is **2026-11-24** — the 39th day counting back inclusive, which
+  is what the question meant. Computed against the real function rather than in
+  prose, because "39 days ago" and "38 days before today" are the same day only
+  under one of two countings.
+  - **The run is derived, not lived.** The Daily Five shipped on 1 January; the
+    38 is the same rule applied backwards over `user_daily_counts`, which the
+    2026-12-30 Last.fm backfill had just filled to 2026-06-30. So it is a
+    measurement of the fan's listening, not of their use of the feature.
+
+- **IT NEEDED NO QUERY AND NO STORE: the five counts for every day were already
+  in `history`.** The figures are computed server-side all the same, through
+  the SAME `todoStreak`, because two implementations of a streak agree until
+  the day one of them is edited — this file records four title matchers that
+  drifted exactly that way. Same rung as the list (`TODO_TIERS[0]`), so a row's
+  tick and its own streak cannot disagree about what counts as a day.
+
+- **THE FINDING IS THE FLOOR, AND IT WAS A LATENT BUG IN THE FIGURE ALREADY ON
+  SCREEN.** The walk-back stops when the evidence stops — the request asks for
+  a bounded window (90 days by default) and a fan's data starts when it starts.
+  Printing that as a plain number **asserts that the day before was a miss,
+  which nobody checked.** `todoStreak` now returns `atEdge` / `bestAtEdge` and
+  the card renders `90+`.
+  - **It is the usual case per artist, not an edge one.** A fan plays BLACKPINK
+    most days, so that row reaches the window edge where the five-of-five run
+    rarely does — which is why the feature made a pre-existing fault worth
+    fixing rather than merely worth noting.
+  - **The two flags are separate** because the card shows the two figures
+    apart: a `90+` beside an exact `best 47` is a different sentence from both
+    being floors.
+  - **A zero is never a floor.** A `+` on nothing reads as a run we could not
+    measure rather than none.
+  - **The window stays 90 days.** Widening it to 365 (the clamp the
+    `user_artist_days` bound already documents) is one number, and it would
+    change the all-five figure too — not asked for, so not taken.
+
+- **A TICK AND A STREAK CANNOT DISAGREE, AND THE RENDER IS WHAT CAUGHT IT.**
+  The first fixture used one shared streak table across every state, which drew
+  a row reading **`45 ✓` over "no LISA run yet"** — a card the endpoint cannot
+  produce, since both come off one `perDay`. **A fixture that states something
+  impossible teaches the wrong thing to whoever looks at the picture, and lets
+  a test assert a sentence the product never shows.** Each state carries its own
+  consistent set now, and the invariant is pinned on both sides: in the server
+  suite over all five members, and in the browser over every open row on the
+  page at once.
+
+- **ONE CONDITION DRIVES THE HINT, THE ROLE AND THE CURSOR (`tappable`).** A
+  deploy that predates `streaks` must not offer a tap whose answer is "we have
+  nothing" — and gating only the hint leaves the rows tappable, so the answer a
+  fan gets is *"no run yet"*, a claim about **them** for a fact about **us**.
+  The twelfth instance in this file of a label asserting something nobody
+  checked, found by a mutation rather than by review.
+  - **THE MUTATION THAT FOUND IT FAILED NOTHING.** Rewriting the absent-streaks
+    branch to say "no run yet" scored **0 failures**, because with the hint
+    hidden no check ever opened a row on that card — the branch was reachable
+    by a fan and unreachable by the suite. The guard itself stays, documented as
+    belt-and-braces: it is reachable from any caller, and what it prevents is a
+    false statement about a fan rather than a cosmetic slip.
+
+- **Open rows live in `_todoOpen`, outside the markup**, because
+  `renderDailyTodo` rebuilds its whole `innerHTML` and runs again on every page
+  show and every 60s refresh — state kept inside would close every row the fan
+  had opened at a moment nothing on screen explains. The Recap's ranking board
+  learned this the same way.
+
+- **The handler takes the INDEX, never the name.** `escapeHtml` writes an
+  apostrophe as `&#39;`, the HTML parser turns it back into `'` before the
+  attribute's JS is parsed, and the call is cut in half. No member is spelled
+  with one today; the Recap's ordering games carry the same rule.
+
+- **`render_daily_todo.mjs` lifts the three new helpers out of `index.html`
+  rather than stubbing them**, and a renamed one is **fatal** — an undefined
+  function throws inside the renderer, every state comes out empty, and only the
+  harness's own precondition would have noticed.
+
+- Mutation-tested eleven ways across `test_daily_todo.mjs` §12–§13 and
+  `test_daily_todo_ui.mjs` §8, `index.html` and `api/daily-todo.js`
+  md5-verified back after each: per-member runs copying the list's answer (2
+  failures), `atEdge` never firing (1), one flag for both figures (1), a
+  different rung per artist (4), open state cleared on every render (7), the
+  hint shown unconditionally (2), the handler ignoring which row was tapped
+  (3), the line given the 0.56rem/20% treatment (3), the `+` dropped (1), only
+  the hint gated (3), only the cursor gated (1).
+
+---
+
 ## Auto-discovery of new releases
 
 `fetch_artist_streams.py` (the daily `fetch-catalog.yml` job) **auto-detects brand-new releases** so a fresh single/EP is counted from day one — no manual `FIXED_TRACKS` edit needed. This is what fixes the old failure mode where a drop (e.g. Jennie's *Fallen Angel* EP) went uncounted until someone noticed.

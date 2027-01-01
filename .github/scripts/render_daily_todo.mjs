@@ -35,6 +35,31 @@ for (let i = html.indexOf('{', start); i < html.length; i++) {
   else if (html[i] === '}' && --depth === 0) { end = i + 1; break; }
 }
 const fn = html.slice(start, end);
+
+/*
+ * THE HELPERS THE ROWS CALL, lifted the same way rather than restated.
+ * renderDailyTodo reads `_todoOpen` and calls todoStreakLine/todoStreakFig, so
+ * a harness that stubbed them would be rendering a card nobody ships -- which
+ * is the whole thing this file exists not to do. A missing one is fatal here
+ * rather than silently absent: an undefined function throws inside the
+ * renderer, every state comes out empty, and the precondition below would be
+ * the only thing that noticed.
+ */
+const lift = (sig) => {
+  const i = html.indexOf(sig);
+  if (i < 0) { console.error(`FAIL: ${sig} not found in index.html`); process.exit(1); }
+  let d2 = 0;
+  for (let j = html.indexOf('{', i); j < html.length; j++) {
+    if (html[j] === '{') d2++;
+    else if (html[j] === '}' && --d2 === 0) return html.slice(i, j + 1);
+  }
+  console.error(`FAIL: ${sig} never closed`); process.exit(1);
+};
+const helpers = [
+  'function todoStreakFig(',
+  'function todoStreakLine(',
+  'function todoToggleRow(',
+].map(lift).join('\n');
 // Same for the pill, so both are the shipped code.
 const dstart = html.indexOf('function renderTodoDots()');
 depth = 0; let dend = -1;
@@ -54,12 +79,61 @@ const STATES = {
   // The long-name + partial-coverage case: the widest member string the card
   // can hold, next to the note a Last.fm-only fan sees.
   'd-partial':    { counts: { BLACKPINK: 1203, JISOO: 0, JENNIE: 7, 'ROSÉ': 2, LISA: 0 }, min: 0,
-                    streak: { current: 0, best: 8 }, partial: true },
+                    streak: { current: 0, best: 8 }, partial: true,
+                    // The two idle-row sentences, side by side: a member with a
+                    // past best, and one who has never had a run. Opening
+                    // either on a TICKED row would state something the endpoint
+                    // cannot -- the tick and the streak come off one perDay.
+                    open: ['JISOO', 'LISA'] },
   // A Stats.fm fan whose window hit the 100-distinct-song cap: full coverage,
   // so NOT the partial note, but the figures are a floor and the card has to
   // say so. Two different sentences that must never both appear.
   'e-truncated':  { counts: { BLACKPINK: 46, JISOO: 12, JENNIE: 3, 'ROSÉ': 0, LISA: 5 }, min: 0,
-                    streak: { current: 4, best: 11 }, partial: false, truncated: true },
+                    streak: { current: 4, best: 11 }, partial: false, truncated: true,
+                    open: ['ROSÉ'] },
+  // ROWS OPENED, which is the only way the per-artist streaks are ever on
+  // screen -- a render of five shut rows says nothing about the thing that was
+  // built. Three at once, each a different sentence: a run at the edge of what
+  // we looked at, one with a bigger best behind it, and a member with no run.
+  'f-rows-open':  { counts: { BLACKPINK: 1071, JISOO: 51, JENNIE: 42, 'ROSÉ': 54, LISA: 45 }, min: 42,
+                    streak: { current: 38, best: 38 }, partial: false,
+                    open: ['BLACKPINK', 'JENNIE'] },
+};
+
+/*
+ * PER-ARTIST STREAKS, ONE SET PER STATE AND CONSISTENT WITH ITS OWN COUNTS.
+ *
+ * The endpoint derives the tick and the streak from ONE perDay, so a row
+ * reading "45 plays ✓" above "no run yet" is a card it cannot produce. A shared
+ * table did produce one, and the render is what showed it: a fixture that
+ * states something impossible teaches the wrong thing to whoever looks at the
+ * picture, and lets a test assert a sentence the product never shows.
+ *
+ * So: played today => current >= 1, and nothing played today => current 0.
+ * Within that they are deliberately different, because each sentence on the
+ * card is a different branch -- a run at the edge of what we looked at (the
+ * usual case for the artist a fan plays daily), a run with a bigger best
+ * behind it, a member idle today with a past best, and one who has never had a
+ * run at all.
+ */
+const E = (current, best, atEdge = false, bestAtEdge = false) =>
+  ({ current, best, atEdge, bestAtEdge });
+const STREAKS = {
+  // every member played today
+  'f-rows-open': { BLACKPINK: E(90, 90, true, true), JISOO: E(41, 52), JENNIE: E(1, 52),
+                   'ROSÉ': E(12, 12), LISA: E(3, 19) },
+  // ROSÉ idle today, with a past best
+  'e-truncated': { BLACKPINK: E(7, 30), JISOO: E(7, 30), JENNIE: E(7, 30),
+                   'ROSÉ': E(0, 17), LISA: E(7, 30) },
+  // JISOO and LISA idle today: one has a best behind her, one never has
+  'd-partial':   { BLACKPINK: E(62, 62, true, true), JISOO: E(0, 9), JENNIE: E(2, 14),
+                   'ROSÉ': E(2, 14), LISA: E(0, 0) },
+  'b-part-way':  { BLACKPINK: E(3, 30), JISOO: E(3, 30), JENNIE: E(3, 30),
+                   'ROSÉ': E(3, 30), LISA: E(3, 30) },
+  'c-all-five':  { BLACKPINK: E(1, 1), JISOO: E(1, 1), JENNIE: E(1, 1),
+                   'ROSÉ': E(1, 1), LISA: E(1, 1) },
+  // 'a-fresh-day' deliberately has NONE: a deploy that predates the field must
+  // not advertise a tap it cannot answer, and only a fixture can produce that.
 };
 
 const page = `<!doctype html><html><head><meta charset="utf-8">
@@ -82,18 +156,29 @@ function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':
 function nextDailyResetAt(){return new Date()}
 function localResetLabel(){return '1:00 AM'}
 let _todoData=null;
+const _todoOpen = new Set();
+${helpers}
 ${fn}
 ${dotsFn}
 const STATES=${JSON.stringify(STATES)};
+const STREAKS=${JSON.stringify(STREAKS)};
 const MEMBERS=['BLACKPINK','JISOO','JENNIE','ROSÉ','LISA'], TIERS=[1,5,10,20,40,60];
-for (const [k,v] of Object.entries(STATES)) {
+// renderDailyTodo targets #daily-todo, so each state borrows that id in turn.
+// Exposed rather than inlined in a loop so a test can re-show ONE state after
+// clicking a row: the real page re-renders itself, and here the id is borrowed
+// back before the handler's own renderDailyTodo() runs.
+function showState(k) {
+  const v = STATES[k];
   _todoData={members:MEMBERS,tiers:TIERS,counts:v.counts,min:v.min,streak:v.streak,
+             streaks: STREAKS[k],
              coverage:{campaign:true,nonCampaign:v.partial?[]:['extension'],
                        partial:v.partial,truncated:!!v.truncated}};
-  const el=document.getElementById('daily-todo');
-  // renderDailyTodo targets #daily-todo, so each state borrows that id in turn.
   const target=document.getElementById(k); target.id='daily-todo';
   renderDailyTodo(); target.id=k;
+}
+for (const k of Object.keys(STATES)) {
+  _todoOpen.clear(); for (const m of (STATES[k].open || [])) _todoOpen.add(m);
+  showState(k);
 }
 _todoData={members:MEMBERS,tiers:TIERS,counts:STATES['b-part-way'].counts,min:1,
            streak:{current:3,best:30},coverage:{partial:false}};
