@@ -39,7 +39,7 @@ with ids(k, sid) as (values
   ('ddududu',  '69BIczdH6QMnFx7dsSssN8'),
   ('go',       '0mYa3o6tlUN5HRippmKmwH')
 )
-select i.k, t.name, s.date, s.streams, s.daily_delta, s.stale
+select i.k, t.name, s.date, s.streams, s.daily_delta
 from ids i
 join artist_tracks t on t.source_track_ids @> array[i.sid]
 join track_daily_stats s on s.track_ref = t.id
@@ -57,7 +57,7 @@ order by lower(t.name), t.id;
 
 \echo ''
 \echo '=== 4. 30 Dec - 2 Jan for every row found by name ==='
-select t.name, s.date, s.streams, s.daily_delta, s.stale
+select t.name, s.date, s.streams, s.daily_delta
 from artist_tracks t
 join track_daily_stats s on s.track_ref = t.id
 where lower(t.name) in ('jump','shut down','ddu-du ddu-du','go','flower','solo',
