@@ -1,5 +1,6 @@
-// A dd/mm history label resolves to the year that makes it NEAREST, on both
-// sides of New Year, on the server and in the browser.
+// A dd/mm history label resolves to the RIGHT YEAR, on both sides of New Year,
+// on the server and in the browser. Two rules, on purpose: nearest-occurrence
+// for "is this day finished yet", past-only for "which day is this entry".
 //
 // Run: node .github/scripts/test_year_rollover.mjs
 //
@@ -61,8 +62,8 @@ const AT_JUN = new Date('2027-06-15T12:00:00Z');
 // ---------------------------------------------------------------------------
 console.log('\n1. api/streams.js resolves a label across the year boundary');
 // ---------------------------------------------------------------------------
-const serverSrc = lift('api/streams.js', ['parseDateLabel', 'daysBetween', 'getDateLabel', 'addDaysToLabel']);
-const server = new Function(`${serverSrc}; return { parseDateLabel, daysBetween, getDateLabel, addDaysToLabel };`)();
+const serverSrc = lift('api/streams.js', ['parseDateLabel', 'parsePastDateLabel', 'daysBetween', 'getDateLabel', 'addDaysToLabel']);
+const server = new Function(`${serverSrc}; return { parseDateLabel, parsePastDateLabel, daysBetween, getDateLabel, addDaysToLabel };`)();
 
 const ymd = d => d.toISOString().slice(0, 10);
 
@@ -94,6 +95,13 @@ check(!(gap >= 0), 'so notFinalizedYet is FALSE and the day is recorded');
 // a missing bar for a bar invented from an intraday reading.
 check(server.daysBetween('02/01', '02/01', AT_JAN2) >= 0,
       'today itself is still refused as not finalized');
+// AND A LABEL A DAY AHEAD MUST STAY A DAY AHEAD. This is the check that stops
+// parseDateLabel being "tidied" into the past-only rule its neighbour uses: a
+// tomorrow label clamped backwards reads as ~364 days in the past, which says
+// the day is long finished and records it before it has ended.
+check(server.daysBetween('02/01', '03/01', AT_JAN2) === 1,
+      'a label one day ahead is +1, not clamped into last year',
+      String(server.daysBetween('02/01', '03/01', AT_JAN2)));
 check(server.daysBetween('02/01', '03/01', AT_JAN2) >= 0,
       'and so is a future label');
 
@@ -197,14 +205,84 @@ console.log('\n7. The server and the browser agree on the same label');
 // Two copies of one rule, in two languages of the same codebase. If they drift,
 // the stored row and the drawn bar disagree about which day it is -- which is
 // exactly the class of fault this whole file exists for.
-for (const label of ['31/12', '01/01', '15/06', '29/12']) {
+//
+// THE PAIR IS parsePastDateLabel AGAINST histLabelTime, never parseDateLabel.
+// Those two answer "which day is this stored entry", and the server sorts its
+// history with one while the browser buckets and sorts with the other.
+// parseDateLabel answers a different question -- "is this day finished yet" --
+// and deliberately disagrees with both beyond six months. Comparing the wrong
+// two would go green today (every label below is near its reference) and report
+// parity between functions that are not supposed to have any.
+//
+// The 5-7 month labels are the point: that is the band where nearest-occurrence
+// and past-only part company, so a parity check that only ever asks about
+// yesterday cannot see a drift at all.
+for (const label of ['31/12', '01/01', '15/06', '29/12', '03/07', '31/07', '04/05']) {
   for (const [name, at] of [['2 Jan', AT_JAN2], ['31 Dec', AT_DEC31], ['mid-June', AT_JUN]]) {
-    const s = server.parseDateLabel(label, at).getTime();
+    const s = server.parsePastDateLabel(label, at).getTime();
     const c = client.histLabelTime(label, at);
     check(s === c, `${label} resolves the same on both sides (${name})`,
           s === c ? '' : `${new Date(s).toISOString().slice(0,10)} vs ${new Date(c).toISOString().slice(0,10)}`);
   }
 }
+
+// ---------------------------------------------------------------------------
+console.log('\n8. The seeded placeholder cannot head the chart');
+// ---------------------------------------------------------------------------
+// THE SECOND BUG, and the one nearest-occurrence caused. STREAM_HISTORY seeds
+// months that are ~6 months old and is MERGED into the live history on every
+// load, so under "nearest" its July entries resolved FORWARD a year, sorted
+// after December and headed the card's chart "Jul 2027" over placeholder bars.
+//
+// The labels come out of index.html itself rather than from a fixture: the
+// question is about the real seeded block, so a re-seed to different months
+// must re-ask it rather than keep passing against a copy of the old one.
+const seedBlock = idx.slice(idx.indexOf('const STREAM_HISTORY'));
+const seeded = [...new Set(
+  [...seedBlock.slice(0, seedBlock.indexOf('\n}')).matchAll(/date:\s*'(\d\d\/\d\d)'/g)].map(m => m[1])
+)];
+check(seeded.length > 0, 'the seeded history block was found and read',
+      `${seeded.length} distinct labels`);
+
+// Every seeded label is a past day, so none of them may resolve into the
+// future -- that is the whole rule, asked of the real data.
+const ahead = seeded.filter(l => client.histLabelTime(l, AT_JAN2) > AT_JAN2.getTime());
+check(ahead.length === 0, 'no seeded label resolves to a future date on 2 Jan',
+      ahead.slice(0, 4).join(' '));
+
+// And the live history must still win the "current month" heading against it.
+const withLive = [...seeded, '30/12', '31/12'];
+const seededKeys = [...new Set(withLive.map(l => client.histMonthKey(l, AT_JAN2)))].sort();
+const headed = seededKeys[seededKeys.length - 1];
+check(headed === '2026-12',
+      'the newest month is December 2026, not a seeded month a year ahead',
+      `${headed} -> ${client.histMonthLabel(headed)}`);
+
+// A month must not be split across two years. '31/07' sat 183 days back and
+// '03/07' 182 days forward, so under "nearest" one July went to 2026 and the
+// other to 2027 -- one month, two buckets, neither right.
+const julys = [...new Set(['01/07', '03/07', '15/07', '31/07'].map(l => client.histMonthKey(l, AT_JAN2)))];
+check(julys.length === 1, 'all of July lands in ONE month bucket', julys.join(' '));
+
+// ---------------------------------------------------------------------------
+console.log('\n9. The server sorts history with the past-only rule');
+// ---------------------------------------------------------------------------
+// Mirrored again: section 7 proves the two rules agree, not that the sorts use
+// the right one. Both of api/streams.js's history sorts have the same exposure
+// as the chart did -- the live history already spans August to December, and
+// backfill-history can insert older dates still.
+// The WHOLE file, not dbSrc -- that one is just the daysBetween function, and
+// scanning it for sorts finds none, which `.every` then reports as all correct.
+// The length check below is what caught that while writing this.
+const apiSrc = readFileSync(root + 'api/streams.js', 'utf8');
+const sorts = [...apiSrc.matchAll(/\.sort\(\(a, b\) =>\s*(\w+)\(a\.date\)/g)].map(m => m[1]);
+check(sorts.length === 2, 'both history sorts were found', `${sorts.length}: ${sorts.join(' ')}`);
+check(sorts.length === 2 && sorts.every(n => n === 'parsePastDateLabel'),
+      'and both sort THROUGH parsePastDateLabel', sorts.join(' '));
+// daysBetween must keep the other rule. Pinned because the two resolvers now sit
+// next to each other and read like duplication worth collapsing.
+check(/parseDateLabel\(labelB, ref\)/.test(dbSrc),
+      'while daysBetween still uses nearest-occurrence');
 
 console.log(`\nchecks: ${fails.length ? fails.length + ' FAILED' : 'all passed'}`);
 if (fails.length) { console.log('FAILURES:\n - ' + fails.join('\n - ')); process.exit(1); }

@@ -10092,18 +10092,42 @@ function buildMonthChartHtml(entries, markLatest, baseTotal) {
 // under every bar. The server had the same fault in parseDateLabel(), which is
 // why the 31 December bar was missing from the stored history in the first
 // place; this is the reader's half of the same bug and it is the half a fan
-// sees. Same rule as api/streams.js parseDateLabel(): resolve a label to the
-// year that puts it NEAREST the reference. History is capped at 60 entries, so
-// a span can never approach the six months that would make "nearest"
-// ambiguous.
+// sees.
+//
+// NEAREST OCCURRENCE WAS THE FIRST FIX AND IT WAS WRONG HERE, by six months
+// instead of by a year, and the card went from a missing bar to a chart headed
+// "Jul 2027". STREAM_HISTORY above seeds MAY AND JULY 2026 and is MERGED into
+// the live history on every load, so on 2 January 2027 '03/07' resolved FORWARD
+// to 3 July 2027 (181.6 days away) rather than back to 3 July 2026 (183.4) — it
+// sorted after December, won `currentMM`, and headed the chart over the seeded
+// placeholder bars. It split one month across two years on the way: '31/07'
+// went back to 2026 while '03/07' went forward to 2027.
+//
+// THE "CAPPED AT 60 ENTRIES" REASONING THAT USED TO BE HERE IS WHAT ALLOWED IT.
+// That cap bounds how many days the SERVER keeps, not the span this page
+// renders: the seeded block predates the server's whole window, and the live
+// history is sparse enough to reach from August to December by itself.
+//
+// A HISTORY LABEL IS ALWAYS A DAY THAT HAS FINISHED — the handler refuses to
+// record one that has not, and the seeded block is historical by construction —
+// so resolve it to the most recent occurrence at or before now. Unambiguous for
+// a full twelve months, where "nearest" gives up at six. `api/streams.js` keeps
+// nearest-occurrence for daysBetween() alone, where a label a day ahead is
+// meaningful and must stay ahead; its history sorts use parsePastDateLabel(),
+// which is this rule.
 function histLabelTime(label, ref) {
   const [dd, mm] = String(label).split('/').map(Number);
   const r = ref ? ref.getTime() : Date.now();
+  // Two days of slack so a label written for today, or a set-entry a day ahead,
+  // stays in this year instead of dropping back a full twelve months. Starting
+  // from last year and walking FORWARD always leaves an answer, so there is no
+  // unreachable fallback branch to get wrong.
+  const limit = r + 2 * 86400000;
   const y = new Date(r).getUTCFullYear();
-  let best = null;
-  for (const yr of [y - 1, y, y + 1]) {
+  let best = Date.UTC(y - 1, mm - 1, dd);
+  for (const yr of [y, y + 1]) {
     const cand = Date.UTC(yr, mm - 1, dd);
-    if (best === null || Math.abs(cand - r) < Math.abs(best - r)) best = cand;
+    if (cand <= limit) best = cand;
   }
   return best;
 }

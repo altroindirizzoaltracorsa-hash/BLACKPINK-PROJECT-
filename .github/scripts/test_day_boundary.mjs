@@ -226,6 +226,11 @@ console.log('\n--- every day-deriving function in a covered server file is pinne
     'api/streams.js parseDateLabel':
       'reads the current time only for the YEAR to complete a DD/MM label; the ' +
       'day and month come from the label itself',
+    'api/streams.js parsePastDateLabel':
+      'same as parseDateLabel — the current time supplies only the YEAR, chosen ' +
+      'as the latest occurrence at or before it; day and month come from the ' +
+      'label, and every component is read and built with Date.UTC, so no local ' +
+      'hour can enter',
     'api/streams.js addDaysToLabel': 'same as parseDateLabel — current time supplies the year only',
     'api/streams.js yesterdayLabel':
       'new Date() then getUTCDate() - 1; every part read is a getUTC* accessor ' +

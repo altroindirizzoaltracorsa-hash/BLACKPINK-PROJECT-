@@ -6544,6 +6544,78 @@ history row had been **REFUSED, not lost**.
   `backfill-history` already carries in its own comment. `delete-history-entry`
   and `resolve-anomaly` are still `?key=`-only, because nothing needed them
   today, not because they are better that way.
+- **AND THE FIX ITSELF WAS WRONG BY SIX MONTHS: "NEAREST OCCURRENCE" SENT THE
+  SEEDED JULY PLACEHOLDER FORWARD A YEAR AND HEADED THE CARD "Jul 2027".**
+  Reported within the hour, against the repaired page: *"Now it shows. July 3rd
+  wtf"*. The bar was there and the chart around it was a year out.
+  - **`STREAM_HISTORY` IN `index.html` SEEDS MAY AND JULY 2026 AND IS MERGED
+    INTO THE LIVE HISTORY ON EVERY LOAD** (54 distinct labels, 55 in May and 59
+    in July across the tracks). It is the placeholder rendered before
+    `/api/streams` answers — the one whose own comment records the 2026-10-24
+    outage, when *"the cards showed a July chart with no indication anything was
+    wrong"*. Reproduced with the real functions at a 2 Jan 2027 reference:
+    `03/07` resolved **forward** to 2027-07-03 (181.6 days away) instead of back
+    to 2026-07-03 (183.4), sorted after `2026-12`, won `currentMM`, and headed
+    the chart **`Jul 2027`** over the placeholder bars.
+  - **IT SPLIT ONE MONTH ACROSS TWO YEARS ON THE WAY.** `31/07` sat 183 days
+    back and went to 2026 while `03/07` sat 182 days forward and went to 2027 —
+    one month, two buckets, neither right. That asymmetry is the fingerprint of
+    a nearest-occurrence rule meeting data near the six-month line.
+  - **THE CLAIM THAT ALLOWED IT WAS MINE, AND IT WAS WRONG TWICE OVER.** The
+    comment read *"History is capped at 60 entries, so a span can never approach
+    the six months that would make 'nearest' ambiguous."* (1) The cap bounds how
+    many days are **KEPT, not the span they cover** — the live history is sparse
+    and already reaches August to December, ~150 days. (2) It describes the
+    **SERVER's** history, and the page merges a seeded block that predates the
+    whole of that window. **A bound on a count is not a bound on a span**, and
+    writing it down as though it were is what made the second bug reviewable and
+    still shipped.
+  - **A HISTORY LABEL IS ALWAYS A DAY THAT HAS FINISHED**, so the rule is the
+    most recent occurrence **at or before** now (`parsePastDateLabel` on the
+    server, `histLabelTime` on the page) — unambiguous for a full twelve months,
+    where nearest gives up at six. Two days of slack keep a label written for
+    today, or a `set-entry` a day ahead, in this year rather than dropping back
+    twelve months.
+  - **`parseDateLabel` KEEPS NEAREST-OCCURRENCE, and collapsing the two is the
+    regression.** `daysBetween(todayLabel, yLabel)` asks *"has this day
+    finished"*, where a label a day ahead must stay ahead. **That is a property
+    to keep, not a failure visible today**: swapping it for the past-only rule
+    changes no answer by itself, because the slack covers its whole real domain
+    (today against today+1 at the furthest) — measured, with only the source
+    assertions catching it. It takes **both** that swap and the removal of the
+    slack to record a day before it ended, so no single edit brings it back. The
+    first version of this note asserted the one-line version was enough; the
+    mutation disproved it.
+  - **BOTH SERVER HISTORY SORTS MOVED TOO** (`backfill-history`'s merge and
+    `set-entry`'s insert). They had the same exposure the chart did — the live
+    history already spans five months, and `backfill-history` can insert older
+    dates still — so leaving them on the nearest rule would have stored rows in
+    an order the page then disagreed with.
+  - **`test_year_rollover.mjs` §7 NOW COMPARES THE RIGHT PAIR, and the old one
+    would have gone green for ever.** It cross-checked `parseDateLabel` against
+    `histLabelTime` — two functions that are no longer meant to agree — using
+    only labels near their reference, so it reported parity between rules that
+    deliberately differ. It compares `parsePastDateLabel` against `histLabelTime`
+    now, **and on 5-7 month labels**, which is the band where the two rules part
+    company: a parity check that only ever asks about yesterday cannot see a
+    drift at all.
+  - **§8 TAKES ITS LABELS OUT OF `index.html` ITSELF**, not from a fixture: the
+    question is about the real seeded block, so a re-seed to different months
+    must re-ask it rather than keep passing against a copy of the old one.
+  - **`sorts.length === 2` CAUGHT A CHECK OF MINE THAT WAS PASSING ON NOTHING.**
+    §9 scanned `dbSrc` for the two sorts — and `dbSrc` is only the `daysBetween`
+    function, so it found none and `.every` on an empty array reported both as
+    correct. The length guard is the only reason that was visible.
+  - **The day-boundary census failed on the new function until it was exempted
+    with a reason**, which is that guard working: every server function deriving
+    a day from the current time is pinned or exempt, and it fails closed.
+  - Mutation-tested seven ways, each anchor asserted applied exactly once and
+    both files md5-verified back: `histLabelTime` back to nearest, i.e. the
+    shipped bug (**10** failures) · `parsePastDateLabel` back to nearest (7) ·
+    both history sorts reverted (1) · `daysBetween` clamped to past (2, source
+    only) · the forward slack removed (1) · the walk keeping the EARLIEST
+    occurrence (15) · the clamp and the slack removed together (5, and this is
+    the one that reaches the behavioural checks).
 - **STILL YEAR-BLIND AND NOT FIXED, recorded rather than smoothed over:**
   `?action=backfill-history` keys its Supabase rows by `dd/mm` alone, so once
   `track_daily_stats` holds two years the same label collides across them. It

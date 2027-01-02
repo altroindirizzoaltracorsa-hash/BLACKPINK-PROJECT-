@@ -811,9 +811,31 @@ function getDateLabel(date) {
 // recorded one, so with 31/12 refused it stays "31/12" for the whole of 2027 —
 // a year of the same refusal, each day looking exactly like the last.
 //
-// NEAREST OCCURRENCE is the fix: take the year that puts the label closest to
-// the reference. History is capped at 60 entries, so a span can never approach
-// the six months that would make "nearest" ambiguous.
+// NEAREST OCCURRENCE is the fix FOR THIS COMPARISON, and only for it: both of
+// daysBetween's labels sit within a few days of today (todayLabel against
+// yLabel, which is the day after the last recorded one), so the nearest year is
+// always the right one — AND a label a day or two in the FUTURE has to stay in
+// the future, because that is exactly what "this day has not finished yet"
+// looks like.
+//
+// THAT LAST PART IS A PROPERTY TO KEEP, NOT A FAILURE YOU CAN SEE TODAY, and
+// the distinction is worth stating precisely because it was overstated here
+// first. Swapping this call for parsePastDateLabel changes NO answer on its own:
+// that function's two days of slack cover daysBetween's entire real domain,
+// which is todayLabel against today+1 at the furthest. Measured, not reasoned —
+// test_year_rollover.mjs's behavioural checks all pass under that swap, and only
+// the source assertions catch it. It takes BOTH that swap and the removal of the
+// slack to record a day before it has ended, so no single edit brings it back.
+// The two functions are separate because they answer different questions, and
+// the cost of collapsing them is paid later, by whoever narrows the slack.
+//
+// THE "CAPPED AT 60 ENTRIES, SO A SPAN CAN NEVER APPROACH SIX MONTHS" CLAIM
+// THAT USED TO BE HERE WAS WRONG, TWICE OVER, AND IT COST A SECOND BUG: the cap
+// bounds how many days are KEPT, not the span they cover (the live history is
+// sparse and already reaches August to December), and the PAGE merges a seeded
+// placeholder from May and July 2026 that predates the whole of that window.
+// Sorting a history with nearest-occurrence therefore sent July 2026 FORWARD to
+// July 2027. See parsePastDateLabel below and histLabelTime in index.html.
 function parseDateLabel(label, ref = new Date()) {
   const [dd, mm] = String(label).split('/').map(Number);
   const y = ref.getUTCFullYear();
@@ -823,6 +845,28 @@ function parseDateLabel(label, ref = new Date()) {
     if (!best || Math.abs(cand - ref) < Math.abs(best - ref)) best = cand;
   }
   return best;
+}
+// SORTING A STORED HISTORY IS A DIFFERENT QUESTION, so it gets a different
+// rule. Every label in a history is a day that has ALREADY FINISHED — the
+// handler refuses to record one that has not — so resolve it to the most recent
+// occurrence at or before the reference. That is unambiguous for a full twelve
+// months back, where "nearest" gives up at six and starts reading last July as
+// next July.
+//
+// The two days of slack let a label written for today, or a set-entry a day
+// ahead, stay in this year rather than dropping back a whole twelve months.
+// Starting from last year's candidate and walking FORWARD means the function
+// always has an answer, with no unreachable fallback branch to get wrong.
+function parsePastDateLabel(label, ref = new Date()) {
+  const [dd, mm] = String(label).split('/').map(Number);
+  const limit = ref.getTime() + 2 * 86_400_000;
+  const y = ref.getUTCFullYear();
+  let best = Date.UTC(y - 1, mm - 1, dd);
+  for (const yr of [y, y + 1]) {
+    const cand = Date.UTC(yr, mm - 1, dd);
+    if (cand <= limit) best = cand;
+  }
+  return new Date(best);
 }
 // BOTH labels resolve against the SAME reference. Resolving them separately
 // against two different "now"s would let a comparison straddling midnight put
@@ -1032,7 +1076,7 @@ async function handlerInner(req, res) {
       const have = new Set(existing.map(h => h.date));
       const added = fromSupabase.filter(h => !have.has(h.date));
       const merged = [...existing, ...added]
-        .sort((a, b) => parseDateLabel(a.date) - parseDateLabel(b.date));
+        .sort((a, b) => parsePastDateLabel(a.date) - parsePastDateLabel(b.date));
 
       if (req.query.dry === '1') {
         return res.status(200).json({
@@ -1117,7 +1161,7 @@ async function handlerInner(req, res) {
         entry.streams = Number(streams);
       } else {
         history.push({ date, streams: Number(streams) });
-        history.sort((a, b) => parseDateLabel(a.date) - parseDateLabel(b.date));
+        history.sort((a, b) => parsePastDateLabel(a.date) - parsePastDateLabel(b.date));
       }
       await redis.set(histKey, history);
 
