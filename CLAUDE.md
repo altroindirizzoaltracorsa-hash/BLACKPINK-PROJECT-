@@ -6431,6 +6431,98 @@ the 5 artists, right?"*
 
 ---
 
+## A dd/mm LABEL CARRIES NO YEAR, AND BOTH HALVES OF THE SITE ASSUMED THE CURRENT ONE
+
+Reported 2027-01-02 as *"the campaign tracks haven't updated"*, then *"for the
+campaign tracks the missing update is 31/12"*. Both right about the symptom,
+and the cause was not reachable by guessing: the cards were showing 31
+December's real play counts **under a 30/12 label**, because the 31 December
+history row had been **REFUSED, not lost**.
+
+- **`parseDateLabel` pinned every label to `new Date().getUTCFullYear()`.** So
+  on 2 January 2027 `"31/12"` resolved to 31 December **2027**, and the
+  comparison at the history push read:
+
+  ```
+  daysBetween("02/01", "31/12")  ->  +362      (the answer is -2)
+  notFinalizedYet = (+362 >= 0)  ->  true      ->  the day is refused
+  ```
+
+  A day that had ended two days earlier was read as a day still to come.
+- **NOTHING REPORTED IT, which is why it needed the database to find.** The
+  bump branch ran normally: the live total advanced to the true 31/12 figure
+  and `prev` advanced with it. So `/api/streams` agreed with Spotify to the
+  digit, a forced sweep returned `errors: (none)`, and an independent
+  spotifyscraper probe from a GitHub runner returned the identical number. The
+  only evidence anywhere was a missing bar.
+- **IT DOES NOT CLEAR BY ITSELF — it would have frozen the charts for a year.**
+  `yLabel` is the day after the last recorded one, so with 31/12 refused it
+  stays `"31/12"` until the real 31 December 2027, and every day in between is
+  refused by the same comparison, each one looking exactly like the last.
+- **I DIAGNOSED IT WRONG FIRST AND TOLD THE OWNER SO.** The first reading was
+  *"the day was deferred while it was still today, and once `prev.total ===
+  total` the branch can never run again to come back for it"* — which fits every
+  observed figure and is false. `prev.date` read **`02/01`**, and on the fetch
+  path that field is only written **inside** the bump branch, so the branch had
+  run **that morning** and been refused at the guard. **The field that did not
+  fit the story is what found the real cause**; the story that fitted the
+  numbers was built from reading code rather than from asking which write had
+  stamped that date.
+- **THE BROWSER HAD THE SAME FAULT THREE TIMES OVER, and that is the half a fan
+  actually sees.** Fixing the server alone would have written the row and still
+  drawn it in the wrong place:
+  1. month buckets keyed on a **bare `MM`** and sorted numerically, so
+     `01` sorts before `11` — January ahead of November;
+  2. `currentMM = sortedMMs[sortedMMs.length - 1]`, so **"the current month"
+     would have stayed DECEMBER for the rest of 2027**;
+  3. the heading's year was a literal **`+ ' 2026'`**, in two places.
+  The series sort in the card loader had it too (`am !== bm ? am - bm : ad -
+  bd`), and `lastConfirmed = merged[merged.length - 1]` reads that order — so a
+  mis-sort shows a month-old day as the newest one.
+- **NEAREST OCCURRENCE is the fix, on both sides**: resolve a label to the year
+  that puts it closest to a reference instant. History is capped at 60 entries,
+  so a span can never approach the six months that would make "nearest"
+  ambiguous. Month buckets are keyed `YYYY-MM`, which both sorts correctly as a
+  string and carries the year the heading needs.
+- **Both labels resolve against ONE reference.** `daysBetween` passes its `ref`
+  down to both; letting each take its own `new Date()` would let a call
+  straddling midnight put the two in different years and hand back a figure
+  ~365 days out. Pinned by a source check, because at a fixed reference the
+  behavioural checks pass either way.
+- **`addDaysToLabel` was already right and was left alone** — it builds a real
+  `Date` and re-formats, so `Date.UTC(y, 11, 31 + 1)` rolls to `"01/01"` by
+  day-overflow. Checked rather than assumed, because it is the other half of
+  the same line.
+- **THE REPAIR AND THE FIX ARE SEPARATE, and the order matters.** The stored
+  31/12 row is written from `track_daily_stats` through the existing
+  `?action=backfill-history` (which fills only missing dates and never replaces
+  what the live path measured) — **after** the deploy, so that endpoint's own
+  `sort(parseDateLabel)` is the fixed one.
+- **`test_year_rollover.mjs` PINS AN INSTANT IN EVERY CHECK.** These functions
+  read the clock, so a suite that simply called them would have passed for 363
+  days a year and gone red only on the two days the bug is live — i.e. it would
+  have been green every day up to the morning it was reported. It also asserts
+  the server and the browser resolve the **same** label to the **same** day at
+  three different instants: two copies of one rule in two languages, and if they
+  drift the stored row and the drawn bar disagree about which day it is.
+- **SECTIONS 4 AND 5 MIRROR THE CALL SITES RATHER THAN DRIVING THEM**, so
+  reverting the real sort or the real bucket key fails nothing on their
+  evidence. That is what §6's source assertions are for — *a mirrored check
+  cannot detect the removal of the branch it mirrors.*
+- Mutation-tested seven ways, each anchor asserted applied exactly once and both
+  files md5-verified back: the shipped bug restored (**10** failures),
+  `daysBetween` on its own clock (1), the previous year dropped from the
+  candidates (7), `histLabelTime` reverted (10), bare-`MM` buckets (1), the
+  hardcoded year (2), month-then-day sorting (2).
+- **STILL YEAR-BLIND AND NOT FIXED, recorded rather than smoothed over:**
+  `?action=backfill-history` keys its Supabase rows by `dd/mm` alone, so once
+  `track_daily_stats` holds two years the same label collides across them. It
+  only ever ADDS missing labels and every 2026 label is already present, so it
+  cannot do damage today — but it will silently pick the wrong year's figure
+  once a 2027 date repeats a 2026 one, from 2027-07-16 onward.
+
+---
+
 ## Auto-discovery of new releases
 
 `fetch_artist_streams.py` (the daily `fetch-catalog.yml` job) **auto-detects brand-new releases** so a fresh single/EP is counted from day one — no manual `FIXED_TRACKS` edit needed. This is what fixes the old failure mode where a drop (e.g. Jennie's *Fallen Angel* EP) went uncounted until someone noticed.

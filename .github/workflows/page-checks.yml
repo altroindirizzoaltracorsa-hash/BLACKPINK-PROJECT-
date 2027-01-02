@@ -748,6 +748,19 @@ jobs:
         if: always()
         run: node .github/scripts/test_day_boundary.mjs
 
+      # A dd/mm history label carries no year, and both halves of the site used
+      # to assume the current one. On 2027-01-02 that made the server refuse the
+      # 31 December bar on all eight campaign cards (daysBetween("02/01",
+      # "31/12") returned +362, so a finished day read as one still to come)
+      # while the chart ordered January before November and printed a hardcoded
+      # " 2026". Nothing reported any of it: the totals stayed correct to the
+      # digit and only a missing bar said otherwise. Every check pins an
+      # instant, because these read the clock and would otherwise pass for 363
+      # days a year.
+      - name: A dd/mm label resolves to the right year across New Year
+        if: always()
+        run: node .github/scripts/test_year_rollover.mjs
+
       # The refresh fired 18 Last.fm calls per account in one Promise.all, 3
       # accounts at a time, unpaced — ~70/s against a 5/s ceiling. The key was
       # exhausted seconds into every run and, because the board is walked in a

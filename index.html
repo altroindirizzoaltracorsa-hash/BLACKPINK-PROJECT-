@@ -10085,6 +10085,40 @@ function buildMonthChartHtml(entries, markLatest, baseTotal) {
     <div style="display:flex;gap:2px;margin-bottom:0.5rem;">${datesHtml}</div>`;
 }
 
+// A dd/mm label CARRIES NO YEAR. Everything below used to assume the one it
+// was written in, three separate ways, and all three came due together on
+// 2027-01-01 — the chart ordered January before November, kept December as the
+// "current" month for the rest of the year, and printed a hardcoded " 2026"
+// under every bar. The server had the same fault in parseDateLabel(), which is
+// why the 31 December bar was missing from the stored history in the first
+// place; this is the reader's half of the same bug and it is the half a fan
+// sees. Same rule as api/streams.js parseDateLabel(): resolve a label to the
+// year that puts it NEAREST the reference. History is capped at 60 entries, so
+// a span can never approach the six months that would make "nearest"
+// ambiguous.
+function histLabelTime(label, ref) {
+  const [dd, mm] = String(label).split('/').map(Number);
+  const r = ref ? ref.getTime() : Date.now();
+  const y = new Date(r).getUTCFullYear();
+  let best = null;
+  for (const yr of [y - 1, y, y + 1]) {
+    const cand = Date.UTC(yr, mm - 1, dd);
+    if (best === null || Math.abs(cand - r) < Math.abs(best - r)) best = cand;
+  }
+  return best;
+}
+// The month bucket a dd/mm entry belongs in, as YYYY-MM so it both sorts
+// correctly and carries the year the heading needs. Grouping on the bare MM is
+// what made January 2027 and December 2026 sort the wrong way round.
+function histMonthKey(label, ref) {
+  const d = new Date(histLabelTime(label, ref));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+function histMonthLabel(key) {
+  const [y, mm] = key.split('-');
+  return HIST_MONTH_LABELS[parseInt(mm, 10) - 1] + ' ' + y;
+}
+
 function renderHistory(id, history, currentTotal) {
   const panel = document.getElementById(`history-${id}`);
   if (!panel) return;
@@ -10096,21 +10130,22 @@ function renderHistory(id, history, currentTotal) {
     return;
   }
 
-  // Group by month (DD/MM → key = MM)
+  // Group by month (DD/MM → key = YYYY-MM, so the year is carried, not assumed)
   const byMonth = {};
   history.forEach(h => {
-    const mm = h.date.split('/')[1];
+    const mm = histMonthKey(h.date);
     if (!byMonth[mm]) byMonth[mm] = [];
     byMonth[mm].push(h);
   });
 
-  // Sort month keys ascending; latest month = current
-  const sortedMMs = Object.keys(byMonth).sort((a, b) => Number(a) - Number(b));
+  // Sort month keys ascending; latest month = current. YYYY-MM sorts correctly
+  // as a string, which a bare MM does not across a year boundary.
+  const sortedMMs = Object.keys(byMonth).sort();
   const currentMM = sortedMMs[sortedMMs.length - 1];
   const currentEntries = byMonth[currentMM];
   const olderMMs = sortedMMs.slice(0, -1);
 
-  const currentLabel = HIST_MONTH_LABELS[parseInt(currentMM, 10) - 1] + ' 2026';
+  const currentLabel = histMonthLabel(currentMM);
   const latest = currentEntries[currentEntries.length - 1];
 
   // Compute base totals per month: total as of last day of that month.
@@ -10130,7 +10165,7 @@ function renderHistory(id, history, currentTotal) {
       <p class="history-older-label">// Older months</p>
       ${olderMMs.reverse().map(mm => {
         const entries = byMonth[mm];
-        const label = HIST_MONTH_LABELS[parseInt(mm, 10) - 1] + ' 2026';
+        const label = histMonthLabel(mm);
         const peak = Math.max(...entries.map(e => e.streams));
         const monthLatest = entries[entries.length - 1];
         return `<button class="history-month-toggle" onclick="toggleMonthHistory(this)">
@@ -10549,11 +10584,11 @@ async function fetchSpotifyStreams() {
           if (!merged.find(s => s.date === h.date)) merged.push(h);
         }
 
-        merged.sort((a, b) => {
-          const [ad, am] = a.date.split('/').map(Number);
-          const [bd, bm] = b.date.split('/').map(Number);
-          return am !== bm ? am - bm : ad - bd;
-        });
+        // Year-aware: comparing month-then-day puts January BEFORE November, so
+        // across a year boundary the newest entries sorted to the FRONT and
+        // `lastConfirmed` below (merged[length-1]) read a month-old day as the
+        // latest one. See histLabelTime().
+        merged.sort((a, b) => histLabelTime(a.date) - histLabelTime(b.date));
 
         renderHistory(t.id, merged, plays);
         renderDaysToGoal(t.id, merged, plays, t.goal);

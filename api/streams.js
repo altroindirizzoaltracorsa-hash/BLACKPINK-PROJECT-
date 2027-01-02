@@ -792,12 +792,43 @@ function getDateLabel(date) {
   const mm = String(date.getUTCMonth() + 1).padStart(2, '0');
   return `${dd}/${mm}`;
 }
-function parseDateLabel(label) {
-  const [dd, mm] = label.split('/').map(Number);
-  return new Date(Date.UTC(new Date().getUTCFullYear(), mm - 1, dd));
+// A dd/mm label CARRIES NO YEAR, so turning one back into a date needs a
+// reference point. Until 2027-01-02 this pinned every label to the CURRENT
+// year, which is right for 363 days a year and wrong on the two either side of
+// New Year — in the one direction that matters most, because every campaign
+// card's history straddles that boundary.
+//
+// WHAT IT COST, measured rather than reasoned: on 2 January 2027 `"31/12"`
+// resolved to 31 December **2027**, so `daysBetween("02/01", "31/12")` returned
+// **+362** instead of −2 and `notFinalizedYet` read the day that had just ended
+// as a day still to come. The 31 December entry was refused on every fetch, on
+// all eight tracks at once. NOTHING REPORTED IT: the live total advanced to the
+// real 31/12 figure and `prev` advanced with it, so the card showed 31
+// December's streams under a 30/12 label and every probe of the totals agreed
+// with Spotify to the digit. Only the missing bar said anything was wrong.
+//
+// It does not clear by itself either. `yLabel` is the day after the last
+// recorded one, so with 31/12 refused it stays "31/12" for the whole of 2027 —
+// a year of the same refusal, each day looking exactly like the last.
+//
+// NEAREST OCCURRENCE is the fix: take the year that puts the label closest to
+// the reference. History is capped at 60 entries, so a span can never approach
+// the six months that would make "nearest" ambiguous.
+function parseDateLabel(label, ref = new Date()) {
+  const [dd, mm] = String(label).split('/').map(Number);
+  const y = ref.getUTCFullYear();
+  let best = null;
+  for (const yr of [y - 1, y, y + 1]) {
+    const cand = new Date(Date.UTC(yr, mm - 1, dd));
+    if (!best || Math.abs(cand - ref) < Math.abs(best - ref)) best = cand;
+  }
+  return best;
 }
-function daysBetween(labelA, labelB) {
-  return Math.round((parseDateLabel(labelB) - parseDateLabel(labelA)) / 86_400_000);
+// BOTH labels resolve against the SAME reference. Resolving them separately
+// against two different "now"s would let a comparison straddling midnight put
+// the two in different years and hand back a figure ~365 days out.
+function daysBetween(labelA, labelB, ref = new Date()) {
+  return Math.round((parseDateLabel(labelB, ref) - parseDateLabel(labelA, ref)) / 86_400_000);
 }
 function addDaysToLabel(ddmm, n) {
   const [dd, mm] = ddmm.split('/').map(Number);
