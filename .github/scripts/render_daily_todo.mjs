@@ -75,11 +75,22 @@ const STATES = {
   'b-part-way':   { counts: { BLACKPINK: 14, JISOO: 6, JENNIE: 3, 'ROSÉ': 1, LISA: 9 }, min: 1,
                     streak: { current: 3, best: 30 }, partial: false },
   'c-all-five':   { counts: { BLACKPINK: 212, JISOO: 64, JENNIE: 41, 'ROSÉ': 22, LISA: 88 }, min: 22,
-                    streak: { current: 1, best: 1 }, partial: false },
+                    // A FAN ON THEIR FIRST DAY: the run is 1 and it already
+                    // reaches the oldest day we hold, so it is a floor. This is
+                    // the only shape that drives the plural rule -- "1+ day"
+                    // claims the exactness the + exists to deny -- and without
+                    // it that branch is never rendered by any fixture.
+                    streak: { current: 1, best: 1, atEdge: true, bestAtEdge: true }, partial: false },
   // The long-name + partial-coverage case: the widest member string the card
   // can hold, next to the note a Last.fm-only fan sees.
   'd-partial':    { counts: { BLACKPINK: 1203, JISOO: 0, JENNIE: 7, 'ROSÉ': 2, LISA: 0 }, min: 0,
-                    streak: { current: 0, best: 8 }, partial: true,
+                    // A BEST RUN THAT IS A FLOOR WHILE THE CURRENT ONE IS
+                    // EXACT. Without this pair no fixture ever renders the
+                    // "Your best run" line as a floor (it is drawn only when
+                    // best > current), so the mark could be removed from it and
+                    // nothing would fail -- and it also drives the two flags
+                    // apart, which a fixture with both true cannot.
+                    streak: { current: 0, best: 8, atEdge: false, bestAtEdge: true }, partial: true,
                     // The two idle-row sentences, side by side: a member with a
                     // past best, and one who has never had a run. Opening
                     // either on a TICKED row would state something the endpoint
@@ -96,7 +107,7 @@ const STATES = {
   // built. Three at once, each a different sentence: a run at the edge of what
   // we looked at, one with a bigger best behind it, and a member with no run.
   'f-rows-open':  { counts: { BLACKPINK: 1071, JISOO: 51, JENNIE: 42, 'ROSÉ': 54, LISA: 45 }, min: 42,
-                    streak: { current: 38, best: 38 }, partial: false,
+                    streak: { current: 186, best: 186, atEdge: true, bestAtEdge: true }, partial: false,
                     open: ['BLACKPINK', 'JENNIE'] },
 };
 
@@ -120,7 +131,7 @@ const E = (current, best, atEdge = false, bestAtEdge = false) =>
   ({ current, best, atEdge, bestAtEdge });
 const STREAKS = {
   // every member played today
-  'f-rows-open': { BLACKPINK: E(90, 90, true, true), JISOO: E(41, 52), JENNIE: E(1, 52),
+  'f-rows-open': { BLACKPINK: E(186, 186, true, true), JISOO: E(41, 52), JENNIE: E(1, 52),
                    'ROSÉ': E(12, 12), LISA: E(3, 19) },
   // ROSÉ idle today, with a past best
   'e-truncated': { BLACKPINK: E(7, 30), JISOO: E(7, 30), JENNIE: E(7, 30),

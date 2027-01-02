@@ -19389,8 +19389,14 @@ function renderDailyTodo() {
         <h3 class="todo-title">${done === 5 ? 'ALL FIVE DONE' : `${done} OF 5 DONE`}</h3>
       </div>
       <div class="todo-streak${streak.current > 0 ? ' live' : ''}">
-        <span class="todo-streak-n">${streak.current}</span>
-        <span class="todo-streak-l">day${streak.current === 1 ? '' : 's'}<br>in a row</span>
+        <!-- THE FLOOR MARK BELONGS HERE TOO, and it was on the rows and not on
+             the card's own headline for a day: the same run, printed as "186+"
+             underneath and a bare "186" above it. A bare figure asserts that the
+             day before the run was a MISS, which nobody checked -- and this is
+             the biggest number on the card. The plural follows the mark rather
+             than the digit, because "1+ day" claims an exactness the + denies. -->
+        <span class="todo-streak-n">${todoStreakFig(streak.current, streak.atEdge)}</span>
+        <span class="todo-streak-l">day${streak.current === 1 && !streak.atEdge ? '' : 's'}<br>in a row</span>
       </div>
     </div>
     <div class="todo-rows">${rows}</div>
@@ -19402,7 +19408,7 @@ function renderDailyTodo() {
         next ? `Next rung: <strong>${next} of each</strong>${min ? ` — you're at ${min}` : ''}.`
              : `Top rung cleared — ${min} of each.`
       } Resets at ${localResetLabel(nextDailyResetAt(), false)}.</p>
-      ${streak.best > streak.current ? `<p class="todo-next">Your best run: <strong>${streak.best} days</strong>.</p>` : ''}
+      ${streak.best > streak.current ? `<p class="todo-next">Your best run: <strong>${todoStreakFig(streak.best, streak.bestAtEdge)} days</strong>.</p>` : ''}
     </div>
     ${note}`;
   el.style.display = 'block';

@@ -132,6 +132,44 @@ await run('§4', async () => {
         JSON.stringify(txt));
   check(await read('a-fresh-day', '.todo-streak-n') === '12',
         'the streak figure is the one the data carried');
+
+  /*
+   * AND THE HEADLINE CARRIES THE FLOOR MARK, which for a day it did not.
+   * `atEdge` was wired into the per-artist rows and not into the biggest figure
+   * on the card, so one run rendered as "186+" on the row and a bare "186"
+   * above it -- the same fact marked in one place and asserted as exact in the
+   * other. A bare figure there claims the day before the run was a MISS, which
+   * nobody checked.
+   */
+  check(await read('f-rows-open', '.todo-streak-n') === '186+',
+        'the headline streak is marked as a floor too, not only the rows',
+        await read('f-rows-open', '.todo-streak-n'));
+  check(await read('a-fresh-day', '.todo-streak-n') === '12',
+        'while an exact run keeps a bare figure');
+  // The plural follows the MARK, not the digit: "1+ day" claims the exactness
+  // the + exists to deny.
+  check(/days/i.test(await read('f-rows-open', '.todo-streak-l') || ''),
+        'and a floor is always plural', await read('f-rows-open', '.todo-streak-l'));
+
+  // THE BEST-RUN LINE IS ITS OWN FIGURE WITH ITS OWN FLAG, and it is drawn only
+  // when best > current -- so on a fixture where they are equal the mark can be
+  // deleted from it and nothing fails. `d-partial` is the pair that drives it:
+  // an exact current run of 0 under a best run that reached the oldest day held.
+  const foot = await page.evaluate(() => [...document.querySelectorAll('#d-partial .todo-next')]
+    .map(e => e.textContent.trim()).find(t => /best run/i.test(t)) || '');
+  check(/8\+ days/.test(foot), 'the best-run line carries its own floor mark', foot);
+  check(await read('d-partial', '.todo-streak-n') === '0',
+        'while the current run beside it stays exact -- the flags are independent',
+        await read('d-partial', '.todo-streak-n'));
+
+  // A FAN ON THEIR FIRST DAY is the only shape where the plural rule bites: the
+  // run is 1 AND it is a floor, so the digit says singular and the mark says
+  // otherwise. "1+ day" claims the exactness the + denies.
+  check(await read('c-all-five', '.todo-streak-n') === '1+',
+        'a first-day run is a floor too', await read('c-all-five', '.todo-streak-n'));
+  check(/days/i.test(await read('c-all-five', '.todo-streak-l') || ''),
+        'and its label is plural, because the plural follows the MARK not the digit',
+        await read('c-all-five', '.todo-streak-l'));
 });
 
 // ── §5 the prose is legible, and is not monospace ────────────────────────
@@ -233,9 +271,9 @@ await run('§8', async () => {
 
   const first = await read('f-rows-open', '.todo-rowstreak');
   // THE FLOOR MARK. BLACKPINK's run reached the oldest day we looked at, so a
-  // bare "90 days" would assert that day 91 was a miss. This is the row a fan
-  // plays daily, so it is the usual case rather than an edge one.
-  check(/90\+ days in a row/.test(first || ''),
+  // bare "186 days" would assert that the day before was a miss. This is the
+  // row a fan plays daily, so it is the usual case rather than an edge one.
+  check(/186\+ days in a row/.test(first || ''),
         'a run at the edge of the window is marked as a floor, not a count', first);
   check(/BLACKPINK/.test(first || ''),
         'and the line names the artist whose row it is', first);

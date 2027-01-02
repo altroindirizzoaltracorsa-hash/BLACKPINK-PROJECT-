@@ -1,7 +1,7 @@
 /*
  * THE DAILY TO-DO LIST: stream a song by each of the five, every day.
  *
- *   GET /api/daily-todo?appUserId=<uuid>[&days=90]
+ *   GET /api/daily-todo?appUserId=<uuid>[&days=365]
  *
  * Five boxes -- BLACKPINK, JISOO, JENNIE, ROSÉ, LISA -- a tier ladder, and a
  * daily streak. Asked for by the owner on 2026-12-31 to start 1 January 2027.
@@ -138,10 +138,10 @@ export function todoStreak(completeByDay, today) {
 
   /*
    * A RUN THAT REACHES THE OLDEST DAY WE HOLD IS A FLOOR, NOT A COUNT, and
-   * saying "90 days" there asserts that day 91 was a miss when nobody looked.
+   * saying "365 days" there asserts that day 366 was a miss when nobody looked.
    *
    * It is reachable two ways and they are the same fact: the request asks for
-   * a bounded window (90 days by default), and a fan's own data starts when it
+   * a bounded window (365 days by default), and a fan's own data starts when it
    * starts. Either way the walk-back stopped because the evidence stopped.
    * Without this the card reads as a measurement of the fan where it is a
    * measurement of the window -- the failure CLAUDE.md records eleven times.
@@ -176,9 +176,28 @@ export default async function handler(req, res) {
 
   const appUserId = String(req.query.appUserId || '').trim();
   if (!appUserId) return res.status(400).json({ error: 'appUserId required' });
-  // Bounded so one request cannot ask for an unbounded history: 90 days of one
-  // fan is a few hundred grouped rows, well inside PostgREST's 1000-row cap.
-  const days = Math.min(365, Math.max(1, Number(req.query.days) || 90));
+  /*
+   * A YEAR BY DEFAULT, BECAUSE A STREAK MUST BE THE REAL NUMBER.
+   *
+   * It was 90, and a run that reached the edge came back as "90+" -- honest,
+   * and on the row a fan plays daily that is the USUAL answer rather than an
+   * edge one, so the headline figure was a property of the window rather than
+   * of the fan. Owner, 2027-01-02: "if its 365 days, show it. Don't stop at 90,
+   * just show the actual number as far as we can reach".
+   *
+   * `atEdge` STAYS, and widening is exactly what makes it mean something: the
+   * walk now stops at the oldest day we HOLD (the backfilled 2026-06-30) rather
+   * than at an arbitrary cutoff, so the figure is everything we can see and the
+   * `+` says only that there may be more behind it.
+   *
+   * 365 is the ceiling the stores can answer for, not a second opinion about
+   * the feature -- see the two paged reads below, which is what widening cost.
+   */
+  const days = Math.min(365, Math.max(1, Number(req.query.days) || 365));
+
+  // PostgREST's own cap, and a stop so a store that keeps answering full pages
+  // cannot spin for ever. 8 pages is ~8,000 rows against a worst case of ~1,825.
+  const PAGE = 1000, MAX_PAGES = 8;
 
   // A LIST OF TODAY'S TASKS MUST NOT BE CACHED. A fan ticks a box by playing a
   // song and then reloads to see it; a cached copy would show the old answer
@@ -201,7 +220,7 @@ export default async function handler(req, res) {
     streak: { current: 0, best: 0, atEdge: false, bestAtEdge: false },
     streaks: Object.fromEntries(TODO_MEMBERS.map(m =>
       [m, { current: 0, best: 0, atEdge: false, bestAtEdge: false }])),
-    coverage: { campaign: false, nonCampaign: [], partial: true },
+    coverage: { campaign: false, nonCampaign: [], partial: true, truncated: false, readTruncated: false },
   });
   if (!sb) return res.status(200).json(blank());
 
@@ -251,11 +270,51 @@ export default async function handler(req, res) {
 
     // ── the non-campaign half ────────────────────────────────────────────
     const nonCampaign = [];
-    const rpc = await sb.rpc('todo_raw_artist_days', {
-      p_uid: appUserId,
-      p_from: from + 'T00:00:00Z',
-      p_to: shiftDay(today, 1) + 'T00:00:00Z',
-    });
+    /*
+     * PAGED, AND THAT IS WHAT A 365-DAY WINDOW COST.
+     *
+     * PostgREST caps a result at 1000 rows and IGNORES .limit() above it, for
+     * an RPC exactly as for a select. The extension half groups by the five
+     * artist buckets, so a heavy fan is up to 5 rows a day: ~450 over 90 days
+     * and ~1,825 over a year. The function's own header says "one fan's 90 days
+     * come back as a few hundred rows at most" -- true when it was written, and
+     * the sentence that stops being true the moment the window is widened.
+     *
+     * Silent truncation here UNDER-reports, which is the direction that looks
+     * like a fact: a day trimmed off the end of the read is a day with no play
+     * in it, which BREAKS a streak that is really intact. So it pages to
+     * exhaustion and REFUSES rather than returning short -- the rule this
+     * project has now paid for three times (the Chartsfy overlap probe read
+     * "largely disjoint" off 1000 rows; the Wrapped community panel computed
+     * its totals from 1000 of 146,611; a backfill overwrote 259,622 plays with
+     * what an unpaged read could not see).
+     *
+     * Ordered on (source, day_key, label), which the function's own GROUP BY
+     * makes UNIQUE -- a non-unique sort key lets tied rows swap across a page
+     * boundary, so one row is read twice and another never, which is the defect
+     * `api/wrapped.js` was fixed for two days ago.
+     */
+    const rpcRows = [];
+    let rpcError = null, rpcTruncated = false;
+    for (let page = 0; ; page++) {
+      const r = await sb.rpc('todo_raw_artist_days', {
+        p_uid: appUserId,
+        p_from: from + 'T00:00:00Z',
+        p_to: shiftDay(today, 1) + 'T00:00:00Z',
+      })
+        .order('source', { ascending: true })
+        .order('day_key', { ascending: true })
+        .order('label', { ascending: true })
+        .range(page * PAGE, page * PAGE + PAGE - 1);
+      if (r.error) { rpcError = r.error; break; }
+      const got = r.data || [];
+      rpcRows.push(...got);
+      if (got.length < PAGE) break;
+      // A fan cannot legitimately have more rows than this; stop rather than
+      // loop for ever against a store that keeps answering full pages.
+      if (page + 1 >= MAX_PAGES) { rpcTruncated = true; break; }
+    }
+    const rpc = { error: rpcError, data: rpcRows };
     if (!rpc.error) {
       for (const row of rpc.data || []) {
         const into = touch(row.day_key);
@@ -290,20 +349,38 @@ export default async function handler(req, res) {
     // each counts only the plays its own campaign matcher refused. So these
     // are added, exactly as the RPC's rows are.
     //
-    // select('*') for the same reason the campaign half uses it, and BOUNDED
-    // rather than paged: one fan over at most 365 days across two sources is
-    // 730 rows, inside PostgREST's 1000-row cap. The cap is not a thing to
-    // hope about -- it has already made two diagnostics in this project report
-    // confident nonsense off an arbitrary slice -- so the bound is stated and
-    // `days` is clamped to 365 above to keep it true.
+    // select('*') for the same reason the campaign half uses it -- the columns
+    // come from the rows rather than from a hand-kept list.
+    //
+    // PAGED, and it USED to be bounded at 800 on the arithmetic "one fan over
+    // at most 365 days across two sources is 730 rows". That was true of two
+    // sources and is a sentence with an expiry date on it: Musicat is an open
+    // question (task #30), and a third source is 1,095 -- past the bound AND
+    // past PostgREST's 1000-row cap, which IGNORES .limit() above it. The
+    // failure would be silent and would UNDER-report, and a day missing from
+    // the read is a day with no play in it, which breaks a streak that is
+    // really intact. So it pages to exhaustion instead of resting on a count.
+    //
+    // (day_key, source) is unique per fan, which is what makes the paging safe:
+    // a non-unique sort key lets tied rows swap across a page boundary.
     const ARTIST_COLUMN = { BLACKPINK: 'bp', JISOO: 'jisoo', JENNIE: 'jennie', 'ROSÉ': 'rose', LISA: 'lisa' };
     let artistTruncated = false;
-    const ad = await sb.from('user_artist_days').select('*')
-      .eq('app_user_id', appUserId)
-      .gte('day_key', from).lte('day_key', today)
-      .order('day_key', { ascending: true })
-      .order('source', { ascending: true })
-      .limit(800);
+    const adRows = [];
+    let adError = null;
+    for (let page = 0; ; page++) {
+      const r = await sb.from('user_artist_days').select('*')
+        .eq('app_user_id', appUserId)
+        .gte('day_key', from).lte('day_key', today)
+        .order('day_key', { ascending: true })
+        .order('source', { ascending: true })
+        .range(page * PAGE, page * PAGE + PAGE - 1);
+      if (r.error) { adError = r.error; break; }
+      const got = r.data || [];
+      adRows.push(...got);
+      if (got.length < PAGE) break;
+      if (page + 1 >= MAX_PAGES) { artistTruncated = true; break; }
+    }
+    const ad = { error: adError, data: adRows };
     if (!ad.error) {
       for (const row of ad.data || []) {
         const into = touch(row.day_key);
@@ -375,6 +452,15 @@ export default async function handler(req, res) {
         // means a fan is told they did not play ROSÉ when the truth is that she
         // fell off the end of the window.
         truncated: artistTruncated,
+        // AND TRUE WHERE OUR OWN PAGING GAVE UP, which is a different fact from
+        // the one above: `truncated` is a source's window being short, this is
+        // the read of our own store being short. Both make the figures a floor,
+        // and a streak computed over a short read is TOO LOW -- a day the read
+        // never reached looks like a day with no play in it. Reported rather
+        // than inferred from a row count, because a round number is the only
+        // hint a capped read gives and this project has twice read one as an
+        // answer.
+        readTruncated: rpcTruncated || artistTruncated,
       },
     });
   } catch (e) {

@@ -6350,6 +6350,85 @@ the 5 artists, right?"*
   (3), the line given the 0.56rem/20% treatment (3), the `+` dropped (1), only
   the hint gated (3), only the cursor gated (1).
 
+- **THE WINDOW IS A YEAR, NOT 90 DAYS — AND WIDENING IT WAS A PAGING CHANGE,
+  NOT A CONSTANT.** Owner, 2027-01-02: *"if its 365 days, show it. Don't stop at
+  90, just show the actual number as far as we can reach"*. `atEdge` stays and
+  is what makes the wider window mean something: the walk now stops at the
+  oldest day we HOLD (the backfilled 2026-06-30) rather than at an arbitrary
+  cutoff, so the figure is everything we can see and the `+` says only that
+  there may be more behind it.
+  - **THE CLAMP WAS THE CHEAP HALF. THE READ UNDERNEATH IT WAS NOT.** PostgREST
+    caps a result at 1000 rows and **IGNORES `.limit()` above it — for an RPC
+    exactly as for a select**. `todo_raw_artist_days`'s extension half groups by
+    the five artist buckets, so a heavy fan is ~450 rows over 90 days and
+    **~1,825 over a year**; the function's own header said *"one fan's 90 days
+    come back as a few hundred rows at most"*, which is a sentence with an
+    expiry date on it. `user_artist_days` was bounded at 800 on the arithmetic
+    "365 × 2 sources = 730" — true of two sources, and **Musicat would make it
+    1,095** (task #30). Both are paged to exhaustion now.
+  - **THE TRUNCATION WOULD HAVE UNDER-REPORTED, WHICH IS THE DIRECTION THAT
+    LOOKS LIKE A FACT.** A day the read never reached is a day with no play in
+    it, which **BREAKS a streak that is really intact** — and the fan sees a
+    smaller number, not an error. Fourth instance of this cap in the project
+    (the Chartsfy probe's "largely disjoint" off 1000 rows; the Wrapped panel's
+    totals off 1000 of 146,611; a backfill that overwrote 259,622 plays).
+    `coverage.readTruncated` reports our own paging giving up, kept apart from
+    `coverage.truncated`, which is a SOURCE's window being short: two different
+    facts with two different fixes.
+  - **THE FAKE NOW CAPS AT 1000 LIKE POSTGREST DOES.** Without that a stand-in
+    more forgiving than the service returns everything whatever the code asks
+    for, and "paged" and "not paged" give the same answer — the rule this file
+    already records for the ListenBrainz fake and the `fakeSb` column check.
+  - **`PG_CAP` HAD TO BE DECLARED AT THE TOP OF THE TEST FILE.** The test bodies
+    run as they are defined, which is **before** a `const` further down has left
+    its temporal dead zone — and the ReferenceError lands inside the handler's
+    own try/catch, so all seventeen figures came back blank with nothing naming
+    why. Same shape as the three names in their TDZ in `index.html`.
+  - **"12 PAGINATED READS, ALL CLASSIFIED" DID NOT INCLUDE EITHER OF MINE, AND I
+    READ IT AS COVERAGE.** `test_wrapped_pagination.mjs` §5 is headed *"EVERY
+    paginated read in the API"* and was reporting on **the files in its own
+    `FILES` list**, which has never held `api/daily-todo.js`. It also matched
+    only `sb.from(`, so a paged **RPC** was invisible to it — and supabase-js
+    returns a builder from `.rpc()` that pages exactly the same way. The count
+    went 12 → 14 on the file list alone. **A section that names a class reports
+    on what it was given; a read it never sees is not "unclassified", it is
+    absent, which reads as a pass.** Fixed three ways: the file added, the
+    matcher widened to `(?:from|rpc)`, and a check that it *really reached*
+    `todo_raw_artist_days` and `user_artist_days` by name — because `sites >= 8`
+    is satisfied while a whole endpoint is missing.
+    - An RPC has no primary key, so its unique key is **its own GROUP BY**, and
+      its filter is an **argument** (`p_uid`) rather than an `.eq()`, so nothing
+      is pinned and the ordering has to carry the whole key by itself.
+  - **THE FLOOR MARK WAS ON THE ROWS AND NOT ON THE CARD'S OWN HEADLINE, for a
+    day.** Caught by rendering a three-digit fixture: one run printed `186+` on
+    the row and a bare **`186`** in the biggest figure on the card. The same
+    fact, marked in one place and asserted as exact in the other — and a bare
+    figure there claims the day before the run was a MISS, which nobody checked.
+    The "Your best run" line had it too. **A fix applied to the detail and not
+    to the headline is the half-wired case**, and no check could see it because
+    every assertion about the mark was written against the rows.
+    - **The plural follows the MARK, not the digit**: `1+ day` claims the
+      exactness the `+` exists to deny.
+  - **THREE MUTATIONS PASSED AGAINST BROKEN CODE FIRST, ALL FIXTURE GAPS.** The
+    best-run line is drawn only when `best > current`, so on a fixture where
+    they are equal its mark can be deleted and nothing fails (`d-partial` now
+    carries an exact `0` under a floored best of `8+`, which also drives the two
+    flags apart). And `current === 1 && atEdge` — **the first-day fan**, the only
+    shape the plural rule bites on — existed in no fixture (`c-all-five` is that
+    fan now). *A fixture that removes the case is worse than no fixture*, for
+    the fifth time in this file.
+  - **AND MY OWN MUTATION RUNNER SCORED A RED RUN AS GREEN**: it grepped
+    `^FAIL `, while `test_wrapped_pagination.mjs` prints `  FAIL …` indented
+    under a section heading. It reads the suite's own `FAILURES:` line now.
+    Third time this file records the runner breaking the rule it enforces.
+  - Twelve mutations, all biting: window back to 90 (1), RPC unpaged (2 — and it
+    re-reads page 1 eight times, so the figure comes back **too high**),
+    `user_artist_days` bounded again (1), `readTruncated` always false (1),
+    scanner's file list reverted (2), scanner blind to an RPC (1), RPC key
+    registered as a non-total order (1), headline mark removed (1), best-run
+    mark removed (1), plural off the digit (1), headline reading the wrong flag
+    (1), `todoStreakFig` neutered (4).
+
 ---
 
 ## Auto-discovery of new releases

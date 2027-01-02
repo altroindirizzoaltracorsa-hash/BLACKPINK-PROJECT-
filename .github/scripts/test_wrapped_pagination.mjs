@@ -263,7 +263,15 @@ console.log('\n§5  EVERY paginated read in the API orders by a unique key');
   // in prose, and an anchor that matches prose is an anchor that passes on
   // nothing -- a trap CLAUDE.md records more than once.
   const FILES = ['api/wrapped.js', 'api/leaderboard.js', 'api/cron-scrobbles.js',
-                 'api/chartsfy-auth.js', 'api/ingest-scrobble.js'];
+                 'api/chartsfy-auth.js', 'api/ingest-scrobble.js',
+                 // Added 2027-01-02 with the Daily Five's two paged reads. THE
+                 // FILE LIST IS THE SILENT HALF OF THIS CHECK: a section headed
+                 // "EVERY paginated read in the API" reports on the files it was
+                 // given, and a new endpoint's reads are absent rather than
+                 // failing. The run's count went 12 -> 14 on this line alone,
+                 // and before it the two new reads were "all classified" only
+                 // because nobody had looked at them.
+                 'api/daily-todo.js'];
   // A unique key per table, so "is this a total order?" is answered from the
   // schema rather than by counting .order() calls. Counting was the first
   // version and it was wrong in BOTH directions: it passed a two-column order
@@ -278,17 +286,33 @@ console.log('\n§5  EVERY paginated read in the API orders by a unique key');
     wrapped_scrobble_charts:        [['app_user_id', 'source', 'handle', 'kind',
                                       'artist', 'album', 'track']],
     wrapped_scrobble_charts_pooled: [['kind', 'artist', 'album', 'track']],
+    // supabase/2027_01_user_artist_days.sql: primary key (app_user_id, day_key,
+    // source). app_user_id is pinned by .eq() on this read, so day_key + source
+    // is the rest of the total order.
+    user_artist_days: [['app_user_id', 'day_key', 'source']],
+    // AN RPC IS PAGED THE SAME WAY AND WAS INVISIBLE HERE. supabase-js returns a
+    // builder from .rpc() too, so `.order().range()` pages a function's result
+    // exactly as it pages a table's -- and a section headed "EVERY paginated
+    // read in the API" that only ever matched `sb.from(` was reporting a class
+    // it had not looked at, which is the shape CLAUDE.md records costing the
+    // four title matchers a month. A function has no primary key, so its unique
+    // key is its own GROUP BY; these columns are the grouping in
+    // supabase/2027_01_todo_raw_artist_days.sql. Note an RPC's filter is an
+    // ARGUMENT (p_uid), not an .eq(), so nothing is pinned and the ordering has
+    // to carry the whole key by itself.
+    todo_raw_artist_days: [['source', 'day_key', 'label']],
   };
-  let sites = 0; const bare = []; const unknown = [];
+  let sites = 0; const bare = []; const unknown = []; const seen = new Set();
   for (const f of FILES) {
     const src = readFileSync(root + f, 'utf8')
       .replace(/\/\*[\s\S]*?\*\//g, '')
       .split('\n').map(l => l.replace(/(^|[^:'"\\])\/\/.*$/, '$1')).join('\n');
-    // Every query chain, from `sb.from('table')` to the start of the next one.
+    // Every query chain, from `sb.from('table')` or `sb.rpc('fn')` to the start
+    // of the next one.
     // That covers a `.range()` on the chain itself AND a chain handed to
     // readPaged, whose own `.range()` lives in the helper while the ordering
     // is supplied by the caller -- checking the helper would report the helper.
-    const starts = [...src.matchAll(/\bsb\s*\.?\s*\n?\s*\.?from\s*\(\s*['"]([a-z_]+)['"]/g)];
+    const starts = [...src.matchAll(/\bsb\s*\.?\s*\n?\s*\.?(?:from|rpc)\s*\(\s*['"]([a-z_]+)['"]/g)];
     for (let i = 0; i < starts.length; i++) {
       const table = starts[i][1];
       // A query chain is usually ONE expression ending at its semicolon --
@@ -330,6 +354,7 @@ console.log('\n§5  EVERY paginated read in the API orders by a unique key');
       const pinned = [...chain.matchAll(/\.eq\s*\(\s*['"]([a-z_]+)['"]/g)].map(x => x[1]);
       const ordered = [...chain.matchAll(/\.order\s*\(\s*['"]([a-z_]+)['"]/g)].map(x => x[1]);
       const have = new Set([...pinned, ...ordered]);
+      seen.add(table);
       const keys = UNIQUE_KEYS[table];
       if (!keys) { unknown.push(`${f}:${line} ${table}`); continue; }
       if (!keys.some(k => k.every(c => have.has(c)))) {
@@ -338,6 +363,20 @@ console.log('\n§5  EVERY paginated read in the API orders by a unique key');
     }
   }
   check(sites >= 8, `harness: found ${sites} paginated reads to check`);
+  /*
+   * AND THAT IT REALLY LOOKED AT THE SHAPES IT CLAIMS TO COVER. `sites >= 8` is
+   * satisfied while a whole file is missing from FILES and while `sb.rpc()`
+   * chains are invisible -- both of which were true until 2027-01-02, when the
+   * Daily Five's two paged reads were "all classified" purely because nothing
+   * had looked at them. The two named here are the ones that were missed, one
+   * per cause: an endpoint absent from the list, and a paged FUNCTION result.
+   * A read this section never sees is not reported as unclassified; it is
+   * reported as nothing at all, which reads as a pass.
+   */
+  for (const must of ['todo_raw_artist_days', 'user_artist_days']) {
+    check(seen.has(must), `and it really reached ${must}`,
+          seen.has(must) ? '' : `not among: ${[...seen].join(' · ')}`);
+  }
   // An unrecognised table is NOT a pass. A new table added to the map is one
   // line; a paginated read nobody could classify is the next instance of this
   // bug, and reporting it as fine is how the first version would have aged.

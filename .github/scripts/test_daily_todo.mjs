@@ -19,6 +19,12 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 
+// Declared at the top, not beside `answer()`: the test bodies below run as
+// they are defined, which is BEFORE a `const` further down the file has left
+// its temporal dead zone -- and the ReferenceError lands inside the handler's
+// own try/catch, so every figure comes back blank with nothing naming why.
+const PG_CAP = 1000;
+
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SRC  = resolve(HERE, '../../api/daily-todo.js');
 const src  = readFileSync(SRC, 'utf8');
@@ -329,6 +335,24 @@ await run('§11', async () => {
 // A TABLE NOT LISTED IS A FAILED CHECK, not an empty result, for the same
 // reason: a read of a table this file has never heard of is the next instance
 // of that bug, and returning [] for it hides it.
+/*
+ * POSTGREST CAPS A RESULT AT 1000 ROWS AND IGNORES .limit() ABOVE IT, for an
+ * RPC exactly as for a select. The fake enforces that, because a stand-in more
+ * forgiving than the service it stands in for cannot see the one failure the
+ * code exists to survive -- which in this project has now cost a Chartsfy probe
+ * a false "largely disjoint", the Wrapped panel its totals, and a backfill
+ * 259,622 plays. With the cap here, dropping the paging really does return a
+ * short read.
+ */
+function answer(rows, what, from, to) {
+  if (rows === null) {
+    check(false, `harness: the endpoint read an unexpected table`, what);
+    return Promise.resolve({ data: [], error: { message: 'unexpected table' } });
+  }
+  const want = Math.min(to - from + 1, PG_CAP);
+  return Promise.resolve({ data: rows.slice(from, from + want), error: null });
+}
+
 function fakeSb({ daily = [], rpc = [], artistDays = [], calls = {} } = {}) {
   calls.tables = calls.tables || [];
   calls.rpc = calls.rpc || 0;
@@ -340,19 +364,23 @@ function fakeSb({ daily = [], rpc = [], artistDays = [], calls = {} } = {}) {
                  : null;
       const q = {
         select: () => q, eq: () => q, gte: () => q, lte: () => q, order: () => q,
-        limit: () => {
-          if (rows === null) {
-            check(false, `harness: the endpoint read an unexpected table`, table);
-            return Promise.resolve({ data: [], error: { message: 'unexpected table' } });
-          }
-          return Promise.resolve({ data: rows, error: null });
-        },
+        limit: n => answer(rows, table, 0, (n || PG_CAP) - 1),
+        range: (a, b) => answer(rows, table, a, b),
       };
       return q;
     },
     rpc(name, args) {
       calls.rpc++; calls.rpcName = name; calls.rpcArgs = args;
-      return Promise.resolve({ data: rpc, error: null });
+      calls.rpcPages = (calls.rpcPages || 0) + 1;
+      // CHAINABLE AND THENABLE, because the endpoint pages the RPC the same way
+      // it pages a select: supabase-js returns a builder from .rpc() and a
+      // caller may await it directly or go on chaining.
+      const r = {
+        order: () => r,
+        range: (a, b) => answer(rpc, name, a, b),
+        then: (res, rej) => answer(rpc, name, 0, PG_CAP - 1).then(res, rej),
+      };
+      return r;
     },
   };
 }
@@ -447,6 +475,82 @@ await run('§13', () => {
   }, '2027-01-01');
   check(mixed.bestAtEdge === true && mixed.atEdge === false,
         'the two flags are independent', `atEdge ${mixed.atEdge} bestAtEdge ${mixed.bestAtEdge}`);
+});
+
+// ── §14 a year-long window, and the paging widening it forced ────────────
+//
+// Owner, 2027-01-02: "if its 365 days, show it. Don't stop at 90, just show the
+// actual number as far as we can reach". The window was 90, so a run on a row
+// the fan plays daily came back as "90+" -- a figure about the window and not
+// about them.
+//
+// WHAT FAILS QUIETLY is not the number in the clamp, it is the read underneath
+// it. PostgREST caps a result at 1000 rows and IGNORES .limit() above it, for
+// an RPC as for a select; the extension half of todo_raw_artist_days groups by
+// the five artist buckets, so a heavy fan is ~450 rows over 90 days and ~1,825
+// over a year. A truncated read UNDER-reports, and a day the read never reached
+// looks exactly like a day with no play in it -- which BREAKS a streak that is
+// really intact. The fake caps at PG_CAP for this reason, so "paged" and "not
+// paged" give different answers here rather than both looking right.
+await run('§14', async () => {
+  const today = todoDayKey();
+  const d = (n) => new Date(Date.parse(today + 'T00:00:00Z') - n * 86400000)
+    .toISOString().slice(0, 10);
+
+  // The window itself, read off the bounds the endpoint really sent rather than
+  // off the constant -- a clamp that is 365 and a query that still asks for 90
+  // is the half-wired case, and the figures would look perfectly reasonable.
+  {
+    const calls = {};
+    await drive(fakeSb({ daily: [], rpc: [], artistDays: [], calls }));
+    const from = String(calls.rpcArgs?.p_from || '').slice(0, 10);
+    check(from === d(364), 'the window asked for is a YEAR, not 90 days', `${from} (want ${d(364)})`);
+  }
+
+  // 1,500 grouped rows: one page and a bit. Counted whole, or the fan's oldest
+  // 500 days silently stop existing.
+  {
+    const rpc = [];
+    for (let i = 0; i < 1500; i++) {
+      rpc.push({ source: 'extension', day_key: d(i % 300), label: 'bp_group', plays: 1 });
+    }
+    const out = await drive(fakeSb({ daily: [], rpc, artistDays: [] }));
+    const total = Object.values(out.history || {})
+      .reduce((a, h) => a + (h.counts?.BLACKPINK || 0), 0);
+    check(total === 1500, 'every grouped row is read, past PostgREST\'s 1000-row cap', `${total}`);
+    check(out.coverage.readTruncated === false,
+          'and a read that finished says so', `${out.coverage.readTruncated}`);
+  }
+
+  // The same for user_artist_days, whose bound used to be 800 on the arithmetic
+  // "365 days x 2 sources = 730". Musicat would make it 1,095 (task #30), so the
+  // count was a sentence with an expiry date rather than a guarantee.
+  {
+    const artistDays = [];
+    for (let i = 0; i < 1200; i++) {
+      artistDays.push({ day_key: d(i % 300), source: i % 2 ? 'statsfm' : 'listenbrainz',
+                        bp: 1, jisoo: 0, jennie: 0, rose: 0, lisa: 0, truncated: false });
+    }
+    const out = await drive(fakeSb({ daily: [], rpc: [], artistDays }));
+    const total = Object.values(out.history || {})
+      .reduce((a, h) => a + (h.counts?.BLACKPINK || 0), 0);
+    check(total === 1200, 'user_artist_days is paged too, not bounded at a row count', `${total}`);
+  }
+
+  // AND WHEN THE PAGING ITSELF GIVES UP IT SAYS SO. A short read that cannot
+  // report being short gets read as a count -- the shape this project has read
+  // as an answer twice (a Chartsfy probe's "largely disjoint" off 1000 rows, and
+  // the Wrapped panel's totals off 1000 of 146,611).
+  {
+    const rpc = [];
+    for (let i = 0; i < 8200; i++) {
+      rpc.push({ source: 'extension', day_key: d(i % 300), label: 'bp_group', plays: 1 });
+    }
+    const out = await drive(fakeSb({ daily: [], rpc, artistDays: [] }));
+    check(out.coverage.readTruncated === true,
+          'a read that hit its own page stop is reported, not hidden',
+          `${out.coverage.readTruncated}`);
+  }
 });
 
 console.log(`\nchecks: ${checks}`);
