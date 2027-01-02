@@ -1086,7 +1086,14 @@ async function handlerInner(req, res) {
 
   if (req.query.action === 'set-entry') {
     const adminSecret = process.env.ADMIN_SECRET;
-    if (!adminSecret || req.query.key !== adminSecret) {
+    // HEADER OR QUERY, for the reason backfill-history gives above: ?key= puts
+    // the secret in a URL, and the only way to call this from a session is a
+    // GitHub Actions run, whose log is public. `?key=` stays for the existing
+    // callers. Same change, same argument; the remaining ?key=-only actions
+    // (delete-history-entry, resolve-anomaly) are untouched here because
+    // nothing needed them today, not because they are better off as they are.
+    const given = req.headers['x-admin-secret'] || req.query.key;
+    if (!adminSecret || given !== adminSecret) {
       return res.status(401).json({ error: 'Unauthorized' });
     }
     const { track, date, streams, total, prevDate } = req.query;
