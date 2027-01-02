@@ -836,8 +836,28 @@ function getDateLabel(date) {
 // placeholder from May and July 2026 that predates the whole of that window.
 // Sorting a history with nearest-occurrence therefore sent July 2026 FORWARD to
 // July 2027. See parsePastDateLabel below and histLabelTime in index.html.
+//
+// TWO SPELLINGS, FOR GOOD. Since 2027-01-02 ?action=backfill-history writes
+// `DD/MM/YYYY`; everything written before it, plus index.html's seeded
+// placeholder block, is `DD/MM`. The bare ones are NOT migrated and never will
+// be: writing a year onto them means INFERRING it with the very rule the new
+// format exists to remove, on hundreds of rows, for no gain. So every reader
+// takes both, a stated year always wins over an inferred one, and the two
+// inference rules below apply only to labels that carry no year.
+function labelParts(label) {
+  const p = String(label).split('/');
+  const dd = Number(p[0]), mm = Number(p[1]);
+  // A third part is only a year if it really parses as one. A malformed label
+  // falling through to inference is recoverable; one resolving to year 0 is a
+  // date in the first century, which sorts before everything and never reads
+  // as wrong-looking data.
+  const yRaw = p.length > 2 ? Number(p[2]) : NaN;
+  const yyyy = Number.isInteger(yRaw) && yRaw >= 1970 && yRaw <= 9999 ? yRaw : null;
+  return { dd, mm, yyyy };
+}
 function parseDateLabel(label, ref = new Date()) {
-  const [dd, mm] = String(label).split('/').map(Number);
+  const { dd, mm, yyyy } = labelParts(label);
+  if (yyyy !== null) return new Date(Date.UTC(yyyy, mm - 1, dd));
   const y = ref.getUTCFullYear();
   let best = null;
   for (const yr of [y - 1, y, y + 1]) {
@@ -858,7 +878,8 @@ function parseDateLabel(label, ref = new Date()) {
 // Starting from last year's candidate and walking FORWARD means the function
 // always has an answer, with no unreachable fallback branch to get wrong.
 function parsePastDateLabel(label, ref = new Date()) {
-  const [dd, mm] = String(label).split('/').map(Number);
+  const { dd, mm, yyyy } = labelParts(label);
+  if (yyyy !== null) return new Date(Date.UTC(yyyy, mm - 1, dd));
   const limit = ref.getTime() + 2 * 86_400_000;
   const y = ref.getUTCFullYear();
   let best = Date.UTC(y - 1, mm - 1, dd);
@@ -874,10 +895,43 @@ function parsePastDateLabel(label, ref = new Date()) {
 function daysBetween(labelA, labelB, ref = new Date()) {
   return Math.round((parseDateLabel(labelB, ref) - parseDateLabel(labelA, ref)) / 86_400_000);
 }
-function addDaysToLabel(ddmm, n) {
-  const [dd, mm] = ddmm.split('/').map(Number);
-  const d = new Date(Date.UTC(new Date().getUTCFullYear(), mm - 1, dd + n));
-  return getDateLabel(d);
+// THE KEY THAT TWO SPELLINGS OF ONE DAY MUST SHARE. `31/12` and `31/12/2026`
+// are the same day written two ways, and EVERY history comparison has to treat
+// them as equal -- does this entry exist, has this date been filled already,
+// delete this one. Compare the strings instead and the first backfill run adds
+// a SECOND bar for a day that already has one, on every card at once, which is
+// the whole reason the readers had to learn both spellings before the writer
+// started emitting the new one.
+//
+// parsePastDateLabel, not parseDateLabel: a history entry is a finished day, and
+// this must agree with the sort that orders these same entries.
+function histDayKey(label, ref = new Date()) {
+  const d = parsePastDateLabel(label, ref);
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+}
+// The year-bearing form. getDateLabel stays bare on purpose: it produces
+// `todayLabel` and `prev.date`, which are a DAILY-UPDATE MARKER rather than
+// history entries, they are compared only against each other, and a stored
+// `bp_live_*` marker that suddenly stopped matching would make needsDailyUpdate
+// true for every track on the first request after the deploy.
+function getDateLabelY(date) {
+  return `${getDateLabel(date)}/${date.getUTCFullYear()}`;
+}
+// PRESERVES WHICHEVER SPELLING IT WAS GIVEN, because this is what derives "the
+// day after the last recorded one". Hand it `31/12/2026` and return a bare
+// `01/01` and the history goes permanently mixed instead of converging; the
+// live path inherits the year from the last entry instead, so one backfill run
+// is enough to migrate a card and nothing has to be rewritten.
+//
+// It also no longer borrows the CURRENT year to do the arithmetic. That was
+// harmless only because the year was discarded again on output -- but in a leap
+// year it answers `29/02` for the day after `28/02`, which is right for the
+// current year and wrong for the label's. Resolving the label itself removes
+// that, and is required anyway once the year comes back out on the other side.
+function addDaysToLabel(label, n) {
+  const { yyyy } = labelParts(label);
+  const d = new Date(parsePastDateLabel(label).getTime() + n * 86_400_000);
+  return yyyy !== null ? getDateLabelY(d) : getDateLabel(d);
 }
 function yesterdayLabel() {
   const d = new Date();
@@ -1060,11 +1114,26 @@ async function handlerInner(req, res) {
         if (!(row.daily_delta > 0)) { skippedZero++; continue; }
         const [y, m, d] = String(row.date).split('-');
         if (!y || !m || !d) continue;
-        const label = `${d}/${m}`;
-        // Same date from two refs: keep the larger, which is the row that saw
-        // the real move rather than a partial one.
-        const prev = byDate.get(label);
-        if (!prev || row.daily_delta > prev.streams) byDate.set(label, { date: label, streams: row.daily_delta });
+        // THE YEAR IS WRITTEN, NOT DISCARDED, AND THIS IS THE WHOLE FIX. It was
+        // parsed into `y` and dropped on the next line, so two rows a year apart
+        // both became `16/07` and collided in the map below -- and the
+        // tie-break then kept whichever DELTA was larger, not whichever YEAR was
+        // asked for. track_daily_stats starts 2026-07-16, so the first pair
+        // arrives 2027-07-16.
+        //
+        // This endpoint is also the only thing that can build a history longer
+        // than twelve months: the 60-entry cap lives in the live fetch path, not
+        // here (`redis.set(histKey, merged)` below writes whatever it built), so
+        // past a year even a correct inference rule has nothing left to infer
+        // from. A stated year is the only form that stays unambiguous.
+        const label = `${d}/${m}/${y}`;
+        // Keyed on the real date rather than the label, so the collision cannot
+        // happen in the first place. Same date from two refs (a single later
+        // folded into an EP): keep the larger, which is the row that saw the
+        // real move rather than a partial one.
+        const key = `${y}-${m}-${d}`;
+        const prev = byDate.get(key);
+        if (!prev || row.daily_delta > prev.streams) byDate.set(key, { date: label, streams: row.daily_delta });
       }
       const fromSupabase = [...byDate.values()];
 
@@ -1073,8 +1142,16 @@ async function handlerInner(req, res) {
       // the backfill only fills dates that are missing.
       const histKey = `bp_hist_${track}`;
       const existing = (await redis.get(histKey)) || [];
-      const have = new Set(existing.map(h => h.date));
-      const added = fromSupabase.filter(h => !have.has(h.date));
+      // BY DAY, NOT BY STRING. `existing` holds whatever spelling was stored
+      // before -- bare `31/12` on every card that has not been backfilled since
+      // this change -- while everything in fromSupabase now carries a year.
+      // Comparing the strings would find no match for ANY date the card already
+      // has, and this endpoint would add a second bar for every single day it
+      // already holds, on every card, in one run. That is why the readers above
+      // had to learn both spellings before this line started emitting the new
+      // one.
+      const have = new Set(existing.map(h => histDayKey(h.date)));
+      const added = fromSupabase.filter(h => !have.has(histDayKey(h.date)));
       const merged = [...existing, ...added]
         .sort((a, b) => parsePastDateLabel(a.date) - parsePastDateLabel(b.date));
 
@@ -1120,7 +1197,12 @@ async function handlerInner(req, res) {
       const histKey = `bp_hist_${track}`;
       const history = (await redis.get(histKey)) || [];
       const before = history.length;
-      const updated = history.filter(h => h.date !== date);
+      // Matched on the DAY, not the string, so `date=31/12` still removes an
+      // entry stored as `31/12/2026` (and the reverse). Without this an admin
+      // deleting a backfilled bar gets `removed: 0` and a success, which reads
+      // as "there was nothing there" rather than "I could not see it".
+      const target = histDayKey(date);
+      const updated = history.filter(h => histDayKey(h.date) !== target);
       await redis.set(histKey, updated);
       return res.status(200).json({ ok: true, track, removed: before - updated.length, history: updated });
     } finally {
@@ -1156,7 +1238,10 @@ async function handlerInner(req, res) {
     try {
       const histKey = `bp_hist_${track}`;
       const history = (await redis.get(histKey)) || [];
-      const entry = history.find(h => h.date === date);
+      // Same day, either spelling: a set-entry for `31/12` must UPDATE an entry
+      // stored as `31/12/2026` rather than push a second bar beside it.
+      const target = histDayKey(date);
+      const entry = history.find(h => histDayKey(h.date) === target);
       if (entry) {
         entry.streams = Number(streams);
       } else {
@@ -1411,7 +1496,12 @@ async function handlerInner(req, res) {
           const lastEntry = history[history.length - 1];
           const yLabel = lastEntry ? addDaysToLabel(lastEntry.date, 1) : yesterdayLabel();
           const dailyStreams = total - prevTotal;
-          const existing = history.find(h => h.date === yLabel);
+          // By the day, not the string. yLabel inherits its spelling from the
+          // last entry (addDaysToLabel preserves it), so on a card the backfill
+          // has touched this is year-bearing on both sides -- but a card with a
+          // mixed history would otherwise fail to see the day it already has
+          // and write a duplicate bar on the very next fetch.
+          const existing = history.find(h => histDayKey(h.date) === histDayKey(yLabel));
           // A day is only recorded once it's a FINALIZED PAST day (yesterday or
           // earlier). Spotify publishes a day's finalized play count only AFTER that
           // day ends — in the small hours of the NEXT UTC day — so the newest real

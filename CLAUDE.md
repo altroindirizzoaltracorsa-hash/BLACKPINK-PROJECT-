@@ -6616,12 +6616,74 @@ history row had been **REFUSED, not lost**.
     only) · the forward slack removed (1) · the walk keeping the EARLIEST
     occurrence (15) · the clamp and the slack removed together (5, and this is
     the one that reaches the behavioural checks).
-- **STILL YEAR-BLIND AND NOT FIXED, recorded rather than smoothed over:**
-  `?action=backfill-history` keys its Supabase rows by `dd/mm` alone, so once
-  `track_daily_stats` holds two years the same label collides across them. It
-  only ever ADDS missing labels and every 2026 label is already present, so it
-  cannot do damage today — but it will silently pick the wrong year's figure
-  once a 2027 date repeats a 2026 one, from 2027-07-16 onward.
+- **FIXED 2027-01-02 — `?action=backfill-history` NOW WRITES `DD/MM/YYYY`, and
+  the readers learned both spellings FIRST.** It parsed the year out of each
+  Supabase row and threw it away on the very next line (`const [y,m,d] = …;
+  const label = \`${d}/${m}\`;`), so two rows a year apart collided in its dedup
+  map and the tie-break kept whichever **delta** was larger rather than whichever
+  **year** was asked for. `track_daily_stats` starts 2026-07-16, so the first
+  collision was due **2027-07-16**.
+  - **THIS PATH IS THE ONLY ONE THAT CAN BUILD A HISTORY LONGER THAN TWELVE
+    MONTHS, which is what made the year the right answer rather than a tidier
+    inference.** The 60-entry cap is in the **live fetch path**; the backfill
+    ends at `redis.set(histKey, merged)` with no cap at all. Past a year there
+    is nothing left for `parsePastDateLabel` to infer from, so no rule fixes it.
+    The cards are safe without the year precisely because they ARE capped.
+  - **"FOR THE REPAIR TOOL" COULD NOT BE CONFINED TO THE REPAIR TOOL.** It writes
+    into `bp_hist_*`, the same store the cards read, so the moment it emits a
+    year-bearing label every reader sees one. Shipping the writer first would
+    have added **a second bar for every day every card already held**, in one
+    run, because `have` was built from the raw strings and would have matched
+    nothing. Order: readers accept both, then the writer emits the new form.
+  - **`histDayKey()` IS THE KEY TWO SPELLINGS SHARE**, and every history-entry
+    comparison goes through it — the live path's "do I already have this day",
+    `set-entry`'s upsert, `delete-history-entry`. **`prev.date` is deliberately
+    NOT in that set**: it is a daily-update marker compared only against
+    `todayLabel`, both bare, both from `getDateLabel` — which **stays bare on
+    purpose**, since a stored `bp_live_*` marker that suddenly stopped matching
+    would make `needsDailyUpdate` true for every track on the first request
+    after the deploy.
+  - **THE BARE LABELS ARE NEVER MIGRATED.** Writing a year onto the hundreds
+    already in Redis, and onto `index.html`'s seeded block, means **inferring**
+    it with the exact rule the format exists to remove. So both spellings are
+    read for good, and a stated year always beats an inferred one.
+  - **`addDaysToLabel` PRESERVES THE SPELLING IT WAS GIVEN**, so the live path
+    inherits the year from the last entry and one backfill run migrates a card
+    by itself. It also stopped borrowing the **current** year to do its
+    arithmetic — harmless only because the year was discarded again on output,
+    but in a leap year it answers `29/02` for the day after `28/02`, right for
+    the year it runs in and wrong for the label's.
+  - **STORAGE AND DISPLAY ARE SEPARATE QUESTIONS, and only the render showed
+    it.** The per-day chart label sits at `font-size:0.5rem` in an
+    `overflow:hidden` cell about 1/31st of a card wide, so `31/12/2026` is not
+    extra information there — it is a **clipped** label with nothing to say it
+    was cut, and the month heading above the bars already carries the year.
+    `histDayText()` strips it at all six render sites.
+  - **`labelParts` REQUIRES 1970–9999, and the test is what showed why.**
+    `Date.UTC` maps years 0–99 into the **1900s**, so `31/12/0` resolves to
+    1900-12-31 — a date that sorts before everything and never looks like bad
+    data. A malformed third part falls back to inference instead.
+  - **THE CATALOGUE HISTORY (`CAT_HIST_KEY`) IS EXCLUDED, NOT OVERLOOKED, AND
+    HAS A WORSE FAULT OF ITS OWN.** `updateCatalogHistory` sorts `am - bm` then
+    `ad - bd` — month number before day, **no year at all** — so January sorts
+    to the **FRONT** of the array, and `if (hist.length > 90) hist.shift()` then
+    drops from the front. Past 90 entries that deletes the newest January rows.
+    A separate store, a separate feature, no year-bearing label can reach it;
+    `test_year_rollover.mjs` §12 asserts it is still string-compared so the
+    exclusion reads as deliberate. **Not measured, not fixed.**
+  - `test_year_rollover.mjs` §10–§12, mutation-tested **thirteen** ways, each
+    anchor asserted applied exactly once and both files md5-verified back: the
+    shipped bug restored (1), dedup back on the label (1), `have` on raw strings
+    (1), each parser ignoring a stated year (1 and 5), the year dropped on
+    output (3), the current year borrowed again (2), the 1970 guard removed (2),
+    each of the three comparisons reverted (2 each), the browser ignoring a
+    stated year (2), the year rendered on the chart cell (1), `getDateLabel`
+    made year-bearing (6).
+    - **One of those CRASHED rather than failing, and a crash is not a pass.**
+      Removing the numeric guard makes `31/12/abc` an Invalid Date and
+      `.toISOString()` throw, which prints no `FAIL` line and kills every check
+      below it — this file's own trap. That check is wrapped now, and it is the
+      wrap that surfaced the 1900 case above.
 
 ---
 

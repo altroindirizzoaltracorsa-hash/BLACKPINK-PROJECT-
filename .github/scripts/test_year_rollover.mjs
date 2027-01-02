@@ -62,8 +62,8 @@ const AT_JUN = new Date('2027-06-15T12:00:00Z');
 // ---------------------------------------------------------------------------
 console.log('\n1. api/streams.js resolves a label across the year boundary');
 // ---------------------------------------------------------------------------
-const serverSrc = lift('api/streams.js', ['parseDateLabel', 'parsePastDateLabel', 'daysBetween', 'getDateLabel', 'addDaysToLabel']);
-const server = new Function(`${serverSrc}; return { parseDateLabel, parsePastDateLabel, daysBetween, getDateLabel, addDaysToLabel };`)();
+const serverSrc = lift('api/streams.js', ['labelParts', 'parseDateLabel', 'parsePastDateLabel', 'daysBetween', 'getDateLabel', 'getDateLabelY', 'histDayKey', 'addDaysToLabel']);
+const server = new Function(`${serverSrc}; return { labelParts, parseDateLabel, parsePastDateLabel, daysBetween, getDateLabel, getDateLabelY, histDayKey, addDaysToLabel };`)();
 
 const ymd = d => d.toISOString().slice(0, 10);
 
@@ -127,10 +127,10 @@ check(/parseDateLabel\(labelB, ref\)/.test(dbSrc) && /parseDateLabel\(labelA, re
 // ---------------------------------------------------------------------------
 console.log('\n4. The chart orders a series that crosses New Year');
 // ---------------------------------------------------------------------------
-const clientSrc = lift('index.html', ['histLabelTime', 'histMonthKey', 'histMonthLabel']);
+const clientSrc = lift('index.html', ['histLabelTime', 'histMonthKey', 'histMonthLabel', 'histDayText']);
 const client = new Function(
   `const HIST_MONTH_LABELS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-   ${clientSrc}; return { histLabelTime, histMonthKey, histMonthLabel };`)();
+   ${clientSrc}; return { histLabelTime, histMonthKey, histMonthLabel, histDayText };`)();
 
 // A realistic series: the tail of December and the first days of January.
 const series = [
@@ -283,6 +283,167 @@ check(sorts.length === 2 && sorts.every(n => n === 'parsePastDateLabel'),
 // next to each other and read like duplication worth collapsing.
 check(/parseDateLabel\(labelB, ref\)/.test(dbSrc),
       'while daysBetween still uses nearest-occurrence');
+
+
+// ---------------------------------------------------------------------------
+console.log('\n10. A label may carry its own year, and a stated year WINS');
+// ---------------------------------------------------------------------------
+// ?action=backfill-history writes DD/MM/YYYY since 2027-01-02, because it is the
+// one path that can build a history longer than twelve months (the 60-entry cap
+// is in the live fetch path, not in it) and past a year there is nothing left
+// for either inference rule to infer from. It also used to PARSE the year out
+// of the Supabase row and throw it away on the next line, so two rows a year
+// apart collided and the tie-break kept the bigger DELTA rather than the year
+// asked for -- first collision 2027-07-16, since track_daily_stats starts
+// 2026-07-16.
+//
+// THE DECISIVE CASE IS A STATED YEAR THAT INFERENCE WOULD GET WRONG. Checking
+// '31/12/2026' on 2 Jan 2027 proves nothing: both rules already answer 2026
+// there, so the year could be ignored entirely and every check would pass.
+check(ymd(server.parseDateLabel('31/12/2024', AT_JAN2)) === '2024-12-31',
+      'parseDateLabel uses the stated year, not the nearest one',
+      ymd(server.parseDateLabel('31/12/2024', AT_JAN2)));
+check(ymd(server.parsePastDateLabel('31/12/2024', AT_JAN2)) === '2024-12-31',
+      'parsePastDateLabel uses it too',
+      ymd(server.parsePastDateLabel('31/12/2024', AT_JAN2)));
+// And the bare form is untouched, or this change would have broken every label
+// already stored.
+check(ymd(server.parseDateLabel('31/12', AT_JAN2)) === '2026-12-31',
+      'a bare label still infers exactly as before');
+
+// THE KEY TWO SPELLINGS MUST SHARE. Without this the first backfill run adds a
+// second bar for every day a card already holds.
+check(server.histDayKey('31/12', AT_JAN2) === '2026-12-31',
+      'histDayKey normalises a bare label to its day',
+      server.histDayKey('31/12', AT_JAN2));
+check(server.histDayKey('31/12/2026', AT_JAN2) === server.histDayKey('31/12', AT_JAN2),
+      'and BOTH spellings of one day give the SAME key');
+check(server.histDayKey('31/12/2025', AT_JAN2) !== server.histDayKey('31/12/2026', AT_JAN2),
+      'while two different years stay different days');
+
+// addDaysToLabel derives "the day after the last recorded one", so it must hand
+// back the spelling it was given -- otherwise a backfilled card's next live
+// entry drops the year and the history goes permanently mixed.
+check(server.addDaysToLabel('31/12/2026', 1) === '01/01/2027',
+      'addDaysToLabel keeps the year when it was given one',
+      server.addDaysToLabel('31/12/2026', 1));
+check(server.addDaysToLabel('31/12', 1) === '01/01',
+      'and stays bare when it was not',
+      server.addDaysToLabel('31/12', 1));
+
+// IT NO LONGER BORROWS THE CURRENT YEAR TO DO THE ARITHMETIC. That was hidden
+// by the year being discarded again on output, but February exposes it: the day
+// after 28/02 is 01/03 in a common year and 29/02 in a leap year, and the old
+// code answered from whatever year it happened to be run in.
+check(server.addDaysToLabel('28/02/2027', 1) === '01/03/2027',
+      'the day after 28/02/2027 is 1 March (2027 is not a leap year)',
+      server.addDaysToLabel('28/02/2027', 1));
+check(server.addDaysToLabel('28/02/2028', 1) === '29/02/2028',
+      'and after 28/02/2028 is 29 February (2028 is)',
+      server.addDaysToLabel('28/02/2028', 1));
+
+// A malformed third part must fall back to inference rather than resolve to
+// year 0, which would sort before everything and never look like bad data.
+// WRAPPED, because the failure mode here is a THROW, not a wrong answer: drop
+// the numeric guard in labelParts and `31/12/abc` yields Date.UTC(NaN,...), an
+// Invalid Date, and .toISOString() raises. An uncaught throw prints no FAIL line
+// and kills every check below it -- which is this repo's own trap, a run that
+// asserts nothing looking exactly like a run that passed.
+const safeYmd = (fn) => { try { return ymd(fn()); } catch (e) { return `THREW: ${e.name}`; } };
+check(safeYmd(() => server.parsePastDateLabel('31/12/abc', AT_JAN2)) === '2026-12-31',
+      'a non-numeric third part falls back to inference',
+      safeYmd(() => server.parsePastDateLabel('31/12/abc', AT_JAN2)));
+check(safeYmd(() => server.parsePastDateLabel('31/12/0', AT_JAN2)) === '2026-12-31',
+      'and so does a year before 1970, rather than sorting before everything',
+      safeYmd(() => server.parsePastDateLabel('31/12/0', AT_JAN2)));
+check(server.labelParts('31/12').yyyy === null && server.labelParts('31/12/2026').yyyy === 2026,
+      'labelParts reports the year only when there is one');
+
+// getDateLabel must stay BARE. It produces todayLabel and prev.date, which are
+// a daily-update marker compared only against each other -- give it a year and
+// every stored bp_live_* marker stops matching, making needsDailyUpdate true
+// for every track on the first request after the deploy.
+check(!/\//.test(server.getDateLabel(AT_JAN2).slice(6)),
+      'getDateLabel still emits a bare DD/MM',
+      server.getDateLabel(AT_JAN2));
+check(server.getDateLabelY(AT_JAN2) === '02/01/2027',
+      'and the year-bearing form is its own function',
+      server.getDateLabelY(AT_JAN2));
+
+// ---------------------------------------------------------------------------
+console.log('\n11. The browser takes both spellings, and shows neither year');
+// ---------------------------------------------------------------------------
+check(client.histLabelTime('31/12/2024', AT_JAN2) === Date.UTC(2024, 11, 31),
+      'histLabelTime uses a stated year',
+      new Date(client.histLabelTime('31/12/2024', AT_JAN2)).toISOString().slice(0, 10));
+check(client.histLabelTime('31/12', AT_JAN2) === Date.UTC(2026, 11, 31),
+      'and still infers a bare one');
+check(client.histMonthKey('01/01/2027', AT_JAN2) === '2027-01',
+      'the month bucket follows the stated year',
+      client.histMonthKey('01/01/2027', AT_JAN2));
+
+// THE CHART CELL IS font-size:0.5rem INSIDE overflow:hidden, ~1/31st of a card.
+// A year there is not extra information, it is a clipped label with nothing to
+// say it was cut -- and the month heading above the bars already carries it.
+check(client.histDayText('31/12/2026') === '31/12',
+      'histDayText drops the year for display',
+      client.histDayText('31/12/2026'));
+check(client.histDayText('31/12') === '31/12',
+      'and leaves a bare label alone');
+
+// Same parity as section 7, now for the spelling the writer actually emits.
+for (const l of ['31/12/2026', '01/01/2027', '16/07/2026', '16/07/2027']) {
+  const a = ymd(server.parsePastDateLabel(l, AT_JAN2));
+  const b = new Date(client.histLabelTime(l, AT_JAN2)).toISOString().slice(0, 10);
+  check(a === b, `server and browser agree on "${l}"`, `${a} vs ${b}`);
+}
+
+// ---------------------------------------------------------------------------
+console.log('\n12. The writer emits years and every reader compares by day');
+// ---------------------------------------------------------------------------
+// Behavioural checks cannot see these: the helpers above are correct whether or
+// not the handler calls them, and a single comparison left on the raw string is
+// a duplicate bar on every card.
+const apiSrc2 = readFileSync(root + 'api/streams.js', 'utf8');
+
+const emits = apiSrc2.match(/const label = `\$\{d\}\/\$\{m\}\/\$\{y\}`;/g) || [];
+check(emits.length === 1, 'backfill-history writes the year into the label', `${emits.length} matches`);
+check(/const key = `\$\{y\}-\$\{m\}-\$\{d\}`;/.test(apiSrc2),
+      'and dedups on the real date, so two years cannot collide');
+
+const haveSites = apiSrc2.match(/have\.has\(histDayKey\(h\.date\)\)/g) || [];
+check(haveSites.length === 1, 'the "already filled" set compares by day', `${haveSites.length} matches`);
+check(/new Set\(existing\.map\(h => histDayKey\(h\.date\)\)\)/.test(apiSrc2),
+      'and is built from day keys, not raw strings');
+
+// The three history-entry comparisons. prev.date is deliberately NOT here: it
+// is a daily-update marker, not a history entry, and is compared only against
+// todayLabel -- both bare, both from getDateLabel.
+const dayCmp = apiSrc2.match(/histDayKey\(h\.date\)\s*(===|!==)/g) || [];
+check(dayCmp.length === 3, 'all three history-entry comparisons go through histDayKey',
+      `${dayCmp.length} of 3`);
+// SCOPED TO THE CAMPAIGN-TRACK STORE (`bp_hist_*`, the `history` variable),
+// which is the only one ?action=backfill-history writes. The CATALOGUE history
+// (`CAT_HIST_KEY`, the `hist` variable) still compares raw strings at two sites
+// and is deliberately not covered -- it is a separate store, a separate
+// feature, and no year-bearing label can reach it.
+//
+// IT IS EXCLUDED, NOT OVERLOOKED, and it has a WORSE fault of its own that this
+// change does not touch: updateCatalogHistory sorts `am - bm` then `ad - bd`,
+// month number before day with no year at all, so January sorts to the FRONT of
+// the array -- and `if (hist.length > 90) hist.shift()` then drops from the
+// front. Past 90 entries that deletes the newest January rows. Measured
+// separately; not fixed here.
+check(!/history\.(?:find|filter)\(h => h\.date\s*(===|!==)/.test(apiSrc2),
+      'no campaign-history comparison is left on the raw label');
+check(/hist\.find\(h => h\.date === date\)/.test(apiSrc2),
+      'the catalogue store is knowingly still string-compared (see comment)');
+
+const idxSrc2 = readFileSync(root + 'index.html', 'utf8');
+const shown = idxSrc2.match(/\$\{histDayText\((?:h|last|latest)\.date\)\}/g) || [];
+check(shown.length === 6, 'every rendered day label goes through histDayText', `${shown.length} of 6`);
+check(!/\$\{(?:h|last|latest)\.date\}/.test(idxSrc2),
+      'and none is rendered raw');
 
 console.log(`\nchecks: ${fails.length ? fails.length + ' FAILED' : 'all passed'}`);
 if (fails.length) { console.log('FAILURES:\n - ' + fails.join('\n - ')); process.exit(1); }

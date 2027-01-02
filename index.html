@@ -9963,7 +9963,7 @@ function getSeededIncrease(id) {
   // Only show diff when positive; decreases shown via color only
   const gainPart = diff > 0 ? ` (+${formatFull(diff)})` : '';
   const color = diffColor(diff);
-  return { text: `▲ ${last.date} — ${formatFull(last.streams)} streams/day${gainPart}`, color };
+  return { text: `▲ ${histDayText(last.date)} — ${formatFull(last.streams)} streams/day${gainPart}`, color };
 }
 
 // ── DAYS TO GOAL ─────────────────────────────────────────────
@@ -10074,12 +10074,12 @@ function buildMonthChartHtml(entries, markLatest, baseTotal) {
       ? `<br><span style="color:rgba(245,240,240,0.5)">Total: ${formatFull(runningTotals[i])}</span>`
       : '';
     return `<div class="chart-bar-wrap">
-      <div class="chart-tooltip">${h.date}: ${formatFull(h.streams)}${gainHtml}${totalHtml}</div>
+      <div class="chart-tooltip">${histDayText(h.date)}: ${formatFull(h.streams)}${gainHtml}${totalHtml}</div>
       <div class="chart-bar${isLatest ? ' latest' : ''}" style="height:${heightPct}%"></div>
     </div>`;
   }).join('');
   const datesHtml = entries.map(h =>
-    `<div style="flex:1;min-width:0;font-size:0.5rem;color:rgba(245,240,240,0.45);text-align:center;white-space:nowrap;overflow:hidden;">${h.date}</div>`
+    `<div style="flex:1;min-width:0;font-size:0.5rem;color:rgba(245,240,240,0.45);text-align:center;white-space:nowrap;overflow:hidden;">${histDayText(h.date)}</div>`
   ).join('');
   return `<div class="chart-bars">${barsHtml}</div>
     <div style="display:flex;gap:2px;margin-bottom:0.5rem;">${datesHtml}</div>`;
@@ -10115,8 +10115,18 @@ function buildMonthChartHtml(entries, markLatest, baseTotal) {
 // nearest-occurrence for daysBetween() alone, where a label a day ahead is
 // meaningful and must stay ahead; its history sorts use parsePastDateLabel(),
 // which is this rule.
+//
+// TWO SPELLINGS, FOR GOOD. `?action=backfill-history` writes `DD/MM/YYYY` since
+// 2027-01-02 and the live path inherits that spelling from the last entry, so a
+// card's history can hold either form, or both during the changeover. A stated
+// year always beats an inferred one; the walk below runs only without one. The
+// bare labels are never migrated -- the seeded block above is bare, and writing
+// a year onto it means guessing, which is what this removes.
 function histLabelTime(label, ref) {
-  const [dd, mm] = String(label).split('/').map(Number);
+  const p = String(label).split('/');
+  const dd = Number(p[0]), mm = Number(p[1]);
+  const yRaw = p.length > 2 ? Number(p[2]) : NaN;
+  if (Number.isInteger(yRaw) && yRaw >= 1970 && yRaw <= 9999) return Date.UTC(yRaw, mm - 1, dd);
   const r = ref ? ref.getTime() : Date.now();
   // Two days of slack so a label written for today, or a set-entry a day ahead,
   // stays in this year instead of dropping back a full twelve months. Starting
@@ -10141,6 +10151,19 @@ function histMonthKey(label, ref) {
 function histMonthLabel(key) {
   const [y, mm] = key.split('-');
   return HIST_MONTH_LABELS[parseInt(mm, 10) - 1] + ' ' + y;
+}
+// WHAT A FAN SEES, which is deliberately not what is stored. The per-day label
+// on a chart sits at font-size 0.5rem inside an overflow:hidden flex cell sized
+// 1/31st of the card, so `31/12/2026` does not render as extra information --
+// it renders as `31/12/20` or worse, CLIPPED, with no sign anything was cut.
+// The year is already carried by the month heading above the bars, so it is
+// redundant there even when it fits.
+//
+// Storage and display are separate questions: the stored label has to be
+// unambiguous for the next twelve months, and the rendered one has to fit.
+function histDayText(label) {
+  const p = String(label).split('/');
+  return p.length > 2 ? `${p[0]}/${p[1]}` : String(label);
 }
 
 function renderHistory(id, history, currentTotal) {
@@ -10207,7 +10230,7 @@ function renderHistory(id, history, currentTotal) {
     <p class="history-title">// Daily Stream History · ${currentLabel}</p>
     ${buildMonthChartHtml(currentEntries, true, monthBaseTotals[currentMM])}
     <p style="font-size:0.6rem;letter-spacing:0.08em;color:rgba(245,240,240,0.4);margin-bottom:0.5rem;">
-      Latest: ${formatFull(latest.streams)} streams on ${latest.date} · Pink = most recent · Hover for details
+      Latest: ${formatFull(latest.streams)} streams on ${histDayText(latest.date)} · Pink = most recent · Hover for details
     </p>
     ${olderHtml}`;
   panel.style.display = 'block';
@@ -10351,7 +10374,7 @@ async function loadCatalogStreams() {
       _catalogCardData.dailyStreams = latest.streams;
       _catalogCardData.dailyDate   = latest.date;
       _catalogCardData.dailyRows   = dailyRows;
-      if (dailyEl) dailyEl.innerHTML = `<strong>+${latest.streams.toLocaleString('en-US')}</strong> streams on ${latest.date}${latest.est ? ' <span title="Spotify reported this day together with the next after a reporting freeze; shown as an even-split estimate" style="color:rgba(255,180,80,0.9);font-size:0.82em;">≈ est</span>' : ''}`;
+      if (dailyEl) dailyEl.innerHTML = `<strong>+${latest.streams.toLocaleString('en-US')}</strong> streams on ${histDayText(latest.date)}${latest.est ? ' <span title="Spotify reported this day together with the next after a reporting freeze; shown as an even-split estimate" style="color:rgba(255,180,80,0.9);font-size:0.82em;">≈ est</span>' : ''}`;
     }
 
     // Recent daily breakdown list (last 7 days, newest first)
@@ -10640,7 +10663,7 @@ async function fetchSpotifyStreams() {
           if (el) {
             const diffStr = diff > 0 ? ` (+${formatFull(diff)})` : '';
             const color   = diffColor(diff);
-            el.innerHTML  = `<span style="color:${color}">▲ ${last.date} — ${formatFull(last.streams)} streams/day${diffStr}</span>`;
+            el.innerHTML  = `<span style="color:${color}">▲ ${histDayText(last.date)} — ${formatFull(last.streams)} streams/day${diffStr}</span>`;
             el.style.display = 'block';
           }
         }
