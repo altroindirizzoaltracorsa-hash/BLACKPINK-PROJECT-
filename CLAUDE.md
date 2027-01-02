@@ -6514,6 +6514,36 @@ history row had been **REFUSED, not lost**.
   `daysBetween` on its own clock (1), the previous year dropped from the
   candidates (7), `histLabelTime` reverted (10), bare-`MM` buckets (1), the
   hardcoded year (2), month-then-day sorting (2).
+- **REPAIRED 2027-01-02: all eight 31/12 rows written, verified live.** Values
+  taken from `track_daily_stats` (`supabase/2027_01_probe_campaign_dec31.sql`,
+  read-only) and matching the owner's own catalogue screenshots to the digit,
+  which is two independent readings of the same day: `jump` +597,994 ·
+  `shutdown` +241,709 · `ttte` +293,526 · `rockstar` +312,209 · `ddududu`
+  +215,658 · `solo` +180,826 · `go` +131,156 · `flower` +120,737. `prev.date`
+  was put back to `31/12` with them, so the gate returns to the waiting state
+  and all eight fan out when 1 January lands instead of sitting on cache until
+  the 21:00 cron.
+- **IT HAD TO BE DONE BEFORE THE NEXT PUBLISH, which is why it was not left for
+  the morning.** With 30/12 still the last entry, the next rise would have been
+  labelled `yLabel = 31/12` while carrying **1 January's** streams — and from
+  then on every day would have been filed one day early, permanently, with one
+  day's streams dropped from the record. The missing row was the cheap half;
+  the shift it was about to cause was not.
+- **`?action=backfill-history` CANNOT REACH THREE OF THE EIGHT, measured:** it
+  matches on `artist_tracks.source_track_ids`, and that column carries a
+  *different* Spotify id for the three BLACKPINK group songs — JUMP
+  `5jQ3mnhNhs9VuEvmVKllWM`, Shut Down `0ARKW62l9uWIDYMZTUmJHF`, DDU-DU DDU-DU
+  `4lQsB3ERTWSNaAN1IkuNRl`, against the campaign ids in `TRACKS`. It answers
+  `No artist_tracks row carries <id>` and is right to: matching on the name
+  instead is the drift its own comment refuses. The other five resolve. The
+  repair went through `?action=set-entry` for all eight rather than two
+  mechanisms for one day.
+- **`set-entry` now takes the secret in `x-admin-secret` as well as `?key=`.**
+  The only way to call it from a session is a GitHub Actions run, whose log is
+  public, and `?key=` puts the secret in the URL — the objection
+  `backfill-history` already carries in its own comment. `delete-history-entry`
+  and `resolve-anomaly` are still `?key=`-only, because nothing needed them
+  today, not because they are better that way.
 - **STILL YEAR-BLIND AND NOT FIXED, recorded rather than smoothed over:**
   `?action=backfill-history` keys its Supabase rows by `dd/mm` alone, so once
   `track_daily_stats` holds two years the same label collides across them. It
